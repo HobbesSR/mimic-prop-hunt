@@ -1,0 +1,1214 @@
+Chat history
+
+You said:
+Seed idea for a game. Reverse prop hunt, where the prop players are mimics.
+ChatGPT said:
+Here’s a solid seed for your reverse prop hunt with mimics idea, fleshed out just enough to spark more mechanics later:
+
+Core Concept
+Instead of hunters seeking disguised props, the props are alive — mimics — and actively hunting the hunters. Hunters must complete objectives in an environment full of items, but any item could be a predator in disguise.
+
+Roles
+Hunters (small team, lightly armed):
+Must collect items, unlock doors, or activate machines to escape or win.
+
+Limited ammo and vision
+
+Objective-focused, not elimination-focused
+
+Can carry only one or two items at a time — forcing trips into mimic-infested zones.
+
+Mimics (larger team or asymmetrical AI):
+Can take the form of any environmental object — chairs, crates, vending machines, etc.
+
+Can move only when not in direct sight (like SCP-173 / Weeping Angels) or at a stamina cost
+
+Must ambush hunters to drain health, disable them, or "absorb" them
+
+Mechanics Twist
+Feign Death / Inert Mode: Mimics can fake being a destroyed prop to lure hunters into looting them.
+
+Mimic Networking: Multiple mimics can temporarily link, letting them swap positions or swap disguises instantly.
+
+Hunter Paranoia Meter: The longer a hunter looks at a prop without confirming it’s safe, the higher their paranoia — this can cause aim sway, false alarms, or accidental friendly fire.
+
+Victory Conditions
+Hunters win by completing all objectives and escaping.
+
+Mimics win by eliminating all hunters before objectives are met.
+
+Optional Spice
+Environmental Mimic Hazards: Non-player mimics roam the map, creating uncertainty for both teams.
+
+Hunter Tools: UV lights, mimic-bait decoys, “ping” grenades that cause nearby mimics to twitch.
+
+Prop Ecosystem: Mimics gain camouflage bonuses when near similar props (e.g., hiding as one barrel in a cluster of barrels).
+
+This could play like a tense hide-and-stalk horror with bursts of chaos — more Alien: Isolation paranoia than Garry’s Mod comedy.
+
+If you want, I can mock up three map concepts and objective loops that make the mimic/hunter interplay naturally escalate over a match. That’s where this could go from “fun gimmick” to a replayable asymmetric game.
+
+You said:
+This seems like a fusion of Among Us and various Prop Hunt modes. Let's say we wanted to adapt something already in existence. What it is a good platform that can easily iterate on existing open artifacts that an AI agent could prototype this idea on.
+ChatGPT said:
+If the goal is fast iteration on an existing game framework — where we can both adapt open assets and let an AI agent crank out playable prototypes — we want:
+
+An existing codebase with multiplayer logic, physics, and assets already done.
+
+Mod support or open-source so we’re not reinventing netcode.
+
+A scripting environment an AI can comfortably modify without deep engine surgery.
+
+A low barrier to compiling / testing so an AI agent can run “edit → build → playtest” loops quickly.
+
+Best Candidate Categories
+1. Garry’s Mod (Source Engine)
+Why good:
+
+Mature Prop Hunt mods exist (GPL and permissive forks).
+
+Lua scripting for game logic — AI-friendly to edit.
+
+Huge library of free props, maps, and assets already in the Steam Workshop.
+
+Why less ideal:
+
+Not fully open source; you’re bound to Source Engine + Steam distribution.
+
+AI automation around GMod requires some workaround for testing (headless bots).
+
+2. Unturned (Unity-based, Free-to-Play)
+Why good:
+
+Open modding support and full Unity asset pipeline.
+
+Steam Workshop integration for distribution and testing.
+
+Existing hide-and-seek / asymmetry mods to fork from.
+
+Why less ideal:
+
+Unity project iteration speed is slower than pure scripting.
+
+3. Minetest (Open-source Minecraft-like)
+Why good:
+
+Lua API for game logic; instant hot-reloading of code.
+
+Fully open-source, so AI can change everything.
+
+Plenty of existing “prop hunt” or hide-and-seek mods to start from.
+
+Why less ideal:
+
+Blocky style limits mimic disguise fidelity unless you import high-res models.
+
+4. Godot + Open Prop Hunt Clone
+Why good:
+
+100% open source, no licensing headaches.
+
+Many free multiplayer templates and prop hunt examples exist on GitHub.
+
+Easy for AI to manipulate GDScript, fast iteration.
+
+Why less ideal:
+
+Fewer ready-made high-quality maps/assets compared to Garry’s Mod.
+
+5. Unreal Engine + Open Prop Hunt Template
+Why good:
+
+Photorealistic assets and physics for convincing mimics.
+
+Several prop hunt templates on Unreal Marketplace (some free).
+
+Why less ideal:
+
+Blueprint automation for AI agents is harder than Lua/Python scripting.
+
+Build times are slower for rapid iteration.
+
+Recommendation for AI-led prototyping
+If we want to get to playable builds in hours rather than weeks:
+
+→ Start with Garry’s Mod if we want instant familiarity and maximum reuse of props/maps.
+→ Or start with Minetest if we want true open-source control and lightning-fast code iteration without engine restrictions.
+
+Once the core loop is proven, port to Godot or Unreal for visual polish and commercial release.
+
+If you want, I can give you a GitHub repo shortlist of open prop hunt–style projects that are already playable and could be AI-forked into a “reverse prop hunt mimic” in under a week. That would make picking a platform much easier.
+
+You said:
+Let's go Garry's Mod as I bought it but I never really used it for any purpose
+ChatGPT said:
+
+Thought for 12s
+Perfect—Garry’s Mod is great for this. Here’s the fastest path to a working “reverse prop hunt (mimics hunt humans)” prototype you can iterate on with an AI agent.
+
+Evening-1 Plan (from zero to playable loop)
+0) Setup (10–15 min)
+Install Garry’s Mod + Garry’s Mod Dedicated Server (for fast reloads).
+
+Editor: VS Code + Lua Language Server.
+
+Enable dev goodies: launch with -condebug -console -insecure -allowlocalhttp (helps debugging; safe for local).
+
+1) Create a gamemode skeleton (5 min)
+File tree (put under garrysmod/addons/mimic_hunt/):
+
+mimic_hunt/
+  addon.json
+  gamemodes/mimic_hunt/
+    gamemode/
+      init.lua        -- server logic
+      cl_init.lua     -- client HUD/FX
+      shared.lua      -- teams, config
+    content/          -- sounds, materials
+    entities/
+      entities/ent_mimic/
+        init.lua
+        shared.lua
+        cl_init.lua
+addon.json minimal:
+
+{"title":"Mimic Hunt","type":"gamemode","tags":["gameplay","asymmetric"],"ignore":[".git/"]}
+2) Define teams & round state (15 min)
+shared.lua (minimal sketch):
+
+GM.Name    = "Mimic Hunt"
+GM.Author  = "You"
+TEAM_HUNTERS = 1
+TEAM_MIMICS  = 2
+
+function GM:CreateTeams()
+  team.SetUp(TEAM_HUNTERS, "Hunters", Color(80,160,255))
+  team.SetUp(TEAM_MIMICS,  "Mimics",  Color(180,120,255))
+end
+
+ROUND_WAIT, ROUND_PLAY, ROUND_POST = 0,1,2
+SetGlobalInt("mh_round", ROUND_WAIT)
+
+MH_Config = {
+  round_time = 300,
+  setup_time = 20,
+  mimic_move_cone_deg = 2,   -- allowed movement if "unseen"
+}
+3) Core loop (setup → play → post) (25–40 min)
+init.lua (server):
+
+AddCSLuaFile("cl_init.lua"); AddCSLuaFile("shared.lua")
+include("shared.lua")
+
+local function AlivePlayers(teamid)
+  local t = {}
+  for _,p in ipairs(team.GetPlayers(teamid)) do
+    if IsValid(p) and p:Alive() then t[#t+1]=p end
+  end
+  return t
+end
+
+function GM:Initialize()
+  self.BaseClass.Initialize(self)
+  self:StartRound()
+end
+
+function GM:StartRound()
+  SetGlobalInt("mh_round", ROUND_WAIT)
+  timer.Simple( MH_Config.setup_time, function()
+    if not self then return end
+    SetGlobalInt("mh_round", ROUND_PLAY)
+    SetGlobalFloat("mh_round_ends", CurTime()+MH_Config.round_time)
+  end)
+end
+
+hook.Add("Think","mh_round_watch",function()
+  if GetGlobalInt("mh_round") ~= ROUND_PLAY then return end
+  -- win checks
+  local hunters = AlivePlayers(TEAM_HUNTERS)
+  local mimics  = AlivePlayers(TEAM_MIMICS)
+  if #hunters == 0 then GAMEMODE:EndRound("Mimics") end
+  if CurTime() >= GetGlobalFloat("mh_round_ends") then GAMEMODE:EndRound("Hunters") end
+end)
+
+function GM:EndRound(winner)
+  SetGlobalInt("mh_round", ROUND_POST)
+  PrintMessage(HUD_PRINTTALK, winner.." win!")
+  timer.Simple(8,function() if GAMEMODE then GAMEMODE:StartRound() end end)
+end
+4) Mimic entity (the disguise + movement-in-sight rule) (45–60 min)
+Spawn as Mimic: players on TEAM_MIMICS become ent_mimic.
+
+Disguise: on use, copy a prop’s model/skin/bodygroups.
+
+Movement constraint: if any hunter has line of sight to you (trace from hunter eyes to mimic), your speed drops to 0 (or you “freeze”).
+
+entities/entities/ent_mimic/shared.lua
+
+ENT.Type = "anim"; ENT.Base = "base_anim"
+ENT.PrintName = "Mimic"; ENT.RenderGroup = RENDERGROUP_OPAQUE
+entities/entities/ent_mimic/init.lua
+
+AddCSLuaFile("cl_init.lua"); AddCSLuaFile("shared.lua")
+include("shared.lua")
+
+function ENT:Initialize()
+  self:SetModel("models/props_c17/oildrum001.mdl")
+  self:PhysicsInit(SOLID_VPHYSICS)
+  self:SetMoveType(MOVETYPE_STEP)
+  self:SetSolid(SOLID_BBOX)
+  self:SetHealth(100)
+end
+
+local function HasLoSToAnyHunter(ent)
+  for _, ply in ipairs(team.GetPlayers(TEAM_HUNTERS)) do
+    if IsValid(ply) and ply:Alive() then
+      local tr = util.TraceLine({
+        start = ply:EyePos(),
+        endpos = ent:WorldSpaceCenter(),
+        filter = {ply, ent},
+        mask = MASK_VISIBLE_AND_NPCS
+      })
+      if not tr.Hit then return true end
+    end
+  end
+  return false
+end
+
+function ENT:Think()
+  -- freeze if seen
+  self.Seen = HasLoSToAnyHunter(self)
+  self:SetNWBool("mh_seen", self.Seen)
+  self:NextThink(CurTime()+0.05)
+  return true
+end
+
+util.AddNetworkString("mh_disguise")
+net.Receive("mh_disguise", function(len, ply)
+  local ent = net.ReadEntity()
+  if not IsValid(ply) or not IsValid(ent) then return end
+  if ply:Team() ~= TEAM_MIMICS then return end
+  local tr = ply:GetEyeTrace()
+  if IsValid(tr.Entity) and tr.Entity:GetClass()=="prop_physics" and tr.HitPos:DistToSqr(ply:GetShootPos()) < 200*200 then
+    ent:SetModel(tr.Entity:GetModel())
+    ent:SetSkin(tr.Entity:GetSkin() or 0)
+    ent:SetAngles(Angle(0, ply:EyeAngles().y, 0))
+  end
+end)
+entities/entities/ent_mimic/cl_init.lua
+
+include("shared.lua")
+function ENT:Draw()
+  self:DrawModel()
+  if self:GetNWBool("mh_seen") then
+    cam.Start3D2D(self:WorldSpaceCenter()+Vector(0,0,30), Angle(0,LocalPlayer():EyeAngles().y,90), 0.1)
+      draw.SimpleText("!", "DermaLarge", 0,0, Color(255,80,80), TEXT_ALIGN_CENTER)
+    cam.End3D2D()
+  end
+end
+5) Player spawning & roles (10–15 min)
+On round start: split players ~30% mimics, 70% hunters.
+
+Hunters get a weak SMG + “Ping grenade” (emits a radius twitch on mimics).
+
+Mimics spawn as an ent_mimic they control (parent the entity or replace player model with nextbot-like control—start simple: keep them as players but lock animations and visually set to prop with SetModel).
+
+Quick sketch in init.lua:
+
+function GM:PlayerSpawn(ply)
+  if ply:Team()==TEAM_UNASSIGNED then
+    if (team.NumPlayers(TEAM_MIMICS) * 3) < team.NumPlayers(TEAM_HUNTERS) then
+      ply:SetTeam(TEAM_MIMICS) else ply:SetTeam(TEAM_HUNTERS)
+    end
+  end
+  if ply:Team()==TEAM_HUNTERS then
+    ply:Give("weapon_smg1"); ply:GiveAmmo(60,"SMG1",true)
+  else
+    -- disguise as a random nearby prop at spawn time, or give a “Disguise” bind
+    ply:SetModel("models/props_c17/oildrum001.mdl")
+    ply:SetRunSpeed(240); ply:SetWalkSpeed(120)
+  end
+end
+6) Two hallmark mechanics for your twist (1–2 hrs)
+Freeze-on-sight (done above).
+
+Paranoia meter (client): staring at a prop increases a bar; high paranoia adds aim sway and occasional false “twitch” cues.
+
+Ping grenade (hunter tool): on detonate, send net message to clients in radius to play a 1–2 frame model jiggle on mimics.
+
+7) Fast iteration loop for an AI agent
+Headless testing: run srcds with your gamemode and +bot_mimics 8 (write a simple Lua hook to spawn dumb mimic bots that wander when unseen).
+
+Hot reload: GMod reloads Lua on lua_openscript* and map changes; keep cycles tight: map gm_construct → test → lua_openscript changed file.
+
+Test scripts: add a mh_dev.lua that seeds 2 hunters + 4 mimics, equips gear, and prints round state so an AI can validate expected events (“mimic frozen when seen,” “ping grenade causes twitch,” etc.).
+
+8) Packaging & quick playtests
+Keep it as a local addon until the loop feels good.
+
+When ready, use gmad → upload to Workshop (optional).
+
+Invite 2–3 friends: your loop reveals balance flaws immediately (mimics too mobile? hunters too ammo-starved?).
+
+What to build next (small, high-impact)
+Objective loop: Hunters must fetch 3 fuses and start an extractor for win; forces risky prop interaction.
+
+Feign-Death: Mimic can toggle “ruined prop” look; when looted by hunter → spring attack.
+
+Cluster camouflage bonus: If mimic model matches ≥2 nearby identical props → reduce ping twitch or extend move window by 0.5s.
+
+Want me to scaffold this?
+I can spin up the folder skeleton + stub files and wire the freeze-on-sight + basic round flow so you can drop it into addons/ and hit play. If that’s useful, say the word and I’ll generate the starter pack.
+
+You said:
+So let's talk a little bit more about the design. My thought is the "hunted" are trying to gather resources and engages with tasks for reasons we'll figure out later. Something causes time pressure, giving them limited time to focus on being careful and screening things for being mimics. They are able to proactively search for mimics and defend themselves with something like a mimic repellent. The mimics can't be killed but they can be escaped and identified. They have to interact with objects to get their goals met, but if they interact with a mimic they are automatically grappled and can't escape unless another player expends repellent on the mimic. The mimics can move and sneak up on distracted players, but they move much slower that the hunted players. They can be snared by the mimic but it takes time for them to become grappled, giving them a brief window to independently use repellent before another player can help. And that's the core of the game. The players win if they get perform all tasks / collect enough resources before time runs out. And the mimics win if they eat all the players, or if the player's time runs out. Perhaps players are faster the mimics only if they have enough fuel as well, requiring them to spend time returning to base to replenish fuel and repellent.
+ChatGPT said:
+
+Thought for 27s
+Love it. You’ve got a clean triangle: time pressure → resource pressure → information pressure. Here’s a tight design you can drop into GMod with numbers you can actually test.
+
+Core Loop (8–12 min round)
+Hunted (2–5 players): sprint around collecting Cores and completing Tasks before the global timer ends.
+
+Mimics (1–3 players): slow, sneaky, unkillable ambushers that snare → grapple → eat.
+
+Win: Hunted deliver N cores + complete M tasks before Dread Timer hits zero. Mimics win by eating everyone or stalling the clock.
+
+Time Pressure: the Dread Timer
+Pick one (you can A/B test in minutes):
+
+Reactor Melt (default): starts at 8:00; delivering a Core adds +60s (cap +240s total).
+
+Air/Oxygen: starts at 10:00; performing Tasks restores chunks (e.g., +25s each) but running and using scanners speeds depletion by 1.2× while active.
+
+Dark Tide: map gets progressively darker; at each threshold, Mimics gain a tiny speed buff (+5 u/s). Hunted need Core deliveries to relight sectors.
+
+Resources
+Fuel (hunted): powers sprint + scanner.
+
+Max 100; tick down while sprinting/scanning; refill at Base (3s channel).
+
+With fuel: 230 u/s; without fuel: 170 u/s.
+
+Repellent (hunted): short-cone spray that identifies + breaks snares/grapples.
+
+3 charges per canister; range 2.8 m; cone 55°; cast time 0.35 s.
+
+Leaves Residue on Mimic for 10 s (visible to team; Mimic -15% move, -25% snare wind-up speed while residue lasts).
+
+Interactions (the paranoia dance)
+Check (proactive scan): 0.6 s channel on a prop; if Mimic → Revealed for 8 s (outline to team), if safe → lowers your Paranoia by 20%. Costs 10 Fuel.
+
+Use (task/loot): If target is a Mimic, it triggers Snare (wind-up) instead of the task.
+
+Snare → Grapple → Eat (Mimic attack chain):
+
+Snare wind-up: 1.2 s (victim can hear/see tendrils; can self-repel once during this window).
+
+Grapple: immobilized; 3.0 s until “Eat”.
+
+Eat: eliminates the hunted.
+
+Teammate save: any teammate can repellent-spray to cancel Snare/Grapple instantly.
+
+Solo escape: victim can spend 2 Repellent charges to break a Grapple (1.0 s self-cast, risky).
+
+Identification without kill: Repellent or Check both tag Mimics. Tagged Mimics can still reposition, but slowly.
+
+Mimic Toolkit (slow predators, high threat)
+Disguise: any prop within 2 m (copy model/skin).
+
+Slow Step: base speed 150 u/s.
+
+Seen Debuff: if a hunted has LoS for >0.2 s, Mimic speed drops to 120 u/s; LoS breaks restore over 0.5 s.
+
+Lurk Move: hold crouch for near-silent sliding (110 u/s), leaves faint slime specks that scanners highlight.
+
+Ambush Prime (once per 30 s): pre-arm a prop; first Use within 15 s reduces Snare wind-up to 0.8 s.
+
+Feign-Ruin (toggle): appear as a wrecked/broken prop; grants +30% disguise trust but reduces movement to 90 u/s while active.
+
+Hunted Toolkit (agency without lethality)
+Repellent SWEP (as above).
+
+Pulse Ping (1 per 90 s): 8 m radius; causes tagged Mimics to “twitch” client-side for 3 frames. Costs 15 Fuel.
+
+Flare (map pickup): plants a 20 s light that removes “Seen Debuff” on Mimics (i.e., Mimics regain normal slow speed in bright light) but highlights their silhouettes faintly. Tradeoff = helps both sides differently.
+
+Tasks & Cores (why you touch suspicious stuff)
+Cores: 6 spawn, deliver 4. Each Core is in a “prop pile” to encourage mimic camouflage. Carry speed: -15%.
+
+Tasks: 6 spawn, complete any 4. Examples:
+
+Fuse Box: 5 s hold → +25 s time, unlocks a door shortcut.
+
+Pump Prime: press 4 valves in order across a room (forces multiple prop interactions).
+
+Scrubber Clean: scoop 3 “filters” from bins (bins are perfect mimic disguises).
+
+Fuel/Repellent Economy
+Start each hunted with Fuel 60 and 1 canister (3 sprays).
+
+Base has infinite refills but travel time matters.
+
+Field pickups: small Fuel Cells (+20), Canister halves (2 halves = 1 canister) to tempt players into risky zones.
+
+Information & UX (make reads fair)
+Snare Telegraph: distinct audio stinger + tendril vignette on victim; teammates see a pulsing icon through walls (12 m).
+
+Tagged Mimic Outline: thin offset outline visible to team only, fades over 8–10 s.
+
+Paranoia: looking at props raises a subtle bar; at high paranoia your reticle wobbles and you get false twitch events on safe props. Completing a Task or a clean Check reduces it.
+
+Numbers to start (tweak fast)
+Team sizes: 4 hunted : 2 mimics (scale 2:1 to 3:1).
+
+Round time: 8:00 base, +1:00 per Core delivered (cap +4:00).
+
+Sprint: 230 u/s with fuel, 170 u/s without; Mimic 150 u/s (120 when “seen”).
+
+Snare/Grapple/Eat: 1.2 s → 3.0 s → eliminate.
+
+Repellent cone: 2.8 m / 55° / 0.35 s cast; 3 charges per canister; residue 10 s.
+
+Balance levers (when something feels off)
+Too mimic-favored: increase Snare wind-up to 1.4 s; raise repellent range to 3.3 m; add +10 s on Task completion.
+
+Too hunted-favored: lower repellent charges to 2 per canister; shorten tag duration to 6 s; reduce Core time bonus to +45 s.
+
+Stalemates (unkillable frustration): keep your rule, but Residue Zones (repellent on ground) should deny area: Mimics entering residue get -25% speed for 3 s, encouraging reposition instead of camping.
+
+Map notes (so the loop actually sings)
+Prop clusters around every Task/Core to create genuine uncertainty.
+
+Sightline pockets: short corridors with cover to let Mimics approach unseen, but anchor rooms with flares/light toggles so hunted can manufacture “safe pockets.”
+
+Base position central but slightly exposed: you can’t afk-refill without risk.
+
+GMod implementation sketch (MVP)
+Dread Timer: global networked float; Core deliveries mutate it.
+
+Fuel: player NWInt; sprint hooks drain; refills at Base entity.
+
+Repellent SWEP: cone trace, applies mh_tag + mh_residue debuffs; clears mh_snared/mh_grappled.
+
+Mimic state: either a player with SetModel(prop) + custom movement and LoS slow, or a controllable mimic entity parented to the player.
+
+Snare/Grapple: state machine with timers; UI hooks for telegraphs.
+
+Check: channeling use on props; if target has mimic_flag, tag it; else reduce paranoia.
+
+Paranoia: client var influenced by look-at time & events; small reticle wobble and fake twitch particles on safe props when high.
+
+Why this should work
+You keep unkillable horror vibes but preserve player agency with rescue/repel/retreat.
+
+The resource triangle forces decisions: “scan now or sprint later?”, “refill or push objective?”
+
+Mimics are predators of mistakes: they can’t chase you down, they make you grab the wolf by the ears.
+
+If you want, I’ll convert this into a “Playtest v0.1 spec” with a checklist and a tiny GMod stub (SWEP + timers + a basic Snare/Grapple) so you can feel the cadence in a bot match within an hour.
+
+You said:
+Oh, two other bonus design ideas, but not necessary for the core, and we want to get a stripped down version with only the most core elements initially. The idea is FPV or 3PV, but we could have the mimics "see" the world fundamentally differently, perhaps with sound having a visual representation.
+
+Also we could have the mimics have to play a mini game. If they are mimicing and interactable, they would have to drive the behavior of the interactable some way to keep the player convinced its a real object and not a mimic, and after a certain amount of time, then the mimic gets to grapple for free instead of just snare.
+ChatGPT said:
+
+Thought for 28s
+These are great “Phase-1” spice layers. We can keep the MVP lean and still scaffold both ideas so they’re toggleable and testable.
+
+Phase 0 (MVP stays pure)
+Keep only: Dread Timer, Fuel, Repellent, Snare→Grapple→Eat, Check, Cores/Tasks.
+
+Add two server cvars now so we can flip features later without refactors:
+
+mh_mimic_echovision 0/1
+
+mh_mimic_mini 0/1
+
+Phase 1A: Mimic “Echovision” (sound-as-vision)
+Goal: Give Mimics a different, readable world without becoming wallhacks.
+
+Mechanic sketch
+
+Every meaningful noise spawns a short-lived ping entity: footsteps, voice chat, doors, props bumped, weapon fire, task ticks.
+
+On Mimic clients only, render pings as expanding rings/contours in 3D, occluded by geometry (so you get silhouettes around corners, not exact outlines).
+
+Pings carry type (footstep vs machinery), intensity, and decay over ~1.5 s. Multiple pings interfere → “brighter” ridgelines.
+
+Numbers (start)
+
+Footstep ping radius: 700u; decay 1.2 s; jitter ±15u to prevent precision.
+
+Voice ping radius: scales with mic volume (cap 1200u); decay 2.0 s.
+
+Door/Use ping: 900u; decay 1.6 s.
+
+Task machinery (if active): slow throbbing beacon every 1.5 s at 600u.
+
+Counterplay & integration
+
+Repellent residue reduces ping brightness by 40% for 10 s when a Mimic is tagged (simulates sensory overload).
+
+Noise decoy (optional pickup): throws a fake ping every 0.3 s for 4 s at a location to bait Mimics.
+
+Dread coupling (optional): as time dwindles, ambient “hum” rises, slightly washing out weak pings (tension + soft nerf to Mimics when stalling).
+
+GMod notes
+
+Server: hook PlayerFootstep, EntityEmitSound, task events → spawn lightweight networked “ping” ents (or server-only data with net messages to Mimic clients).
+
+Client: draw in PostDrawTranslucentRenderables or HUD-space billboards using util.TraceLine from ping→mimic to respect occlusion. Consider halo.Add only on direct LoS to avoid wallhack feel.
+
+Phase 1B: Mimic Deception Mini-Game (free Grapple on success)
+Goal: Reward skilled disguise near interactables; give Hunted a real “probe” tool.
+
+Core rule
+
+If a Mimic is disguised as an interactable and a Hunted engages it, the Mimic can enter a short Puppet mini-game.
+
+Success window: maintain deception for 3.0 s while the Hunted is interacting → the next attack on that victim upgrades Snare → instant Grapple (no wind-up).
+
+Failure: an obvious tell (animation stutter + audio glitch) and an auto-Reveal (8 s).
+
+One mini-game, three skins (keep cognitive load low)
+
+Stability (default skin): keep a moving cursor inside a wobbling band (think “keep the needle centered”).
+
+Inputs: A/D or mouse micro-adjust.
+
+Fail when cursor leaves band for >0.25 s.
+
+Cadence (doors, levers): match a rhythmic tap pattern (variable tempo).
+
+Missed beats or off-tempo >100 ms accumulates suspicion.
+
+Trace (drawers, panels): follow a slow on-screen path within tolerance (±8 px).
+
+Fairness knobs
+
+Puppet starts only if: (a) Mimic holds Maintain (e.g., right-click) and (b) the Hunted is actively channeling the interactable.
+
+Focus meter (Mimic): Puppet drains Focus; out of Focus → band widens/tempo jitters → harder to fake. Focus recharges slowly when stationary.
+
+Probe (Hunted): quick 0.25 s “tap” interaction that spikes difficulty for 1 s; good players can “test” cheaply but it costs Fuel 5.
+
+Numbers (start)
+
+Puppet duration target: 3.0 s continuous.
+
+Instant-Grapple buff window after success: 3.0 s (must commit quickly).
+
+Failure triggers Reveal: 8 s tag + -15% Mimic speed for 2 s (panic tax).
+
+Focus pool: 100; Puppet drains 40/s; recharge 15/s (only while not moving).
+
+Synergies
+
+Check immediately cancels Puppet and applies Reveal (you earned it).
+
+Repellent during Puppet ends it and locks the Mimic out of Puppet for 10 s.
+
+Echovision can hint at nearby Hunted preparing a task, letting Mimics set up Puppet ambushes.
+
+GMod notes
+
+Mimic-only Derma panel for mini-game; pause input when Grappled/Snared.
+
+Server validates success/fail; on success set a mh_free_grapple_target = ply with a 3 s expiry; next attack skips Snare.
+
+Interactables get a :CanBePuppeted() flag so only some support the minigame at first.
+
+Why these work (and won’t derail MVP)
+Echovision changes perception, not power; it’s informational and counterable.
+
+Puppet turns “gotcha” grabs into telegraphed skill checks with clear counters (Check, Repellent, Probe, Fuel cost).
+
+Both are server-toggled and numerically simple to balance.
+
+Playtest checklist (15 minutes gets you signal)
+With mh_mimic_echovision=1, can Mimics reliably locate task rooms without feeling omniscient?
+
+Does residue meaningfully blind Mimics for ~10 s, creating escape windows?
+
+With mh_mimic_mini=1, is 3.0 s Puppet too easy/hard? Track success rate; target ~35–50% in pubs.
+
+Are “probe taps” actually used? If not, reduce Fuel cost or make tells more obvious on Puppet fail.
+
+If you want, I’ll wire the toggles, a basic echovision ping renderer, and a single Stability Puppet mini-game stub into the GMod scaffold so you can flip them on/off as we tune the core.
+
+You said:
+Ahhh one thought is a mimic on the move can see like normal from 3rd person (so it can see how well it blends in) but once it "sets" itself and retracts its eyes and limbs, it must rely on the audio visualizations and "sonar" like refreshing of the geometry of things.
+ChatGPT said:
+
+Thought for 27s
+Yes—make “how you see” part of the stealth puzzle. Two explicit Mimic states with different vision models keeps it readable and skillful without bloating MVP.
+
+Mimic Vision States
+1) Roam (moving, limbs out)
+Camera: tight 3rd-person chase (behind/above prop).
+
+Collision-aware so you can’t peek around corners: trace from Mimic to desired camera spot and clamp to wall.
+
+FOV slightly wider (e.g., 95) so you can judge silhouette vs. scene.
+
+UI: a small Blend Meter that pulses greener when your current model/angle/position matches nearby prop clusters (simple heuristic: same model within 3 m → +score; mismatched rotation → −score).
+
+Speed: normal Mimic slow step (e.g., 150 u/s).
+
+Noise: light foot-slide audio; shows up as faint pings to other Mimics (team comms), but not to Hunted.
+
+Why: lets you place yourself intelligently and see whether you actually blend, without giving crazy info.
+
+2) Set (retracted, perfectly still)
+Commit time: 0.5 s to Set, 0.4 s to Unset (you’re vulnerable during the cast).
+
+Movement: none; you can rotate view ±30° without breaking Set. Exceed that → auto-Unset.
+
+Vision: Echovision only.
+
+World desaturates/soft-blacks out; you see sound pings (footsteps, doors, tasks, voice) as expanding rings/contours that respect occlusion.
+
+You also have Active Sonar: a manual ping that “refreshes” local geometry as a ghostly wireframe for a brief moment.
+
+Power: while Set next to an interactable, you may enter Puppet (the deception mini-game). Success upgrades next attack on that victim to instant Grapple (skips Snare wind-up).
+
+Why: hiding is powerful, but you give up mobility and literal sight; you must “read” the room through sound/sonar and time your ambush.
+
+Numbers to start (tunable)
+Set cast: 0.5 s in / 0.4 s out. Post-Unset slow for 0.6 s to prevent jiggle-peeking.
+
+View clamp: ±30° yaw while Set; ±10° pitch.
+
+Active Sonar: 9 m radius, 0.9 s wireframe reveal, 6 s cooldown, audible “thoom” within 8 m to Hunted, gives Mimic a faint shimmer for 0.3 s (risk/reward).
+
+Passive pings:
+
+Footstep 700 u, 1.2 s decay.
+
+Door/Use 900 u, 1.6 s decay.
+
+Task machinery beacon every 1.5 s at 600 u.
+
+Counterplay: Repellent “Residue” halves ping brightness for 10 s and disables Active Sonar for 3 s.
+
+UX tells (fairness first)
+Entering Set: quick “retract” animation and audio click audible only within 5 m.
+
+While Set: a tiny “pulse ring” around you every 2 s that only Hunted within 3 m can notice, so camping isn’t risk-free.
+
+Active Sonar: distinct tone and brief environment shimmer Hunted can perceive if they’re close—so it’s never a free wallhack.
+
+GMod implementation sketch (lean)
+Roam camera
+
+GM:CalcView(ply, pos, angles, fov): if Mimic & not Set, offset camera back/up; util.TraceHull from head → target to clamp against walls.
+
+Blend Meter
+
+On client, every 0.2 s: find props within 3 m with same model; score = count minus penalties (yaw mismatch >15°, lonely placement, floating). Draw minimalist LED bar.
+
+Set state
+
+NWBool("mh_set"). When toggled, apply cast timers, freeze movement, clamp input yaw/pitch.
+
+Screen shader: desaturate + dim vignette when Set.
+
+Echovision
+
+Server spawns lightweight “ping” structs on PlayerFootstep, EntityEmitSound, and task events; net only to Mimics.
+
+Client draws expanding rings in PostDrawTranslucentRenderables with occlusion: trace ping→camera; if blocked, project ring onto surface normal at hit point.
+
+Active Sonar
+
+On press, server fires ~128 radial traces out to 9 m, collects hit points/normals; client renders ephemeral wireframe/sprite dots fading over 0.9 s. Apply local sound + shimmer to broadcast risk.
+
+Puppet
+
+Only permitted while Set and disguised as a CanBePuppeted interactable. Mini-game runs on client; server validates success and grants a 3 s “free-grapple” tag on that victim.
+
+Balance levers you’ll actually touch
+Set commit/cancel times (camping vs. mobility shenanigans).
+
+Sonar cooldown & reveal fidelity (info vs. risk).
+
+View clamp while Set (prevents “security camera” swivel).
+
+Blend Meter generosity (encourage cluster hiding without making it mandatory).
+
+Quick playtest checklist (10 minutes)
+Do Mimics meaningfully choose Roam vs. Set, or does one dominate?
+
+Does Active Sonar give enough info to prepare an ambush without feeling like wallhacks?
+
+Do Hunted notice sonar risk (audio/shimmer) and adjust, or does it feel invisible?
+
+Are Blend Meter reads actually helping players place themselves better?
+
+If you want, I can fold this into the earlier GMod scaffold: CalcView chase cam, Set-state clamps, passive ping renderer, and a barebones Active Sonar—with a mh_set 0/1 toggle so you can A/B it against the vanilla Mimic vision.
+
+You said:
+And maybe one other tension. Like the game evolve where the hunters have an advantage in the beginning but as time goes on the evolving creature becomes more powerful than the hunters. So the beginning of the game also becomes a balance of staying on task, but also maximizing the value of having advantage over the mimic. Mid game advantages are even. And late game mimics have a decided advantage at both actively hunting players and hindering them from completing their missions
+ChatGPT said:
+
+Thought for 16s
+Love that curve. Let’s build a three-act asymmetry that preserves your core rules (unkillable mimics, repellent/rescues, time pressure) and makes early game proactive play matter.
+
+Power Curve Overview
+Act I — Hunter Edge (0:00 → ~5:30)
+Hunters are strongest: faster, richer tools, cheap scans. Mimics are fragile (informationally), slow to commit, longer snare wind-up.
+
+Act II — Parity (~5:30 → ~2:30)
+Tools normalize, map gets trickier, Mimics get mobility + better deception. Decisions tighten.
+
+Act III — Mimic Dominance (~2:30 → 0:00)
+Darkness, denial, faster ambush chains. Hunters must play perfectly and rescue decisively.
+
+Trigger with whichever comes first: Dread time thresholds or objective milestones (prevents stalemates).
+
+Stage Triggers (pick 2 of 3 to keep simple)
+To Act II: Dread ≤ 5:30 or hunters deliver 2 Cores or Mimics achieve 1 Eat.
+
+To Act III: Dread ≤ 2:30 or hunters deliver 4 Cores or Mimics achieve 2 Eats.
+
+Tunables by Act (start values)
+Hunters
+Speed (Fuel on/off):
+
+Act I: 235 / 175 u/s
+
+Act II: 230 / 170 u/s
+
+Act III: 225 / 165 u/s
+
+Repellent (cone 2.8 m / 55° / 0.35 s cast):
+
+Act I: 4 charges/can, residue 12 s
+
+Act II: 3 charges, residue 10 s
+
+Act III: 2 charges, residue 8 s
+
+Check (proactive scan):
+
+Act I: 0.55 s, Fuel cost 8
+
+Act II: 0.60 s, cost 10
+
+Act III: 0.65 s, cost 12
+
+Objective channels:
+
+Act I: Tasks –15% time, carrying Core speed penalty –10%
+
+Act II: baseline
+
+Act III: Tasks +10% time, Core carry penalty –20% (harder)
+
+Mimics
+Base / Seen speed:
+
+Act I: 150 / 120 u/s
+
+Act II: 160 / 125 u/s
+
+Act III: 170 / 130 u/s
+
+Set/Unset (commit):
+
+Act I: 0.6 s / 0.5 s
+
+Act II: 0.5 / 0.4
+
+Act III: 0.4 / 0.35
+
+Snare → Grapple:
+
+Act I: 1.3 s → 3.0 s
+
+Act II: 1.1 s → 2.8 s
+
+Act III: 0.9 s → 2.6 s
+
+Echovision pings (brightness/range):
+
+Act I: 0.9× / –10%
+
+Act II: 1.0× / baseline
+
+Act III: 1.1× / +10%
+
+Active Sonar cooldown:
+
+Act I: 8 s, reveal 0.9 s
+
+Act II: 7 s, reveal 1.0 s
+
+Act III: 6 s, reveal 1.1 s
+
+Puppet mini-game (if enabled):
+
+Act I: band wide / tempo forgiving
+
+Act II: baseline
+
+Act III: band tighter / tempo stricter (success → instant Grapple window 3.5 s)
+
+Evolve-Style Perk Picks (lightweight)
+At each Act transition, Mimics choose one perk (team-wide, no stacking duplicates):
+
+Silence: footstep pings –25% brightness, Active Sonar audible radius –30%.
+
+Tendril Reach: Snare can start at 3.2 m (from 2.8 m).
+
+Puppet’s Guile: Puppet success window reduces required time from 3.0 s → 2.5 s.
+
+Residual Toxicity: When repelled, leave a 3 s residue puddle that slows Hunters –20% if they stand in it.
+
+Hunters earn a single team perk on entering Act II (rubberband):
+
+Adrenal Surge: next 2 rescues cost –1 Repellent charge each or
+
+Hard Light: first 2 flares placed in Act II last +10 s and suppress Mimic Set within 2 m.
+
+Map/Atmosphere Shifts
+Lighting: subtly dim at Act II, clearly dim at Act III.
+
+Noise floor: rises over time; in Act III it slightly washes weak Echovision pings (forces Mimics to use Active Sonar—skill, not freebies).
+
+Lockdowns (optional at Act III): one random shortcut door locks; unlock via a brief side Task (30% reduced channel if started immediately).
+
+Anti-Snowball & Pace Control
+If Mimics get 2 early Eats before Act II: grant Adrenal Surge instantly and +30 s Dread.
+
+If Hunters deliver 3 Cores before Act II: immediately push Mimics to Act II (prevents steamroll), but award Hunters +1 team canister at base.
+
+Stall breaker at 1:30: spawn a Golden Core—worth +60 s but located in a high-risk prop cluster.
+
+Why this plays fair
+Your early advantage demands action: scan, rescue, rush Tasks.
+
+Mid game tightens choices: do you spend Fuel to keep speed, or save for repels?
+
+Late game flips the fear: Mimics don’t get faster than sprinting Hunters, but their commit times, grab windows, and deception tools make every misplay fatal.
+
+GMod Implementation (lean, testable)
+Stage Manager: networked mh_stage ∈ {1,2,3}. On timer/milestone events, bump stage and broadcast a cue (sound + screen edge vignette).
+
+Multipliers Table (server):
+
+MH_Stage = {
+  [1] = {hunter_speed=1.00, repel_charges=4, residue=12, snare=1.3, grapple=3.0, mimic_speed=150, seen=120, sonar_cd=8},
+  [2] = {hunter_speed=0.98, repel_charges=3, residue=10, snare=1.1, grapple=2.8, mimic_speed=160, seen=125, sonar_cd=7},
+  [3] = {hunter_speed=0.96, repel_charges=2, residue=8,  snare=0.9, grapple=2.6, mimic_speed=170, seen=130, sonar_cd=6},
+}
+Apply on spawn and on stage change (re-compute movement, tool ammo, UI text).
+
+Perks: simple server flags that modify existing hooks (e.g., mh_perk_tendril, mh_perk_silence).
+
+Atmospherics: toggle light entities / post-process color correction per stage.
+
+Playtest Goals (first 3 matches)
+Do Hunters use Act I advantage (scans, rush, rescues), or still turtle? If turtling, widen Act I edge: +1 repellent, –10% Task time.
+
+Are stage transitions felt (audio/visual) and instantly understandable?
+
+Does Act III feel oppressive but winnable with tight play (perfect rescues + last Core)? If not, adjust: extend Act III residue to 10 s or lower Mimic seen-speed back to 125 u/s.
+
+If you want, I can fold this stage system into the earlier scaffold (stage var, announcers, multipliers) so you can flip through Acts on a dev command and tune numbers live during a bot run.
+
+You said:
+I like the lighting change. Mimics hate the light, but light is continually fading, or dropping out in stages as time goes on
+ChatGPT said:
+
+Thought for 30s
+Yes—make the lights themselves the clock. Here’s a lean system that slots cleanly into the MVP and gives you that Evolve-style power curve without bloating scope.
+
+Lighting-as-Clock (simple, legible)
+Split the map into 4–6 light sectors (corridors/rooms).
+
+Global ambient dims over time; sector blackouts happen at set thresholds.
+
+Hunters can delay or reverse blackouts via quick tasks; Mimics can hasten them a little.
+
+Default schedule (per 10-min round)
+Act I (10:00 → 5:30): Ambient 1.00 → 0.80. All sectors lit.
+
+Act II (5:30 → 2:30): Ambient 0.80 → 0.60. 1–2 sectors black out (random, announced).
+
+Act III (2:30 → 0:00): Ambient 0.60 → 0.40. +1–2 more sectors black out.
+
+Overtime (if any): Ambient 0.35 hard cap; brief flickers.
+
+What light does (clean, tunable)
+For Mimics
+Bright zones (≥0.75):
+
+Set disabled within 2.5 m of strong light (or +0.25 s Set time if you prefer softer).
+
+Snare wind-up +0.2 s.
+
+Echovision pings fade –25% brightness; Active Sonar makes a louder tell (bigger risk).
+
+Dim zones (0.60–0.75):
+
+Baseline.
+
+Dark zones (≤0.60):
+
+Move +10 u/s (e.g., 170 → 180).
+
+Set/Unset –0.1 s each.
+
+Snare wind-up –0.2 s.
+
+Puppet mini-game target time –0.5 s (if enabled).
+
+For Hunted
+Bright zones:
+
+Check channel –15%, Paranoia –20% while inside.
+
+Repellent residue +2 s duration on Mimics.
+
+Dark zones:
+
+Check +10% time, Fuel drain +10% while sprinting.
+
+Paranoia +20% gain; occasional false twitches.
+
+Tiny toolset (keeps MVP tight)
+Flares (pickup): 20 s radius light (counts as ≥0.75). Invalidate Set within 2.5 m, reveal faint Mimic outline if already tagged.
+
+Worklights (map fixtures): Hunters can kick-start one offline sector for 25 s with a 3 s channel (consumes a Fuse pickup).
+
+Generator Task (Act II only): 5 s task → abort next scheduled blackout once per match.
+
+Mimic Sabotage (Act II+): 1.5 s interact at a breaker → brownout a lit sector for 10 s (ambient stays, fixtures off). 30 s cooldown team-wide.
+
+Act transitions (marry lighting + power curve)
+Hitting Act II triggers first blackout + global dim step, and applies your mid-game stat shifts.
+
+Hitting Act III triggers another blackout + dim step, and applies late-game buffs/nerfs.
+
+If Hunters deliver a Core: briefly surge lights in the nearest dark sector (ambient +0.05 for 8 s) — a micro-breather.
+
+GMod implementation (practical + performant)
+Global dim: clientside RenderScreenspaceEffects → DrawColorModify / DrawBloom blend driven by mh_light_level (0.40–1.00). Smooth lerp per stage.
+
+Sector lights: place info_target markers in a map config (no brush dependence). For each sector:
+
+Spawn a handful of light_dynamic (low brightness) + a sprite “fixture” prop.
+
+Toggle via Lua for blackout/brownout; cap per-sector light count to avoid perf spikes.
+
+Bright zone logic: precompute light radius; when a player/Mimic is inside, set flags that modify Set/Snare/Check.
+
+Flares/Worklights: single light_dynamic + sprite + a server timer to auto-off.
+
+Sabotage: a useable entity tagged to a sector; toggles sector lights for 10 s, nets a distinct audio stinger.
+
+Example stage table (merge with your Act multipliers):
+
+MH_LightStages = {
+  [1] = {ambient=1.00, blackouts=0},
+  [2] = {ambient=0.70, blackouts=1},
+  [3] = {ambient=0.50, blackouts=3},
+}
+On stage change:
+
+Lerp ambient over 0.7 s (nice cinematic dip).
+
+Randomly choose new blackout sectors (avoid duplicating already-dark sectors).
+
+Fire a mapwide VO cue (“Power grid failing…”) + brief screen vignette.
+
+Balance levers you’ll actually touch
+Set denial radius near strong light (2.0–3.0 m).
+
+Repellent residue bonus time in bright zones (+1–3 s).
+
+Blackout cadence (thresholds vs. objective-triggered).
+
+Sabotage cooldown (20–45 s feels right).
+
+Quick playtest checklist
+Do Hunters naturally rotate toward lit routes when possible?
+
+Does a single flare meaningfully swing a fight without feeling mandatory spam?
+
+In Act III, do Mimics control dark sectors without making lit areas irrelevant?
+
+Does a Core delivery’s surge buy a real push window (~8–12 s)?
+
+If you want, I can fold this into the earlier scaffold: ambient dimmer, sector manager with toggleable light groups, flare/worklight entities, and the light-based modifiers for Set/Snare/Check. You’ll be able to flip between Acts live and watch the map breathe.
+
+You said:
+Alright so I'm imagining a futuristic asteroid mine. A rich vein of richium has been discovered, but also a hive of mimics. Before anyone knows what's going on the mimics have sabotaged main power, cutting off both power to the elevator and the main lights and all systems are on backup energy distributed from the core manifold at the bottom of the elevator shaft. To boot, the corporate masters have locked the elevator and refuse to let the miners back up without meeting a certain quota of richium, knowing that this may be the last chance to bring any of it back up. So the miners must go out and get cores and fix sabatoged equipment, to get the elevator running, and also mine richium to get it unlocked. They can use some of the cores they find to power the lights in some sectors manually, or to keep the overall lighting up from the main core, but ultimately they need to collect enough cores to drive the elevator too.
+ChatGPT said:
+
+Thought for 21s
+Love that setup. Here’s a tight, MVP-ready spec for Richium Run (working title) that plugs straight into what we’ve designed so far.
+
+Premise (one sentence)
+Stranded miners must juggle power cores and richium under failing lights to unlock the elevator and escape a mimic-infested asteroid mine.
+
+Win / Lose
+Miners (Hunted) win by:
+
+delivering N power cores to charge the elevator and
+
+meeting the richium quota Q before the clock (and lights) run out.
+
+Mimics win by eating all miners or stalling until time/lighting collapses.
+
+Core Resources
+Power Cores (PC) — hard choices:
+
+Elevator Capacitor: spend PCs to reach the escape threshold (e.g., 4 PCs).
+
+Main Manifold: sink PCs to slow global ambient dimming (buys time/visibility).
+
+Sector Nodes: slot a PC to relight a dark sector for a short window (creates safe routes).
+
+Richium (R) — quota commodity:
+
+Mined from veins (channel 3.5 s → get 1 unit; carry penalty −15% speed).
+
+Delivered at the elevator loading bay (or refinery chute) to count toward Q.
+
+Fuel & Repellent — same as earlier:
+
+Fuel powers sprint + scans; refill at base (core manifold room).
+
+Repellent identifies & breaks snare/grapple; limited charges.
+
+Lighting-as-Clock (integrated)
+Map split into 6 sectors: Shaft/Base, Processing, Refinery, Maintenance, Dorms/Med, Excavation.
+
+Ambient dimming over time; sector blackouts trigger at thresholds.
+
+Miners can push back:
+
+Main Manifold (global): 1 PC → +60 s of slower dimming (or small ambient bump).
+
+Sector Node (local): 1 PC → 90 s of bright light in that sector (blocks Mimic Set nearby, boosts scans/repellent there).
+
+Mimics can sabotage a lit sector once per 30 s: 10 s brownout (no kill, just pressure).
+
+Act Curve (Evolve-style)
+Act I (bright) — miners edge.
+
+Repellent 4 charges/can; Check 0.55 s; Mimic snare 1.3 s; Set blocked near bright fixtures (2.5 m).
+
+First blackout fires at T≈5:30 or after 2 richium delivered (whichever first).
+
+Act II (dim) — parity.
+
+Repellent 3 charges; Check 0.60 s; Mimic snare 1.1 s; slight Mimic speed bump; 1–2 sectors black out.
+
+Mimics unlock Sabotage and Puppet (if enabled).
+
+Act III (dark) — mimics advantage.
+
+Repellent 2 charges; Check 0.65 s; Mimic snare 0.9 s; Set/Unset faster; +1–2 sectors black out.
+
+Active Sonar stronger but louder; mines feel claustrophobic by design.
+
+Objective Loop (simple, tense)
+Fan out from Base to locate Power Cores and Richium veins.
+
+Decide where each PC goes: Elevator vs Manifold vs Sector Node.
+
+Mine richium, run it back (carry penalty), keep Fuel healthy.
+
+Keep lights alive just enough to make pushes safe; rescue when someone gets snared.
+
+Final push: when Elevator hits PC threshold and quota Q is met, call it—60 s to cram in and extract.
+
+Map Bits (memorable + readable)
+Core Manifold (Base): central console with three sliders (Elevator / Global / Sector). Spend PCs into one bucket at a time; the choice is loud and visible.
+
+Elevator Control: shows PC progress and Richium Q; calling elevator triggers a siren (attracts Mimics—last gauntlet).
+
+Excavation Cavern: big prop piles, vein clusters, ore carts, excellent Mimic habitat.
+
+Processing/Refinery: dense interactables (perfect for Puppet if enabled).
+
+Maintenance: sector nodes, fuseboxes, shortcuts; classic relight tasks.
+
+Interactions You Already Have (retuned to theme)
+Check (scan): channel on a prop; success tags Mimic (8–10 s), costs Fuel; faster in bright sectors.
+
+Repellent: cone spray; breaks snare/grapple, tags Mimic + leaves residue (10 s; longer in bright sectors).
+
+Snare → Grapple → Eat: 1.3 → 3.0 s base (Act-scaled). Teammates can save; solo escape costs 2 charges (1.0 s self-cast).
+
+Mimic Vision States: Roam (3PV, Blend meter) vs Set (echovision + active sonar, commit time).
+
+Optional: Puppet mini-game on interactables; success → instant Grapple window.
+
+MVP Numbers (start here, tune live)
+Round time: 10:00.
+
+Spawn: 6 Power Cores; Elevator needs 4.
+
+Richium quota Q: 12 units (veins give 1 per 3.5 s channel; 6–8 veins on map).
+
+Manifold: 1 PC → slows ambient decay for +60 s (or bumps ambient +0.05 for 45 s).
+
+Sector Nodes: 1 PC → sector bright for 90 s; blocks Mimic Set within 2.5 m of worklights; hunters get Check −15% time + residue +2 s.
+
+Fuel: start 60/100; sprint drains; base refill 3 s; Check costs 8–12 Fuel (Act-scaled).
+
+Speeds: Hunters 230/170 (fuel/no fuel), Mimics 150 base (Seen 120), +10 u/s in dark zones.
+
+Team sizes: 3–4 miners : 1–2 mimics (scale 3:1 or 2:1).
+
+Tasks (keep it lean)
+Fuse Box (Maintenance): 5 s channel → opens shortcut + adds +25 s to timer.
+
+Scrubber Clean (Processing): fetch 3 filters from bins (prop cluster); reduces global paranoia gain for 60 s.
+
+Pump Prime (Refinery): hit 4 valves in sequence (forces multiple interactions).
+
+Generator Kick (Act II only): 3 s task → skip next scheduled blackout once.
+
+Mimic Toys (small but punchy)
+Sabotage (Act II+): 1.5 s at a breaker to brownout a lit sector for 10 s (30 s team cooldown).
+
+Ambush Prime: pre-arm a prop for 15 s; first Use reduces snare wind-up by 0.3 s.
+
+Perk at Act II (pick 1): Silence (quieter pings), Tendril Reach (+0.5 m snare), Residual Toxicity (repelled area slows miners 20% for 3 s).
+
+Why this sings
+Three-way tension every time you pick up a core: escape, time, or safety.
+
+Lights literally pace the match and bend both sides’ kits.
+
+Richium quota forces risky trips to the cavern instead of turtling at Base.
+
+Build Order for the GMod MVP (one evening)
+Cores (pickup) + Richium veins (channel → item → slow).
+
+Manifold console with a dumb UI that lets you sink PCs into: Elevator / Global / Sector (just flip server vars & timers).
+
+Sector light groups (toggleable) + bright-zone modifiers (block Set; Check buff).
+
+Elevator UI (two bars: PC, Q) + end-round call.
+
+Baseline Mimic/Repellent/Snare you already have.
+
+Stage/lighting scheduler (Act I/II/III thresholds + blackout picks).
+
+Flip Puppet and Echovision on later with the cvars we added; they’ll slot right in.
+
+Want me to turn this into a v0.1 checklist with exact entity names, folders, and console vars so you can drop it into addons/ and run a local playtest?
+
+
+
+No file chosenNo file chosen
+ChatGPT can make mistakes. Check important info.
