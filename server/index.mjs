@@ -1,0 +1,52 @@
+// Serves web/dist and hosts multiplayer rooms.
+//
+//   PORT=8080     where to listen
+//   --lan         accept other computers, not just this one
+import { createReadStream } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { networkInterfaces } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { loadCore } from '../web/src/core.js';
+import { Rooms } from './rooms.mjs';
+
+const dist = fileURLToPath(new URL('../web/dist/', import.meta.url));
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.map': 'application/json', '.txt': 'text/plain; charset=utf-8' };
+
+export async function serve({ port = 8080, lan = false, log = console.log } = {}) {
+  const core = await loadCore(await readFile(path.join(dist, 'mimic.wasm')));
+  const http = createServer(async (req, res) => {
+    let file;
+    try { file = path.join(dist, path.normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname))); } catch { res.writeHead(400).end(); return; }
+    if (file.endsWith(path.sep)) file += 'index.html';
+    const info = file.startsWith(dist) && await stat(file).catch(() => null);
+    if (!info?.isFile() || (req.method !== 'GET' && req.method !== 'HEAD')) { res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found'); return; }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'content-length': info.size, 'cache-control': 'no-cache' });
+    if (req.method === 'HEAD') res.end(); else createReadStream(file).pipe(res);
+  });
+  await new Promise((done, fail) => http.once('error', fail).listen(port, lan ? '0.0.0.0' : '127.0.0.1', done));
+  const at = http.address().port;
+  const urls = lan ? Object.values(networkInterfaces()).flat().filter((i) => i.family === 'IPv4' && !i.internal).map((i) => `http://${i.address}:${at}`) : [];
+  const rooms = new Rooms(core, { urls, log });
+  // A page on another site must not be able to drive a player's game server.
+  const sockets = new WebSocketServer({
+    server: http, path: '/play', maxPayload: 8 * 1024,
+    verifyClient: ({ origin, req }) => !origin || URL.canParse(origin) && new URL(origin).host === req.headers.host,
+  });
+  sockets.on('connection', (socket) => rooms.connect(socket));
+  log(`Mimic Hunt is at http://localhost:${at}`);
+  for (const u of urls) log(`On your network: ${u}`);
+  return { port: at, rooms, close: () => { rooms.close(); for (const c of sockets.clients) c.terminate(); sockets.close(); http.closeAllConnections(); return new Promise((done) => http.close(done)); } };
+}
+
+const direct = process.argv[1] && ['index.mjs', 'build.mjs'].includes(path.basename(process.argv[1]));
+if (direct) {
+  try {
+    await serve({ port: Number(process.env.PORT ?? 8080), lan: process.argv.includes('--lan') });
+  } catch (error) {
+    console.error(error.code === 'EADDRINUSE' ? `Port ${process.env.PORT ?? 8080} is taken. Set PORT to another one.` : error.message);
+    process.exit(1);
+  }
+}

@@ -1,0 +1,161 @@
+// Multiplayer rooms. The server runs the only simulation that counts; clients send inputs and
+// receive the same flat snapshots that solo play reads out of WASM memory.
+import { randomInt } from 'node:crypto';
+import { TICK } from '../web/src/core.js';
+
+const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
+const MAX_ROOMS = 40;
+const MAX_PLAYERS = 12;
+const SNAPSHOT_EVERY = 2;
+/** Inputs held against network jitter before the server starts skipping to catch up. */
+const QUEUE = 5;
+
+const clean = (name) => String(name ?? '').replace(/[^\p{L}\p{N} _.'-]/gu, '').trim().slice(0, 14);
+
+export class Rooms {
+  constructor(core, { urls = [], log = () => {} } = {}) {
+    Object.assign(this, { core, urls, log, rooms: new Map(), ids: 0 });
+  }
+
+  connect(socket) {
+    const player = { id: ++this.ids, socket, name: `Player ${this.ids}`, team: 'miner', room: null, slot: -1, queue: [], last: 0, seen: 0, budget: 0 };
+    socket.on('message', (data, binary) => {
+      if (binary) return;
+      let m;
+      try { m = JSON.parse(data); } catch { return; }
+      if (m && typeof m === 'object') this.#hear(player, m);
+    });
+    socket.on('close', () => player.room?.leave(player));
+    socket.on('error', () => socket.terminate());
+  }
+  #hear(p, m) {
+    if (!p.room) {
+      if (m.t !== 'host' && m.t !== 'join') return;
+      p.name = clean(m.name) || p.name;
+      if (m.t === 'host') {
+        if (this.rooms.size >= MAX_ROOMS) return say(p, { t: 'refused', why: 'The server is full.' });
+        let code;
+        do code = Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join(''); while (this.rooms.has(code));
+        this.rooms.set(code, new Room(this, code));
+        this.rooms.get(code).enter(p);
+        return;
+      }
+      const room = this.rooms.get(String(m.code).toUpperCase());
+      if (!room) return say(p, { t: 'refused', why: 'No game has that code.' });
+      if (room.players.length >= MAX_PLAYERS) return say(p, { t: 'refused', why: 'That game is full.' });
+      room.enter(p);
+      return;
+    }
+    p.room.hear(p, m);
+  }
+  close() { for (const room of this.rooms.values()) room.stop(); }
+}
+
+const say = (p, m) => { if (p.socket.readyState === 1) p.socket.send(JSON.stringify(m)); };
+
+class Room {
+  constructor(rooms, code) {
+    Object.assign(this, { rooms, code, players: [], host: 0, game: null, timer: null, ticks: 0 });
+  }
+  enter(p) {
+    p.room = this;
+    this.players.push(p);
+    this.host ||= p.id;
+    const mimics = this.players.filter((o) => o.team === 'mimic').length;
+    if (mimics === 0 && this.players.length > 2) p.team = 'mimic';
+    this.rooms.log(`${this.code}: ${this.players.length} here`);
+    this.lobby();
+    if (this.game) this.#seat(p);
+  }
+  leave(p) {
+    this.players = this.players.filter((o) => o !== p);
+    p.room = null;
+    if (this.game && p.slot >= 0) this.game.leave(p.slot);
+    if (!this.players.length) { this.stop(); this.rooms.rooms.delete(this.code); return; }
+    if (this.host === p.id) this.host = this.players[0].id;
+    this.lobby();
+    if (this.game) this.#names();
+  }
+  lobby() {
+    const players = this.players.map(({ id, name, team }) => ({ id, name, team }));
+    // People in a match are left alone until it ends.
+    for (const p of this.players) if (!this.game || p.slot < 0) say(p, { t: 'lobby', code: this.code, players, you: p.id, host: this.host, playing: !!this.game, urls: this.rooms.urls });
+  }
+  hear(p, m) {
+    if (m.t === 'input') return this.#input(p, m.i);
+    if (m.t === 'side' && !this.game && (m.team === 'miner' || (m.team === 'mimic' && this.players.filter((o) => o.team === 'mimic' && o !== p).length < 4))) { p.team = m.team; this.lobby(); }
+    if (m.t === 'name') { p.name = clean(m.name) || p.name; this.lobby(); }
+    if (m.t === 'begin' && p.id === this.host && !this.game) this.begin();
+    if (m.t === 'possess' && this.game && p.slot >= 0) {
+      const slot = this.game.possess(p.slot, !!m.hive);
+      if (slot >= 0) { Object.assign(p, { slot, queue: [] }); this.#names(); }
+    }
+  }
+  #input(p, rows) {
+    if (!Array.isArray(rows)) return;
+    for (const r of rows.slice(0, 12)) {
+      if (!Array.isArray(r) || r.length !== 6 || !r.every(Number.isFinite) || r[0] <= p.last) continue;
+      p.last = r[0];
+      p.queue.push({ seq: r[0], buttons: r[1], mx: r[2], mz: r[3], yaw: r[4], pitch: r[5] });
+    }
+    if (p.queue.length > 60) p.queue.splice(0, p.queue.length - 60);
+  }
+
+  begin() {
+    const count = (team) => this.players.filter((p) => p.team === team).length;
+    const miners = Math.min(8, Math.max(4, count('miner')));
+    const mimics = Math.min(4, Math.max(Math.round(miners * 0.7), count('mimic')));
+    this.game = this.rooms.core.newGame(randomInt(2 ** 32), miners, mimics);
+    this.ticks = 0;
+    for (const p of this.players) p.slot = -1;
+    for (const p of this.players) this.#seat(p, true);
+    this.#names();
+    this.rooms.log(`${this.code}: match ${this.game.seed}, ${miners} miners and ${mimics} mimics`);
+    let due = performance.now();
+    this.timer = setInterval(() => {
+      // Timers are coarse, so run however many steps are owed; after a stall, let the time go.
+      const now = performance.now();
+      if (now - due > 250) due = now;
+      while (now >= due && this.game) { due += TICK * 1000; this.#tick(); }
+    }, 4);
+  }
+  #seat(p, quiet = false) {
+    let slot = this.game.join(p.team === 'mimic' ? 1 : 0);
+    if (slot < 0) { p.team = p.team === 'mimic' ? 'miner' : 'mimic'; slot = this.game.join(p.team === 'mimic' ? 1 : 0); }
+    if (slot < 0) return;
+    Object.assign(p, { slot, queue: [], last: 0, seen: 0 });
+    const { seed, miners, mimics } = this.game;
+    say(p, { t: 'start', seed, miners, mimics, slot, team: p.team, names: this.#named() });
+    if (!quiet) this.#names();
+  }
+  #named() { return Object.fromEntries(this.players.filter((p) => p.slot >= 0).map((p) => [p.slot, p.name])); }
+  #names() { const names = this.#named(); for (const p of this.players) say(p, { t: 'names', names }); }
+
+  #tick() {
+    for (const p of this.players) {
+      if (p.slot < 0) continue;
+      let next = p.queue.shift();
+      // Catching up must not lose a tap, so skipped buttons are carried into the input that is used.
+      while (next && p.queue.length > QUEUE) { const skipped = next; next = p.queue.shift(); next.buttons |= skipped.buttons; }
+      if (next) this.game.input(p.slot, next);
+    }
+    this.game.step();
+    if (++this.ticks % SNAPSHOT_EVERY) return;
+    let over = 0;
+    for (const p of this.players) {
+      if (p.slot < 0 || p.socket.readyState !== 1 || p.socket.bufferedAmount > 256 * 1024) continue;
+      const f = this.game.snapshot(p.slot, p.seen);
+      p.seen = f[34];
+      over = f[2];
+      p.socket.send(f);
+    }
+    if (over && !this.ending) this.ending = setTimeout(() => { this.stop(); this.lobby(); }, 12000);
+  }
+  stop() {
+    clearInterval(this.timer);
+    clearTimeout(this.ending);
+    this.game?.free();
+    Object.assign(this, { game: null, timer: null, ending: null });
+    for (const p of this.players) p.slot = -1;
+  }
+}

@@ -1,0 +1,151 @@
+// The one loader for the Rust core, used by the browser and by the Node server, and the decoder
+// for the snapshots it writes (core/src/snapshot.rs).
+
+export const VERSION = 1;
+export const TICK = 1 / 60;
+export const DISGUISED = 1000;
+export const SIZE = { width: 96, depth: 80, gx: 384, gz: 320, tx: 192, ty: 8, tz: 160, layer: 0.85, peak: 1.6 };
+export const LIFT = { x: 48, z: 40, half: 2.3 };
+
+/** Input bits: `btn` in core/src/sim.rs. */
+export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, lamp: 64, drop: 128, set: 256, rally: 512 };
+/** Events: `What` in core/src/sim.rs, in order. */
+export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanStart', 'scanClear', 'scanMimic', 'spray', 'repelled',
+  'snare', 'grapple', 'eaten', 'freed', 'rummage', 'loot', 'pick', 'ore', 'coreTaken', 'coreFed', 'oreBanked', 'blackout', 'relight',
+  'act', 'liftCalled', 'liftHere', 'liftGone', 'flareThrown', 'twitch', 'phantom', 'heartbeat', 'resupplied', 'sabotage', 'over',
+  'morph', 'burned', 'rally', 'hatched', 'coreDropped', 'bluffed'];
+export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, feed: 5, deposit: 6, callLift: 7, spray: 8, sabotage: 10, morph: 11 };
+export const FOCUS = { none: 0, prop: 1, vein: 2, station: 3, core: 4 };
+export const STATION = { lift: 0, manifold: 1, resupply: 2, node: 3 };
+export const GRIP = { open: 0, snare: 1, grapple: 2, digest: 3 };
+export const LIFT_STATE = { waiting: 0, called: 1, open: 2, gone: 3 };
+export const OUTCOME = { playing: 0, escaped: 1, eaten: 2, dark: 3, abandoned: 4 };
+export const LOOT = ['empty', 'core', 'repellent', 'fuel', 'flare'];
+
+/** Prop kinds in the order of KINDS in core/src/map.rs, with their half extents and heights. */
+export const KINDS = [
+  { name: 'crate', hx: 0.5, hz: 0.5, h: 0.95, opens: true },
+  { name: 'barrel', hx: 0.34, hz: 0.34, h: 1.05 },
+  { name: 'locker', hx: 0.42, hz: 0.32, h: 1.95, opens: true },
+  { name: 'toolbox', hx: 0.55, hz: 0.32, h: 0.75, opens: true },
+  { name: 'ore cart', hx: 0.75, hz: 0.5, h: 1.05, opens: true },
+  { name: 'gas cylinders', hx: 0.42, hz: 0.3, h: 1.4 },
+  { name: 'generator', hx: 0.7, hz: 0.45, h: 1.1 },
+  { name: 'chair', hx: 0.32, hz: 0.32, h: 1.02 },
+  { name: 'vending machine', hx: 0.5, hz: 0.42, h: 2.0 },
+  { name: 'boulder', hx: 0.58, hz: 0.5, h: 0.8 },
+  { name: 'crate stack', hx: 0.55, hz: 0.52, h: 1.6 },
+  { name: 'core cradle', hx: 0.34, hz: 0.34, h: 1.15, opens: true },
+  { name: 'desk', hx: 0.8, hz: 0.42, h: 0.92, opens: true },
+  { name: 'cable drum', hx: 0.52, hz: 0.4, h: 1.04 },
+];
+
+export async function loadCore(bytes) {
+  const { instance } = await WebAssembly.instantiate(bytes, {});
+  const wasm = instance.exports;
+  if (wasm.version() !== VERSION) throw new Error(`The core is version ${wasm.version()} and this client speaks ${VERSION}. Rebuild with npm run build.`);
+  return { newGame: (seed, miners, mimics) => new Game(wasm, seed, miners, mimics) };
+}
+
+/** One match in WASM memory. The browser's copy in multiplayer only supplies the map and prediction. */
+export class Game {
+  constructor(wasm, seed, miners, mimics) {
+    Object.assign(this, { wasm, seed, miners, mimics });
+    this.ptr = wasm.game_new(seed >>> 0, miners, mimics);
+  }
+  free() {
+    if (this.ptr) this.wasm.game_free(this.ptr);
+    this.ptr = 0;
+  }
+  step() { this.wasm.game_step(this.ptr); }
+  join(team) { return this.wasm.game_join(this.ptr, team); }
+  leave(slot) { this.wasm.game_leave(this.ptr, slot); }
+  possess(slot, hive) { return this.wasm.game_possess(this.ptr, slot, hive ? 1 : 0); }
+  input(slot, i) { this.wasm.game_input(this.ptr, slot, i.seq >>> 0, i.buttons >>> 0, i.mx, i.mz, i.yaw, i.pitch); }
+
+  // WASM memory can move whenever it grows, so results are always copied out of a fresh view.
+  #out(length) { return new Float32Array(this.wasm.memory.buffer, this.wasm.game_out(this.ptr), length).slice(); }
+  snapshot(slot, after = 0) { return this.#out(this.wasm.game_snapshot(this.ptr, slot, after)); }
+  table(which) { return this.#out(this.wasm.game_table(this.ptr, which)); }
+  volume(which) {
+    const { tx, ty, tz } = SIZE;
+    return new Uint8Array(this.wasm.memory.buffer, this.wasm.game_volume(this.ptr, which), tx * ty * tz * 4).slice();
+  }
+  reach(ax, az, bx, bz) { return this.wasm.game_reach(this.ptr, ax, az, bx, bz); }
+
+  /** Tell a predicting copy what the server says is solid. */
+  walls(gateOpen, disguised) {
+    this.wasm.walls_reset(this.ptr, gateOpen ? 1 : 0);
+    for (const p of disguised) this.wasm.walls_add(this.ptr, p.kind, p.x, p.z, p.yaw);
+  }
+  walk(s, input, speed, mimic) {
+    this.wasm.walk(this.ptr, s.x, s.z, s.vx, s.vz, input.mx, input.mz, input.yaw, speed, mimic ? 1 : 0);
+    const [x, z, vx, vz] = this.#out(4);
+    return { x, z, vx, vz };
+  }
+
+  /** The parts of the match that never change. */
+  scenery() {
+    const rows = (which, keys) => {
+      const flat = this.table(which);
+      return Array.from({ length: flat.length / keys.length }, (_, i) => Object.fromEntries(keys.map((k, j) => [k, flat[i * keys.length + j]])));
+    };
+    return {
+      mesh: this.table(0),
+      sdf: this.table(1),
+      props: rows(2, ['kind', 'tint', 'x', 'z', 'yaw']),
+      stations: rows(3, ['what', 'x', 'z', 'yaw', 'sector']),
+      veins: rows(4, ['x', 'z', 'yaw']),
+      lamps: rows(5, ['x', 'y', 'z', 'sector', 'ceiling']),
+      doors: rows(6, ['x', 'z', 'half', 'alongX']),
+      sectors: this.table(7),
+      light: [this.volume(0), this.volume(1), this.volume(2)],
+    };
+  }
+}
+
+const HEAD = 36;
+const SELF = 36;
+const ACTOR = 30;
+
+export function decode(f) {
+  const s = {
+    tick: f[0], time: f[1], outcome: f[2], act: f[3], clock: f[4], ambient: f[5],
+    cores: f[6], coresNeeded: f[7], ore: f[8], quota: f[9], lift: f[10], liftT: f[11],
+    slot: f[12], ack: f[13], sabotage: f[14], stowaway: f[15] === 1,
+    power: Array.from(f.subarray(16, 24)),
+    spare: f[32] === 1, canCall: f[33] === 1, eventSeq: f[34],
+  };
+  const [actors, disguised, loose, flares, cleared, events, props, veins] = f.subarray(24, 32);
+  const m = f.subarray(HEAD, HEAD + SELF);
+  s.me = {
+    fuel: m[0], charges: m[1], flares: m[2], fear: m[3], ore: m[4], core: m[5] === 1, job: m[6], jobT: m[7],
+    focus: m[8], focusId: m[9], offer: m[10], light: m[11], seen: m[12] === 1, set: m[13], setting: m[14] === 1,
+    blend: m[15], sonar: m[16], cooldown: m[17], repelled: m[18], tag: m[19], needle: m[20], scanned: m[21] === 1,
+    walk: m[22], sprint: m[23], held: m[24], heldBy: m[25], squeeze: m[26], grip: m[27], gripT: m[28],
+    winded: m[29] === 1, stagger: m[30], prey: m[31], scan: m[32], lamp: m[33] === 1, fullCharges: m[34], bright: m[35] === 1,
+  };
+  let o = HEAD + SELF;
+  const take = (n, size, read) => Array.from({ length: n }, () => {
+    const row = f.subarray(o, o + size);
+    o += size;
+    return read(row);
+  });
+  s.actors = take(actors, ACTOR, (a) => ({
+    slot: a[0], mimic: a[1] === 1, alive: a[2] === 1, human: a[3] === 1, name: a[4],
+    x: a[5], z: a[6], vx: a[7], vz: a[8], yaw: a[9], pitch: a[10],
+    crouch: !!(a[11] & 1), sprint: !!(a[11] & 2), lamp: !!(a[11] & 4), core: !!(a[11] & 8), seen: !!(a[11] & 16),
+    repelled: !!(a[11] & 32), stagger: !!(a[11] & 64), setting: !!(a[11] & 128), escaped: !!(a[11] & 256),
+    job: a[12], jobT: a[13], kind: a[14], tint: a[15], used: a[16] === 1, body: a[17], set: a[18],
+    grip: a[19], gripT: a[20], partner: a[21], tag: a[22], held: a[23], ore: a[24], stats: Array.from(a.subarray(25, 29)),
+  }));
+  s.disguised = take(disguised, 8, (p) => ({ handle: p[0], kind: p[1], tint: p[2], used: p[3] === 1, x: p[4], z: p[5], yaw: p[6], tag: p[7] }));
+  s.loose = take(loose, 2, (p) => ({ x: p[0], z: p[1] }));
+  s.flares = take(flares, 4, (p) => ({ x: p[0], y: p[1], z: p[2], left: p[3] }));
+  s.cleared = take(cleared, 2, (p) => ({ handle: p[0], left: p[1] }));
+  s.events = take(events, 6, (e) => ({ seq: e[0], what: WHAT[e[1]], a: e[2], b: e[3], x: e[4], z: e[5] }));
+  const words = f.subarray(o, o += Math.ceil(props / 24));
+  s.used = Array.from({ length: props }, (_, i) => (words[Math.floor(i / 24)] >> (i % 24)) & 1);
+  s.veins = Array.from(f.subarray(o, o + veins));
+  return s;
+}

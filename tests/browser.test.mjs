@@ -1,0 +1,124 @@
+// The game as a player gets it: a real browser, real key presses.
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { launch } from '../tools/browser.mjs';
+
+let chrome;
+try { chrome = await launch({ width: 960, height: 540 }); } catch (error) { chrome = null; test('browser', { skip: error.message }); }
+after(() => chrome?.close());
+
+const ready = async (search) => {
+  const page = await chrome.open(search);
+  await page.waitForFunction(() => globalThis.mh?.game.view, null, { timeout: 20000 });
+  return page;
+};
+const me = (page) => page.evaluate(() => { const v = mh.game.view, a = v.actors.get(v.snap.slot); return { ...a, me: v.snap.me, time: v.snap.time }; });
+
+if (chrome) {
+  test('a miner can walk, look, search and spray', async () => {
+    const page = await ready('&seed=21');
+    await page.click('[data-play=miner]');
+    await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view);
+    const from = await me(page);
+    await page.keyboard.down('KeyW');
+    await page.waitForFunction(([x, z]) => { const v = mh.game.view, a = v.actors.get(v.snap.slot); return Math.hypot(a.x - x, a.z - z) > 1.5; }, [from.x, from.z], { timeout: 8000 });
+    await page.keyboard.up('KeyW');
+
+    // Walk to the nearest closed container in view and open it, steering with the mouse's angles.
+    await page.evaluate(() => {
+      const lids = [0, 2, 3, 4, 12], { game, input } = mh, { props } = game.session.game.scenery();
+      const spot = (a) => props.map((p, i) => ({ ...p, i })).filter((p) => lids.includes(p.kind) && !game.view.snap.used[p.i] && game.session.game.reach(a.x, a.z, p.x, p.z) > 0.93)
+        .sort((p, q) => Math.hypot(p.x - a.x, p.z - a.z) - Math.hypot(q.x - a.x, q.z - a.z))[0];
+      let target = null;
+      const steer = () => {
+        const a = game.view.actors.get(game.view.snap.slot);
+        target ??= spot(a);
+        if (target) { const d = Math.hypot(target.x - a.x, target.z - a.z); input.yaw = Math.atan2(a.x - target.x, a.z - target.z); input.pitch = -Math.atan2(1.1, d); }
+        mh.target = target;
+        requestAnimationFrame(steer);
+      };
+      steer();
+    });
+    await page.waitForFunction(() => mh.target, null, { timeout: 3000 });
+    await page.keyboard.down('KeyW');
+    await page.waitForFunction(() => mh.game.view.snap.me.focus === 1 && mh.game.view.snap.me.focusId === mh.target.i, null, { timeout: 12000 });
+    await page.keyboard.up('KeyW');
+    assert.match(await page.textContent('#prompt span'), /^Search the/);
+    await page.keyboard.down('KeyE');
+    await page.waitForFunction(() => mh.game.view.snap.used[mh.target.i] === 1, null, { timeout: 6000 });
+    await page.keyboard.up('KeyE');
+
+    const before = await me(page);
+    await page.mouse.move(480, 270);
+    await page.mouse.down();
+    await page.waitForFunction((n) => mh.game.view.snap.me.charges < n, before.me.charges, { timeout: 5000 });
+    await page.mouse.up();
+    await page.keyboard.press('KeyF');
+    await page.waitForFunction((on) => mh.game.view.snap.me.lamp !== on, before.me.lamp, { timeout: 5000 });
+    await page.keyboard.down('Tab');
+    await page.waitForSelector('#map.on');
+    await page.keyboard.up('Tab');
+    await page.close();
+  });
+
+  test('a mimic can set, and loses its eyes when it does', async () => {
+    const page = await ready('&seed=4');
+    await page.click('[data-play=mimic]');
+    await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view?.actors.get(mh.game.view.snap.slot).mimic);
+    assert.ok(!(await me(page)).me.bright, 'nobody hatches where they cannot hide');
+    await page.keyboard.press('Space');
+    await page.waitForFunction(() => mh.game.view.snap.me.set >= 1, null, { timeout: 6000 });
+    await page.waitForFunction(() => /Set/.test(document.querySelector('#state').textContent), null, { timeout: 3000 });
+    await page.close();
+  });
+
+  test('two browsers play the same match', async () => {
+    const [a, b] = await Promise.all([ready(''), ready('')]);
+    await a.click('[data-host]');
+    await a.waitForSelector('#lobby:not([hidden])');
+    const code = await a.textContent('#lobby-code');
+    await b.fill('#code', code);
+    await b.click('#join button');
+    await b.waitForSelector('#lobby:not([hidden])');
+    await a.waitForFunction(() => document.querySelectorAll('#miners li').length === 2);
+    await a.click('#begin');
+    for (const page of [a, b]) await page.waitForFunction(() => mh.game.mode === 'net' && mh.game.view?.snap.time > 0.5, null, { timeout: 15000 });
+    const start = await me(a);
+    await a.keyboard.down('KeyW');
+    await a.waitForFunction(([x, z]) => { const v = mh.game.view, p = v.actors.get(v.snap.slot); return Math.hypot(p.x - x, p.z - z) > 1; }, [start.x, start.z], { timeout: 8000 });
+    await a.keyboard.up('KeyW');
+    await a.waitForTimeout(700);
+    const moved = await me(a);
+    const seen = await b.evaluate((slot) => { const p = mh.game.view.actors.get(slot); return { x: p.x, z: p.z }; }, moved.slot);
+    assert.ok(Math.hypot(seen.x - moved.x, seen.z - moved.z) < 0.15, `one sees ${JSON.stringify(seen)}, the other is at ${moved.x}, ${moved.z}`);
+    await Promise.all([a.close(), b.close()]);
+  });
+
+  for (const team of ['miner', 'mimic']) {
+    test(`a whole match as a ${team} plays through to the results`, async () => {
+      const page = await ready('&seed=33');
+      await page.click(`[data-play=${team}]`);
+      await page.waitForFunction((t) => mh.game.mode === 'solo' && mh.game.team === t && mh.game.view, team);
+      // Six steps to a drawn frame, so that seven minutes take a few seconds.
+      const end = await page.evaluate(async () => {
+        const { game, input } = mh;
+        for (let i = 0; i < 9000 && document.querySelector('#over').hidden; i++) {
+          const me = game.view.actors.get(game.view.snap.slot);
+          // Wander, press things, and take another body when eaten.
+          input.active = true; input.keys = new Set(['KeyW']); input.yaw += Math.sin(i * 0.013) * 0.05;
+          if (i % 40 === 0) input.taps = [4, 8, 16, 32, 64, 256, 512, 128][(i / 40) % 8];
+          if (!me.alive && !game.view.snap.outcome) input.onKey(i % 2 ? 'Digit1' : 'Digit2', true);
+          mh.tick(0.1);
+          if (i % 100 === 0) await new Promise((r) => setTimeout(r));
+        }
+        return { outcome: game.view.snap.outcome, title: document.querySelector('#over-title').textContent, rows: document.querySelectorAll('#over-table tr').length };
+      });
+      assert.ok(end.outcome > 0 && end.title && end.rows >= 9, JSON.stringify(end));
+      await page.click('#swap');
+      await page.waitForFunction((t) => mh.game.team !== t && mh.game.view && document.querySelector('#menu').hidden, team);
+      await page.close();
+    });
+  }
+
+  test('nothing was logged as an error or a warning', () => assert.deepEqual([...new Set(chrome.problems)], []));
+}

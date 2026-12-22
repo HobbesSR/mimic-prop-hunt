@@ -1,0 +1,296 @@
+// Menus, the frame loop, and the socket.
+import { OUTCOME, KINDS, loadCore } from './core.js';
+import { LocalSession, NetSession, clamp } from './session.js';
+import { Renderer } from './gfx/renderer.js';
+import { Input } from './input.js';
+import { Audio } from './audio.js';
+import { Hud } from './hud.js';
+
+const $ = (s) => document.querySelector(s);
+const query = new URLSearchParams(location.search);
+
+const settings = { sensitivity: 1, volume: 0.8, quality: 'medium', crew: 4, hive: 3, name: '' };
+try { Object.assign(settings, JSON.parse(localStorage.getItem('mimic-hunt') ?? '{}')); } catch { /* Private browsing: play with the defaults. */ }
+const remember = () => { try { localStorage.setItem('mimic-hunt', JSON.stringify(settings)); } catch { /* As above. */ } };
+
+const input = new Input($('#view'));
+const audio = new Audio();
+const hud = new Hud();
+let core, renderer;
+
+/** `menu` shows a bot match behind the title. */
+const game = { mode: 'menu', session: null, view: null, paused: false, team: 'miner', ended: 0, net: null, lobby: null, time: 0, shot: null };
+
+// ---- Screens ----
+
+const screens = [...document.querySelectorAll('#menu > section')];
+let back = 'home';
+function show(id) {
+  $('#menu').hidden = !id;
+  for (const s of screens) s.hidden = s.id !== id;
+  if (id && id !== 'how' && id !== 'settings') back = id;
+}
+const notice = (text) => { $('#notice').textContent = text; };
+
+// ---- Matches ----
+
+const seed = () => (query.has('seed') ? Number(query.get('seed')) >>> 0 : (Math.random() * 2 ** 32) >>> 0);
+
+function enter(session, mode) {
+  game.session?.close();
+  Object.assign(game, { session, mode, view: null, paused: false, ended: 0 });
+  const scenery = session.game.scenery();
+  renderer.load(scenery, session.game);
+  input.active = mode !== 'menu';
+  if (mode === 'menu') { hud.stop(); audio.quiet(); } else hud.start(scenery, session.names);
+  aimAsActor(session.now?.actors.find((a) => a.slot === session.slot));
+}
+function aimAsActor(a) {
+  if (!a) return;
+  input.yaw = a.yaw;
+  input.pitch = 0;
+}
+function attract(as = seed()) { enter(new LocalSession(core, { seed: as, miners: 5, mimics: 3, team: 'spectate' }), 'menu'); }
+function solo(team, as = seed()) {
+  game.team = team;
+  audio.start();
+  enter(new LocalSession(core, { seed: as, miners: settings.crew, mimics: settings.hive, team }), 'solo');
+  show(null);
+  input.lock();
+}
+function home(text = '') {
+  game.net?.close();
+  game.net = game.lobby = null;
+  input.release();
+  attract();
+  show('home');
+  notice(text);
+}
+
+function pause() {
+  if (game.mode === 'menu' || game.ended) return;
+  game.paused = true;
+  input.active = false;
+  $('#pause-note').textContent = game.mode === 'net' ? 'The match carries on without you.' : '';
+  show('pause');
+}
+function resume() {
+  game.paused = false;
+  input.active = true;
+  show(null);
+  input.lock();
+}
+input.onLock = (locked) => { if (!locked && input.active && !game.ended) pause(); };
+
+function finish(view) {
+  const { snap, actors } = view, me = actors.get(snap.slot), hive = me.mimic;
+  const out = [...actors.values()].filter((a) => !a.mimic && a.escaped).length, of = [...actors.values()].filter((a) => !a.mimic).length;
+  const [title, note] = {
+    [OUTCOME.escaped]: hive
+      ? [snap.stowaway ? 'You rode up with them' : 'They got away', snap.stowaway ? 'There’s a whole town up there.' : `${out} of ${of} made it to the lift.`]
+      : [me.escaped ? 'You got out' : 'They left without you', snap.stowaway ? `${out} of ${of} got out. Something else was in the lift.` : `${out} of ${of} got out.`],
+    [OUTCOME.eaten]: hive ? ['Nobody left', 'The mine is yours.'] : ['Nobody came back up', 'The company is already hiring.'],
+    [OUTCOME.dark]: hive ? ['The lights are out', 'They can’t see you now. They can’t see anything.'] : ['The lights went out', 'The grid died with you still down there.'],
+    [OUTCOME.abandoned]: hive ? ['The lift left empty', 'They’re all still down here with you.'] : ['The lift left empty', 'Nobody was standing in it.'],
+  }[snap.outcome];
+  $('#over-title').textContent = title;
+  $('#over-note').textContent = note;
+  const row = (cells, tag = 'td', you = false) => { const tr = document.createElement('tr'); tr.className = you ? 'you' : ''; for (const c of cells) { const td = document.createElement(tag); td.textContent = c; tr.append(td); } return tr; };
+  const all = [...actors.values()], table = $('#over-table');
+  table.replaceChildren(
+    row(['Miners', 'Cores', 'Richium', 'Rescues', 'Mimics driven off', ''], 'th'),
+    ...all.filter((a) => !a.mimic).map((a) => row([hud.name(a), a.stats[0], a.stats[1], a.stats[2], a.stats[3], a.escaped ? 'Got out' : a.alive ? 'Left behind' : 'Eaten'], 'td', a.slot === snap.slot)),
+    row(['Mimics', 'Eaten', 'Ambushes', 'Scans fooled', 'Metres crawled', ''], 'th'),
+    ...all.filter((a) => a.mimic).map((a) => row([hud.name(a), a.stats[0], a.stats[1], a.stats[2], Math.round(a.stats[3]), KINDS[a.kind].name], 'td', a.slot === snap.slot)),
+  );
+  $('#again').textContent = game.mode === 'net' ? 'Back to the lobby' : 'Play again';
+  $('#swap').hidden = game.mode === 'net';
+  $('#swap').textContent = game.team === 'miner' ? 'Play as a mimic' : 'Play as a miner';
+  input.active = false;
+  input.release();
+  hud.stop();
+  audio.quiet();
+  show('over');
+}
+
+// ---- Multiplayer ----
+
+function connect(first) {
+  notice('Connecting');
+  game.net?.close();
+  const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/play`);
+  socket.binaryType = 'arraybuffer';
+  game.net = socket;
+  const mine = () => game.net === socket;
+  socket.onopen = () => socket.send(JSON.stringify({ ...first, name: settings.name }));
+  socket.onclose = () => { if (mine()) { game.net = null; home('Lost the connection to the server.'); } };
+  socket.onmessage = ({ data }) => {
+    if (!mine()) return;
+    if (typeof data !== 'string') { if (game.mode === 'net') game.session.receive(data); return; }
+    const m = JSON.parse(data);
+    if (m.t === 'refused') { game.net = null; socket.close(); show('home'); notice(m.why); }
+    if (m.t === 'lobby') lobby(m);
+    if (m.t === 'names' && game.mode === 'net') hud.names = m.names;
+    if (m.t === 'start') {
+      const session = new NetSession(core, socket, m);
+      session.names = m.names;
+      game.team = m.team;
+      enter(session, 'net');
+      input.yaw = Math.PI;
+      show(null);
+      input.lock();
+    }
+  };
+}
+const send = (m) => { if (game.net?.readyState === 1) game.net.send(JSON.stringify(m)); };
+function lobby(m) {
+  game.lobby = m;
+  if (game.mode === 'net') attract();
+  if (screens.find((s) => s.id === 'home' && !s.hidden) || $('#menu').hidden || !$('#over').hidden || !$('#pause').hidden) show('lobby');
+  notice('');
+  $('#lobby-code').textContent = m.code;
+  $('#lobby-url').textContent = m.urls.length ? m.urls.join(' or ') : `${location.origin} (this computer only; run “npm run lan” to let others in)`;
+  if (document.activeElement !== $('#name')) $('#name').value = m.players.find((p) => p.id === m.you)?.name ?? '';
+  for (const team of ['miner', 'mimic']) {
+    $(`#${team}s`).replaceChildren(...m.players.filter((p) => p.team === team).map((p) => {
+      const li = document.createElement('li');
+      li.textContent = p.name + (p.id === m.you ? ' (you)' : '');
+      return li;
+    }));
+  }
+  const host = m.host === m.you;
+  $('#begin').disabled = !host || m.playing;
+  $('#begin').textContent = m.playing ? 'Match in progress' : host ? 'Start' : 'Waiting for the host';
+}
+
+// ---- Buttons ----
+
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || !core) return;
+  audio.start();
+  const { play, open, side } = b.dataset;
+  if (play) solo(play);
+  else if (open) show(open === 'home' ? back : open);
+  else if (side) send({ t: 'side', team: side });
+  else if ('host' in b.dataset) connect({ t: 'host' });
+  else if ('leave' in b.dataset || 'quit' in b.dataset) home();
+  else if (b.id === 'begin') send({ t: 'begin' });
+  else if (b.id === 'resume') resume();
+  else if (b.id === 'swap') solo(game.team === 'miner' ? 'mimic' : 'miner');
+  else if (b.id === 'again') { if (game.mode === 'net') { attract(); show('lobby'); } else solo(game.team); }
+});
+$('#join').addEventListener('submit', (e) => {
+  e.preventDefault();
+  audio.start();
+  const code = $('#code').value.trim().toUpperCase();
+  if (code.length === 4) connect({ t: 'join', code }); else notice('A game code is four letters.');
+});
+const bind = (id, key, apply = () => {}) => {
+  const el = $(id), number = typeof settings[key] === 'number';
+  el.value = settings[key];
+  el.addEventListener('input', () => { settings[key] = number ? Number(el.value) : el.value; remember(); apply(settings[key]); });
+  apply(settings[key]);
+};
+bind('#sensitivity', 'sensitivity', (v) => { input.sensitivity = v; });
+bind('#volume', 'volume', (v) => audio.setVolume(v));
+bind('#quality', 'quality', (v) => renderer?.setQuality(v));
+bind('#crew', 'crew');
+bind('#hive', 'hive');
+bind('#name', 'name', (v) => send({ t: 'name', name: v }));
+
+input.onKey = (code, down) => {
+  if (game.mode === 'menu' || game.paused) return;
+  if (code === 'Tab') hud.mapOn = down;
+  const me = game.view?.actors.get(game.view.snap.slot);
+  if (down && me && !me.alive && !game.ended && (code === 'Digit1' || code === 'Digit2')) {
+    game.session.possess(code === 'Digit2');
+    if (game.mode === 'solo') aimAsActor(game.session.now.actors.find((a) => a.slot === game.session.slot));
+  }
+};
+$('#quality').addEventListener('input', () => { settings.chosen = true; remember(); });
+addEventListener('resize', () => renderer?.resize());
+
+// ---- The loop ----
+
+/** The menu's camera circles whoever is having the most interesting time. */
+function cinema(view, dt) {
+  const c = game.camera ??= { t: 0, until: 0, who: -1, angle: 0 };
+  c.t += dt;
+  const alive = [...view.actors.values()].filter((a) => !a.mimic && a.alive);
+  let who = view.actors.get(c.who);
+  if (!who?.alive || c.t > c.until) {
+    who = alive.find((a) => a.held) ?? alive[Math.floor(Math.random() * alive.length)] ?? view.actors.get(0);
+    Object.assign(c, { who: who.slot, until: c.t + 14, angle: who.yaw + 0.5 + Math.random() * 0.9 });
+  }
+  c.angle += dt * 0.05;
+  const [dx, dz] = [Math.sin(c.angle), Math.cos(c.angle)], g = game.session.game;
+  const dist = Math.max(0.9, 3.9 * g.reach(who.x, who.z, who.x + dx * 3.9, who.z + dz * 3.9) - 0.3);
+  const k = c.free ? 1 - Math.exp(-dt * 4) : 1;
+  const want = { x: who.x + dx * dist, y: 1.75, z: who.z + dz * dist };
+  const f = c.free && Math.hypot(c.free.x - want.x, c.free.z - want.z) < 6 ? c.free : want;
+  // The title sits on the left, so the subject is held right of centre.
+  c.free = { x: f.x + (want.x - f.x) * k, y: want.y, z: f.z + (want.z - f.z) * k };
+  return { ...c.free, yaw: Math.atan2(c.free.x - who.x, c.free.z - who.z) + 0.3, pitch: -0.12 };
+}
+
+let last = 0;
+const pace = { slow: 0, frames: -90 };
+/** Step the graphics down on a machine that cannot keep up, unless the player chose them. */
+function watchPace(ms) {
+  if (settings.chosen || document.hidden || ms > 250 || ++pace.frames < 0) return;
+  pace.slow += ms > 24 ? 1 : 0;
+  if (pace.frames < 150) return;
+  if (pace.slow > 100 && settings.quality !== 'low') {
+    settings.quality = settings.quality === 'high' ? 'medium' : 'low';
+    $('#quality').value = settings.quality;
+    renderer.setQuality(settings.quality);
+    remember();
+  }
+  Object.assign(pace, { slow: 0, frames: -30 });
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  watchPace(now - last);
+  const dt = clamp((now - last) / 1000, 0, 0.1);
+  last = now;
+  tick(dt);
+}
+function tick(dt) {
+  const { session } = game;
+  if (!session || (game.paused && game.mode === 'solo')) return;
+  const view = session.frame(dt, input);
+  if (!view) return;
+  if (game.mode === 'net' && view.snap.slot !== game.view?.snap.slot) aimAsActor(view.actors.get(view.snap.slot));
+  game.view = view;
+  game.time += dt;
+  const look = { yaw: input.yaw, pitch: input.pitch };
+  if (game.shot) look.free = game.shot;
+  else if (game.mode === 'menu') look.free = cinema(view, dt);
+  renderer.draw(dt, view, look);
+  if (game.mode === 'menu') { if (view.snap.outcome) attract(); return; }
+  hud.update(dt, view, renderer);
+  audio.update(dt, view, look, session.game);
+  const hive = view.actors.get(view.snap.slot)?.mimic;
+  for (const e of view.events) audio.play(e, view.snap.slot, hive);
+  if (view.snap.outcome) {
+    // Let the last moment play out before the results.
+    game.ended += dt;
+    if (game.ended > 3.2 && $('#over').hidden) finish(view);
+  }
+}
+
+try {
+  core = await loadCore(await (await fetch('mimic.wasm')).arrayBuffer());
+  renderer = new Renderer($('#view'), settings.quality);
+  attract();
+  show('home');
+  requestAnimationFrame(frame);
+  $('#boot').classList.add('done');
+} catch (error) {
+  console.error(error);
+  $('#boot').textContent = /WebGL/i.test(error.message) ? 'This game needs WebGL 2. Turn on hardware acceleration in your browser’s settings.' : `The game could not start. ${error.message}`;
+}
+
+// Handles for tools/shots.mjs and the browser test.
+if (query.has('debug')) Object.assign(globalThis, { mh: { game, input, hud, audio, settings, solo, show, attract, get renderer() { return renderer; }, tick } });

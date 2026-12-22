@@ -1,0 +1,90 @@
+//! Every number a playtest would want to move. Distances are metres, times are seconds.
+//! `cargo run --release --example balance` plays bot matches against these and prints win rates.
+
+/// What changes as the lights go. Act I favours the miners, act III the hive.
+pub struct Act {
+    pub miner_speed: f32,
+    /// Repellent charges a full canister holds.
+    pub charges: i32,
+    /// How long a repelled or scanned mimic stays outlined.
+    pub tag: f32,
+    pub scan: f32,
+    pub scan_fuel: f32,
+    /// Snare wind-up: the victim's window to spray for themselves.
+    pub snare: f32,
+    /// Grapple to eaten: the team's window to save them.
+    pub eat: f32,
+    pub mimic_speed: f32,
+    pub mimic_seen: f32,
+    pub set_time: f32,
+    pub sonar_cooldown: f32,
+    /// A bot mimic's chance to hold its breath through a scan.
+    pub bot_bluff: f32,
+}
+
+pub const ACTS: [Act; 3] = [
+    Act { miner_speed: 1.00, charges: 3, tag: 12.0, scan: 0.9, scan_fuel: 6.0, snare: 1.2, eat: 9.0, mimic_speed: 2.9, mimic_seen: 2.2, set_time: 0.60, sonar_cooldown: 6.0, bot_bluff: 0.06 },
+    Act { miner_speed: 0.98, charges: 3, tag: 10.0, scan: 1.0, scan_fuel: 8.0, snare: 1.0, eat: 7.5, mimic_speed: 3.2, mimic_seen: 2.5, set_time: 0.50, sonar_cooldown: 5.0, bot_bluff: 0.18 },
+    Act { miner_speed: 0.96, charges: 2, tag: 8.0, scan: 1.1, scan_fuel: 10.0, snare: 0.85, eat: 6.0, mimic_speed: 3.55, mimic_seen: 2.75, set_time: 0.38, sonar_cooldown: 4.0, bot_bluff: 0.32 },
+];
+
+// The clock. The lights are the clock: these also pace the dimming.
+pub const CLOCK: f32 = 420.0;
+pub const CLOCK_CAP: f32 = 480.0;
+pub const ACT2_AT: f32 = 290.0;
+pub const ACT3_AT: f32 = 140.0;
+/// What a core buys when it feeds the manifold, and how long one relights a sector.
+pub const MANIFOLD_SECONDS: f32 = 50.0;
+pub const NODE_SECONDS: f32 = 110.0;
+pub const SABOTAGE_SECONDS: f32 = 14.0;
+pub const SABOTAGE_COOLDOWN: f32 = 32.0;
+
+// The way out.
+pub const LIFT_CORES: i32 = 6;
+pub const CORES_ON_MAP: usize = 10;
+pub const CRADLES: usize = 2;
+/// How many containers the last shift already emptied.
+pub const LOOTED: f32 = 0.5;
+pub const QUOTA_PER_MINER: i32 = 5;
+pub const LIFT_ETA: f32 = 50.0;
+pub const LIFT_HOLD: f32 = 24.0;
+
+// Miners.
+pub const WALK: f32 = 3.1;
+pub const SPRINT: f32 = 4.75;
+pub const CROUCH: f32 = 1.55;
+pub const FUEL_MAX: f32 = 100.0;
+pub const SPRINT_FUEL: f32 = 7.5;
+pub const ORE_CAP: i32 = 4;
+pub const ORE_WEIGHT: f32 = 0.035;
+pub const CORE_WEIGHT: f32 = 0.10;
+/// Long enough to regret.
+pub const SEARCH: f32 = 2.2;
+pub const MINE: f32 = 3.0;
+pub const RESUPPLY: f32 = 1.6;
+pub const REACH: f32 = 2.3;
+pub const SCAN_RANGE: f32 = 6.5;
+pub const SPRAY_RANGE: f32 = 3.5;
+/// Cosine of the spray cone's half angle.
+pub const SPRAY_CONE: f32 = 0.86;
+pub const SPRAY_CAST: f32 = 0.42;
+pub const FLARE_BURN: f32 = 24.0;
+pub const FLARE_RADIUS: f32 = 4.6;
+pub const EYE: f32 = 1.62;
+pub const EYE_CROUCH: f32 = 1.05;
+
+// Mimics.
+/// No disguise holds where the light is stronger than this. Props under a working lamp are safe.
+pub const BRIGHT: f32 = 0.95;
+/// Below this, a mimic moves faster and miners get frightened.
+pub const DARK: f32 = 0.22;
+pub const DARK_SPEED: f32 = 0.25;
+pub const GRAB: f32 = 2.5;
+pub const SNARE_LEASH: f32 = 4.2;
+pub const SNARE_DRAG: f32 = 0.35;
+pub const GRAB_COOLDOWN: f32 = 3.0;
+pub const REPELLED: f32 = 4.5;
+pub const DIGEST: f32 = 3.5;
+pub const MORPH: f32 = 0.55;
+pub const MORPH_RANGE: f32 = 7.0;
+pub const SONAR_RANGE: f32 = 11.0;

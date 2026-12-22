@@ -1,0 +1,909 @@
+//! The mine. The layout is authored below as shapes carved out of rock; everything else (the distance
+//! field, prop clusters, veins, loot) follows from it and the match seed.
+//!
+//! Walls are a signed distance field rather than segments. Collision, line of sight, the light bake,
+//! the wall mesh and the renderer's soft shadows all read the same field, so they cannot disagree.
+
+use crate::math::*;
+use crate::tuning::*;
+
+pub const WIDTH: f32 = 96.0;
+pub const DEPTH: f32 = 80.0;
+/// The distance field's resolution.
+pub const CELL: f32 = 0.25;
+pub const GX: usize = 384;
+pub const GZ: usize = 320;
+/// The coarse grid's resolution: sectors, ceilings, navigation, and the light volume's floor plan.
+pub const TILE: f32 = 0.5;
+pub const TX: usize = 192;
+pub const TZ: usize = 160;
+
+pub const SECTORS: usize = 6;
+pub const BASE: usize = 0;
+pub const EXCAVATION: usize = 5;
+
+#[derive(Clone, Copy)]
+enum Shape {
+    Rect(f32, f32, f32, f32),
+    Disc(f32, f32, f32),
+    /// A tunnel: from, to, radius.
+    Bore(f32, f32, f32, f32, f32),
+}
+use Shape::*;
+
+impl Shape {
+    fn contains(self, p: V2) -> bool {
+        match self {
+            Rect(x0, z0, x1, z1) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1,
+            Disc(x, z, r) => p.dist(v2(x, z)) <= r,
+            Bore(ax, az, bx, bz, r) => {
+                let (a, d) = (v2(ax, az), v2(bx - ax, bz - az));
+                let t = clamp((p - a).dot(d) / d.dot(d), 0.0, 1.0);
+                p.dist(a + d * t) <= r
+            }
+        }
+    }
+}
+
+/// Carved space: shape, sector, ceiling height, and 1 for raw rock or 0 for built rooms.
+const OPEN: &[(Shape, u8, f32, f32)] = &[
+    // The shaft, where the lift comes down.
+    (Disc(48.0, 40.0, 9.5), 0, 6.2, 0.0),
+    // Processing, north-west.
+    (Rect(10.0, 8.0, 34.0, 24.0), 1, 4.6, 0.0),
+    (Rect(34.0, 15.0, 42.0, 19.0), 1, 3.0, 0.0),
+    (Rect(40.0, 14.0, 48.0, 22.0), 1, 3.6, 0.0),
+    (Rect(10.0, 26.0, 20.0, 32.0), 1, 3.2, 0.0),
+    (Rect(13.0, 23.5, 16.0, 26.5), 1, 2.8, 0.0),
+    (Rect(11.0, 31.5, 14.0, 38.5), 3, 2.8, 0.0),
+    (Bore(41.0, 33.0, 31.0, 22.5, 1.8), 1, 2.7, 1.0),
+    // Refinery, north-east.
+    (Rect(62.0, 8.0, 86.0, 22.0), 2, 5.4, 0.0),
+    (Rect(48.0, 14.0, 56.0, 22.0), 2, 3.6, 0.0),
+    (Rect(56.0, 15.0, 62.0, 19.0), 2, 3.0, 0.0),
+    (Rect(74.0, 24.0, 88.0, 32.0), 2, 3.4, 0.0),
+    (Rect(79.0, 21.5, 82.0, 24.5), 2, 2.8, 0.0),
+    (Rect(80.0, 31.5, 83.0, 37.5), 4, 2.8, 0.0),
+    // The spokes from the shaft.
+    (Rect(46.0, 21.5, 50.0, 32.0), 0, 3.0, 0.0),
+    (Rect(27.5, 38.0, 40.0, 42.0), 3, 3.0, 0.0),
+    (Rect(56.0, 38.0, 68.5, 42.0), 4, 3.0, 0.0),
+    (Rect(46.0, 48.0, 50.0, 59.0), 5, 3.0, 0.4),
+    (Bore(54.0, 46.0, 62.0, 56.0, 1.8), 5, 2.7, 1.0),
+    (Bore(62.0, 56.0, 60.0, 65.0, 1.9), 5, 2.7, 1.0),
+    // Maintenance, west.
+    (Rect(8.0, 38.0, 28.0, 45.0), 3, 3.4, 0.0),
+    (Rect(8.0, 47.0, 17.0, 54.0), 3, 3.0, 0.0),
+    (Rect(19.0, 47.0, 30.0, 55.0), 3, 3.4, 0.0),
+    (Rect(11.0, 44.5, 13.5, 47.5), 3, 2.6, 0.0),
+    (Rect(23.0, 44.5, 25.5, 47.5), 3, 2.6, 0.0),
+    (Bore(12.0, 53.0, 15.0, 64.0, 1.8), 5, 2.7, 1.0),
+    (Bore(25.0, 54.0, 29.0, 63.0, 1.8), 5, 2.7, 1.0),
+    // Quarters, east.
+    (Rect(68.0, 37.0, 90.0, 43.0), 4, 3.1, 0.0),
+    (Rect(68.0, 45.0, 76.0, 52.0), 4, 3.0, 0.0),
+    (Rect(78.0, 45.0, 88.0, 52.0), 4, 3.0, 0.0),
+    (Rect(71.0, 42.5, 73.5, 45.5), 4, 2.6, 0.0),
+    (Rect(82.0, 42.5, 84.5, 45.5), 4, 2.6, 0.0),
+    (Rect(75.5, 47.5, 78.5, 50.0), 4, 2.6, 0.0),
+    (Bore(83.0, 51.0, 77.0, 63.0, 1.8), 5, 2.7, 1.0),
+    (Bore(71.0, 51.0, 67.0, 62.0, 1.8), 5, 2.7, 1.0),
+    // The excavation, all along the south: the richium, and the hive.
+    (Disc(16.0, 66.0, 5.0), 5, 2.8, 1.0),
+    (Disc(22.0, 68.0, 5.5), 5, 2.8, 1.0),
+    (Disc(30.0, 66.0, 7.0), 5, 2.9, 1.0),
+    (Disc(38.0, 69.5, 6.5), 5, 2.8, 1.0),
+    (Disc(48.0, 66.0, 8.5), 5, 3.0, 1.0),
+    (Disc(58.0, 68.5, 7.5), 5, 2.8, 1.0),
+    (Disc(68.0, 66.0, 7.0), 5, 2.9, 1.0),
+    (Disc(76.5, 66.0, 5.5), 5, 2.8, 1.0),
+];
+
+/// What was left standing inside the carved space: machinery, tanks and rock pillars.
+const SOLID: &[Shape] = &[
+    Rect(15.0, 12.5, 24.0, 14.5),
+    Rect(15.0, 18.0, 21.0, 20.0),
+    Rect(27.0, 12.0, 29.0, 19.0),
+    Disc(68.0, 14.5, 2.0),
+    Disc(74.0, 15.5, 2.0),
+    Disc(80.0, 14.5, 2.0),
+    Rect(80.0, 27.0, 82.0, 29.0),
+    Rect(17.0, 41.0, 19.0, 45.5),
+    Rect(23.5, 50.0, 26.0, 52.0),
+    Disc(43.0, 68.0, 1.7),
+    Disc(52.5, 69.5, 1.8),
+    Disc(62.5, 64.0, 1.5),
+    Disc(34.0, 65.0, 1.4),
+    Disc(47.0, 63.0, 1.2),
+    Disc(25.0, 66.0, 1.2),
+    Disc(71.5, 67.5, 1.5),
+];
+
+/// Doorways: x, z, half width, and whether you walk through along x. Frames and emergency lamps only.
+pub const DOORS: &[(f32, f32, f32, bool)] = &[
+    (34.0, 17.0, 2.0, true),
+    (62.0, 17.0, 2.0, true),
+    (48.0, 30.9, 2.0, false),
+    (38.9, 40.0, 2.0, true),
+    (57.1, 40.0, 2.0, true),
+    (48.0, 49.1, 2.0, false),
+    (12.25, 46.0, 1.25, false),
+    (24.25, 46.0, 1.25, false),
+    (72.25, 44.0, 1.25, false),
+    (83.25, 44.0, 1.25, false),
+    (77.0, 48.75, 1.25, true),
+    (14.5, 25.0, 1.5, false),
+    (80.5, 23.0, 1.5, false),
+    (12.5, 37.2, 1.5, false),
+    (81.5, 36.2, 1.5, false),
+];
+
+pub const LIFT: V2 = v2(48.0, 40.0);
+/// Half the lift cage's inside width.
+pub const LIFT_HALF: f32 = 2.3;
+
+/// A prop's footprint half extents, height, and whether a miner can search it. Few enough kinds
+/// open that every lid is a real gamble.
+pub struct Kind {
+    pub hx: f32,
+    pub hz: f32,
+    pub h: f32,
+    pub container: bool,
+}
+const fn kind(hx: f32, hz: f32, h: f32, container: bool) -> Kind {
+    Kind { hx, hz, h, container }
+}
+pub const CRATE: u8 = 0;
+pub const BARREL: u8 = 1;
+pub const LOCKER: u8 = 2;
+pub const TOOLBOX: u8 = 3;
+pub const CART: u8 = 4;
+pub const CYLINDERS: u8 = 5;
+pub const GENERATOR: u8 = 6;
+pub const CHAIR: u8 = 7;
+pub const VENDOR: u8 = 8;
+pub const BOULDER: u8 = 9;
+pub const STACK: u8 = 10;
+pub const CRADLE: u8 = 11;
+pub const DESK: u8 = 12;
+pub const DRUM: u8 = 13;
+/// web/src/gfx/models.js draws one model per row, in this order and to these sizes.
+pub const KINDS: [Kind; 14] = [
+    kind(0.50, 0.50, 0.95, true),
+    kind(0.34, 0.34, 1.05, false),
+    kind(0.42, 0.32, 1.95, true),
+    kind(0.55, 0.32, 0.75, true),
+    kind(0.75, 0.50, 1.05, true),
+    kind(0.42, 0.30, 1.40, false),
+    kind(0.70, 0.45, 1.10, false),
+    kind(0.32, 0.32, 1.02, false),
+    kind(0.50, 0.42, 2.00, false),
+    kind(0.58, 0.50, 0.80, false),
+    kind(0.55, 0.52, 1.60, false),
+    kind(0.34, 0.34, 1.15, false),
+    kind(0.80, 0.42, 0.92, true),
+    kind(0.52, 0.40, 1.04, false),
+];
+
+/// What grows where. Repeats are weights.
+const PALETTE: [&[u8]; SECTORS] = [
+    &[CRATE, CRATE, BARREL, TOOLBOX, LOCKER, STACK],
+    &[CRATE, CRATE, STACK, BARREL, BARREL, CART, GENERATOR, DRUM],
+    &[BARREL, BARREL, BARREL, CYLINDERS, CYLINDERS, CRATE, TOOLBOX, GENERATOR],
+    &[TOOLBOX, TOOLBOX, LOCKER, CYLINDERS, GENERATOR, DRUM, DRUM, CRATE, DESK],
+    &[LOCKER, LOCKER, CHAIR, CHAIR, DESK, DESK, VENDOR, CRATE],
+    &[BOULDER, BOULDER, CART, CART, CRATE, BARREL, DRUM, TOOLBOX],
+];
+const CLUSTERS: [usize; SECTORS] = [5, 15, 13, 14, 14, 24];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Loot {
+    Empty,
+    Core,
+    Repellent,
+    Fuel,
+    Flare,
+}
+
+/// Anything a mimic can pass for. For a cradle, `used` means its core has been taken.
+#[derive(Clone, Debug)]
+pub struct Prop {
+    pub kind: u8,
+    pub tint: u8,
+    pub pos: V2,
+    pub yaw: f32,
+    pub loot: Loot,
+    pub used: bool,
+}
+
+impl Prop {
+    pub fn solid(&self) -> Obb {
+        let k = &KINDS[self.kind as usize];
+        Obb::new(self.pos, k.hx, k.hz, self.yaw, k.h)
+    }
+}
+
+/// An upright box standing on the floor.
+#[derive(Clone, Copy, Debug)]
+pub struct Obb {
+    pub c: V2,
+    pub hx: f32,
+    pub hz: f32,
+    pub h: f32,
+    sin: f32,
+    cos: f32,
+}
+
+impl Obb {
+    pub fn new(c: V2, hx: f32, hz: f32, yaw: f32, h: f32) -> Self {
+        Obb { c, hx, hz, h, sin: yaw.sin(), cos: yaw.cos() }
+    }
+    fn local(&self, d: V2) -> V2 {
+        v2(d.x * self.cos - d.z * self.sin, d.x * self.sin + d.z * self.cos)
+    }
+    fn world(&self, d: V2) -> V2 {
+        v2(d.x * self.cos + d.z * self.sin, -d.x * self.sin + d.z * self.cos)
+    }
+    /// The distance from a point to the box, and the way out.
+    pub fn push(&self, p: V2) -> (f32, V2) {
+        let l = self.local(p - self.c);
+        let q = v2(l.x.abs() - self.hx, l.z.abs() - self.hz);
+        if q.x > 0.0 || q.z > 0.0 {
+            let out = v2(q.x.max(0.0) * l.x.signum(), q.z.max(0.0) * l.z.signum());
+            (out.len(), self.world(out.norm()))
+        } else if q.x > q.z {
+            (q.x, self.world(v2(l.x.signum(), 0.0)))
+        } else {
+            (q.z, self.world(v2(0.0, l.z.signum())))
+        }
+    }
+    /// Where a 3D ray meets the box, grown by `pad`.
+    pub fn ray(&self, o: V2, oy: f32, d: V2, dy: f32, pad: f32) -> Option<f32> {
+        let (lo, ld) = (self.local(o - self.c), self.local(d));
+        let (mut near, mut far) = (0.0f32, f32::MAX);
+        for (p, v, a, b) in [
+            (lo.x, ld.x, -self.hx - pad, self.hx + pad),
+            (lo.z, ld.z, -self.hz - pad, self.hz + pad),
+            (oy, dy, -pad, self.h + pad),
+        ] {
+            if v.abs() < 1e-6 {
+                if p < a || p > b {
+                    return None;
+                }
+                continue;
+            }
+            let (t0, t1) = ((a - p) / v, (b - p) / v);
+            near = near.max(t0.min(t1));
+            far = far.min(t0.max(t1));
+        }
+        (near <= far).then_some(near)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Station {
+    Lift = 0,
+    Manifold = 1,
+    Resupply = 2,
+    Node = 3,
+}
+
+#[derive(Clone, Debug)]
+pub struct Fixture {
+    pub what: Station,
+    pub pos: V2,
+    pub yaw: f32,
+    pub sector: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct Vein {
+    pub pos: V2,
+    pub yaw: f32,
+    pub left: i32,
+}
+
+/// A lamp. `sector` is a light channel: 0..6 follow their sector's power, 6 is the emergency circuit.
+#[derive(Clone, Copy, Debug)]
+pub struct Lamp {
+    pub pos: V2,
+    pub y: f32,
+    pub sector: usize,
+    pub power: f32,
+}
+
+pub struct Map {
+    pub sdf: Vec<f32>,
+    pub sector: Vec<u8>,
+    pub rock: Vec<f32>,
+    pub ceiling: Vec<f32>,
+    pub props: Vec<Prop>,
+    pub stations: Vec<Fixture>,
+    pub veins: Vec<Vein>,
+    pub lamps: Vec<Lamp>,
+    /// The lift cage's walls, and its gate last.
+    pub cage: Vec<Obb>,
+    /// Prop indices by 4 m square, so collision and aiming only look nearby.
+    buckets: Vec<Vec<u16>>,
+}
+
+const BUCKET: f32 = 4.0;
+const BX: usize = 24;
+const BZ: usize = 20;
+
+impl Map {
+    pub fn new(rng: &mut Rng) -> Map {
+        let mut map = Map {
+            sdf: distance_field(),
+            sector: vec![255; TX * TZ],
+            rock: vec![0.0; TX * TZ],
+            ceiling: vec![3.0; TX * TZ],
+            props: vec![],
+            stations: vec![],
+            veins: vec![],
+            lamps: vec![],
+            cage: vec![],
+            buckets: vec![vec![]; BX * BZ],
+        };
+        map.paint_tiles();
+        map.place_fixtures();
+        map.place_lamps();
+        map.place_veins(rng);
+        map.place_props(rng);
+        map.hide_loot(rng);
+        map
+    }
+
+    /// Distance to the nearest wall: positive in the open, negative in rock.
+    pub fn sd(&self, p: V2) -> f32 {
+        let (fx, fz) = (p.x / CELL - 0.5, p.z / CELL - 0.5);
+        if fx < 0.0 || fz < 0.0 || fx >= (GX - 1) as f32 || fz >= (GZ - 1) as f32 {
+            return -1.0;
+        }
+        let (x, z) = (fx as usize, fz as usize);
+        let (u, v) = (fx - x as f32, fz - z as f32);
+        let i = z * GX + x;
+        lerp(lerp(self.sdf[i], self.sdf[i + 1], u), lerp(self.sdf[i + GX], self.sdf[i + GX + 1], u), v)
+    }
+
+    /// The direction away from the nearest wall.
+    pub fn normal(&self, p: V2) -> V2 {
+        let e = 0.2;
+        v2(self.sd(v2(p.x + e, p.z)) - self.sd(v2(p.x - e, p.z)), self.sd(v2(p.x, p.z + e)) - self.sd(v2(p.x, p.z - e))).norm()
+    }
+
+    pub fn tile(p: V2) -> usize {
+        let x = clamp(p.x / TILE, 0.0, TX as f32 - 1.0) as usize;
+        let z = clamp(p.z / TILE, 0.0, TZ as f32 - 1.0) as usize;
+        z * TX + x
+    }
+
+    pub fn sector_at(&self, p: V2) -> usize {
+        self.sector[Self::tile(p)].min(5) as usize
+    }
+
+    /// How far a ray gets before rock stops it.
+    pub fn cast(&self, from: V2, dir: V2, max: f32) -> f32 {
+        let mut t = 0.0;
+        while t < max {
+            let d = self.sd(from + dir * t);
+            if d < 0.03 {
+                return t;
+            }
+            t += (d * 0.9).max(0.06);
+        }
+        max
+    }
+
+    /// Whether two points at eye level can see each other past rock and tall props.
+    pub fn sees(&self, a: V2, b: V2) -> bool {
+        let d = b - a;
+        let len = d.len();
+        if len < 0.05 {
+            return true;
+        }
+        let dir = d * (1.0 / len);
+        if self.cast(a, dir, len) < len {
+            return false;
+        }
+        let mut hit = false;
+        self.near_segment(a, b, |prop| {
+            if !hit && KINDS[prop.kind as usize].h > 1.5 {
+                hit = prop.solid().ray(a, 1.4, dir, 0.0, 0.0).is_some_and(|t| t > 0.05 && t < len - 0.5);
+            }
+        });
+        !hit
+    }
+
+    fn bucket(p: V2) -> (usize, usize) {
+        (
+            clamp(p.x / BUCKET, 0.0, BX as f32 - 1.0) as usize,
+            clamp(p.z / BUCKET, 0.0, BZ as f32 - 1.0) as usize,
+        )
+    }
+
+    fn near_segment(&self, a: V2, b: V2, mut f: impl FnMut(&Prop)) {
+        let (x0, z0) = Self::bucket(v2(a.x.min(b.x) - 1.0, a.z.min(b.z) - 1.0));
+        let (x1, z1) = Self::bucket(v2(a.x.max(b.x) + 1.0, a.z.max(b.z) + 1.0));
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                for &i in &self.buckets[z * BX + x] {
+                    f(&self.props[i as usize]);
+                }
+            }
+        }
+    }
+
+    /// Visit every prop whose centre could lie within `r` of a point.
+    pub fn near(&self, p: V2, r: f32, mut f: impl FnMut(usize, &Prop)) {
+        let (x0, z0) = Self::bucket(v2(p.x - r, p.z - r));
+        let (x1, z1) = Self::bucket(v2(p.x + r, p.z + r));
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                for &i in &self.buckets[z * BX + x] {
+                    let prop = &self.props[i as usize];
+                    if prop.pos.dist(p) <= r {
+                        f(i as usize, prop);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Move a circle out of rock, props, fixtures and any extra boxes.
+    pub fn resolve(&self, mut p: V2, r: f32, extra: &[Obb]) -> V2 {
+        for _ in 0..3 {
+            let d = self.sd(p);
+            if d < r {
+                p += self.normal(p) * (r - d);
+            }
+            let mut fix = p;
+            self.near(p, r + 1.2, |_, prop| {
+                let (d, n) = prop.solid().push(fix);
+                if d < r {
+                    fix += n * (r - d);
+                }
+            });
+            for b in extra {
+                let (d, n) = b.push(fix);
+                if d < r {
+                    fix += n * (r - d);
+                }
+            }
+            for s in &self.stations {
+                let d = fix.dist(s.pos);
+                if d < r + 0.32 && d > 1e-4 {
+                    fix += (fix - s.pos) * ((r + 0.32 - d) / d);
+                }
+            }
+            if fix.dist(p) < 1e-4 {
+                break;
+            }
+            p = fix;
+        }
+        p
+    }
+
+    fn paint_tiles(&mut self) {
+        for z in 0..TZ {
+            for x in 0..TX {
+                let p = v2((x as f32 + 0.5) * TILE, (z as f32 + 0.5) * TILE);
+                for &(shape, sector, height, rock) in OPEN {
+                    if shape.contains(p) {
+                        let i = z * TX + x;
+                        // Where shapes overlap, the taller room wins its ceiling and the first its sector.
+                        if self.sector[i] == 255 {
+                            self.sector[i] = sector;
+                            self.rock[i] = rock;
+                            self.ceiling[i] = height;
+                        } else {
+                            self.ceiling[i] = self.ceiling[i].max(height);
+                            self.rock[i] = self.rock[i].min(rock);
+                        }
+                    }
+                }
+            }
+        }
+        // Spread both into the rock so every wall has values to stand on, then soften the steps.
+        let known: Vec<bool> = self.sector.iter().map(|&s| s != 255).collect();
+        spread(&mut self.ceiling, &known);
+        spread(&mut self.rock, &known);
+        for _ in 0..2 {
+            blur(&mut self.ceiling, TX, TZ);
+            blur(&mut self.rock, TX, TZ);
+        }
+        for _ in 0..6 {
+            let before = self.sector.clone();
+            for z in 1..TZ - 1 {
+                for x in 1..TX - 1 {
+                    let i = z * TX + x;
+                    if before[i] == 255 {
+                        self.sector[i] = [i - 1, i + 1, i - TX, i + TX].iter().map(|&j| before[j]).min().unwrap();
+                    }
+                }
+            }
+        }
+    }
+
+    /// Slide a point back against the nearest wall, leaving `gap`, and face it into the room.
+    fn against_wall(&self, p: V2, gap: f32) -> (V2, f32) {
+        let mut q = p;
+        for _ in 0..24 {
+            let d = self.sd(q);
+            if (d - gap).abs() < 0.01 {
+                break;
+            }
+            q += self.normal(q) * (gap - d);
+        }
+        let n = self.normal(q);
+        (q, n.x.atan2(n.z))
+    }
+
+    fn place_fixtures(&mut self) {
+        self.stations.push(Fixture { what: Station::Lift, pos: LIFT + v2(3.3, 3.2), yaw: 0.45, sector: BASE });
+        for (what, x, z, sector) in [
+            (Station::Manifold, 54.6, 33.4, BASE),
+            (Station::Resupply, 41.4, 46.6, BASE),
+            (Station::Node, 10.6, 17.0, 1),
+            (Station::Node, 85.4, 11.5, 2),
+            (Station::Node, 8.6, 41.5, 3),
+            (Station::Node, 89.4, 40.0, 4),
+            (Station::Node, 48.0, 73.6, 5),
+        ] {
+            let (pos, yaw) = self.against_wall(v2(x, z), 0.34);
+            self.stations.push(Fixture { what, pos, yaw, sector });
+        }
+        let h = LIFT_HALF;
+        self.cage = vec![
+            Obb::new(LIFT + v2(0.0, -h), h, 0.12, 0.0, 3.0),
+            Obb::new(LIFT + v2(-h, 0.0), 0.12, h, 0.0, 3.0),
+            Obb::new(LIFT + v2(h, 0.0), 0.12, h, 0.0, 3.0),
+            Obb::new(LIFT + v2(0.0, h), h, 0.12, 0.0, 3.0),
+        ];
+    }
+
+    fn place_lamps(&mut self) {
+        let mut spots: Vec<(V2, usize, f32)> = vec![];
+        for a in 0..5 {
+            let t = a as f32 / 5.0 * std::f32::consts::TAU + 0.3;
+            spots.push((LIFT + v2(t.sin(), t.cos()) * 6.0, BASE, 1.15));
+        }
+        for &(shape, sector, _, rock) in &OPEN[1..] {
+            let power = if rock > 0.5 { 1.35 } else { 1.0 };
+            match shape {
+                Rect(x0, z0, x1, z1) => {
+                    // Doorways are lit by the rooms either side of them.
+                    if (x1 - x0).min(z1 - z0) < 3.2 && (x1 - x0).max(z1 - z0) < 5.0 {
+                        continue;
+                    }
+                    let nx = ((x1 - x0) / 8.0).round().max(1.0) as usize;
+                    let nz = ((z1 - z0) / 8.0).round().max(1.0) as usize;
+                    for i in 0..nx {
+                        for j in 0..nz {
+                            let u = (i as f32 + 0.5) / nx as f32;
+                            let v = (j as f32 + 0.5) / nz as f32;
+                            spots.push((v2(lerp(x0, x1, u), lerp(z0, z1, v)), sector as usize, power));
+                        }
+                    }
+                }
+                Disc(x, z, r) => spots.push((v2(x, z - r * 0.25), sector as usize, power)),
+                Bore(ax, az, bx, bz, _) => spots.push((v2((ax + bx) / 2.0, (az + bz) / 2.0), sector as usize, 0.8)),
+            }
+        }
+        for (mut p, sector, power) in spots {
+            for _ in 0..12 {
+                let d = self.sd(p);
+                if d > 1.0 {
+                    break;
+                }
+                p += self.normal(p) * (1.1 - d);
+            }
+            if self.sd(p) < 0.6 || self.lamps.iter().any(|l| l.pos.dist(p) < 3.0) {
+                continue;
+            }
+            let y = (self.ceiling_at(p) - 0.35).min(4.0);
+            self.lamps.push(Lamp { pos: p, y, sector, power });
+        }
+        // The emergency circuit never fails: a red lamp by every door and every node.
+        for &(x, z, half, along_x) in DOORS {
+            let side = if along_x { v2(-0.6, half - 0.35) } else { v2(half - 0.35, -0.6) };
+            self.lamps.push(Lamp { pos: v2(x, z) + side, y: 2.25, sector: 6, power: 0.34 });
+        }
+        for s in self.stations.iter().filter(|s| s.what == Station::Node) {
+            let n = v2(s.yaw.sin(), s.yaw.cos());
+            self.lamps.push(Lamp { pos: s.pos + n * 0.4, y: 2.1, sector: 6, power: 0.4 });
+        }
+    }
+
+    /// The ceiling over a point, including the caverns' domes.
+    pub fn ceiling_at(&self, p: V2) -> f32 {
+        let (fx, fz) = (clamp(p.x / TILE - 0.5, 0.0, TX as f32 - 1.01), clamp(p.z / TILE - 0.5, 0.0, TZ as f32 - 1.01));
+        let (x, z) = (fx as usize, fz as usize);
+        let (u, v) = (fx - x as f32, fz - z as f32);
+        let i = z * TX + x;
+        let grid = |g: &[f32]| lerp(lerp(g[i], g[i + 1], u), lerp(g[i + TX], g[i + TX + 1], u), v);
+        let (height, rock) = (grid(&self.ceiling), grid(&self.rock));
+        let d = self.sd(p).max(0.0);
+        let dome = 4.2 * smoothstep(0.0, 6.5, d);
+        let rough = 0.55 * smoothstep(0.0, 1.2, d) * noise3(p.x * 0.55, 7.0, p.z * 0.55);
+        height + rock * (dome + rough)
+    }
+
+    pub fn rock_at(&self, p: V2) -> f32 {
+        self.rock[Self::tile(p)]
+    }
+
+    fn place_veins(&mut self, rng: &mut Rng) {
+        let mut tries = 0;
+        while self.veins.len() < 9 && tries < 4000 {
+            tries += 1;
+            let p = v2(rng.range(8.0, 88.0), rng.range(20.0, 76.0));
+            let d = self.sd(p);
+            if !(0.3..1.5).contains(&d) || self.rock_at(p) < 0.8 {
+                continue;
+            }
+            let (pos, yaw) = self.against_wall(p, 0.1);
+            if self.rock_at(pos) < 0.8
+                || self.veins.iter().any(|v| v.pos.dist(pos) < 6.5)
+                || self.stations.iter().any(|s| s.pos.dist(pos) < 3.0)
+            {
+                continue;
+            }
+            self.veins.push(Vein { pos, yaw, left: 3 });
+        }
+    }
+
+    /// Whether a prop fits, and whether a miner could still walk past in front of it.
+    fn fits(&self, prop: &Prop, lanes: &[V2]) -> bool {
+        let k = &KINDS[prop.kind as usize];
+        let r = k.hx.max(k.hz);
+        let n = v2(prop.yaw.sin(), prop.yaw.cos());
+        if self.sd(prop.pos) < k.hx.min(k.hz) || self.sd(prop.pos + n.perp() * k.hx) < 0.15 || self.sd(prop.pos - n.perp() * k.hx) < 0.15 {
+            return false;
+        }
+        if prop.pos.dist(LIFT) < 5.6
+            || self.stations.iter().any(|s| s.pos.dist(prop.pos) < r + 1.25)
+            || self.veins.iter().any(|v| v.pos.dist(prop.pos) < r + 0.95)
+            || DOORS.iter().any(|d| v2(d.0, d.1).dist(prop.pos) < d.2 + r + 0.5)
+        {
+            return false;
+        }
+        let lane = prop.pos + n * (k.hz + 0.72);
+        if self.sd(lane) < 0.68 {
+            return false;
+        }
+        let me = prop.solid();
+        for other in &self.props {
+            let gap = other.pos.dist(prop.pos);
+            if gap > 3.0 {
+                continue;
+            }
+            let o = &KINDS[other.kind as usize];
+            // Neighbours may touch side by side; anything else needs its circle clear.
+            let min = if (wrap_angle(other.yaw - prop.yaw)).abs() < 0.5 { k.hx + o.hx + 0.02 } else { r + o.hx.max(o.hz) };
+            if gap < min || other.solid().push(lane).0 < 0.62 {
+                return false;
+            }
+        }
+        lanes.iter().all(|&l| l.dist(prop.pos) > 4.0 || me.push(l).0 > 0.62)
+    }
+
+    fn add_prop(&mut self, prop: Prop, lanes: &mut Vec<V2>) {
+        let k = &KINDS[prop.kind as usize];
+        lanes.push(prop.pos + v2(prop.yaw.sin(), prop.yaw.cos()) * (k.hz + 0.72));
+        let (x, z) = Self::bucket(prop.pos);
+        self.buckets[z * BX + x].push(self.props.len() as u16);
+        self.props.push(prop);
+    }
+
+    fn place_props(&mut self, rng: &mut Rng) {
+        let mut lanes = vec![];
+        let new = |kind: u8, pos: V2, yaw: f32, rng: &mut Rng| Prop { kind, tint: rng.below(4) as u8, pos, yaw, loot: Loot::Empty, used: false };
+
+        // Cradles first, one each in three different outer sectors: a core you can see from the door.
+        let mut sectors = [1, 2, 3, 4, 5];
+        rng.shuffle(&mut sectors);
+        for &s in sectors.iter().take(CRADLES) {
+            for _ in 0..3000 {
+                let p = v2(rng.range(4.0, 92.0), rng.range(4.0, 78.0));
+                if self.sd(p) < 0.9 || self.sector_at(p) != s || p.dist(LIFT) < 20.0 {
+                    continue;
+                }
+                let (pos, yaw) = self.against_wall(p, 0.55);
+                let prop = new(CRADLE, pos, yaw, rng);
+                if self.sector_at(pos) == s && self.fits(&prop, &lanes) {
+                    self.add_prop(prop, &mut lanes);
+                    break;
+                }
+            }
+        }
+        // Then clusters, so that one more crate among crates looks like nothing at all.
+        for s in 0..SECTORS {
+            let mut placed = 0;
+            for _ in 0..6000 {
+                if placed == CLUSTERS[s] {
+                    break;
+                }
+                let p = v2(rng.range(4.0, 92.0), rng.range(4.0, 78.0));
+                let d = self.sd(p);
+                if d < 0.3 || self.sector_at(p) != s {
+                    continue;
+                }
+                let island = d > 3.0 && rng.chance(0.5);
+                if !island && d > 1.8 {
+                    continue;
+                }
+                let mut kinds = [PALETTE[s][rng.below(PALETTE[s].len())]; 2];
+                if rng.chance(0.45) {
+                    kinds[1] = PALETTE[s][rng.below(PALETTE[s].len())];
+                }
+                let count = 2 + rng.below(4);
+                let base_yaw = rng.range(0.0, 6.28);
+                let side = v2(base_yaw.sin(), base_yaw.cos()).perp();
+                let (mut along, mut any) = (0.0, false);
+                for i in 0..count {
+                    let kind = kinds[(i % 3 == 2) as usize];
+                    let k = &KINDS[kind as usize];
+                    let step = along + k.hx + rng.range(0.03, 0.16);
+                    let (pos, yaw) = if island {
+                        (p + side * step + side.perp() * rng.range(-0.08, 0.08), base_yaw)
+                    } else {
+                        let tangent = self.normal(p).perp();
+                        self.against_wall(p + tangent * step, k.hz + rng.range(0.08, 0.2))
+                    };
+                    let loose = if kind == CHAIR || kind == BOULDER { 0.4 } else { 0.07 };
+                    let prop = new(kind, pos, yaw + rng.range(-loose, loose), rng);
+                    if self.sector_at(pos) == s && self.fits(&prop, &lanes) {
+                        self.add_prop(prop, &mut lanes);
+                        any = true;
+                    }
+                    along = step + k.hx;
+                }
+                placed += any as usize;
+            }
+        }
+    }
+
+    fn hide_loot(&mut self, rng: &mut Rng) {
+        // The last shift got to a lot of these first. Fewer lids means each one is a decision, and
+        // one open box among closed ones is a shape nobody will think to reach into.
+        for p in self.props.iter_mut().filter(|p| p.kind != CRADLE && KINDS[p.kind as usize].container) {
+            p.used = rng.unit() < LOOTED;
+        }
+        let mut boxes: Vec<usize> = (0..self.props.len())
+            .filter(|&i| KINDS[self.props[i].kind as usize].container && !self.props[i].used && self.sector_at(self.props[i].pos) != BASE)
+            .collect();
+        rng.shuffle(&mut boxes);
+        // Spread the hidden cores out: no two in the same sector until every sector has one.
+        let mut have = [0; SECTORS];
+        let mut cores = CORES_ON_MAP - self.props.iter().filter(|p| p.kind == CRADLE).count();
+        for round in 1..7 {
+            for &i in &boxes {
+                let s = self.sector_at(self.props[i].pos);
+                if cores > 0 && have[s] < round && self.props[i].loot == Loot::Empty {
+                    self.props[i].loot = Loot::Core;
+                    have[s] += 1;
+                    cores -= 1;
+                }
+            }
+        }
+        for p in self.props.iter_mut() {
+            if p.kind == CRADLE {
+                p.loot = Loot::Core;
+            } else if KINDS[p.kind as usize].container && p.loot == Loot::Empty {
+                p.loot = match rng.unit() {
+                    x if x < 0.20 => Loot::Repellent,
+                    x if x < 0.42 => Loot::Fuel,
+                    x if x < 0.58 => Loot::Flare,
+                    _ => Loot::Empty,
+                };
+            }
+        }
+    }
+}
+
+/// Fill unknown tiles from their known neighbours, outward.
+fn spread(grid: &mut [f32], known: &[bool]) {
+    let mut known = known.to_vec();
+    for _ in 0..8 {
+        let before = known.clone();
+        for z in 1..TZ - 1 {
+            for x in 1..TX - 1 {
+                let i = z * TX + x;
+                if before[i] {
+                    continue;
+                }
+                let (mut sum, mut n) = (0.0, 0.0);
+                for j in [i - 1, i + 1, i - TX, i + TX] {
+                    if before[j] {
+                        sum += grid[j];
+                        n += 1.0;
+                    }
+                }
+                if n > 0.0 {
+                    grid[i] = sum / n;
+                    known[i] = true;
+                }
+            }
+        }
+    }
+}
+
+fn blur(grid: &mut [f32], w: usize, h: usize) {
+    let src = grid.to_vec();
+    for z in 1..h - 1 {
+        for x in 1..w - 1 {
+            let i = z * w + x;
+            let cross = src[i - 1] + src[i + 1] + src[i - w] + src[i + w];
+            let corners = src[i - w - 1] + src[i - w + 1] + src[i + w - 1] + src[i + w + 1];
+            grid[i] = (src[i] * 4.0 + cross * 2.0 + corners) / 16.0;
+        }
+    }
+}
+
+fn distance_field() -> Vec<f32> {
+    let open: Vec<bool> = (0..GX * GZ)
+        .map(|i| {
+            let p = v2(((i % GX) as f32 + 0.5) * CELL, ((i / GX) as f32 + 0.5) * CELL);
+            OPEN.iter().any(|o| o.0.contains(p)) && !SOLID.iter().any(|s| s.contains(p))
+        })
+        .collect();
+    let to_rock = transform(&open, false);
+    let to_open = transform(&open, true);
+    let mut sdf: Vec<f32> = (0..GX * GZ)
+        .map(|i| if open[i] { (to_rock[i].sqrt() - 0.5) * CELL } else { (0.5 - to_open[i].sqrt()) * CELL })
+        .collect();
+    // The transform sees staircases on every curve; a light blur turns them back into curves.
+    for _ in 0..3 {
+        blur(&mut sdf, GX, GZ);
+    }
+    sdf
+}
+
+/// Squared distance in cells to the nearest cell whose openness is `target` (Felzenszwalb and Huttenlocher).
+fn transform(open: &[bool], target: bool) -> Vec<f32> {
+    let mut grid: Vec<f32> = open.iter().map(|&o| if o == target { 0.0 } else { 1e12 }).collect();
+    let mut line = vec![0.0; GX.max(GZ)];
+    for z in 0..GZ {
+        line[..GX].copy_from_slice(&grid[z * GX..(z + 1) * GX]);
+        envelope(&line[..GX], |x, d| grid[z * GX + x] = d);
+    }
+    for x in 0..GX {
+        for z in 0..GZ {
+            line[z] = grid[z * GX + x];
+        }
+        envelope(&line[..GZ], |z, d| grid[z * GX + x] = d);
+    }
+    grid
+}
+
+fn envelope(f: &[f32], mut out: impl FnMut(usize, f32)) {
+    let n = f.len();
+    let (mut v, mut z) = (vec![0usize; n], vec![0f64; n + 1]);
+    let f = |i: usize| f[i] as f64;
+    let mut k = 0;
+    (z[0], z[1]) = (-1e20, 1e20);
+    for q in 1..n {
+        loop {
+            let p = v[k];
+            let s = ((f(q) + (q * q) as f64) - (f(p) + (p * p) as f64)) / (2.0 * (q as f64 - p as f64));
+            if s <= z[k] && k > 0 {
+                k -= 1;
+                continue;
+            }
+            k += 1;
+            v[k] = q;
+            z[k] = s;
+            z[k + 1] = 1e20;
+            break;
+        }
+    }
+    k = 0;
+    for q in 0..n {
+        while z[k + 1] < q as f64 {
+            k += 1;
+        }
+        let d = q as f64 - v[k] as f64;
+        out(q, (d * d + f(v[k])) as f32);
+    }
+}

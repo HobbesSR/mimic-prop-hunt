@@ -1,0 +1,222 @@
+// Every sound is synthesised here, so the game ships no audio files. Sounds in the mine are placed in
+// 3D and muffled by however much rock the core says is in the way.
+import { clamp } from './session.js';
+import { LIFT, LIFT_STATE } from './core.js';
+
+export class Audio {
+  constructor() { this.volume = 0.8; }
+
+  /** Browsers only allow sound after a click, so this is called from one. */
+  start() {
+    if (this.ctx) { this.ctx.resume(); return; }
+    const ctx = this.ctx = new AudioContext();
+    this.master = ctx.createGain();
+    const limit = ctx.createDynamicsCompressor();
+    limit.threshold.value = -14; limit.ratio.value = 7;
+    this.master.connect(limit).connect(ctx.destination);
+    this.setVolume(this.volume);
+
+    const seconds = 3, n = ctx.sampleRate * seconds;
+    this.white = ctx.createBuffer(1, n, ctx.sampleRate);
+    this.brown = ctx.createBuffer(1, n, ctx.sampleRate);
+    const [w, b] = [this.white.getChannelData(0), this.brown.getChannelData(0)];
+    for (let i = 0, last = 0; i < n; i++) { w[i] = Math.random() * 2 - 1; last = (last + 0.02 * w[i]) / 1.02; b[i] = last * 3.5; }
+
+    // One long, dark room for everything.
+    const len = ctx.sampleRate * 2.4, room = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = room.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { lp += ((Math.random() * 2 - 1) - lp) * (0.35 - 0.3 * i / len); d[i] = lp * Math.pow(1 - i / len, 2.6); } }
+    this.room = ctx.createConvolver();
+    this.room.buffer = room;
+    const wet = ctx.createGain(); wet.gain.value = 0.55;
+    this.room.connect(wet).connect(this.master);
+    this.#beds();
+  }
+  setVolume(v) { this.volume = v; if (this.master) this.master.gain.value = v * v * 1.4; }
+
+  // ---- Parts ----
+
+  #loop(buffer, type, freq, q, gain) {
+    const { ctx } = this, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = buffer; s.loop = true;
+    f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = gain;
+    s.connect(f).connect(g).connect(this.master);
+    s.start(0, Math.random() * 2);
+    return { g: g.gain, f: f.frequency };
+  }
+  #tone(freq, type, gain) {
+    const { ctx } = this, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.value = freq; g.gain.value = gain;
+    o.connect(g).connect(this.master); o.start();
+    return { g: g.gain, f: o.frequency };
+  }
+  #beds() {
+    this.air = this.#loop(this.brown, 'lowpass', 190, 0.4, 0.13);
+    this.vent = this.#loop(this.white, 'bandpass', 480, 0.6, 0.006);
+    this.hum = [this.#tone(50, 'sawtooth', 0), this.#tone(100.4, 'triangle', 0)];
+    this.dread = [this.#tone(41, 'sine', 0), this.#tone(43.6, 'sine', 0), this.#tone(61.5, 'triangle', 0)];
+    this.breath = this.#loop(this.white, 'bandpass', 900, 1.2, 0);
+    this.hiss = this.#loop(this.white, 'bandpass', 2600, 1.0, 0);
+    this.flareNoise = this.#loop(this.white, 'highpass', 3000, 0.5, 0);
+    this.siren = this.#tone(420, 'triangle', 0);
+    this.beatAt = 0;
+  }
+
+  /** Where a sound comes out: placed, muffled and sent to the room. */
+  #out(at, gain = 1, wet = 0.4) {
+    const { ctx } = this, g = ctx.createGain();
+    g.gain.value = gain;
+    if (!at) { g.connect(this.master); const s = ctx.createGain(); s.gain.value = wet * 0.4; g.connect(s).connect(this.room); return g; }
+    const d = Math.hypot(at.x - this.ear.x, at.z - this.ear.z);
+    if (d > 45) return null;
+    const open = this.game.reach(at.x, at.z, this.ear.x, this.ear.z) > 0.95 ? 1 : 0;
+    const f = ctx.createBiquadFilter(), p = ctx.createPanner(), s = ctx.createGain();
+    f.type = 'lowpass'; f.frequency.value = open ? clamp(16000 - d * 420, 2500, 16000) : clamp(1500 - d * 32, 260, 1500);
+    p.panningModel = 'HRTF'; p.refDistance = 2.2; p.rolloffFactor = 1.25; p.distanceModel = 'inverse';
+    p.positionX.value = at.x; p.positionY.value = at.y ?? 0.8; p.positionZ.value = at.z;
+    s.gain.value = wet * (open ? 0.6 : 1);
+    g.connect(f); f.connect(p).connect(this.master); f.connect(s);
+    const far = ctx.createGain(); far.gain.value = 1 / (1 + d * 0.22); s.connect(far).connect(this.room);
+    return g;
+  }
+  /** A burst of filtered noise. */
+  #noise(out, { t = 0, dur = 0.1, type = 'bandpass', from = 1000, to = from, q = 1, gain = 1, attack = 0.002, brown = false }) {
+    if (!out) return;
+    const { ctx } = this, at = ctx.currentTime + t, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = brown ? this.brown : this.white; s.loop = true;
+    f.type = type; f.Q.value = q; f.frequency.setValueAtTime(from, at); f.frequency.exponentialRampToValueAtTime(Math.max(20, to), at + dur);
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(gain, at + attack); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    s.connect(f).connect(g).connect(out);
+    s.start(at, Math.random() * 2); s.stop(at + dur + 0.02);
+  }
+  /** A pitched voice that slides from one note to another. */
+  #voice(out, { t = 0, dur = 0.2, type = 'sine', from = 440, to = from, gain = 0.3, attack = 0.004, wobble = 0, rate = 30 }) {
+    if (!out) return;
+    const { ctx } = this, at = ctx.currentTime + t, o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(from, at); o.frequency.exponentialRampToValueAtTime(Math.max(10, to), at + dur);
+    if (wobble) { const m = ctx.createOscillator(), k = ctx.createGain(); m.frequency.value = rate; k.gain.value = wobble; m.connect(k).connect(o.frequency); m.start(at); m.stop(at + dur); }
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(gain, at + attack); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    o.connect(g).connect(out);
+    o.start(at); o.stop(at + dur + 0.02);
+  }
+
+  // ---- Events ----
+
+  play(e, slot, hive) {
+    if (!this.ctx || !this.ear) return;
+    const mine = e.a === slot, at = { x: e.x, z: e.z }, r = Math.random;
+    const near = (gain, wet) => this.#out(at, gain, wet), flat = (gain, wet) => this.#out(null, gain, wet);
+    const chime = (notes, gain = 0.16, step = 0.09, type = 'triangle') => { const o = flat(1, 0.8); notes.forEach((n, i) => this.#voice(o, { t: i * step, dur: 0.35, type, from: n, gain })); };
+    const screech = (o, gain = 0.5, dur = 0.9) => {
+      this.#voice(o, { dur, type: 'sawtooth', from: 1150, to: 240, gain: gain * 0.35, wobble: 210, rate: 47 });
+      this.#voice(o, { dur: dur * 0.8, type: 'square', from: 1720, to: 420, gain: gain * 0.12, wobble: 330, rate: 71 });
+      this.#noise(o, { dur, from: 3400, to: 900, q: 2.5, gain: gain * 0.8 });
+    };
+    switch (e.what) {
+      case 'footstep': {
+        const o = mine ? flat(0.35 + 0.35 * e.b, 0.25) : near(1.6 + 2.2 * e.b, 0.5);
+        this.#noise(o, { dur: 0.09, type: 'lowpass', from: 420 + r() * 160, to: 110, gain: 0.9, brown: true });
+        this.#noise(o, { t: 0.012, dur: 0.05, from: 1900 + r() * 900, q: 1.5, gain: 0.22 });
+        break;
+      }
+      case 'skitter': {
+        const o = mine ? flat(0.5, 0.3) : near(3.2, 0.6);
+        for (let i = 0; i < 5; i++) this.#noise(o, { t: i * 0.035 + r() * 0.02, dur: 0.022, from: 2600 + r() * 2600, q: 7, gain: 0.8 });
+        break;
+      }
+      case 'phantom': { const o = near(2.6, 1); for (let i = 0; i < 6; i++) this.#noise(o, { t: i * 0.05 + r() * 0.03, dur: 0.025, from: 2300 + r() * 2000, q: 7, gain: 0.7 }); break; }
+      case 'setDown': { const o = near(1.5, 0.4); this.#noise(o, { dur: 0.13, type: 'lowpass', from: 300, to: 70, gain: 1, brown: true }); this.#noise(o, { t: 0.03, dur: 0.02, from: 1800, q: 5, gain: 0.5 }); break; }
+      case 'getUp': { const o = near(1.8, 0.4); this.#noise(o, { dur: 0.22, from: 500, to: 1700, q: 3, gain: 0.5 }); break; }
+      case 'morph': { const o = near(1.8, 0.4); this.#noise(o, { dur: 0.35, from: 260, to: 1300, q: 5, gain: 0.8 }); this.#voice(o, { dur: 0.35, type: 'sawtooth', from: 70, to: 160, gain: 0.12, wobble: 30, rate: 24 }); break; }
+      case 'sonar': { const o = mine ? flat(0.8, 1) : near(0.9, 1); this.#voice(o, { dur: 0.9, from: 128, to: 44, gain: 0.8, attack: 0.02 }); this.#voice(o, { dur: 0.5, from: 512, to: 176, gain: 0.08 }); break; }
+      case 'scanStart': { const o = mine ? flat(1.6, 0.2) : near(2.4, 0.3); for (let i = 0; i < 9; i++) this.#voice(o, { t: i * 0.1, dur: 0.05, type: 'square', from: 900 + i * 45, gain: 0.05 }); break; }
+      case 'scanClear': {
+        // A bluffed scan reads clear, but the second note is a hair flat.
+        const o = flat(1.5, 0.3);
+        this.#voice(o, { dur: 0.12, from: 880, gain: 0.16 }); this.#voice(o, { t: 0.11, dur: 0.22, from: e.b ? 1268 : 1320, gain: 0.16 });
+        break;
+      }
+      case 'scanMimic': { const o = mine ? flat(0.9, 0.4) : near(0.8, 0.5); for (let i = 0; i < 4; i++) this.#voice(o, { t: i * 0.11, dur: 0.09, type: 'square', from: i % 2 ? 620 : 830, gain: 0.13 }); if (hive || mine) screech(near(0.5), 0.4, 0.4); break; }
+      case 'spray': { const o = mine ? flat(0.8, 0.4) : near(1.1, 0.5); this.#noise(o, { dur: 0.6, type: 'highpass', from: 1800, to: 4200, gain: 0.55, attack: 0.02 }); this.#noise(o, { dur: 0.35, from: 700, to: 1500, q: 0.8, gain: 0.3 }); break; }
+      case 'repelled': screech(near(1.3, 0.8), 0.9, 1.1); break;
+      case 'snare': {
+        const o = mine ? flat(1, 0.7) : near(1.2, 0.9);
+        this.#noise(o, { dur: 0.35, from: 300, to: 2600, q: 2, gain: 0.9 });
+        this.#voice(o, { dur: 0.7, type: 'sawtooth', from: 90, to: 330, gain: 0.3, wobble: 40, rate: 33 });
+        if (mine) this.#sting(0.6);
+        break;
+      }
+      case 'grapple': {
+        const o = mine ? flat(1.2, 0.8) : near(1.6, 1.2);
+        this.#noise(o, { dur: 0.12, type: 'lowpass', from: 900, to: 90, gain: 1.4 });
+        screech(o, 1, 0.8);
+        // The scream is what brings help, so it carries.
+        this.#voice(o, { t: 0.25, dur: 1.1, type: 'sawtooth', from: 620, to: 410, gain: 0.22, wobble: 40, rate: 7, attack: 0.05 });
+        if (mine) this.#sting(1);
+        break;
+      }
+      case 'eaten': { const o = near(1.6, 1); for (let i = 0; i < 5; i++) this.#noise(o, { t: i * 0.16, dur: 0.12, type: 'lowpass', from: 1100 - i * 100, to: 130, gain: 1.2 }); this.#voice(o, { t: 0.9, dur: 0.6, type: 'sawtooth', from: 85, to: 48, gain: 0.4, wobble: 14, rate: 19 }); if (mine) this.#sting(1.2); break; }
+      case 'freed': { const o = near(0.9); this.#noise(o, { dur: 0.2, from: 1800, to: 400, q: 1.5, gain: 0.7 }); if (mine || e.b === slot) chime([523, 784], 0.12); break; }
+      case 'rummage': { const o = mine ? flat(0.4, 0.2) : near(0.8, 0.4); this.#noise(o, { dur: 0.08, from: 700 + r() * 900, q: 2, gain: 0.6 }); this.#noise(o, { t: 0.09, dur: 0.05, from: 1500 + r() * 1500, q: 4, gain: 0.35 }); break; }
+      case 'pick': { const o = mine ? flat(0.6, 0.5) : near(1.2, 0.8); this.#voice(o, { dur: 0.28, type: 'triangle', from: 1850 + r() * 300, to: 1700, gain: 0.16 }); this.#voice(o, { dur: 0.2, from: 2900, to: 2700, gain: 0.06 }); this.#noise(o, { dur: 0.07, from: 2400, to: 700, gain: 0.7 }); break; }
+      case 'loot': chime([[392, 330], [523, 784, 1046], [587, 740], [494, 659], [659, 880]][e.a], 0.1); break;
+      case 'ore': if (mine) chime([988, 1319], 0.18, 0.06); break;
+      case 'coreTaken': { const o = mine ? flat(0.8, 0.5) : near(0.6, 0.5); this.#voice(o, { dur: 0.7, from: 110, to: 440, gain: 0.25, attack: 0.05 }); break; }
+      case 'coreDropped': { const o = near(1); this.#noise(o, { dur: 0.15, type: 'lowpass', from: 700, to: 90, gain: 1, brown: true }); break; }
+      case 'coreFed': { const o = near(1.2, 0.8); this.#noise(o, { dur: 0.2, type: 'lowpass', from: 500, to: 80, gain: 1, brown: true }); this.#voice(o, { t: 0.1, dur: 1.4, type: 'triangle', from: 65, to: 196, gain: 0.4, attack: 0.2 }); break; }
+      case 'oreBanked': { const o = near(1); for (let i = 0; i < 6; i++) this.#noise(o, { t: i * 0.05 + r() * 0.03, dur: 0.06, from: 900 + r() * 1600, q: 3, gain: 0.6 }); break; }
+      case 'resupplied': { const o = near(0.9); this.#noise(o, { dur: 0.5, type: 'highpass', from: 5000, to: 1200, gain: 0.25 }); if (mine) chime([440, 554, 659], 0.1, 0.06); break; }
+      case 'blackout': case 'sabotage': { const o = flat(1, 1); this.#noise(o, { dur: 0.5, type: 'lowpass', from: 300, to: 40, gain: 1.6, brown: true }); this.#voice(o, { dur: 1.9, type: 'sawtooth', from: 118, to: 24, gain: 0.22 }); break; }
+      case 'relight': { const o = flat(0.8, 0.8); this.#voice(o, { dur: 1.2, type: 'triangle', from: 50, to: 100, gain: 0.35, attack: 0.3 }); for (let i = 0; i < 5; i++) this.#noise(o, { t: 0.2 + r() * 0.7, dur: 0.03, from: 3000, q: 4, gain: 0.3 }); break; }
+      case 'act': { const o = flat(1, 1.4); this.#voice(o, { dur: 3.6, type: 'sawtooth', from: 55, to: 41, gain: 0.3, attack: 0.5 }); this.#voice(o, { dur: 3.6, type: 'sawtooth', from: 58.5, to: 43.5, gain: 0.3, attack: 0.5 }); break; }
+      case 'liftCalled': chime([330, 247, 330, 247], 0.2, 0.4, 'square'); break;
+      case 'liftHere': { const o = this.#out(LIFT, 2, 1); this.#noise(o, { dur: 0.4, type: 'lowpass', from: 400, to: 50, gain: 1.6, brown: true }); chime([523, 659, 784], 0.16, 0.14); break; }
+      case 'liftGone': { const o = flat(1, 1); this.#noise(o, { dur: 1.6, type: 'lowpass', from: 200, to: 600, gain: 1, brown: true, attack: 0.3 }); break; }
+      case 'flareThrown': { const o = mine ? flat(0.7) : near(0.9); this.#noise(o, { dur: 0.7, type: 'highpass', from: 900, to: 4500, gain: 0.4, attack: 0.04 }); break; }
+      case 'heartbeat': { const o = near(0.9, 0.2); for (const t of [0, 0.16]) this.#voice(o, { t, dur: 0.14, from: 70, to: 38, gain: 0.7 }); break; }
+      case 'burned': if (e.b || mine) { const o = near(1); this.#noise(o, { dur: 0.8, type: 'highpass', from: 5200, to: 1400, gain: 0.4 }); screech(o, 0.35, 0.5); } else chime([196, 165], 0.12); break;
+      case 'rally': { const o = mine ? flat(0.6, 0.6) : near(1.4, 0.8); this.#voice(o, { dur: 0.12, type: 'square', from: 1180, gain: 0.1 }); this.#voice(o, { t: 0.16, dur: 0.26, type: 'square', from: 1570, gain: 0.1 }); break; }
+      case 'bluffed': chime([311, 370], 0.12); break;
+    }
+  }
+  #sting(k) {
+    const o = this.#out(null, k, 1.2);
+    for (const f of [155, 164, 233, 247]) this.#voice(o, { dur: 1.3, type: 'sawtooth', from: f * 1.5, to: f, gain: 0.13, wobble: 6, rate: 11 });
+  }
+
+  // ---- The slow sounds ----
+
+  update(dt, view, look, game) {
+    if (!this.ctx) return;
+    const { snap } = view, me = view.actors.get(snap.slot), l = this.ctx.listener, now = this.ctx.currentTime;
+    if (!me) return;
+    this.game = game;
+    this.ear = { x: me.x, z: me.z };
+    if (l.positionX) {
+      l.positionX.value = me.x; l.positionY.value = 1.5; l.positionZ.value = me.z;
+      l.forwardX.value = -Math.sin(look.yaw); l.forwardY.value = 0; l.forwardZ.value = -Math.cos(look.yaw);
+    } else { l.setPosition(me.x, 1.5, me.z); l.setOrientation(-Math.sin(look.yaw), 0, -Math.cos(look.yaw), 0, 1, 0); }
+    const to = (p, v, k = 0.25) => p.setTargetAtTime(v, now, k);
+    const hive = me.mimic, blind = hive && snap.me.set > 0.8, fear = hive || !me.alive ? 0 : snap.me.fear / 100;
+    const over = snap.outcome > 0;
+    to(this.air.g, blind ? 0.04 : 0.13); to(this.air.f, blind ? 90 : 190);
+    to(this.vent.g, over ? 0 : 0.006 * snap.ambient);
+    const buzz = clamp(snap.me.light, 0, 1) * 0.013;
+    to(this.hum[0].g, buzz * 0.5); to(this.hum[1].g, buzz);
+    const low = over ? 0 : [0.02, 0.05, 0.10][snap.act] + fear * 0.10;
+    to(this.dread[0].g, low, 1); to(this.dread[1].g, low, 1); to(this.dread[2].g, low * 0.18 * snap.act, 1);
+    // Your own fear: breath first, then the heart.
+    to(this.breath.g, fear > 0.35 ? (fear - 0.3) * 0.05 * (0.5 + 0.5 * Math.sin(now * (2.2 + fear * 2.6))) : 0, 0.08);
+    if (fear > 0.45 && now > this.beatAt) {
+      this.beatAt = now + 1.15 - fear * 0.6;
+      const o = this.#out(null, fear * 0.6, 0);
+      for (const t of [0, 0.15]) this.#voice(o, { t, dur: 0.13, from: 66, to: 36, gain: 0.8 });
+    }
+    const flare = snap.flares.reduce((d, f) => Math.min(d, Math.hypot(f.x - me.x, f.z - me.z)), 99);
+    to(this.flareNoise.g, flare < 12 ? 0.035 / (1 + flare * 0.5) * (0.7 + Math.random() * 0.6) : 0, 0.05);
+    const called = snap.lift === LIFT_STATE.called || snap.lift === LIFT_STATE.open;
+    const away = Math.hypot(LIFT.x - me.x, LIFT.z - me.z);
+    to(this.siren.g, called && !over ? 0.05 / (1 + away * 0.06) : 0, 0.1);
+    this.siren.f.value = 400 + 130 * Math.sin(now * 2.4);
+  }
+  quiet() { if (this.ctx) for (const p of [this.breath, this.flareNoise, this.siren, ...this.dread, ...this.hum]) p.g.setTargetAtTime(0, this.ctx.currentTime, 0.2); }
+}

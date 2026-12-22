@@ -1,0 +1,29 @@
+{
+  "name": "mimic-hunt",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Miners, failing lights, and furniture with teeth. A reverse prop hunt in WebAssembly.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node tools/build.mjs --watch --serve",
+    "start": "node tools/build.mjs --serve",
+    "lan": "node tools/build.mjs --serve --lan",
+    "build": "node tools/build.mjs",
+    "test": "node tools/check.mjs",
+    "balance": "cargo run --release --manifest-path core/Cargo.toml --example balance --",
+    "shots": "node tools/shots.mjs",
+    "notices": "node tools/notices.mjs"
+  },
+  "dependencies": {
+    "three": "^0.188.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1"
+  }
+}

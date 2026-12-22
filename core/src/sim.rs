@@ -1,0 +1,1517 @@
+//! A match. One `step` is a sixtieth of a second; nothing here knows about rendering or sockets.
+
+use crate::bots::Brain;
+use crate::light::{CHANNELS, EMERGENCY, Light, SHAFT};
+use crate::map::*;
+use crate::math::*;
+use crate::nav::Nav;
+use crate::tuning::*;
+
+pub const DT: f32 = 1.0 / 60.0;
+
+/// Input bits. web/src/input.js mirrors these.
+pub mod btn {
+    pub const SPRINT: u32 = 1;
+    pub const CROUCH: u32 = 2;
+    pub const USE: u32 = 4;
+    pub const FIRE: u32 = 8;
+    pub const ALT: u32 = 16;
+    pub const FLARE: u32 = 32;
+    pub const LAMP: u32 = 64;
+    pub const DROP: u32 = 128;
+    pub const SET: u32 = 256;
+    pub const RALLY: u32 = 512;
+}
+
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Input {
+    pub seq: u32,
+    pub buttons: u32,
+    /// Strafe right and walk forward, each -1..1.
+    pub mx: f32,
+    pub mz: f32,
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Team {
+    Miner,
+    Mimic,
+}
+
+/// Props are named by handle: an index into the map's props, or this plus a slot for a set mimic.
+pub const DISGUISED: usize = 1000;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Focus {
+    None,
+    Prop(usize),
+    Vein(usize),
+    Station(usize),
+    Core(usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Job {
+    None,
+    Search(usize),
+    Mine(usize),
+    Resupply,
+    Scan(usize),
+    Feed(usize),
+    Deposit,
+    CallLift,
+    Spray,
+    Sabotage(usize),
+    Morph(usize),
+}
+
+impl Job {
+    pub fn code(self) -> f32 {
+        match self {
+            Job::None => 0.0,
+            Job::Search(_) => 1.0,
+            Job::Mine(_) => 2.0,
+            Job::Resupply => 3.0,
+            Job::Scan(_) => 4.0,
+            Job::Feed(_) => 5.0,
+            Job::Deposit => 6.0,
+            Job::CallLift => 7.0,
+            Job::Spray => 8.0,
+            Job::Sabotage(_) => 10.0,
+            Job::Morph(_) => 11.0,
+        }
+    }
+}
+
+/// What a mimic has done to a miner.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Held {
+    No,
+    Snared(usize),
+    Grappled(usize),
+}
+
+/// The same bond from the mimic's end, with its progress in seconds.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Grip {
+    Open,
+    Snare { victim: usize, t: f32, len: f32 },
+    Grapple { victim: usize, t: f32, len: f32 },
+    Digest(f32),
+}
+
+/// What happened, for sound, effects and the message feed. web/src/core.js mirrors the order.
+#[derive(Clone, Copy, PartialEq, Debug)]
+#[repr(u8)]
+pub enum What {
+    Footstep,
+    Skitter,
+    SetDown,
+    GetUp,
+    Sonar,
+    ScanStart,
+    ScanClear,
+    ScanMimic,
+    Spray,
+    Repelled,
+    Snare,
+    Grapple,
+    Eaten,
+    Freed,
+    Rummage,
+    Loot,
+    Pick,
+    Ore,
+    CoreTaken,
+    CoreFed,
+    OreBanked,
+    Blackout,
+    Relight,
+    Act,
+    LiftCalled,
+    LiftHere,
+    LiftGone,
+    FlareThrown,
+    Twitch,
+    Phantom,
+    Heartbeat,
+    Resupplied,
+    Sabotage,
+    Over,
+    Morph,
+    Burned,
+    Rally,
+    Hatched,
+    CoreDropped,
+    Bluffed,
+}
+
+/// Who gets to know.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum To {
+    All,
+    Mimics,
+    One(usize),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Event {
+    pub seq: u32,
+    pub what: What,
+    pub to: To,
+    pub a: f32,
+    pub b: f32,
+    pub pos: V2,
+}
+
+#[derive(Clone, Debug)]
+pub struct Actor {
+    pub team: Team,
+    pub human: bool,
+    pub alive: bool,
+    pub escaped: bool,
+    pub name: u8,
+    pub pos: V2,
+    pub vel: V2,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub crouch: bool,
+    pub sprint: bool,
+    pub focus: Focus,
+    pub job: Job,
+    pub job_t: f32,
+    pub job_len: f32,
+    pub stride: f32,
+    pub input: Input,
+    pub before: u32,
+    pub light: f32,
+
+    pub lamp: bool,
+    pub fuel: f32,
+    pub winded: bool,
+    pub charges: i32,
+    pub flares: i32,
+    pub fear: f32,
+    pub ore: i32,
+    pub core: bool,
+    pub held: Held,
+    pub beat: f32,
+
+    pub kind: u8,
+    pub tint: u8,
+    pub used: bool,
+    /// The disguise's yaw. It follows the view while roaming and stays put once set.
+    pub body: f32,
+    /// 0 with legs out, 1 when it is a prop.
+    pub set: f32,
+    pub setting: bool,
+    pub seen: bool,
+    pub tag: f32,
+    pub repelled: f32,
+    pub stagger: f32,
+    pub grip: Grip,
+    pub cooldown: f32,
+    pub sonar: f32,
+    pub tell: f32,
+    pub blend: f32,
+    /// Holding its breath under a scan: the needle must stay inside -1..1.
+    pub needle: f32,
+    pub needle_v: f32,
+    pub scanned: bool,
+
+    /// Cores fed, ore banked, rescues, mimics exposed; or miners eaten, ambushes, scans bluffed, metres stalked.
+    pub stats: [f32; 4],
+    pub brain: Brain,
+}
+
+impl Actor {
+    pub fn eye(&self) -> f32 {
+        if self.crouch { EYE_CROUCH } else { EYE }
+    }
+    pub fn free(&self) -> bool {
+        self.held == Held::No
+    }
+    /// Passing for a prop: legs in, eyes shut.
+    pub fn hidden(&self) -> bool {
+        self.team == Team::Mimic && self.alive && self.set >= 1.0
+    }
+    pub fn disguise(&self) -> Prop {
+        Prop { kind: self.kind, tint: self.tint, pos: self.pos, yaw: self.body, loot: Loot::Empty, used: self.used }
+    }
+    pub fn victim(&self) -> Option<usize> {
+        match self.grip {
+            Grip::Snare { victim, .. } | Grip::Grapple { victim, .. } => Some(victim),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Flare {
+    pub pos: V2,
+    pub y: f32,
+    pub vel: V2,
+    pub vy: f32,
+    pub left: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Lift {
+    Waiting,
+    Called(f32),
+    Open(f32),
+    Gone,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Outcome {
+    Playing = 0,
+    /// At least one miner rode the lift up.
+    Escaped = 1,
+    /// Every miner was eaten.
+    Eaten = 2,
+    /// The clock ran out and the lights died.
+    Dark = 3,
+    /// The lift left empty.
+    Abandoned = 4,
+}
+
+pub struct Sim {
+    pub map: Map,
+    pub light: Light,
+    pub nav: Nav,
+    pub rng: Rng,
+    pub tick: u32,
+    pub time: f32,
+    pub clock: f32,
+    pub act: usize,
+    pub ambient: f32,
+    pub outcome: Outcome,
+    pub stowaway: bool,
+    pub actors: Vec<Actor>,
+    /// Cores lying on the ground.
+    pub cores: Vec<V2>,
+    pub cores_spent: i32,
+    pub flares: Vec<Flare>,
+    /// Scanned-clear marks: a prop handle and when it fades.
+    pub cleared: Vec<(usize, f32)>,
+    pub lift: Lift,
+    pub lift_cores: i32,
+    pub ore: i32,
+    pub quota: i32,
+    /// Per sector: whether it has blacked out, and until when a core or sabotage overrides that.
+    pub dark: [bool; SECTORS],
+    pub relit: [f32; SECTORS],
+    pub cut: [f32; SECTORS],
+    pub power: [f32; CHANNELS],
+    pub sabotage: f32,
+    next_blackout: f32,
+    pub events: Vec<Event>,
+    pub event_seq: u32,
+}
+
+impl Sim {
+    pub fn new(seed: u32, miners: usize, mimics: usize) -> Sim {
+        let mut rng = Rng::new(seed);
+        let mut map = Map::new(&mut rng);
+        // A bigger crew owes more, and finds more to dig.
+        let quota = (miners as i32 * QUOTA_PER_MINER).clamp(8, 40);
+        let veins = map.veins.len() as i32;
+        map.veins.iter_mut().for_each(|v| v.left = (quota + 6 + veins - 1) / veins);
+        let light = Light::bake(&map);
+        let nav = Nav::new(&map);
+        let mut sim = Sim {
+            map,
+            light,
+            nav,
+            rng,
+            tick: 0,
+            time: 0.0,
+            clock: CLOCK,
+            act: 0,
+            ambient: 1.0,
+            outcome: Outcome::Playing,
+            stowaway: false,
+            actors: vec![],
+            cores: vec![],
+            cores_spent: 0,
+            flares: vec![],
+            cleared: vec![],
+            lift: Lift::Waiting,
+            lift_cores: 0,
+            ore: 0,
+            quota,
+            dark: [false; SECTORS],
+            relit: [0.0; SECTORS],
+            cut: [0.0; SECTORS],
+            power: [1.0; CHANNELS],
+            sabotage: 0.0,
+            next_blackout: ACT2_AT,
+            events: vec![],
+            event_seq: 0,
+        };
+        for i in 0..miners {
+            let a = (i as f32 - (miners as f32 - 1.0) / 2.0) * 0.42;
+            let pos = LIFT + v2(a.sin(), a.cos()) * 5.2;
+            sim.spawn(Team::Miner, i as u8, pos, a + std::f32::consts::PI);
+        }
+        for i in 0..mimics {
+            sim.hatch(i as u8);
+        }
+        sim
+    }
+
+    fn spawn(&mut self, team: Team, name: u8, pos: V2, yaw: f32) -> usize {
+        let brain = Brain::new(&mut self.rng);
+        self.actors.push(Actor {
+            team,
+            human: false,
+            alive: true,
+            escaped: false,
+            name,
+            pos,
+            vel: V2::default(),
+            yaw,
+            pitch: 0.0,
+            crouch: false,
+            sprint: false,
+            focus: Focus::None,
+            job: Job::None,
+            job_t: 0.0,
+            job_len: 0.0,
+            stride: 0.0,
+            input: Input { yaw, ..Input::default() },
+            before: 0,
+            light: 1.0,
+            lamp: true,
+            fuel: FUEL_MAX,
+            winded: false,
+            charges: ACTS[self.act].charges,
+            flares: 2,
+            fear: 0.0,
+            ore: 0,
+            core: false,
+            held: Held::No,
+            beat: 0.0,
+            kind: CRATE,
+            tint: 0,
+            used: false,
+            body: yaw + std::f32::consts::PI,
+            set: 0.0,
+            setting: false,
+            seen: false,
+            tag: 0.0,
+            repelled: 0.0,
+            stagger: 0.0,
+            grip: Grip::Open,
+            cooldown: 0.0,
+            sonar: 0.0,
+            tell: 5.0,
+            blend: 0.0,
+            needle: 0.0,
+            needle_v: 0.0,
+            scanned: false,
+            stats: [0.0; 4],
+            brain,
+        });
+        self.actors.len() - 1
+    }
+
+    /// A new mimic, somewhere far from the miners and already wearing something local.
+    fn hatch(&mut self, name: u8) -> usize {
+        let mut best = (f32::MIN, v2(30.0, 66.0));
+        for _ in 0..60 {
+            let p = v2(self.rng.range(6.0, 90.0), self.rng.range(6.0, 76.0));
+            if !self.nav.is_free(p) || self.map.sd(p) < 0.6 {
+                continue;
+            }
+            let near = self.actors.iter().filter(|a| a.alive).map(|a| a.pos.dist(p)).fold(40.0, f32::min);
+            // Nobody should hatch where they cannot hide.
+            let glare = (self.light_at(p) - BRIGHT * 0.7).max(0.0) * 60.0;
+            let score = near.min(30.0) + self.rng.range(0.0, 8.0) - glare;
+            if near > 12.0 && score > best.0 {
+                best = (score, p);
+            }
+        }
+        let yaw = self.rng.range(-3.1, 3.1);
+        let i = self.spawn(Team::Mimic, name, best.1, yaw);
+        let mut look = None;
+        self.map.near(best.1, 12.0, |_, p| {
+            let d = p.pos.dist(best.1);
+            if p.kind != CRADLE && look.is_none_or(|(b, _, _)| d < b) {
+                look = Some((d, p.kind, p.tint));
+            }
+        });
+        if let Some((_, kind, tint)) = look {
+            (self.actors[i].kind, self.actors[i].tint) = (kind, tint);
+        }
+        i
+    }
+
+    // ---- Seats ----
+
+    /// Put a person in a seat a bot is keeping warm. A full side gets one more mimic, up to four.
+    pub fn join(&mut self, team: Team) -> Option<usize> {
+        let seat = self.actors.iter().position(|a| a.team == team && a.alive && !a.human && a.free());
+        let seat = seat.or_else(|| {
+            let hive = self.actors.iter().filter(|a| a.team == Team::Mimic).count();
+            (team == Team::Mimic && hive < 4).then(|| {
+                let i = self.hatch(hive as u8);
+                self.emit(What::Hatched, To::Mimics, i as f32, 0.0, self.actors[i].pos);
+                i
+            })
+        })?;
+        self.actors[seat].human = true;
+        self.actors[seat].before = u32::MAX;
+        Some(seat)
+    }
+
+    pub fn leave(&mut self, slot: usize) {
+        if let Some(a) = self.actors.get_mut(slot) {
+            a.human = false;
+        }
+    }
+
+    pub fn steer(&mut self, slot: usize, input: Input) {
+        if let Some(a) = self.actors.get_mut(slot).filter(|a| a.human) {
+            a.input = input;
+        }
+    }
+
+    // ---- Helpers ----
+
+    pub fn tune(&self) -> &'static Act {
+        &ACTS[self.act]
+    }
+
+    pub fn emit(&mut self, what: What, to: To, a: f32, b: f32, pos: V2) {
+        self.event_seq += 1;
+        self.events.push(Event { seq: self.event_seq, what, to, a, b, pos });
+    }
+
+    pub fn light_at(&self, p: V2) -> f32 {
+        let mut e = self.light.at(p, &self.power);
+        for f in &self.flares {
+            let d = f.pos.dist(p);
+            if d < FLARE_RADIUS * 2.0 && f.left > 0.0 && self.map.cast(f.pos, (p - f.pos).norm(), d) >= d - 0.3 {
+                e += 1.3 * (1.0 - d / (FLARE_RADIUS * 2.0));
+            }
+        }
+        e
+    }
+
+    /// The prop a handle names, whichever kind it really is.
+    pub fn prop(&self, handle: usize) -> Option<Prop> {
+        if handle >= DISGUISED {
+            self.actors.get(handle - DISGUISED).filter(|a| a.team == Team::Mimic).map(|a| a.disguise())
+        } else {
+            self.map.props.get(handle).cloned()
+        }
+    }
+
+    /// Whether a prop looks like something worth opening.
+    pub fn tempting(prop: &Prop) -> bool {
+        !prop.used && (KINDS[prop.kind as usize].container || prop.kind == CRADLE)
+    }
+
+    pub fn cores_spare(&self) -> bool {
+        CORES_ON_MAP as i32 - self.cores_spent > LIFT_CORES
+    }
+
+    pub fn can_call(&self) -> bool {
+        self.lift == Lift::Waiting && self.lift_cores >= LIFT_CORES && self.ore >= self.quota
+    }
+
+    pub fn aboard(p: V2) -> bool {
+        (p.x - LIFT.x).abs() < LIFT_HALF && (p.z - LIFT.z).abs() < LIFT_HALF
+    }
+
+    /// Everything that blocks walking and is not part of the map's props.
+    pub fn solids(&self, except: usize) -> Vec<Obb> {
+        let gate = matches!(self.lift, Lift::Open(_)) as usize;
+        let mut solids = self.map.cage[..4 - gate].to_vec();
+        solids.extend(self.actors.iter().enumerate().filter(|(j, a)| *j != except && a.hidden()).map(|(_, a)| a.disguise().solid()));
+        solids
+    }
+
+    /// Walking and sprinting speeds, with the act, the load and the snare counted in.
+    pub fn speeds(&self, i: usize) -> (f32, f32) {
+        let a = &self.actors[i];
+        let act = self.tune();
+        if a.team == Team::Mimic {
+            let base = if a.seen { act.mimic_seen } else { act.mimic_speed };
+            let v = (base + if a.light < DARK { DARK_SPEED } else { 0.0 }) * if a.tag > 0.0 { 0.88 } else { 1.0 };
+            // A repelled mimic bolts.
+            let v = if a.repelled > 0.0 { v * 1.25 } else { v };
+            return (v, v);
+        }
+        let load = 1.0 - ORE_WEIGHT * a.ore as f32 - if a.core { CORE_WEIGHT } else { 0.0 };
+        let k = act.miner_speed * load * if matches!(a.held, Held::Snared(_)) { SNARE_DRAG } else { 1.0 };
+        (WALK * k, if a.winded { WALK * k } else { SPRINT * k })
+    }
+
+    // ---- The step ----
+
+    pub fn step(&mut self) {
+        self.tick += 1;
+        self.time += DT;
+        let now = self.time;
+        self.events.retain(|e| e.seq + 400 > self.event_seq);
+        if self.outcome != Outcome::Playing {
+            return;
+        }
+        self.run_clock();
+        for i in 0..self.actors.len() {
+            if !self.actors[i].alive || self.actors[i].escaped {
+                continue;
+            }
+            if self.tick % 6 == i as u32 % 6 {
+                self.actors[i].light = self.light_at(self.actors[i].pos);
+            }
+            if !self.actors[i].human {
+                self.actors[i].input = self.think(i);
+            }
+            match self.actors[i].team {
+                Team::Miner => self.step_miner(i),
+                Team::Mimic => self.step_mimic(i),
+            }
+            self.actors[i].before = self.actors[i].input.buttons;
+        }
+        for i in 0..self.actors.len() {
+            self.step_grip(i);
+        }
+        self.step_flares();
+        if self.tick % 5 == 0 {
+            self.look_around();
+        }
+        self.cleared.retain(|c| c.1 > now);
+        self.check_over();
+    }
+
+    fn run_clock(&mut self) {
+        if self.lift == Lift::Waiting {
+            self.clock -= DT;
+            if self.clock <= 0.0 {
+                self.clock = 0.0;
+                self.power = [0.0; CHANNELS];
+                self.finish(Outcome::Dark);
+                return;
+            }
+        }
+        // Progress wakes the hive as surely as the clock does.
+        let called = self.lift != Lift::Waiting;
+        let act = if self.clock <= ACT3_AT || called {
+            2
+        } else if self.clock <= ACT2_AT || self.lift_cores >= 3 {
+            1
+        } else {
+            0
+        };
+        if act > self.act {
+            self.act = act;
+            self.next_blackout = self.clock;
+            self.emit(What::Act, To::All, act as f32, 0.0, LIFT);
+        }
+        let dark = self.dark.iter().filter(|&&d| d).count();
+        let limit = [0, 2, 4][self.act];
+        if dark < limit && self.clock <= self.next_blackout {
+            self.next_blackout = self.clock - if self.act == 1 { 80.0 } else { 45.0 };
+            let lit: Vec<usize> = (1..SECTORS).filter(|&s| !self.dark[s]).collect();
+            let s = lit[self.rng.below(lit.len())];
+            self.dark[s] = true;
+            self.emit(What::Blackout, To::All, s as f32, 0.0, self.node(s));
+        }
+        let t = self.clock / CLOCK;
+        let target = if called { 0.55 } else { clamp(0.38 + 0.72 * t, 0.4, 1.0) };
+        self.ambient += clamp(target - self.ambient, -DT * 0.1, DT * 0.1);
+        for s in 0..SECTORS {
+            let on = (!self.dark[s] || self.relit[s] > self.time) && self.cut[s] <= self.time;
+            let boost = if self.relit[s] > self.time { 1.05 } else { self.ambient };
+            let want = if on { boost } else { 0.0 };
+            // Lamps die fast and strike slowly.
+            let rate = if want < self.power[s] { 1.6 } else { 0.9 };
+            self.power[s] += clamp(want - self.power[s], -rate * DT, rate * DT);
+        }
+        self.power[EMERGENCY] = 1.0;
+        self.power[SHAFT] = match self.lift {
+            Lift::Waiting => 0.25 + 0.12 * self.lift_cores as f32,
+            Lift::Called(_) => 0.9,
+            _ => 1.3,
+        };
+        self.sabotage = (self.sabotage - DT).max(0.0);
+
+        match self.lift {
+            Lift::Called(t) if t <= 0.0 => {
+                self.lift = Lift::Open(LIFT_HOLD);
+                self.emit(What::LiftHere, To::All, 0.0, 0.0, LIFT);
+            }
+            Lift::Called(t) => self.lift = Lift::Called(t - DT),
+            Lift::Open(t) => {
+                let living = || self.actors.iter().filter(|a| a.team == Team::Miner && a.alive);
+                let all = living().all(|a| Self::aboard(a.pos) && a.free());
+                // Once everyone is in, the doors only wait a moment.
+                let t = if all { t.min(1.5) } else { t } - DT;
+                self.lift = Lift::Open(t);
+                if t <= 0.0 {
+                    self.leave_with_lift();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn leave_with_lift(&mut self) {
+        self.lift = Lift::Gone;
+        let mut out = 0;
+        for a in &mut self.actors {
+            if a.alive && Self::aboard(a.pos) {
+                match a.team {
+                    Team::Miner if a.free() => {
+                        a.escaped = true;
+                        out += 1;
+                    }
+                    Team::Mimic => self.stowaway = true,
+                    _ => {}
+                }
+            }
+        }
+        self.emit(What::LiftGone, To::All, out as f32, 0.0, LIFT);
+        self.finish(if out > 0 { Outcome::Escaped } else { Outcome::Abandoned });
+    }
+
+    fn finish(&mut self, outcome: Outcome) {
+        if self.outcome == Outcome::Playing {
+            self.outcome = outcome;
+            self.emit(What::Over, To::All, outcome as u8 as f32, self.stowaway as u8 as f32, LIFT);
+        }
+    }
+
+    fn check_over(&mut self) {
+        if !self.actors.iter().any(|a| a.team == Team::Miner && a.alive) {
+            self.finish(Outcome::Eaten);
+        }
+    }
+
+    pub fn node(&self, sector: usize) -> V2 {
+        self.map.stations.iter().find(|s| s.what == Station::Node && s.sector == sector).map_or(LIFT, |s| s.pos)
+    }
+
+    /// Who can see whom, fear, and the small tells that give a mimic away.
+    fn look_around(&mut self) {
+        let dt = DT * 5.0;
+        for m in 0..self.actors.len() {
+            if self.actors[m].team != Team::Mimic {
+                continue;
+            }
+            let seen = (0..self.actors.len()).any(|i| self.miner_sees(i, m));
+            self.actors[m].seen = seen;
+            self.actors[m].blend = self.blend(m);
+        }
+        for i in 0..self.actors.len() {
+            let a = &self.actors[i];
+            if a.team != Team::Miner || !a.alive {
+                continue;
+            }
+            let (pos, light) = (a.pos, a.light);
+            let others = self.actors.iter().enumerate();
+            let friends = others.clone().filter(|(j, o)| *j != i && o.team == Team::Miner && o.alive && o.pos.dist(pos) < 9.0).count();
+            let hunted = others.clone().any(|(j, o)| o.team == Team::Mimic && !o.hidden() && o.pos.dist(pos) < 9.0 && self.miner_sees(i, j));
+            let mut d = if light < DARK { 2.6 } else if light > 0.5 { -4.5 } else { 0.4 };
+            d += if friends > 0 { -1.6 } else { 0.9 };
+            d += if hunted { 14.0 } else { 0.0 };
+            let a = &mut self.actors[i];
+            a.fear = clamp(a.fear + d * dt, 0.0, 100.0);
+            a.beat -= dt;
+            let fear = a.fear;
+            // Fear is audible, but only to them.
+            if fear > 55.0 && a.beat <= 0.0 {
+                a.beat = 1.25 - fear * 0.006;
+                self.emit(What::Heartbeat, To::Mimics, i as f32, fear, pos);
+            }
+            if self.rng.chance((fear - 35.0).max(0.0) * 0.0016 * dt) {
+                // A frightened miner sees honest furniture move.
+                let mut near = vec![];
+                self.map.near(pos, 7.5, |h, _| near.push(h));
+                if !near.is_empty() && self.rng.chance(0.6) {
+                    let h = near[self.rng.below(near.len())];
+                    self.emit(What::Twitch, To::One(i), h as f32, 0.0, self.map.props[h].pos);
+                } else {
+                    let t = self.rng.range(0.0, 6.28);
+                    self.emit(What::Phantom, To::One(i), 0.0, 0.0, pos + v2(t.sin(), t.cos()) * 5.0);
+                }
+            }
+        }
+    }
+
+    /// Whether a miner has a clear, lit view of a mimic.
+    pub fn miner_sees(&self, i: usize, m: usize) -> bool {
+        let (a, o) = (&self.actors[i], &self.actors[m]);
+        if a.team != Team::Miner || !a.alive {
+            return false;
+        }
+        let to = o.pos - a.pos;
+        let d = to.len();
+        let lit = o.light > 0.14 || (a.lamp && d < 13.0);
+        d < 24.0 && lit && (d < 1.2 || to.norm().dot(V2::facing(a.yaw)) > 0.45) && self.map.sees(a.pos, o.pos)
+    }
+
+    /// How well a mimic's disguise belongs where it stands, 0..1. Also what bots judge a spot by.
+    fn blend(&self, m: usize) -> f32 {
+        let a = &self.actors[m];
+        let (mut twins, mut company, mut askew) = (0.0f32, 0.0f32, 1.0f32);
+        self.map.near(a.pos, 4.5, |_, p| {
+            company += 1.0;
+            if p.kind == a.kind {
+                twins += 1.0;
+                askew = askew.min(wrap_angle(p.yaw - a.body).abs());
+            }
+        });
+        let wall = self.map.sd(a.pos) - KINDS[a.kind as usize].hz;
+        let mut score = 0.15 + 0.22 * twins.min(3.0) + 0.05 * company.min(3.0);
+        score += if askew < 0.25 { 0.15 } else { 0.0 };
+        score -= if wall > 1.2 && twins == 0.0 { 0.2 } else { 0.0 };
+        score -= if a.light > BRIGHT * 0.8 { 0.3 } else { 0.0 };
+        clamp(score, 0.0, 1.0)
+    }
+
+    fn step_flares(&mut self) {
+        for f in &mut self.flares {
+            f.left -= DT;
+            if f.y > 0.05 || f.vel.len() > 0.05 {
+                f.vy -= 14.0 * DT;
+                f.y += f.vy * DT;
+                if f.y < 0.05 {
+                    f.y = 0.05;
+                    f.vy = if f.vy < -1.5 { -f.vy * 0.35 } else { 0.0 };
+                    f.vel = f.vel * 0.6;
+                }
+                let next = f.pos + f.vel * DT;
+                if self.map.sd(next) < 0.12 {
+                    let n = self.map.normal(f.pos);
+                    f.vel = (f.vel - n * (2.0 * f.vel.dot(n))) * 0.4;
+                } else {
+                    f.pos = next;
+                }
+            }
+        }
+        self.flares.retain(|f| f.left > 0.0);
+    }
+
+    // ---- Miners ----
+
+    /// What a miner is looking at, within `reach`.
+    pub fn aim(&self, i: usize, reach: f32) -> Focus {
+        let a = &self.actors[i];
+        let (o, oy) = (a.pos, a.eye());
+        let flat = a.pitch.cos();
+        let (d, dy) = (V2::facing(a.yaw) * flat, a.pitch.sin());
+        let wall = self.map.cast(o, V2::facing(a.yaw), reach + 0.5) / flat.max(0.05);
+        let mut best = (reach.min(wall + 0.3), Focus::None);
+        let mut offer = |t: Option<f32>, f: Focus| {
+            if let Some(t) = t.filter(|&t| t < best.0) {
+                best = (t, f);
+            }
+        };
+        // Small things get a generous target so that nobody has to pixel-hunt in the dark.
+        let ball = |c: V2, cy: f32, r: f32| {
+            let (to, ty) = (c - o, cy - oy);
+            let t = to.dot(d) + ty * dy;
+            let miss = to.dot(to) + ty * ty - t * t;
+            (t > 0.0 && miss < r * r).then_some((t - r * 0.6).max(0.0))
+        };
+        self.map.near(o, reach + 1.5, |h, p| offer(p.solid().ray(o, oy, d, dy, 0.08), Focus::Prop(h)));
+        for (j, m) in self.actors.iter().enumerate() {
+            if m.hidden() {
+                offer(m.disguise().solid().ray(o, oy, d, dy, 0.08), Focus::Prop(DISGUISED + j));
+            }
+        }
+        if reach <= REACH + 0.5 {
+            for (j, s) in self.map.stations.iter().enumerate() {
+                offer(ball(s.pos, 1.15, 0.7), Focus::Station(j));
+            }
+            for (j, v) in self.map.veins.iter().enumerate().filter(|(_, v)| v.left > 0) {
+                offer(ball(v.pos, 1.0, 0.95), Focus::Vein(j));
+            }
+            for (j, &c) in self.cores.iter().enumerate() {
+                offer(ball(c, 0.25, 0.55), Focus::Core(j));
+            }
+        }
+        best.1
+    }
+
+    /// The job that using this would start. `None` when there is nothing to do here right now.
+    pub fn offer(&self, i: usize, focus: Focus) -> Option<Job> {
+        let a = &self.actors[i];
+        match focus {
+            Focus::Prop(h) => self.prop(h).filter(Self::tempting).filter(|p| p.kind != CRADLE || !a.core).map(|_| Job::Search(h)),
+            Focus::Vein(v) => (a.ore < ORE_CAP && !a.core).then_some(Job::Mine(v)),
+            Focus::Core(_) => None,
+            Focus::Station(s) => {
+                let at = &self.map.stations[s];
+                match at.what {
+                    Station::Lift if a.core && self.lift_cores < LIFT_CORES => Some(Job::Feed(s)),
+                    Station::Lift if a.ore > 0 && self.lift == Lift::Waiting => Some(Job::Deposit),
+                    Station::Lift if self.can_call() => Some(Job::CallLift),
+                    Station::Manifold if a.core && self.cores_spare() && self.lift == Lift::Waiting => Some(Job::Feed(s)),
+                    Station::Node if a.core && self.cores_spare() && self.relit[at.sector] <= self.time => Some(Job::Feed(s)),
+                    Station::Resupply if a.fuel < FUEL_MAX - 2.0 || a.charges < self.tune().charges || a.flares < 1 => Some(Job::Resupply),
+                    _ => None,
+                }
+            }
+            Focus::None => None,
+        }
+    }
+
+    fn start(&mut self, i: usize, job: Job, len: f32) {
+        let a = &mut self.actors[i];
+        (a.job, a.job_t, a.job_len) = (job, 0.0, len);
+    }
+
+    fn step_miner(&mut self, i: usize) {
+        let act = self.tune();
+        let input = self.actors[i].input;
+        let pressed = input.buttons & !self.actors[i].before;
+        let down = |b: u32| input.buttons & b != 0;
+        let hit = |b: u32| pressed & b != 0;
+        {
+            let a = &mut self.actors[i];
+            a.yaw = input.yaw;
+            a.pitch = clamp(input.pitch, -1.5, 1.5);
+            a.crouch = down(btn::CROUCH) && a.free();
+            if hit(btn::LAMP) {
+                a.lamp = !a.lamp;
+            }
+        }
+        self.actors[i].focus = self.aim(i, REACH);
+        let held = self.actors[i].held;
+
+        // Held fast. Only a teammate's spray gets anyone out of this.
+        if let Held::Grappled(m) = held {
+            let a = &mut self.actors[i];
+            a.vel = V2::default();
+            let toward = self.actors[m].pos - self.actors[i].pos;
+            let a = &mut self.actors[i];
+            if toward.len() > 0.95 {
+                a.pos += toward.norm() * (2.5 * DT);
+            }
+            a.job = Job::None;
+            return;
+        }
+
+        if hit(btn::DROP) {
+            self.drop_core(i);
+        }
+        if hit(btn::RALLY) {
+            self.emit(What::Rally, To::All, i as f32, 0.0, self.actors[i].pos);
+            self.rally(i);
+        }
+        if hit(btn::FLARE) && self.actors[i].flares > 0 && held == Held::No {
+            let a = &mut self.actors[i];
+            a.flares -= 1;
+            let f = V2::facing(a.yaw);
+            let flare = Flare { pos: a.pos + f * 0.3, y: a.eye() - 0.1, vel: f * (9.0 * a.pitch.cos()) + a.vel * 0.5, vy: 2.2 + 7.0 * a.pitch.sin(), left: FLARE_BURN };
+            self.flares.push(flare);
+            self.emit(What::FlareThrown, To::All, i as f32, 0.0, flare.pos);
+        }
+        if hit(btn::FIRE) && self.actors[i].charges > 0 && self.actors[i].job != Job::Spray {
+            // Hands full of core cannot spray. Dropping it is the reflex.
+            self.drop_core(i);
+            self.actors[i].charges -= 1;
+            self.start(i, Job::Spray, SPRAY_CAST);
+            self.emit(What::Spray, To::All, i as f32, 0.0, self.actors[i].pos);
+        }
+
+        let job = self.actors[i].job;
+        if job == Job::None && held == Held::No {
+            if hit(btn::USE) {
+                if let Focus::Core(c) = self.actors[i].focus {
+                    if !self.actors[i].core {
+                        self.cores.swap_remove(c);
+                        self.actors[i].core = true;
+                        self.emit(What::CoreTaken, To::All, i as f32, 0.0, self.actors[i].pos);
+                    }
+                }
+            }
+            if down(btn::USE) {
+                if let Some(job) = self.offer(i, self.actors[i].focus) {
+                    self.begin(i, job);
+                }
+            } else if down(btn::ALT) && self.actors[i].fuel >= act.scan_fuel {
+                if let Focus::Prop(h) = self.aim(i, SCAN_RANGE) {
+                    if hit(btn::ALT) || !self.actors[i].human {
+                        self.start(i, Job::Scan(h), act.scan * if self.actors[i].light > 0.6 { 0.85 } else { 1.0 });
+                        self.emit(What::ScanStart, To::All, i as f32, h as f32, self.actors[i].pos);
+                        if h >= DISGUISED {
+                            let m = &mut self.actors[h - DISGUISED];
+                            (m.needle, m.needle_v, m.scanned) = (0.0, 0.0, true);
+                        }
+                    }
+                }
+            }
+        }
+        self.run_job(i, down(btn::USE), down(btn::ALT));
+
+        // Walking.
+        let (walk, sprint) = self.speeds(i);
+        let a = &mut self.actors[i];
+        let rooted = matches!(a.job, Job::Search(_) | Job::Mine(_) | Job::Resupply | Job::Feed(_) | Job::Deposit | Job::CallLift);
+        a.sprint = down(btn::SPRINT) && !a.crouch && input.mz > 0.3 && !a.winded && !rooted && a.job == Job::None && held == Held::No;
+        if a.sprint && a.vel.len() > 2.0 {
+            a.fuel -= SPRINT_FUEL * DT * if a.light < DARK { 1.1 } else { 1.0 };
+            if a.fuel <= 0.0 {
+                (a.fuel, a.winded) = (0.0, true);
+            }
+        } else if a.fuel < 20.0 {
+            // Enough comes back on its own to run from one thing, not to skip the trip home.
+            a.fuel += 0.9 * DT;
+        }
+        if a.fuel > 8.0 {
+            a.winded = false;
+        }
+        let speed = if rooted { 0.0 } else if a.crouch { CROUCH } else if a.sprint { sprint } else { walk };
+        let wish = wish(&input) * speed;
+        let solids = self.solids(i);
+        let a = &mut self.actors[i];
+        let from = a.pos;
+        (a.pos, a.vel) = walk_step(&self.map, &solids, a.pos, a.vel, wish, 13.0, 0.34);
+        a.stride += a.pos.dist(from);
+        let (stride, loud) = if a.sprint { (2.1, 1.0) } else { (1.65, 0.55) };
+        if a.stride > stride {
+            a.stride = 0.0;
+            if !a.crouch {
+                let pos = a.pos;
+                self.emit(What::Footstep, To::All, i as f32, loud, pos);
+            }
+        }
+    }
+
+    fn begin(&mut self, i: usize, job: Job) {
+        let len = match job {
+            Job::Search(h) if h >= DISGUISED => {
+                // The hand goes in, and the lid comes down.
+                return self.grapple(h - DISGUISED, i, true);
+            }
+            Job::Search(_) => SEARCH,
+            Job::Mine(_) => MINE,
+            Job::Resupply => RESUPPLY,
+            Job::Feed(_) => 0.8,
+            Job::Deposit => 0.6,
+            _ => 1.5,
+        };
+        self.start(i, job, len);
+        let pos = self.actors[i].pos;
+        self.emit(What::Rummage, To::All, i as f32, job.code(), pos);
+    }
+
+    fn run_job(&mut self, i: usize, using: bool, scanning: bool) {
+        let job = self.actors[i].job;
+        let before = self.actors[i].job_t;
+        let done = {
+            let a = &mut self.actors[i];
+            if job == Job::None {
+                return;
+            }
+            a.job_t += DT;
+            a.job_t >= a.job_len
+        };
+        let t = self.actors[i].job_t;
+        let pos = self.actors[i].pos;
+        match job {
+            Job::Spray => {
+                if before < 0.08 && t >= 0.08 {
+                    self.spray(i);
+                }
+                if done {
+                    self.actors[i].job = Job::None;
+                }
+                return;
+            }
+            Job::Scan(h) => {
+                let near = self.prop(h).is_some_and(|p| p.pos.dist(pos) < SCAN_RANGE + 1.5);
+                if !scanning || !near {
+                    self.actors[i].job = Job::None;
+                    if h >= DISGUISED {
+                        self.actors[h - DISGUISED].scanned = false;
+                    }
+                } else if done {
+                    self.actors[i].job = Job::None;
+                    self.actors[i].fuel -= self.tune().scan_fuel;
+                    self.scan(i, h);
+                }
+                return;
+            }
+            _ if !using => {
+                self.actors[i].job = Job::None;
+                return;
+            }
+            _ => {}
+        }
+        // Work is loud, every so often.
+        let beat = if matches!(job, Job::Mine(_)) { 0.62 } else { 0.45 };
+        if (before / beat) as i32 != (t / beat) as i32 {
+            let what = if matches!(job, Job::Mine(_)) { What::Pick } else { What::Rummage };
+            self.emit(what, To::All, i as f32, job.code(), pos);
+        }
+        if !done {
+            return;
+        }
+        self.actors[i].job = Job::None;
+        match job {
+            Job::Search(h) => self.open(i, h),
+            Job::Mine(v) => {
+                if self.map.veins[v].left > 0 {
+                    self.map.veins[v].left -= 1;
+                    self.actors[i].ore += 1;
+                    self.emit(What::Ore, To::All, i as f32, v as f32, self.map.veins[v].pos);
+                }
+            }
+            Job::Resupply => {
+                let full = self.tune().charges;
+                let a = &mut self.actors[i];
+                a.fuel = FUEL_MAX;
+                a.charges = a.charges.max(full);
+                a.flares = a.flares.max(1);
+                a.fear = (a.fear - 30.0).max(0.0);
+                self.emit(What::Resupplied, To::All, i as f32, 0.0, pos);
+            }
+            Job::Feed(s) => self.feed(i, s),
+            Job::Deposit => {
+                let n = self.actors[i].ore;
+                self.ore += n;
+                self.actors[i].ore = 0;
+                self.actors[i].stats[1] += n as f32;
+                self.emit(What::OreBanked, To::All, i as f32, n as f32, pos);
+            }
+            Job::CallLift if self.can_call() => {
+                self.lift = Lift::Called(LIFT_ETA);
+                self.emit(What::LiftCalled, To::All, i as f32, 0.0, LIFT);
+            }
+            _ => {}
+        }
+    }
+
+    fn open(&mut self, i: usize, h: usize) {
+        let prop = &mut self.map.props[h];
+        if prop.used {
+            return;
+        }
+        prop.used = true;
+        let (loot, at) = (prop.loot, prop.pos);
+        let full = self.tune().charges;
+        let a = &mut self.actors[i];
+        let mine = loot == Loot::Core && !a.core;
+        match loot {
+            Loot::Core if a.core => self.cores.push(a.pos),
+            Loot::Core => a.core = true,
+            Loot::Repellent => a.charges = (a.charges + 2).min(full + 1),
+            Loot::Fuel => a.fuel = (a.fuel + 40.0).min(FUEL_MAX),
+            Loot::Flare => a.flares += 1,
+            Loot::Empty => {}
+        }
+        a.fear = (a.fear - 5.0).max(0.0);
+        self.emit(What::Loot, To::One(i), loot as u8 as f32, h as f32, at);
+        if mine {
+            self.emit(What::CoreTaken, To::All, i as f32, 0.0, at);
+        }
+    }
+
+    fn feed(&mut self, i: usize, s: usize) {
+        if !self.actors[i].core {
+            return;
+        }
+        let (what, sector, at) = (self.map.stations[s].what, self.map.stations[s].sector, self.map.stations[s].pos);
+        self.actors[i].core = false;
+        self.actors[i].stats[0] += 1.0;
+        match what {
+            Station::Lift => self.lift_cores += 1,
+            Station::Manifold => {
+                self.cores_spent += 1;
+                self.clock = (self.clock + MANIFOLD_SECONDS).min(CLOCK_CAP);
+            }
+            Station::Node => {
+                self.cores_spent += 1;
+                self.relit[sector] = self.time + NODE_SECONDS;
+                self.cut[sector] = 0.0;
+                self.emit(What::Relight, To::All, sector as f32, 0.0, at);
+            }
+            Station::Resupply => {}
+        }
+        self.emit(What::CoreFed, To::All, i as f32, what as u8 as f32, at);
+    }
+
+    fn drop_core(&mut self, i: usize) {
+        if self.actors[i].core {
+            self.actors[i].core = false;
+            let a = &self.actors[i];
+            let at = self.map.resolve(a.pos + V2::facing(a.yaw) * 0.5, 0.25, &[]);
+            self.cores.push(at);
+            self.emit(What::CoreDropped, To::All, i as f32, 0.0, at);
+        }
+    }
+
+    fn scan(&mut self, i: usize, h: usize) {
+        let at = self.prop(h).map_or(self.actors[i].pos, |p| p.pos);
+        if h >= DISGUISED {
+            let m = h - DISGUISED;
+            let act = self.tune();
+            let roll = self.rng.chance(act.bot_bluff);
+            let o = &mut self.actors[m];
+            o.scanned = false;
+            let held_breath = o.set >= 1.0 && if o.human { o.needle.abs() < 1.0 } else { roll };
+            if !held_breath {
+                o.tag = act.tag;
+                self.actors[i].stats[3] += 1.0;
+                self.emit(What::ScanMimic, To::All, i as f32, m as f32, at);
+                return;
+            }
+            o.stats[2] += 1.0;
+            self.emit(What::Bluffed, To::One(m), i as f32, 0.0, at);
+        } else {
+            self.actors[i].fear = (self.actors[i].fear - 18.0).max(0.0);
+        }
+        // A bluffed scan reads clear too. `b` lets the scanner's trace shiver, for those who look.
+        self.cleared.retain(|c| c.0 != h);
+        self.cleared.push((h, self.time + 45.0));
+        self.emit(What::ScanClear, To::One(i), h as f32, (h >= DISGUISED) as u8 as f32, at);
+    }
+
+    fn spray(&mut self, i: usize) {
+        let (pos, f, held) = (self.actors[i].pos, V2::facing(self.actors[i].yaw), self.actors[i].held);
+        for m in 0..self.actors.len() {
+            let o = &self.actors[m];
+            if o.team != Team::Mimic || !o.alive {
+                continue;
+            }
+            let to = o.pos - pos;
+            let d = to.len();
+            // A snared miner cannot miss what has hold of them.
+            let mine = held == Held::Snared(m);
+            let cone = d < SPRAY_RANGE && (d < 0.9 || to.norm().dot(f) > SPRAY_CONE) && self.map.cast(pos, to.norm(), d) >= d - 0.1;
+            if mine || cone {
+                self.repel(m, i);
+            }
+        }
+    }
+
+    pub fn repel(&mut self, m: usize, by: usize) {
+        let away = (self.actors[m].pos - self.actors[by].pos).norm();
+        if let Some(v) = self.release(m) {
+            self.emit(What::Freed, To::All, v as f32, by as f32, self.actors[v].pos);
+            if v != by {
+                self.actors[by].stats[2] += 1.0;
+            }
+        }
+        let tag = self.tune().tag;
+        self.actors[by].stats[3] += 1.0;
+        let o = &mut self.actors[m];
+        o.set = 0.0;
+        o.setting = false;
+        o.tag = tag;
+        o.repelled = REPELLED;
+        o.stagger = 0.7;
+        o.vel = away * 7.0;
+        o.job = Job::None;
+        let pos = o.pos;
+        self.emit(What::Repelled, To::All, m as f32, by as f32, pos);
+    }
+
+    /// Let go of whoever a mimic holds.
+    fn release(&mut self, m: usize) -> Option<usize> {
+        let v = self.actors[m].victim();
+        self.actors[m].grip = Grip::Open;
+        self.actors[m].cooldown = GRAB_COOLDOWN;
+        if let Some(v) = v {
+            self.actors[v].held = Held::No;
+            self.actors[v].job = Job::None;
+        }
+        v
+    }
+
+    // ---- Mimics ----
+
+    fn step_mimic(&mut self, i: usize) {
+        let act = self.tune();
+        let input = self.actors[i].input;
+        let pressed = input.buttons & !self.actors[i].before;
+        let down = |b: u32| input.buttons & b != 0;
+        let hit = |b: u32| pressed & b != 0;
+        let bright = self.actors[i].light > BRIGHT;
+        let pos = self.actors[i].pos;
+        {
+            let a = &mut self.actors[i];
+            a.yaw = input.yaw;
+            a.pitch = clamp(input.pitch, -1.5, 1.5);
+            a.crouch = down(btn::CROUCH);
+            for t in [&mut a.tag, &mut a.repelled, &mut a.stagger, &mut a.cooldown, &mut a.sonar] {
+                *t = (*t - DT).max(0.0);
+            }
+            if a.scanned {
+                // A drifting needle, steered with strafe. It pulls harder the further it slips.
+                let gust = (self.time * 7.3 + i as f32).sin() + 0.7 * (self.time * 13.1).sin();
+                a.needle_v += (gust * 5.5 + a.needle * 5.0 + input.mx * 13.0) * DT;
+                a.needle_v *= 1.0 - 1.5 * DT;
+                a.needle += a.needle_v * DT;
+            }
+        }
+        let busy = self.actors[i].grip != Grip::Open || self.actors[i].stagger > 0.0;
+
+        if hit(btn::SET) && !busy {
+            let a = &mut self.actors[i];
+            if a.setting {
+                a.setting = false;
+            } else if !bright && a.repelled <= 0.0 {
+                a.setting = true;
+                a.job = Job::None;
+            } else if bright {
+                self.emit(What::Burned, To::One(i), 0.0, 0.0, pos);
+            }
+        }
+        if bright && self.actors[i].setting {
+            // Light peels a disguise.
+            self.actors[i].setting = false;
+            self.emit(What::Burned, To::All, i as f32, 1.0, pos);
+        }
+        let a = &mut self.actors[i];
+        let before = a.set;
+        let rate = DT / act.set_time;
+        a.set = clamp(a.set + if a.setting { rate } else { -rate * 1.4 }, 0.0, 1.0);
+        let after = a.set;
+        if before < 1.0 && after >= 1.0 {
+            self.emit(What::SetDown, To::All, i as f32, 0.0, pos);
+        } else if before >= 1.0 && after < 1.0 {
+            self.cleared.retain(|c| c.0 != DISGUISED + i);
+            self.emit(What::GetUp, To::All, i as f32, 0.0, pos);
+        }
+
+        self.actors[i].focus = self.covet(i);
+        if hit(btn::FIRE) && !busy && self.actors[i].cooldown <= 0.0 && self.actors[i].repelled <= 0.0 {
+            if let Some(v) = self.prey(i) {
+                self.snare(i, v);
+                return;
+            }
+        }
+        if hit(btn::ALT) && self.actors[i].set >= 1.0 && self.actors[i].sonar <= 0.0 {
+            self.actors[i].sonar = act.sonar_cooldown;
+            self.emit(What::Sonar, To::All, i as f32, SONAR_RANGE, pos);
+            // The pulse shakes the disguise that sent it.
+            self.show_tell(i, 6.0);
+        }
+        if self.actors[i].set >= 1.0 {
+            self.actors[i].tell -= DT;
+            if self.actors[i].tell <= 0.0 {
+                self.actors[i].tell = self.rng.range(5.0, 10.0);
+                self.show_tell(i, 7.5);
+            }
+        }
+
+        // Taking a new shape, or cutting a sector's power.
+        if hit(btn::USE) && !busy && self.actors[i].set <= 0.0 && self.actors[i].job == Job::None {
+            match self.actors[i].focus {
+                Focus::Prop(h) => self.start(i, Job::Morph(h), MORPH),
+                Focus::Station(s) => self.start(i, Job::Sabotage(s), 1.6),
+                _ => {}
+            }
+        }
+        let job = self.actors[i].job;
+        if job != Job::None {
+            let a = &mut self.actors[i];
+            a.job_t += DT;
+            let done = a.job_t >= a.job_len;
+            if busy || matches!(job, Job::Sabotage(_)) && !down(btn::USE) {
+                a.job = Job::None;
+            } else if done {
+                a.job = Job::None;
+                match job {
+                    Job::Morph(h) => {
+                        if let Some(p) = self.prop(h) {
+                            let a = &mut self.actors[i];
+                            (a.kind, a.tint, a.used) = (p.kind, p.tint, p.used);
+                            self.emit(What::Morph, To::All, i as f32, 0.0, pos);
+                        }
+                    }
+                    Job::Sabotage(s) => {
+                        let sector = self.map.stations[s].sector;
+                        self.cut[sector] = self.time + SABOTAGE_SECONDS;
+                        self.sabotage = SABOTAGE_COOLDOWN;
+                        self.emit(What::Sabotage, To::All, sector as f32, i as f32, pos);
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        let (speed, _) = self.speeds(i);
+        let a = &self.actors[i];
+        let rooted = a.set > 0.05 || a.setting || a.grip != Grip::Open || matches!(a.job, Job::Sabotage(_));
+        let push = wish(&input) * if rooted || a.stagger > 0.0 { 0.0 } else if a.crouch { speed * 0.55 } else { speed };
+        let accel = if a.stagger > 0.0 { 3.0 } else { 9.0 };
+        let solids = self.solids(i);
+        let a = &mut self.actors[i];
+        let from = a.pos;
+        (a.pos, a.vel) = walk_step(&self.map, &solids, a.pos, a.vel, push, accel, 0.4);
+        let moved = a.pos.dist(from);
+        a.stride += moved;
+        a.stats[3] += moved;
+        if a.set <= 0.0 && a.grip == Grip::Open {
+            let turn = wrap_angle(a.yaw + std::f32::consts::PI - a.body);
+            a.body = wrap_angle(a.body + clamp(turn, -9.0 * DT, 9.0 * DT));
+        }
+        if a.stride > 0.85 {
+            a.stride = 0.0;
+            if !a.crouch {
+                let pos = a.pos;
+                self.emit(What::Skitter, To::All, i as f32, 0.0, pos);
+            }
+        }
+    }
+
+    /// Every miner near enough might notice a shiver. They are told which prop, not why.
+    fn show_tell(&mut self, m: usize, range: f32) {
+        let pos = self.actors[m].pos;
+        for i in 0..self.actors.len() {
+            if self.actors[i].team == Team::Miner && self.actors[i].alive && self.actors[i].pos.dist(pos) < range {
+                self.emit(What::Twitch, To::One(i), (DISGUISED + m) as f32, 0.0, pos);
+            }
+        }
+    }
+
+    /// What a mimic would copy or cut: the prop best lined up with its gaze, or a node beside it.
+    fn covet(&self, i: usize) -> Focus {
+        let a = &self.actors[i];
+        if self.act >= 1 && self.sabotage <= 0.0 {
+            for (j, s) in self.map.stations.iter().enumerate() {
+                if s.what == Station::Node && s.pos.dist(a.pos) < 2.2 && self.power[s.sector] > 0.2 {
+                    return Focus::Station(j);
+                }
+            }
+        }
+        let f = V2::facing(a.yaw);
+        let mut best = (f32::MAX, Focus::None);
+        self.map.near(a.pos, MORPH_RANGE, |h, p| {
+            let to = p.pos - a.pos;
+            let aim = to.norm().dot(f);
+            let score = (1.0 - aim) * 9.0 + to.len() * 0.25;
+            if aim > 0.8 && score < best.0 && self.map.sees(a.pos, p.pos) {
+                best = (score, Focus::Prop(h));
+            }
+        });
+        best.1
+    }
+
+    /// The miner a mimic could grab right now.
+    pub fn prey(&self, m: usize) -> Option<usize> {
+        let a = &self.actors[m];
+        let f = V2::facing(a.yaw);
+        self.actors
+            .iter()
+            .enumerate()
+            .filter(|(_, o)| o.team == Team::Miner && o.alive && !o.escaped && o.free())
+            .map(|(j, o)| (j, o.pos - a.pos))
+            .filter(|(_, to)| to.len() < GRAB && (a.set > 0.5 || to.len() < 1.0 || to.norm().dot(f) > 0.25))
+            .filter(|(_, to)| self.map.cast(a.pos, to.norm(), to.len()) >= to.len() - 0.2)
+            .min_by(|x, y| x.1.len().total_cmp(&y.1.len()))
+            .map(|(j, _)| j)
+    }
+
+    pub fn snare(&mut self, m: usize, v: usize) {
+        let a = &self.actors[m];
+        let mut len = self.tune().snare;
+        len -= if a.set > 0.9 { 0.2 } else { 0.0 };
+        len += if a.light > 0.6 { 0.25 } else if a.light < DARK { -0.1 } else { 0.0 };
+        let pos = a.pos;
+        let a = &mut self.actors[m];
+        a.grip = Grip::Snare { victim: v, t: 0.0, len };
+        (a.set, a.setting, a.job) = (0.0, false, Job::None);
+        self.actors[v].held = Held::Snared(m);
+        if self.actors[v].job != Job::Spray {
+            self.actors[v].job = Job::None;
+        }
+        self.cleared.retain(|c| c.0 != DISGUISED + m);
+        self.emit(What::Snare, To::All, v as f32, m as f32, pos);
+    }
+
+    pub fn grapple(&mut self, m: usize, v: usize, ambush: bool) {
+        self.drop_core(v);
+        let len = self.tune().eat;
+        let pos = self.actors[m].pos;
+        let a = &mut self.actors[m];
+        a.grip = Grip::Grapple { victim: v, t: 0.0, len };
+        (a.set, a.setting, a.job) = (0.0, false, Job::None);
+        a.stats[1] += ambush as u8 as f32;
+        self.actors[v].held = Held::Grappled(m);
+        self.actors[v].job = Job::None;
+        self.actors[v].fear = 100.0;
+        self.cleared.retain(|c| c.0 != DISGUISED + m);
+        self.emit(What::Grapple, To::All, v as f32, m as f32 + if ambush { 100.0 } else { 0.0 }, pos);
+    }
+
+    fn step_grip(&mut self, m: usize) {
+        match self.actors[m].grip {
+            Grip::Open => {}
+            Grip::Snare { victim, t, len } => {
+                let (a, v) = (&self.actors[m], &self.actors[victim]);
+                let to = v.pos - a.pos;
+                if !v.alive || to.len() > SNARE_LEASH || self.map.cast(a.pos, to.norm(), to.len()) < to.len() - 0.3 {
+                    self.release(m);
+                    self.emit(What::Freed, To::All, victim as f32, victim as f32, self.actors[victim].pos);
+                } else if t + DT >= len {
+                    self.grapple(m, victim, false);
+                } else {
+                    self.actors[m].grip = Grip::Snare { victim, t: t + DT, len };
+                }
+            }
+            Grip::Grapple { victim, t, len } => {
+                if t + DT < len {
+                    self.actors[m].grip = Grip::Grapple { victim, t: t + DT, len };
+                    return;
+                }
+                let v = &mut self.actors[victim];
+                v.alive = false;
+                v.held = Held::No;
+                v.job = Job::None;
+                let pos = v.pos;
+                self.actors[m].grip = Grip::Digest(DIGEST);
+                self.actors[m].stats[0] += 1.0;
+                self.emit(What::Eaten, To::All, victim as f32, m as f32, pos);
+            }
+            Grip::Digest(t) => {
+                self.actors[m].grip = if t > DT { Grip::Digest(t - DT) } else { Grip::Open };
+                self.actors[m].cooldown = 1.0;
+            }
+        }
+    }
+
+    /// Give a dead miner's player a new body: a surviving miner's, or one of the hive's.
+    pub fn possess(&mut self, slot: usize, hive: bool) -> Option<usize> {
+        let a = self.actors.get(slot)?;
+        if a.alive || !a.human || self.outcome != Outcome::Playing {
+            return None;
+        }
+        let next = self.join(if hive { Team::Mimic } else { Team::Miner })?;
+        self.actors[slot].human = false;
+        Some(next)
+    }
+}
+
+fn wish(input: &Input) -> V2 {
+    let f = V2::facing(input.yaw);
+    let right = v2(-f.z, f.x);
+    let w = f * clamp(input.mz, -1.0, 1.0) * if input.mz < 0.0 { 0.8 } else { 1.0 } + right * clamp(input.mx, -1.0, 1.0);
+    if w.len() > 1.0 { w.norm() } else { w }
+}
+
+/// One step of walking. The client predicts its own movement with this same function.
+pub fn walk_step(map: &Map, solids: &[Obb], pos: V2, vel: V2, wish: V2, accel: f32, r: f32) -> (V2, V2) {
+    let vel = vel + (wish - vel) * (accel * DT).min(1.0);
+    let next = map.resolve(pos + vel * DT, r, solids);
+    let real = (next - pos) * (1.0 / DT);
+    // Sliding along a wall keeps its speed; being pushed out of one adds none.
+    let vel = if real.len() > vel.len() { real.norm() * vel.len() } else { real };
+    (next, vel)
+}
+
+pub fn predict_wish(input: &Input, speed: f32) -> V2 {
+    wish(input) * speed
+}

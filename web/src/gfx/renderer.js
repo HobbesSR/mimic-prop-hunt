@@ -1,0 +1,672 @@
+// Turns a session's view into a picture.
+import * as THREE from 'three';
+import { DISGUISED, FOCUS, GRIP, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATION } from '../core.js';
+import { clamp, lerp, wrap } from '../session.js';
+import { MimicBody, MinerBody, SEAM, Tendrils } from './creatures.js';
+import { Particles, dust } from './fx.js';
+import { doorModel, flareStick, lampModel, liftParts, powerCore, propGeometry, scanner, sprayer, stationModel, veinModel } from './models.js';
+import { Post } from './post.js';
+import { MAX_BLOBS, MAX_PINGS, MAX_POINTS, MAX_SPOTS, bakeTextures, objectMaterial, shared, worldMaterial } from './shaders.js';
+
+export const SECTORS = ['The Shaft', 'Processing', 'Refinery', 'Maintenance', 'Quarters', 'Excavation'];
+/** Paint, for wall bands, signs and the map. */
+export const SECTOR_PAINT = ['#d8d3c4', '#e0912a', '#3fae86', '#4f8fd0', '#c9627e', '#c8542a'];
+const LAMP_LIGHT = [[1, 0.84, 0.64], [1, 0.66, 0.34], [0.62, 1, 0.80], [0.70, 0.86, 1], [1, 0.76, 0.62], [1, 0.58, 0.26], [1, 0.07, 0.03], [0.5, 0.75, 1]];
+const QUALITY = {
+  low: { scale: 0.7, samples: 0, haze: false, shadow: 512 },
+  medium: { scale: 1, samples: 2, haze: true, shadow: 1024 },
+  high: { scale: 1.5, samples: 4, haze: true, shadow: 1024 },
+};
+const AO_SCALE = 10;
+const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
+
+export class Renderer {
+  constructor(canvas, quality = 'medium') {
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.gl.outputColorSpace = THREE.LinearSRGBColorSpace;
+    this.gl.toneMapping = THREE.NoToneMapping;
+    this.gl.info.autoReset = false;
+    this.camera = new THREE.PerspectiveCamera(74, 1, 0.05, 120);
+    this.camera.rotation.order = 'YXZ';
+    this.lampCamera = new THREE.PerspectiveCamera(108, 1, 0.09, 30);
+    this.lampCamera.layers.set(1);
+    this.depthOnly = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
+    this.post = new Post(this.gl);
+    this.shapes = propGeometry();
+    bakeTextures(this.gl);
+    LAMP_LIGHT.forEach((c, i) => shared.uLampColor.value[i].setRGB(...c, THREE.LinearSRGBColorSpace));
+    this.setQuality(quality);
+  }
+
+  setQuality(name) {
+    this.quality = QUALITY[name] ?? QUALITY.medium;
+    this.shadow?.dispose();
+    const n = this.quality.shadow;
+    this.shadow = new THREE.WebGLRenderTarget(n, n, { depthTexture: new THREE.DepthTexture(n, n, THREE.FloatType) });
+    shared.tHeadShadow.value = this.shadow.depthTexture;
+    this.resize();
+  }
+
+  resize() {
+    const [w, h] = [window.innerWidth, window.innerHeight];
+    const scale = this.quality.scale > 1 ? Math.min(this.quality.scale, Math.max(1, window.devicePixelRatio)) : this.quality.scale;
+    this.gl.setPixelRatio(1);
+    this.gl.setSize(Math.round(w * scale), Math.round(h * scale), false);
+    this.camera.aspect = w / h;
+    this.post.resize(Math.round(w * scale), Math.round(h * scale), this.quality);
+    if (this.particles) this.particles.mesh.material.uniforms.uScale.value = h * scale * 0.7;
+  }
+
+  /** Build a new mine. */
+  load(scenery, game) {
+    this.scenery = scenery;
+    this.game = game;
+    this.scene = new THREE.Scene();
+    this.time = 0;
+    this.pings = [];
+    this.panels = [];
+    this.shakes = new Map();
+    this.bodies = new Map();
+    this.cam = { x: 48, y: 1.6, z: 45, bob: 0, crouch: 0, dist: 3, kick: 0, roll: 0, dead: 0 };
+    this.headDir = new THREE.Vector3(0, 0, -1);
+    this.flicker = Array(8).fill(1);
+    this.#textures();
+    const solid = (o) => { o.traverse((c) => { if (c.isMesh) c.layers.enable(1); }); this.scene.add(o); return o; };
+
+    const buffer = new THREE.InterleavedBuffer(scenery.mesh, 10);
+    const rock = new THREE.BufferGeometry();
+    rock.setAttribute('position', new THREE.InterleavedBufferAttribute(buffer, 3, 0));
+    rock.setAttribute('normal', new THREE.InterleavedBufferAttribute(buffer, 3, 3));
+    rock.setAttribute('info', new THREE.InterleavedBufferAttribute(buffer, 4, 6));
+    const mine = new THREE.Mesh(rock, worldMaterial());
+    mine.frustumCulled = false;
+    solid(mine);
+
+    // Props, instanced by kind. Every kind keeps spare places for mimics wearing it.
+    this.where = new Map();
+    this.opened = null;
+    this.props = this.shapes.map((shape, kind) => {
+      const list = scenery.props.map((p, i) => ({ ...p, handle: i })).filter((p) => p.kind === kind);
+      const g = shape.clone();
+      const state = new THREE.InstancedBufferAttribute(new Float32Array((list.length + 8) * 4), 4).setUsage(THREE.DynamicDrawUsage);
+      g.setAttribute('state', state);
+      const mesh = new THREE.InstancedMesh(g, objectMaterial({ instanced: true, hinged: !!g.attributes.hinge }), list.length + 8);
+      mesh.frustumCulled = false;
+      list.forEach((p, i) => { this.#place(mesh, i, p); state.setXYZW(i, p.tint, 0, 0, 0); this.where.set(p.handle, { mesh, i }); });
+      mesh.count = list.length;
+      mesh.userData = { real: list.length, state };
+      return solid(mesh);
+    });
+
+    const plain = objectMaterial();
+    const add = (g, x, y, z, yaw = 0, material = plain) => { const m = new THREE.Mesh(g, material); m.position.set(x, y, z); m.rotation.y = yaw; return solid(m); };
+    const stationShapes = [0, 1, 2, 3].map(stationModel);
+    this.stations = scenery.stations.map((s) => ({ ...s, mesh: add(stationShapes[s.what], s.x, 0, s.z, s.yaw, objectMaterial()) }));
+    this.veins = scenery.veins.map((v, i) => ({ ...v, mesh: add(veinModel(i), v.x, 0, v.z, v.yaw, objectMaterial()) }));
+    for (const d of scenery.doors) { add(doorModel(d.half), d.x, 0, d.z, d.alongX ? Math.PI / 2 : 0); this.#signs(d); }
+
+    this.boxes = [
+      ...scenery.props.map((p) => ({ x: p.x, z: p.z, yaw: p.yaw, hx: KINDS[p.kind].hx, hz: KINDS[p.kind].hz, h: KINDS[p.kind].h })),
+      ...scenery.doors.flatMap((d) => [-1, 1].map((k) => ({ x: d.x + (d.alongX ? 0 : k * (d.half + 0.05)), z: d.z + (d.alongX ? k * (d.half + 0.05) : 0), yaw: 0, hx: 0.32, hz: 0.32, h: 3 }))),
+      ...scenery.doors.map((d) => ({ x: d.x, z: d.z, yaw: d.alongX ? Math.PI / 2 : 0, hx: d.half + 0.2, hz: 0.32, from: 2.45, h: 3 })),
+    ];
+
+    this.lampSkins = Array.from({ length: 7 }, (_, s) => { const m = objectMaterial(); m.uniforms.uTint.value.setRGB(...LAMP_LIGHT[s], THREE.LinearSRGBColorSpace); return m; });
+    const [tube, bulb] = [lampModel(0), lampModel(6)];
+    for (const l of scenery.lamps) {
+      const mesh = add(l.sector === 6 ? bulb : tube, l.x, l.y, l.z, Math.sin(l.x * 3.1 + l.z) > 0 ? 0 : Math.PI / 2, this.lampSkins[l.sector]);
+      mesh.layers.disable(1);
+    }
+
+    const lift = liftParts(LIFT.half);
+    add(lift.cage, LIFT.x, 0, LIFT.z);
+    this.gate = add(lift.gate, LIFT.x, 0, LIFT.z + LIFT.half);
+    this.platform = add(lift.platform, LIFT.x, 9, LIFT.z);
+    this.#board();
+
+    this.particles = new Particles();
+    this.scene.add(this.particles.mesh, dust());
+    this.tendrils = Array.from({ length: 4 }, () => { const t = new Tendrils(); this.scene.add(t.mesh); return t; });
+    this.loose = Array.from({ length: 10 }, () => add(this.coreShape ??= powerCore(), 0, -9, 0));
+    this.sticks = Array.from({ length: 10 }, () => add(this.stickShape ??= flareStick(), 0, -9, 0));
+    this.ticks = Array.from({ length: 24 }, () => this.#tick());
+    this.ghostSkins = [false, true].map((hinged) => Array.from({ length: 4 }, () => { const m = objectMaterial({ ghost: true, hinged }); m.uniforms.uTint.value.set(1.0, 0.42, 0.08); return m; }));
+    this.ghosts = Array.from({ length: 4 }, () => {
+      const m = new THREE.Mesh(this.shapes[0], this.ghostSkins[0][0]);
+      m.visible = false;
+      this.scene.add(m);
+      return m;
+    });
+
+    this.hands = new THREE.Group();
+    const inHand = objectMaterial({ inHand: true });
+    this.spray = new THREE.Mesh(sprayer(), inHand);
+    this.scan = new THREE.Mesh(scanner(), objectMaterial({ inHand: true }));
+    this.held = new THREE.Mesh(powerCore(), inHand);
+    for (const m of [this.spray, this.scan, this.held]) m.frustumCulled = false;
+    this.hands.add(this.spray, this.scan, this.held);
+    this.scene.add(this.hands);
+    this.resize();
+  }
+
+  #place(mesh, i, p) {
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw);
+    mesh.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(p.x, 0, p.z), q, new THREE.Vector3(1, 1, 1)));
+  }
+
+  #textures() {
+    const { tx, ty, tz, gx, gz } = SIZE;
+    ['tVolA', 'tVolB', 'tVolDir'].forEach((name, i) => {
+      shared[name].value?.dispose();
+      const t = new THREE.Data3DTexture(this.scenery.light[i], tx, ty, tz);
+      t.minFilter = t.magFilter = THREE.LinearFilter;
+      t.needsUpdate = true;
+      shared[name].value = t;
+    });
+    const flat = (name, data, w, h, format, type) => {
+      shared[name].value?.dispose();
+      const t = new THREE.DataTexture(data, w, h, format, type);
+      t.minFilter = t.magFilter = THREE.LinearFilter;
+      t.unpackAlignment = 1;
+      t.needsUpdate = true;
+      shared[name].value = t;
+      return t;
+    };
+    flat('tSdf', Uint16Array.from(this.scenery.sdf, (v) => THREE.DataUtils.toHalfFloat(v)), gx, gz, THREE.RedFormat, THREE.HalfFloatType);
+    const paint = SECTOR_PAINT.map((c) => new THREE.Color(c));
+    const tint = new Uint8Array(tx * tz * 4);
+    this.scenery.sectors.forEach((s, i) => tint.set((paint[s] ?? paint[0]).toArray().map((v) => v * 255).concat(255), i * 4));
+    flat('tSector', tint, tx, tz, THREE.RGBAFormat, THREE.UnsignedByteType);
+    this.ao = new Uint8Array(SIZE.width * SIZE.depth * AO_SCALE * AO_SCALE);
+    for (const p of this.scenery.props) this.#contact(this.ao, p);
+    this.aoNow = this.ao.slice();
+    this.aoKey = '';
+    flat('tFloorAo', this.aoNow, SIZE.width * AO_SCALE, SIZE.depth * AO_SCALE, THREE.RedFormat, THREE.UnsignedByteType);
+  }
+
+  /** The dark a prop makes on the floor. Real props and set mimics are stamped by this same line. */
+  #contact(ao, p) {
+    const { hx, hz } = KINDS[p.kind], [c, s] = [Math.cos(p.yaw), Math.sin(p.yaw)], w = SIZE.width * AO_SCALE;
+    const r = Math.ceil((Math.hypot(hx, hz) + 0.8) * AO_SCALE), [cx, cz] = [Math.round(p.x * AO_SCALE), Math.round(p.z * AO_SCALE)];
+    for (let z = Math.max(0, cz - r); z <= Math.min(SIZE.depth * AO_SCALE - 1, cz + r); z++) for (let x = Math.max(0, cx - r); x <= Math.min(w - 1, cx + r); x++) {
+      const dx = (x + 0.5) / AO_SCALE - p.x, dz = (z + 0.5) / AO_SCALE - p.z;
+      const lx = Math.max(0, Math.abs(dx * c - dz * s) - hx * 0.9), lz = Math.max(0, Math.abs(dx * s + dz * c) - hz * 0.9);
+      const v = 215 * Math.exp(-Math.hypot(lx, lz) / 0.24);
+      const i = z * w + x;
+      if (v > ao[i]) ao[i] = v;
+    }
+  }
+
+  #canvas(w, h) {
+    const c = document.createElement('canvas');
+    [c.width, c.height] = [w, h];
+    const texture = new THREE.CanvasTexture(c);
+    texture.anisotropy = 4;
+    return { c, g: c.getContext('2d'), texture };
+  }
+  #panel(texture, w, h, bright = 0.9) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: texture, color: new THREE.Color(bright, bright, bright) }));
+    this.panels.push(m);
+    this.scene.add(m);
+    return m;
+  }
+
+  /** Over each doorway, the name of the place on the other side of it. */
+  #signs(d) {
+    const across = d.alongX ? [1, 0] : [0, 1];
+    const at = (k) => this.scenery.sectors[Math.floor((d.z + across[1] * k) / 0.5) * SIZE.tx + Math.floor((d.x + across[0] * k) / 0.5)];
+    const [near, far] = [at(-3), at(3)];
+    if (near === far) return;
+    for (const [side, to] of [[-1, far], [1, near]]) {
+      const { c, g, texture } = this.#canvas(512, 72);
+      g.fillStyle = '#0b0d0f'; g.fillRect(0, 0, c.width, c.height);
+      g.fillStyle = SECTOR_PAINT[to]; g.fillRect(0, 0, 14, c.height);
+      g.font = '600 46px "Bahnschrift", "DIN Alternate", "Arial Narrow", sans-serif';
+      g.textBaseline = 'middle';
+      g.fillText(SECTORS[to], 34, 39);
+      const m = this.#panel(texture, 1.7, 0.24, 0.55);
+      m.position.set(d.x + across[0] * side * 0.315, 2.72, d.z + across[1] * side * 0.315);
+      m.rotation.y = d.alongX ? side * Math.PI / 2 : side > 0 ? 0 : Math.PI;
+    }
+  }
+
+  /** The board over the lift gate: what the company still wants before it will bring you up. */
+  #board() {
+    this.boardArt = this.#canvas(768, 256);
+    this.boardKey = '';
+    const m = this.#panel(this.boardArt.texture, 3.3, 1.1, 0.8);
+    m.position.set(LIFT.x, 3.62, LIFT.z + LIFT.half + 0.16);
+  }
+  #drawBoard(s) {
+    const key = [s.cores, s.ore, s.lift, Math.ceil(s.liftT), Math.ceil(s.clock)].join();
+    if (key === this.boardKey) return;
+    this.boardKey = key;
+    const { c, g, texture } = this.boardArt;
+    const font = (px, w = 600) => { g.font = `${w} ${px}px "Bahnschrift", "DIN Alternate", "Arial Narrow", sans-serif`; };
+    g.fillStyle = '#080a0b'; g.fillRect(0, 0, c.width, c.height);
+    g.textBaseline = 'alphabetic';
+    const [main, note] = s.lift === LIFT_STATE.called ? [`Lift in ${Math.ceil(s.liftT)}`, 'Stay close to the gate']
+      : s.lift === LIFT_STATE.open ? [`Doors close in ${Math.ceil(s.liftT)}`, 'Get in'] : [null, null];
+    if (main) {
+      g.fillStyle = '#ffb347'; font(92); g.fillText(main, 34, 128);
+      g.fillStyle = '#c9c2b0'; font(44, 400); g.fillText(note, 36, 206);
+    } else {
+      g.fillStyle = '#c9c2b0'; font(34, 400); g.fillText('Power cores', 34, 52); g.fillText('Richium', 34, 168);
+      for (let i = 0; i < s.coresNeeded; i++) { g.fillStyle = i < s.cores ? '#4fb8ff' : '#1b2730'; g.fillRect(34 + i * 74, 68, 62, 40); }
+      g.fillStyle = '#2a2114'; g.fillRect(34, 184, 430, 40);
+      g.fillStyle = '#ffae3d'; g.fillRect(34, 184, 430 * Math.min(1, s.ore / s.quota), 40);
+      g.fillStyle = '#e9dfc7'; font(40); g.fillText(`${s.ore} of ${s.quota}`, 482, 218);
+      const m = Math.floor(s.clock / 60), q = String(Math.floor(s.clock % 60)).padStart(2, '0');
+      g.fillStyle = s.clock < 140 ? '#ff5a3c' : '#e9dfc7'; font(84); g.fillText(`${m}:${q}`, 560, 118);
+    }
+    texture.needsUpdate = true;
+  }
+
+  #tick() {
+    if (!this.tickArt) {
+      const { g, texture } = this.tickArt = this.#canvas(64, 64);
+      g.strokeStyle = '#7dffb0'; g.lineWidth = 9; g.lineCap = g.lineJoin = 'round';
+      g.beginPath(); g.moveTo(14, 34); g.lineTo(27, 47); g.lineTo(50, 18); g.stroke();
+      texture.needsUpdate = true;
+    }
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tickArt.texture, blending: THREE.AdditiveBlending, depthWrite: false, color: 0x66cc88 }));
+    s.scale.setScalar(0.16);
+    s.visible = false;
+    this.scene.add(s);
+    return s;
+  }
+
+  // ---- Events ----
+
+  ping(x, z, { range, speed = 10, strength = 1, color, tail = 1.1 }) {
+    this.pings.push({ x, z, t: 0, range, speed, strength, color, tail });
+    if (this.pings.length > MAX_PINGS) this.pings.shift();
+  }
+
+  react(e, view) {
+    const P = this.particles, self = view.snap.slot;
+    const who = view.actors.get(e.a);
+    switch (e.what) {
+      case 'footstep': this.ping(e.x, e.z, { range: 4 + 6 * e.b, color: [0.22, 0.75, 1.0], strength: 0.5 + 0.6 * e.b }); break;
+      case 'heartbeat': this.ping(e.x, e.z, { range: 4.5, speed: 6, color: [1.0, 0.10, 0.16], strength: 0.9 }); break;
+      case 'rummage': this.ping(e.x, e.z, { range: 7, color: [1.0, 0.66, 0.22], strength: 0.8 }); break;
+      case 'pick': {
+        this.ping(e.x, e.z, { range: 11, color: [1.0, 0.66, 0.22], strength: 1.1 });
+        const near = this.veins.reduce((a, b) => (Math.hypot(a.x - e.x, a.z - e.z) < Math.hypot(b.x - e.x, b.z - e.z) ? a : b));
+        P.burst(12, { x: lerp(near.x, e.x, 0.3), y: 1, z: lerp(near.z, e.z, 0.3), spread: 1.8, vy: 0.8, color: [3, 1.7, 0.4], size: 0.018, life: 0.5, gravity: 7 });
+        if (e.a === self) this.cam.kick = 0.5;
+        break;
+      }
+      case 'skitter': if (e.a !== self) this.ping(e.x, e.z, { range: 3, color: [0.5, 0.2, 0.7], strength: 0.4 }); break;
+      case 'sonar': this.ping(e.x, e.z, { range: e.b, speed: 13, color: [0.62, 0.36, 1.0], strength: 1.5, tail: 0.28 }); break;
+      case 'spray': {
+        this.ping(e.x, e.z, { range: 7, color: [0.3, 1.0, 0.6], strength: 1 });
+        if (!who) break;
+        const [fx, fz] = [-Math.sin(who.yaw), -Math.cos(who.yaw)];
+        const y = who.held === 2 ? 0.9 : who.crouch ? 0.9 : 1.4;
+        P.burst(110, { x: e.x + fx * 0.5, y: y - 0.08, z: e.z + fz * 0.5, vx: fx * 7, vy: Math.sin(who.pitch) * 6, vz: fz * 7, spread: 1.5, color: [0.10, 0.34, 0.20], size: 0.12, life: 0.75, drag: 2.6, grow: 2.6 });
+        if (e.a === self) this.cam.kick = 1;
+        break;
+      }
+      case 'repelled': P.burst(60, { x: e.x, y: 0.7, z: e.z, spread: 2.2, vy: 0.8, color: [0.12, 0.5, 0.26], size: 0.11, life: 1.2, drag: 2, grow: 2, jitter: 0.4 }); break;
+      case 'eaten': P.burst(130, { x: e.x, y: 0.9, z: e.z, spread: 2.6, vy: 1.4, color: [1.1, 0.05, 0.04], size: 0.05, life: 1.0, gravity: 8, jitter: 0.25 }); break;
+      case 'snare': case 'grapple': this.ping(e.x, e.z, { range: 9, color: [1, 0.2, 0.3], strength: 1.3 }); break;
+      case 'coreFed': P.burst(50, { x: e.x, y: 1.1, z: e.z, spread: 1.6, vy: 1.2, color: [0.4, 1.3, 2.4], size: 0.03, life: 0.9, gravity: 2 }); break;
+      case 'loot': if (e.a > 0) P.burst(16, { x: e.x, y: 0.9, z: e.z, spread: 0.6, vy: 0.9, color: [0.9, 0.8, 0.5], size: 0.02, life: 0.7 }); break;
+      case 'twitch': this.shakes.set(e.a, 1); break;
+      case 'morph': P.burst(26, { x: e.x, y: 0.5, z: e.z, spread: 1.2, color: [0.35, 0.10, 0.5], size: 0.08, life: 0.5, jitter: 0.4, grow: 1 }); break;
+      case 'burned': if (e.b) P.burst(30, { x: e.x, y: 0.7, z: e.z, spread: 0.7, vy: 1.5, color: [0.7, 0.35, 0.2], size: 0.07, life: 0.8, jitter: 0.4, grow: 1.5 }); break;
+    }
+  }
+
+  // ---- A frame ----
+
+  draw(dt, view, look) {
+    const { snap, actors } = view, me = actors.get(snap.slot), hive = me?.mimic ?? false;
+    this.time += dt;
+    shared.uTime.value = this.time;
+    for (const e of view.events) this.react(e, view);
+    this.#lamps(dt, snap);
+    this.#aim(dt, view, me, look);
+    this.#dressProps(dt, view, me);
+    this.#people(dt, view, me, look);
+    this.#fixtures(dt, snap);
+    this.#lights(view, me, hive, look);
+    this.#echo(dt, me, snap, hive);
+    this.particles.update(dt);
+
+    const fear = hive ? 0 : clamp((snap.me.fear - 25) / 75, 0, 1), lens = this.post.lens.material.uniforms;
+    lens.uFear.value += (fear - lens.uFear.value) * ease(3, dt);
+    const hurt = me?.alive && snap.me.held ? 0.35 + 0.65 * snap.me.squeeze * (snap.me.held === 2 ? 1 : 0.5) : 0;
+    lens.uHurt.value += (hurt - lens.uHurt.value) * ease(7, dt);
+    lens.uGray.value += ((me && !me.alive ? 0.75 : 0) - lens.uGray.value) * ease(2, dt);
+    lens.uExposure.value = hive ? 1.55 : 1.3;
+
+    const gl = this.gl;
+    gl.info.reset();
+    if (shared.uHeadOn.value > 0) {
+      this.scene.overrideMaterial = this.depthOnly;
+      gl.setRenderTarget(this.shadow);
+      gl.clear();
+      gl.render(this.scene, this.lampCamera);
+      this.scene.overrideMaterial = null;
+    }
+    gl.setRenderTarget(this.post.scene);
+    gl.setClearColor(0x000000, 1);
+    gl.clear();
+    gl.render(this.scene, this.camera);
+    this.post.render(this.camera);
+  }
+
+  #lamps(dt, snap) {
+    for (let s = 0; s < 8; s++) {
+      const p = snap.power[s];
+      // Failing lamps stutter: always on the way down, and now and then once the grid is weak.
+      const n = Math.sin(this.time * 31 + s * 7) + Math.sin(this.time * 47.3 + s * 3) + Math.sin(this.time * 5.1 + s * 11);
+      const dying = p > 0.02 && p < snap.ambient - 0.06;
+      const weak = snap.act >= 1 && Math.sin(this.time * 0.37 + s * 2.4) > 0.93;
+      const want = s < 6 && ((dying && n > -0.4) || (weak && n > 1.1)) ? 0.25 : 1;
+      this.flicker[s] += (want - this.flicker[s]) * ease(38, dt);
+      shared.uPower.value[s] = p * this.flicker[s] * (s === 6 ? 0.8 + 0.2 * Math.sin(this.time * 2.2) : 1);
+      if (s < 7) this.lampSkins[s].uniforms.uGlow.value = 0.04 + shared.uPower.value[s];
+    }
+  }
+
+  #aim(dt, view, me, look) {
+    const { snap } = view, c = this.cam, cam = this.camera;
+    if (!me) return;
+    if (this.lastSlot !== snap.slot) { this.lastSlot = snap.slot; c.x = me.x; c.z = me.z; c.dead = 0; }
+    let { yaw, pitch } = look;
+    const speed = Math.hypot(me.vx, me.vz);
+    let fov = 74;
+    this.hands.visible = false;
+    c.kick *= Math.exp(-dt * 9);
+    if (look.free) {
+      // A camera held by nobody: the menu's, and the screenshot tool's.
+      cam.position.set(look.free.x, look.free.y, look.free.z);
+      cam.rotation.set(look.free.pitch, look.free.yaw, 0);
+      fov = look.free.fov ?? 62;
+    } else if (!me.alive || me.escaped || snap.outcome > 0 && !me.mimic) {
+      c.dead = Math.min(1, c.dead + dt * 0.45);
+      const [x, z] = [me.x + Math.sin(this.time * 0.12) * 2.2 * c.dead, me.z + Math.cos(this.time * 0.12) * 2.2 * c.dead];
+      const reach = this.game.reach(me.x, me.z, x, z) * 0.9;
+      cam.position.set(lerp(me.x, x, reach), lerp(1.2, 2.45, c.dead), lerp(me.z, z, reach));
+      cam.lookAt(me.x, 0.4, me.z);
+    } else if (me.mimic) {
+      const h = KINDS[me.kind].h, py = Math.min(0.75 + h * 0.45, 1.75);
+      const flat = Math.cos(pitch), want = 3.1 + h * 0.35;
+      const [dx, dy, dz] = [Math.sin(yaw) * flat, -Math.sin(pitch), Math.cos(yaw) * flat];
+      const reach = this.game.reach(me.x, me.z, me.x + dx * want, me.z + dz * want);
+      const dist = Math.max(0.7, Math.min(want * reach - (reach < 1 ? 0.35 : 0), this.#boom([me.x, py, me.z], [dx, dy, dz], want, snap)));
+      c.dist += (dist - c.dist) * ease(dist < c.dist ? 20 : 5, dt);
+      cam.position.set(me.x + dx * c.dist, clamp(py - Math.sin(pitch) * c.dist + 0.25, 0.2, 2.5), me.z + dz * c.dist);
+      cam.rotation.set(pitch, yaw, 0);
+      fov = 80;
+    } else {
+      c.crouch += ((me.crouch ? 1 : 0) - c.crouch) * ease(11, dt);
+      const stride = clamp(speed / 4.7, 0, 1);
+      c.bob += speed * dt * 1.9;
+      const down = snap.me.held === 2 ? 0.55 : 0;
+      c.sink = (c.sink ?? 0) + (down - (c.sink ?? 0)) * ease(7, dt);
+      let shake = 0.004 * Math.max(0, snap.me.fear - 50) / 50;
+      if (snap.me.held) {
+        // Whatever has hold of you turns your head for you.
+        const m = view.actors.get(snap.me.heldBy);
+        if (m) {
+          const pull = snap.me.held === 2 ? 0.75 : 0.35;
+          yaw += wrap(Math.atan2(-(m.x - me.x), -(m.z - me.z)) - yaw) * pull;
+          pitch = lerp(pitch, -0.42, pull * 0.8);
+          shake = 0.018 + 0.03 * snap.me.squeeze;
+        }
+      }
+      const wob = (f) => Math.sin(this.time * f) + Math.sin(this.time * f * 1.7 + 2);
+      const eye = lerp(1.62, 1.05, c.crouch) - c.sink + Math.sin(c.bob * 2) * 0.028 * stride;
+      const side = Math.cos(c.bob) * 0.022 * stride;
+      cam.position.set(me.x + Math.cos(yaw) * side, eye, me.z - Math.sin(yaw) * side);
+      const lean = clamp(-(me.vx * Math.cos(yaw) - me.vz * Math.sin(yaw)) * 0.006, -0.03, 0.03);
+      c.roll += (lean - c.roll) * ease(8, dt);
+      cam.rotation.set(pitch + c.kick * 0.025 + wob(23) * shake, yaw + wob(19) * shake, c.roll + wob(17) * shake * 0.7);
+      fov = 74 + (me.sprint ? 7 : 0) * stride;
+      this.#hands(dt, snap, me, stride);
+    }
+    cam.fov += (fov - cam.fov) * ease(8, dt);
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    shared.uEye.value.copy(cam.position);
+
+    // The headlamp trails the head a little, which gives it weight.
+    const on = look.free ? !!look.free.lamp : !me.mimic && me.alive && me.lamp && snap.outcome === 0;
+    shared.uHeadOn.value = on ? 1 - 0.25 * Math.max(0, Math.sin(this.time * 13) * Math.sin(this.time * 2.9) - 0.75) * 4 : 0;
+    if (on) {
+      const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+      this.headDir.lerp(dir, ease(16, dt)).normalize();
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
+      const at = shared.uHead.value.copy(cam.position).addScaledVector(right, 0.14);
+      at.y += 0.17;
+      shared.uHeadDir.value.copy(this.headDir);
+      this.lampCamera.position.copy(at);
+      this.lampCamera.lookAt(at.clone().add(this.headDir));
+      this.lampCamera.updateMatrixWorld();
+      shared.uHeadMatrix.value.multiplyMatrices(this.lampCamera.projectionMatrix, this.lampCamera.matrixWorldInverse);
+    }
+  }
+
+  /** How far a camera can back away from a mimic before furniture or a door frame gets between them. */
+  #boom([x, y, z], [dx, dy, dz], want, snap) {
+    let clear = want;
+    const others = snap.disguised.filter((p) => p.handle !== 1000 + snap.slot).map((p) => ({ x: p.x, z: p.z, yaw: p.yaw, hx: KINDS[p.kind].hx, hz: KINDS[p.kind].hz, h: KINDS[p.kind].h }));
+    for (const b of this.boxes.concat(others)) {
+      const [ox, oz] = [x - b.x, z - b.z];
+      if (Math.hypot(ox, oz) > want + 1.2) continue;
+      const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+      let [near, far] = [-Infinity, Infinity];
+      for (const [o, d, lo, hi] of [[ox * c - oz * s, dx * c - dz * s, -b.hx - 0.14, b.hx + 0.14], [ox * s + oz * c, dx * s + dz * c, -b.hz - 0.14, b.hz + 0.14], [y, dy, (b.from ?? 0) - 0.14, b.h + 0.14]]) {
+        if (Math.abs(d) < 1e-5) { if (o < lo || o > hi) near = Infinity; continue; }
+        const [p, q] = [(lo - o) / d, (hi - o) / d];
+        near = Math.max(near, Math.min(p, q));
+        far = Math.min(far, Math.max(p, q));
+      }
+      // A box that already holds the mimic cannot be backed out of, so it does not count.
+      if (near < far && near > 0.05 && near < clear) clear = near;
+    }
+    return clear;
+  }
+
+  #hands(dt, snap, me, stride) {
+    const h = this.hands, cam = this.camera, s = snap.me;
+    // Nothing in your hands helps once it has you.
+    h.visible = s.held !== 2;
+    h.position.copy(cam.position);
+    h.quaternion.copy(cam.quaternion);
+    const poses = this.poses ??= { spray: 0, scan: 0, core: 0 };
+    const busy = [JOB.search, JOB.mine, JOB.feed, JOB.deposit, JOB.callLift, JOB.resupply].includes(s.job);
+    poses.core += ((s.core ? 1 : 0) - poses.core) * ease(9, dt);
+    poses.spray += ((s.job === JOB.spray ? 1 : busy || s.core ? -1 : 0) - poses.spray) * ease(13, dt);
+    poses.scan += ((s.job === JOB.scan ? 1 : busy || s.core ? -1 : 0) - poses.scan) * ease(11, dt);
+    const bx = Math.cos(this.cam.bob) * 0.012 * stride, by = Math.abs(Math.sin(this.cam.bob)) * -0.014 * stride + Math.sin(this.time * 1.4) * 0.002;
+    const up = Math.max(0, poses.spray), away = Math.max(0, -poses.spray);
+    this.spray.position.set(0.23 - up * 0.10 + bx, -0.20 + up * 0.05 - away * 0.35 + by, -0.44 - up * 0.08 + this.cam.kick * 0.05);
+    this.spray.rotation.set(0.08 + this.cam.kick * 0.18 - (me.sprint ? 0.35 : 0), 0.1 - up * 0.1, me.sprint ? -0.25 : 0);
+    const up2 = Math.max(0, poses.scan), away2 = Math.max(0, -poses.scan);
+    this.scan.position.set(-0.27 + up2 * 0.14 + bx, -0.27 + up2 * 0.13 - away2 * 0.35 + by * 0.8, -0.46 + up2 * 0.03);
+    this.scan.rotation.set(-0.25 + up2 * 0.25, 0.35 - up2 * 0.25, 0.08);
+    this.scan.material.uniforms.uGlow.value = 0.3 + up2 * 1.1 * (0.6 + 0.4 * Math.sin(this.time * 30));
+    this.held.visible = poses.core > 0.03;
+    this.held.position.set(bx, -0.74 + poses.core * 0.26 + by, -0.62);
+    this.held.rotation.set(0.35, 0, 0.12);
+  }
+
+  #dressProps(dt, view, me) {
+    const { snap } = view;
+    for (const [h, v] of this.shakes) { const n = v - dt * 2.6; if (n <= 0) this.shakes.delete(h); else this.shakes.set(h, n); }
+    const mark = me?.mimic ? (snap.me.focus === FOCUS.prop && snap.me.set <= 0 ? snap.me.focusId : -1) : (snap.me.focus === FOCUS.prop && snap.me.offer ? snap.me.focusId : -1);
+    const shiver = (h) => { const v = this.shakes.get(h) ?? 0; return v > 0 ? Math.sin(v * Math.PI) : 0; };
+    // What was open when you arrived is open. What someone opens, you see open.
+    this.opened ??= Float32Array.from(snap.used);
+    snap.used.forEach((used, h) => {
+      const at = this.where.get(h);
+      this.opened[h] = clamp(this.opened[h] + (used ? dt * 3.5 : -dt * 3.5), 0, 1);
+      const lid = this.opened[h];
+      at.mesh.userData.state.setXYZW(at.i, this.scenery.props[h].tint, lid * lid * (3 - 2 * lid), h === mark ? 1 : 0, shiver(h));
+    });
+    const extra = this.props.map(() => 0);
+    for (const p of snap.disguised) {
+      const mesh = this.props[p.kind], i = mesh.userData.real + extra[p.kind]++;
+      this.#place(mesh, i, p);
+      mesh.userData.state.setXYZW(i, p.tint, p.used ? 1 : 0, p.handle === mark ? 1 : 0, shiver(p.handle));
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+    this.props.forEach((mesh, k) => { mesh.count = mesh.userData.real + extra[k]; mesh.userData.state.needsUpdate = true; });
+
+    const key = snap.disguised.map((p) => [p.kind, p.x.toFixed(2), p.z.toFixed(2), p.yaw.toFixed(2)].join()).join(';');
+    if (key !== this.aoKey) {
+      this.aoKey = key;
+      this.aoNow.set(this.ao);
+      for (const p of snap.disguised) this.#contact(this.aoNow, p);
+      shared.tFloorAo.value.needsUpdate = true;
+    }
+    this.ghosts.forEach((g, i) => {
+      const p = me?.mimic ? null : snap.disguised.filter((d) => d.tag > 0)[i];
+      g.visible = !!p;
+      if (!p) return;
+      g.geometry = this.shapes[p.kind];
+      g.material = this.ghostSkins[g.geometry.attributes.hinge ? 1 : 0][i];
+      g.material.uniforms.uOpen.value = p.used ? 1 : 0;
+      g.position.set(p.x, 0, p.z);
+      g.rotation.y = p.yaw;
+      g.material.uniforms.uGlow.value = Math.min(1, p.tag);
+    });
+    this.ticks.forEach((t, i) => {
+      const c = me?.mimic ? null : snap.cleared[i];
+      const p = c && (c.handle >= DISGUISED ? snap.disguised.find((d) => d.handle === c.handle) : this.scenery.props[c.handle]);
+      t.visible = !!p;
+      if (p) { t.position.set(p.x, KINDS[p.kind].h + 0.22, p.z); t.material.opacity = Math.min(1, c.left / 6); }
+    });
+  }
+
+  #people(dt, view, me, look) {
+    const { snap, actors } = view, gone = new Set(this.bodies.keys());
+    let rope = 0;
+    for (const a of actors.values()) {
+      if (!a.alive || a.escaped || (a.mimic && a.set >= 1)) continue;
+      const key = `${a.slot}`;
+      gone.delete(key);
+      let body = this.bodies.get(key);
+      if (!body) {
+        body = a.mimic ? new MimicBody(this.shapes) : new MinerBody(a.name);
+        if (a.mimic) body.addTo(this.scene); else this.scene.add(body.root);
+        this.bodies.set(key, body);
+      }
+      const partner = actors.get(a.partner);
+      if (a.mimic) {
+        body.show(true);
+        const near = [...actors.values()].filter((o) => !o.mimic && o.alive).sort((p, q) => Math.hypot(p.x - a.x, p.z - a.z) - Math.hypot(q.x - a.x, q.z - a.z))[0];
+        const holds = a.grip === GRIP.snare || a.grip === GRIP.grapple;
+        body.update(dt, this.time, a, { prey: holds ? partner : null, watch: holds ? partner : near, tagged: !me?.mimic && a.tag > 0 });
+        if (holds && partner && rope < this.tendrils.length) {
+          const t = this.tendrils[rope++], mine = partner.slot === snap.slot;
+          const from = new THREE.Vector3(a.x, SEAM[a.kind] + 0.4, a.z);
+          const to = new THREE.Vector3(partner.x, mine ? 1.02 - (this.cam.sink ?? 0) : 1.0 - (a.grip === GRIP.grapple ? 0.4 : 0), partner.z);
+          const grapple = a.grip === GRIP.grapple;
+          t.update(this.time, from, to, grapple ? 1 : clamp(a.gripT * 3.5, 0, 1), grapple ? 1 : clamp(a.gripT * 1.5 - 0.4, 0, 1));
+          t.mesh.visible = true;
+        }
+      } else {
+        body.root.visible = !!look.free || a.slot !== snap.slot;
+        body.update(dt, this.time, a, { trouble: !me?.mimic && a.held === 2 });
+      }
+    }
+    for (; rope < this.tendrils.length; rope++) this.tendrils[rope].mesh.visible = false;
+    for (const key of gone) {
+      const body = this.bodies.get(key);
+      const a = actors.get(+key);
+      // A mimic that set or stepped out of sight keeps its body for next time.
+      if (body instanceof MimicBody) body.show(false);
+      else if (!a || !a.alive || a.escaped) { this.scene.remove(body.root); this.bodies.delete(key); }
+    }
+  }
+
+  #fixtures(dt, s) {
+    this.#drawBoard(s);
+    const open = s.lift === LIFT_STATE.open;
+    const y = s.lift === LIFT_STATE.waiting ? 9 : s.lift === LIFT_STATE.called ? clamp((s.liftT - 0.6) * 0.95, 0, 9) : s.lift === LIFT_STATE.gone ? 12 : 0;
+    this.platform.position.y += (y - this.platform.position.y) * ease(4, dt);
+    this.gate.position.y += ((open ? 2.75 : 0) - this.gate.position.y) * ease(4, dt);
+    this.veins.forEach((v, i) => {
+      const left = s.veins[i];
+      v.mesh.material.uniforms.uGlow.value = left > 0 ? 0.5 + left * 0.25 + 0.1 * Math.sin(this.time * 1.5 + i) : 0;
+      v.mesh.material.uniforms.uTint.value.setScalar(left > 0 ? 1 : 0.4);
+    });
+    this.stations.forEach((st, i) => {
+      const focus = s.me.focus === FOCUS.station && s.me.focusId === i && (s.me.offer || s.me.job === JOB.sabotage);
+      const lit = st.what === STATION.node ? 0.15 + 0.9 * s.power[st.sector] : 0.85;
+      st.mesh.material.uniforms.uGlow.value = lit + (focus ? 0.5 + 0.4 * Math.sin(this.time * 6) : 0);
+    });
+    this.loose.forEach((m, i) => { const c = s.loose[i]; m.position.set(c?.x ?? 0, c ? 0.02 : -9, c?.z ?? 0); });
+    this.sticks.forEach((m, i) => {
+      const f = s.flares[i];
+      m.position.set(f?.x ?? 0, f ? f.y : -9, f?.z ?? 0);
+      m.rotation.y = i * 2.1;
+      if (f && Math.random() < dt * 45) this.particles.burst(1, { x: f.x, y: f.y + 0.05, z: f.z, spread: 0.5, vy: 1.3, color: [3.2, 0.9, 0.5], size: 0.022, life: 0.6, gravity: 2 });
+      if (f && Math.random() < dt * 9) this.particles.burst(1, { x: f.x, y: f.y + 0.15, z: f.z, spread: 0.12, vy: 0.6, color: [0.16, 0.05, 0.04], size: 0.28, life: 1.8, grow: 2.5, drag: 0.4 });
+    });
+  }
+
+  #lights(view, me, hive, look) {
+    const { snap, actors } = view, eye = this.camera.position;
+    const spots = [...actors.values()].filter((a) => !a.mimic && a.alive && !a.escaped && a.lamp && (look.free || a.slot !== snap.slot) && Math.hypot(a.x - eye.x, a.z - eye.z) < 32).slice(0, MAX_SPOTS);
+    spots.forEach((a, i) => {
+      const flat = Math.cos(a.pitch), f = [-Math.sin(a.yaw) * flat, Math.sin(a.pitch), -Math.cos(a.yaw) * flat];
+      shared.uSpotPos.value[i].set(a.x + f[0] * 0.3, (a.held === 2 ? 1.1 : a.crouch ? 1.3 : 1.72), a.z + f[2] * 0.3, 1);
+      shared.uSpotDir.value[i].set(...f);
+    });
+    shared.uSpots.value = spots.length;
+
+    const blue = [0.35, 1.0, 1.9], points = [];
+    const add = (x, y, z, r, color, k = 1) => points.push({ x, y, z, r, color: color.map((c) => c * k), d: Math.hypot(x - eye.x, z - eye.z) - r });
+    for (const f of snap.flares) { const k = (0.85 + Math.random() * 0.3) * Math.min(1, f.left / 2); add(f.x, f.y + 0.25, f.z, 11, [6.5, 1.7, 0.95], k); }
+    for (const c of snap.loose) add(c.x, 0.3, c.z, 5, blue);
+    const cradle = (p) => add(p.x, 1.0, p.z, 5, blue, 0.9);
+    this.scenery.props.forEach((p, i) => { if (p.kind === 11 && !snap.used[i]) cradle(p); });
+    for (const p of snap.disguised) if (p.kind === 11 && !p.used) cradle(p);
+    for (const a of actors.values()) {
+      if (a.alive && a.core) add(a.x - Math.sin(a.yaw) * 0.5, 0.95, a.z - Math.cos(a.yaw) * 0.5, 6.5, blue, 1.1);
+      if (a.alive && a.mimic && a.kind === 11 && !a.used && a.set < 1) add(a.x, 1.2, a.z, 5, blue, 0.9);
+    }
+    this.veins.forEach((v, i) => { if (snap.veins[i] > 0) add(v.x + Math.sin(v.yaw) * 0.5, 0.9, v.z + Math.cos(v.yaw) * 0.5, 3.6, [1.5, 0.85, 0.2], 0.25 + 0.2 * snap.veins[i]); });
+    if (hive && me.alive) add(me.x, 1.5, me.z, 9, [0.34, 0.24, 0.5], 1.4);
+    points.sort((a, b) => a.d - b.d);
+    const near = points.slice(0, MAX_POINTS).filter((p) => p.d < 26);
+    near.forEach((p, i) => { shared.uPointPos.value[i].set(p.x, p.y, p.z, p.r); shared.uPointColor.value[i].set(...p.color); });
+    shared.uPoints.value = near.length;
+
+    const feet = [...actors.values()].filter((a) => a.alive && !a.escaped && !(a.mimic && a.set >= 1)).slice(0, MAX_BLOBS);
+    feet.forEach((a, i) => shared.uBlob.value[i].set(a.x, a.z, a.mimic ? KINDS[a.kind].hx + 0.55 : 0.55, a.mimic ? 0.6 : 0.5));
+    shared.uBlobs.value = feet.length;
+  }
+
+  #echo(dt, me, snap, hive) {
+    // Losing your eyes is quicker than getting them back.
+    const want = hive && me.alive && snap.outcome === 0 ? clamp((snap.me.set - 0.35) / 0.65, 0, 1) : 0;
+    shared.uEcho.value += (want - shared.uEcho.value) * ease(9, dt);
+    if (want === 0 && shared.uEcho.value < 0.004) shared.uEcho.value = 0;
+    if (me) shared.uSelf.value.set(me.x, 0.5, me.z);
+    for (const p of this.panels) p.visible = shared.uEcho.value < 0.5;
+    this.pings = this.pings.filter((p) => { p.t += dt; return p.t * p.speed < p.range + 2.5 / p.tail; });
+    this.pings.forEach((p, i) => {
+      const radius = p.t * p.speed, fade = clamp(1 - (radius - p.range * 0.4) / (p.range * 0.6 + 2.5 / p.tail), 0, 1);
+      // Rock muffles: a sound from the next room is a smudge, not a map.
+      p.clear ??= me ? (this.game.reach(p.x, p.z, me.x, me.z) > 0.95 ? 1 : 0.4) : 1;
+      shared.uPing.value[i].set(p.x, p.z, Math.min(radius, p.range), p.strength * fade * p.clear);
+      shared.uPingColor.value[i].set(...p.color, p.tail);
+    });
+    shared.uPings.value = this.pings.length;
+  }
+
+  /** Where a point in the mine falls on screen, in CSS pixels. `null` when it is behind you. */
+  project(x, y, z) {
+    const v = new THREE.Vector3(x, y, z).project(this.camera);
+    if (v.z > 1) return null;
+    return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (0.5 - v.y * 0.5) * window.innerHeight };
+  }
+}

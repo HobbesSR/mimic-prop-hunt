@@ -1,0 +1,556 @@
+// The look of the mine. Everything solid is drawn by one lighting model:
+//   - lamps come from volumes baked by the core, one channel per sector, so a blackout is a number;
+//   - loose lights (headlamps, flares, cores) are shadowed by walking the core's distance field;
+//   - your own headlamp also has a real shadow map, because that is the shadow you stare at;
+//   - and a set mimic sees none of that, only surfaces that sound has touched.
+import * as THREE from 'three';
+import { SIZE } from '../core.js';
+
+export const MAX_SPOTS = 6;
+export const MAX_POINTS = 10;
+export const MAX_PINGS = 24;
+export const MAX_BLOBS = 12;
+
+const vec = (n, make) => Array.from({ length: n }, make);
+
+/** Uniforms every material shares by reference: set once a frame, seen everywhere. */
+export const shared = {
+  uTime: { value: 0 },
+  uEye: { value: new THREE.Vector3() },
+  tVolA: { value: null }, tVolB: { value: null }, tVolDir: { value: null },
+  uPower: { value: new Float32Array(8) },
+  uLampColor: { value: vec(8, () => new THREE.Color()) },
+  tSdf: { value: null }, tFloorAo: { value: null }, tSector: { value: null },
+  tRock: { value: null }, tPanel: { value: null }, tPlate: { value: null }, tWear: { value: null },
+  uHead: { value: new THREE.Vector3() }, uHeadDir: { value: new THREE.Vector3(0, 0, -1) }, uHeadOn: { value: 0 },
+  uHeadMatrix: { value: new THREE.Matrix4() }, tHeadShadow: { value: null },
+  uSpotPos: { value: vec(MAX_SPOTS, () => new THREE.Vector4()) }, uSpotDir: { value: vec(MAX_SPOTS, () => new THREE.Vector3()) }, uSpots: { value: 0 },
+  uPointPos: { value: vec(MAX_POINTS, () => new THREE.Vector4()) }, uPointColor: { value: vec(MAX_POINTS, () => new THREE.Vector3()) }, uPoints: { value: 0 },
+  uBlob: { value: vec(MAX_BLOBS, () => new THREE.Vector4()) }, uBlobs: { value: 0 },
+  uEcho: { value: 0 },
+  uPing: { value: vec(MAX_PINGS, () => new THREE.Vector4()) }, uPingColor: { value: vec(MAX_PINGS, () => new THREE.Vector4()) }, uPings: { value: 0 },
+  uSelf: { value: new THREE.Vector3() },
+};
+
+const f = (x) => Number(x).toFixed(4);
+
+/** Sampling the baked volumes and the distance field. Also used by the haze pass. */
+export const LIGHT_GLSL = /* glsl */ `
+uniform sampler3D tVolA, tVolB, tVolDir;
+uniform float uPower[8];
+uniform vec3 uLampColor[8];
+uniform sampler2D tSdf;
+const vec3 VOLUME = vec3(${f(SIZE.width)}, ${f(SIZE.ty * SIZE.layer)}, ${f(SIZE.depth)});
+
+vec3 lampLight(vec3 p) {
+  vec3 q = p / VOLUME;
+  vec4 a = texture(tVolA, q), b = texture(tVolB, q);
+  a *= a * ${f(SIZE.peak)}; b *= b * ${f(SIZE.peak)};
+  vec3 c = a.x * uPower[0] * uLampColor[0] + a.y * uPower[1] * uLampColor[1] + a.z * uPower[2] * uLampColor[2] + a.w * uPower[3] * uLampColor[3]
+       + b.x * uPower[4] * uLampColor[4] + b.y * uPower[5] * uLampColor[5] + b.z * uPower[6] * uLampColor[6] + b.w * uPower[7] * uLampColor[7];
+  // Lamps make pools, with real dark between them.
+  float l = max(c.r, max(c.g, c.b));
+  return c * (1.25 * l / (l + 0.34));
+}
+
+// Soft shadow from rock, walking the distance field from the light to the surface.
+float rockShadow(vec2 from, vec2 to) {
+  vec2 d = to - from;
+  float len = length(d);
+  d /= max(len, 1e-3);
+  float t = 0.15, open = 1.0;
+  for (int i = 0; i < 16; i++) {
+    if (t > len - 0.35) break;
+    float h = textureLod(tSdf, (from + d * t) / VOLUME.xz, 0.0).r;
+    if (h < 0.0) return 0.0;
+    open = min(open, 5.0 * h / t + 0.05);
+    t += max(h * 0.95, 0.14);
+  }
+  return clamp(open, 0.0, 1.0);
+}
+
+uniform vec3 uHead, uHeadDir;
+uniform float uHeadOn;
+uniform mat4 uHeadMatrix;
+uniform sampler2D tHeadShadow;
+
+float beam(vec3 from, vec3 dir, vec3 p) {
+  vec3 d = p - from;
+  float len = length(d);
+  float c = dot(d / max(len, 1e-3), dir);
+  float cone = smoothstep(0.80, 0.965, c) + 0.35 * smoothstep(0.985, 0.999, c) + 0.10 * smoothstep(0.55, 0.85, c);
+  float fade = 1.0 - smoothstep(12.0, 27.0, len);
+  // Real lamps blind you up close. This one is kinder.
+  return cone * fade * (0.32 + 0.68 * smoothstep(0.6, 5.0, len)) / (1.0 + len * len * 0.022);
+}
+
+float headShadow(vec3 p, float bias) {
+  vec4 q = uHeadMatrix * vec4(p, 1.0);
+  if (q.w <= 0.0) return 0.0;
+  vec3 s = q.xyz / q.w * 0.5 + 0.5;
+  if (any(lessThan(s.xy, vec2(0.0))) || any(greaterThan(s.xy, vec2(1.0)))) return 1.0;
+  float lit = 0.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++)
+    lit += step(s.z - bias, textureLod(tHeadShadow, s.xy + vec2(x, y) / 1024.0, 0.0).r);
+  return lit / 9.0;
+}
+`;
+
+const FRAGMENT = /* glsl */ `
+precision highp float;
+precision highp sampler3D;
+${LIGHT_GLSL}
+uniform float uTime;
+uniform vec3 uEye;
+uniform sampler2D tFloorAo, tSector, tRock, tPanel, tPlate, tWear;
+uniform vec4 uSpotPos[${MAX_SPOTS}];
+uniform vec3 uSpotDir[${MAX_SPOTS}];
+uniform int uSpots;
+uniform vec4 uPointPos[${MAX_POINTS}];
+uniform vec3 uPointColor[${MAX_POINTS}];
+uniform int uPoints;
+uniform vec4 uBlob[${MAX_BLOBS}];
+uniform int uBlobs;
+uniform float uEcho;
+uniform vec4 uPing[${MAX_PINGS}];
+uniform vec4 uPingColor[${MAX_PINGS}];
+uniform int uPings;
+uniform vec3 uSelf;
+
+in vec3 vWorld;
+in vec3 vNormal;
+out vec4 outColor;
+
+struct Surface { vec3 albedo; vec3 normal; float metal; float rough; float ao; vec3 glow; };
+
+vec3 lit(Surface s, vec3 V, vec3 L, vec3 light) {
+  float nl = max(dot(s.normal, L), 0.0);
+  if (nl <= 0.0) return vec3(0.0);
+  vec3 H = normalize(V + L);
+  float a = max(s.rough * s.rough, 0.02), nh = max(dot(s.normal, H), 0.0), d = nh * nh * (a * a - 1.0) + 1.0;
+  float spec = min(a * a / (3.14159 * d * d), 40.0) * 0.25 / max(0.1, mix(nl, 1.0, 0.5));
+  vec3 f0 = mix(vec3(0.04), s.albedo, s.metal);
+  vec3 fresnel = f0 + (1.0 - f0) * pow(1.0 - max(dot(V, H), 0.0), 5.0);
+  return light * nl * (s.albedo * (1.0 - s.metal * 0.85) + spec * fresnel);
+}
+
+vec3 shade(Surface s) {
+  vec3 V = normalize(uEye - vWorld);
+  // The lamps: a colour from the volumes, and one direction to give surfaces their shape.
+  vec3 at = vWorld + s.normal * 0.28;
+  vec3 lamp = lampLight(at);
+  vec3 dir = texture(tVolDir, at / VOLUME).xyz * 2.0 - 1.0;
+  float focus = clamp(length(dir), 0.0, 1.0);
+  dir /= max(focus, 1e-3);
+  float wrap = mix(0.9, max(dot(s.normal, dir) * 0.75 + 0.25, 0.0) * 1.35, focus);
+  vec3 c = s.albedo * (1.0 - s.metal * 0.6) * lamp * wrap * s.ao;
+  c += lit(s, V, dir, lamp * focus * s.ao) * 0.55;
+  // The faintest fill, so that black is never quite a flat screen.
+  c += s.albedo * vec3(0.0035, 0.004, 0.0055) * s.ao;
+
+  if (uHeadOn > 0.0) {
+    vec3 L = normalize(uHead - vWorld);
+    float b = beam(uHead, uHeadDir, vWorld);
+    if (b > 0.001) c += lit(s, V, L, vec3(1.0, 0.95, 0.84) * 3.0 * b * uHeadOn * headShadow(vWorld + s.normal * 0.03, 0.0006)) * mix(1.0, s.ao, 0.5);
+  }
+  for (int i = 0; i < uSpots; i++) {
+    float b = beam(uSpotPos[i].xyz, uSpotDir[i], vWorld) * uSpotPos[i].w;
+    if (b > 0.004) c += lit(s, V, normalize(uSpotPos[i].xyz - vWorld), vec3(0.92, 0.96, 1.0) * 2.8 * b * rockShadow(uSpotPos[i].xz, vWorld.xz)) * s.ao;
+  }
+  for (int i = 0; i < uPoints; i++) {
+    vec3 d = uPointPos[i].xyz - vWorld;
+    float r = uPointPos[i].w, q = dot(d, d) / (r * r);
+    if (q < 1.0) {
+      float fall = (1.0 - q) * (1.0 - q) / (1.0 + dot(d, d) * 0.6);
+      c += lit(s, V, normalize(d), uPointColor[i] * fall * rockShadow(uPointPos[i].xz, vWorld.xz)) * s.ao;
+    }
+  }
+  return c + s.glow;
+}
+
+float line(float x) {
+  float w = fwidth(x) * 1.2;
+  float d = abs(fract(x - 0.5) - 0.5);
+  return 1.0 - smoothstep(0.0, max(w, 0.02), d);
+}
+
+// What a set mimic perceives: contours, lit by the sounds passing over them.
+vec3 echo(vec3 n) {
+  vec3 g = vWorld * vec3(2.0, 2.5, 2.0);
+  vec3 use = 1.0 - smoothstep(0.55, 0.9, abs(n));
+  float mesh = max(max(line(g.x) * use.x, line(g.y) * use.y), line(g.z) * use.z);
+  float rim = pow(1.0 - abs(dot(n, normalize(uEye - vWorld))), 3.0);
+  float form = 0.10 + 0.75 * mesh + 0.55 * rim;
+  vec3 c = vec3(0.0);
+  for (int i = 0; i < uPings; i++) {
+    float d = distance(vWorld, vec3(uPing[i].x, 0.6, uPing[i].y));
+    float behind = uPing[i].z - d;
+    float wave = smoothstep(-0.35, 0.0, behind) * exp(-max(behind, 0.0) * uPingColor[i].w);
+    float front = smoothstep(-0.35, 0.0, behind) * (1.0 - smoothstep(0.0, 0.35, behind));
+    c += uPingColor[i].rgb * uPing[i].w * (wave * form + front * 0.55);
+  }
+  float near = exp(-pow(distance(vWorld, uSelf) / 1.7, 2.0));
+  return c + vec3(0.16, 0.10, 0.24) * form * near;
+}
+
+vec4 finish(Surface s) {
+  vec3 c = uEcho < 0.999 ? shade(s) : vec3(0.0);
+  if (uEcho > 0.001) c = mix(c, echo(s.normal), uEcho);
+  return vec4(c, 1.0);
+}
+`;
+
+// ---- The mine itself ----
+
+const WORLD_VERTEX = /* glsl */ `
+precision highp float;
+uniform mat4 viewMatrix, projectionMatrix;
+in vec3 position;
+in vec3 normal;
+in vec4 info;
+out vec3 vWorld;
+out vec3 vNormal;
+out vec4 vInfo;
+void main() {
+  vWorld = position; vNormal = normal; vInfo = info;
+  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+}`;
+
+const WORLD_FRAGMENT = FRAGMENT + /* glsl */ `
+in vec4 vInfo;
+
+// A texture stores its normal in xy, its cavity in z and its wear in w.
+vec4 plane(sampler2D t, vec2 uv, vec3 axis, float flip, float w, inout vec3 n, float bump) {
+  vec4 s = texture(t, uv);
+  vec2 d = (s.xy * 2.0 - 1.0) * bump * w;
+  vec3 u = abs(axis.y) > 0.5 ? vec3(1, 0, 0) : (abs(axis.x) > 0.5 ? vec3(0, 0, 1) : vec3(1, 0, 0));
+  vec3 v = abs(axis.y) > 0.5 ? vec3(0, 0, 1) : vec3(0, 1, 0);
+  n += u * d.x + v * d.y;
+  return s * w;
+}
+vec4 triplanar(sampler2D t, float scale, vec3 N, inout vec3 n, float bump) {
+  vec3 w = pow(abs(N), vec3(5.0));
+  w /= w.x + w.y + w.z;
+  vec3 p = vWorld * scale;
+  return plane(t, p.zy, vec3(1, 0, 0), 1.0, w.x, n, bump) + plane(t, p.xz, vec3(0, 1, 0), 1.0, w.y, n, bump) + plane(t, p.xy, vec3(0, 0, 1), 1.0, w.z, n, bump);
+}
+
+void main() {
+  vec3 N = normalize(vNormal);
+  float surface = vInfo.x, rock = smoothstep(0.35, 0.65, vInfo.y);
+  Surface s;
+  s.glow = vec3(0.0);
+  vec3 tint = texture(tSector, vWorld.xz / VOLUME.xz).rgb;
+
+  vec3 nr = N, nb = N;
+  vec4 r = triplanar(tRock, 0.21, N, nr, 1.5);
+  vec4 r2 = triplanar(tRock, 0.83, N, nr, 0.7);
+  float strata = 0.5 + 0.5 * sin(vWorld.y * 5.0 + r.w * 7.0 + vWorld.x * 0.3);
+  vec3 rockColor = mix(vec3(0.125, 0.105, 0.095), vec3(0.27, 0.215, 0.175), r.w * 0.75 + r2.w * 0.25) * (0.82 + 0.25 * strata) * (0.45 + 0.75 * r.z);
+  // Flecks of richium in the rock catch the light.
+  float fleck = smoothstep(0.93, 0.97, r2.w * r.w * 1.35);
+
+  vec3 built;
+  float metal, rough, cavity;
+  if (surface < 0.5) {
+    vec4 p = triplanar(tPlate, 0.5, N, nb, 1.0);
+    built = mix(vec3(0.12, 0.125, 0.135), vec3(0.21, 0.21, 0.215), p.w) * (0.35 + 0.75 * p.z);
+    metal = 0.55; rough = 0.42 + 0.35 * p.w; cavity = p.z;
+  } else {
+    vec4 p = triplanar(tPanel, 0.4, N, nb, 1.0);
+    vec3 paint = mix(vec3(0.20, 0.205, 0.21), vec3(0.31, 0.31, 0.30), p.w);
+    if (surface < 1.5) {
+      // A band in the sector's colour at hand height, for finding your way by headlamp.
+      float band = smoothstep(1.02, 1.05, vWorld.y) * (1.0 - smoothstep(1.30, 1.33, vWorld.y));
+      float chip = smoothstep(0.28, 0.42, p.w);
+      paint = mix(paint, tint * 0.75, band * chip);
+      paint *= mix(0.55, 1.0, smoothstep(0.0, 0.9, vWorld.y + p.w * 0.5));
+    } else paint *= 0.62;
+    built = paint * (0.35 + 0.75 * p.z);
+    metal = 0.25; rough = 0.55 + 0.3 * p.w; cavity = p.z;
+  }
+  s.albedo = mix(built, rockColor, rock) + rock * fleck * vec3(0.5, 0.34, 0.08);
+  s.normal = normalize(mix(nb, nr, rock));
+  s.metal = mix(metal, fleck, rock);
+  s.rough = mix(rough, mix(0.88, 0.3, fleck), rock);
+
+  float corner = surface > 0.5 && surface < 1.5
+    ? mix(0.42, 1.0, smoothstep(0.0, 0.7, vWorld.y))
+    : mix(0.4, 1.0, smoothstep(0.0, 1.0, vInfo.z));
+  s.ao = corner * mix(cavity, 1.0, 0.55);
+  if (surface < 0.5) {
+    s.ao *= 1.0 - texture(tFloorAo, vWorld.xz / VOLUME.xz).r;
+    for (int i = 0; i < uBlobs; i++) {
+      float d = distance(vWorld.xz, uBlob[i].xy) / uBlob[i].z;
+      s.ao *= 1.0 - uBlob[i].w * (1.0 - smoothstep(0.35, 1.0, d));
+    }
+  }
+  outColor = finish(s);
+}`;
+
+// ---- Props, people, fixtures and the hive ----
+
+const OBJECT_VERTEX = /* glsl */ `
+precision highp float;
+uniform mat4 viewMatrix, projectionMatrix, modelMatrix;
+uniform float uTime;
+in vec3 position;
+in vec3 normal;
+in vec3 color;
+in vec4 mat;
+#ifdef INSTANCED
+in mat4 instanceMatrix;
+in vec4 state;
+#else
+uniform float uOpen;
+#endif
+#ifdef HINGED
+in vec4 hinge;
+#endif
+out vec3 vWorld;
+out vec3 vNormal;
+out vec3 vObject;
+out vec3 vObjectNormal;
+out vec3 vColor;
+out vec4 vMat;
+out vec4 vState;
+void main() {
+  vec3 p = position, n = normal;
+#ifdef INSTANCED
+  float opened = state.y;
+#else
+  float opened = uOpen;
+#endif
+#ifdef HINGED
+  if (opened > 0.0 && hinge.x > 0.5) {
+    float t = hinge.w * opened, c = cos(t), s = sin(t);
+    if (hinge.x < 1.5) {
+      vec2 q = p.yz - hinge.yz;
+      p.yz = hinge.yz + vec2(q.x * c + q.y * s, q.y * c - q.x * s);
+      n.yz = vec2(n.y * c + n.z * s, n.z * c - n.y * s);
+    } else if (hinge.x < 2.5) {
+      vec2 q = p.xz - hinge.yz;
+      p.xz = hinge.yz + vec2(q.x * c - q.y * s, q.y * c + q.x * s);
+      n.xz = vec2(n.x * c - n.z * s, n.z * c + n.x * s);
+    } else if (hinge.x < 3.5) p.z += t;
+    else p = mix(p, vec3(0.0, hinge.y, 0.0), opened);
+  }
+#endif
+#ifdef INSTANCED
+  mat4 m = modelMatrix * instanceMatrix;
+  vState = state;
+  // A shiver, whether a mimic made it or a frightened mind did.
+  float shake = state.w;
+  p.xz *= 1.0 + shake * 0.035 * sin(uTime * 47.0 + position.y * 9.0);
+  p.y *= 1.0 + shake * 0.05 * sin(uTime * 39.0);
+#else
+  mat4 m = modelMatrix;
+  vState = vec4(0.0);
+#endif
+  vec4 w = m * vec4(p, 1.0);
+  vWorld = w.xyz;
+  vNormal = mat3(m) * n;
+  vObject = position; vObjectNormal = normal; vColor = color; vMat = mat;
+  gl_Position = projectionMatrix * viewMatrix * w;
+#ifdef IN_HAND
+  // Held things draw in a sliver at the front of the depth range, so walls never cut into them.
+  gl_Position.z = (gl_Position.z / gl_Position.w * 0.01 - 0.985) * gl_Position.w;
+#endif
+}`;
+
+const OBJECT_FRAGMENT = FRAGMENT + /* glsl */ `
+in vec3 vObject;
+in vec3 vObjectNormal;
+in vec3 vColor;
+in vec4 vMat;
+in vec4 vState;
+uniform vec3 uTint;
+uniform vec4 uClip;
+uniform float uGlow;
+uniform float uFlash;
+uniform int uTintIndex;
+
+const vec3 TINTS[4] = vec3[4](vec3(1.0, 0.92, 0.80), vec3(0.72, 0.88, 1.0), vec3(1.0, 0.74, 0.55), vec3(0.80, 1.0, 0.82));
+
+void main() {
+  if (dot(uClip.xyz, vObject) + uClip.w < 0.0) discard;
+  vec3 N = normalize(vNormal);
+  if (!gl_FrontFacing) N = -N;
+  // Wear, mapped in the object's own space so that a copy is scuffed exactly like the original.
+  vec3 w = abs(vObjectNormal);
+  vec2 uv = w.y > 0.6 ? vObject.xz : (w.x > w.z ? vObject.zy : vObject.xy);
+  vec4 wear = texture(tWear, uv * 0.9 + vColor.xy);
+  Surface s;
+  vec3 tint = uTint;
+#ifdef INSTANCED
+  tint *= mix(vec3(1.0), TINTS[int(vState.x + 0.5)], vMat.w);
+#else
+  if (uTintIndex >= 0) tint *= mix(vec3(1.0), TINTS[uTintIndex], vMat.w);
+#endif
+  s.albedo = vColor * tint * (0.62 + 0.55 * wear.w);
+  float bare = smoothstep(0.62, 0.80, wear.w * wear.z) * vMat.x;
+  s.albedo = mix(s.albedo, vec3(0.42, 0.40, 0.38), bare * 0.55);
+  vec3 bump = vec3(wear.xy * 2.0 - 1.0, 0.0) * 0.35;
+  s.normal = normalize(N + (abs(N.y) > 0.6 ? bump.xzy : (abs(N.x) > abs(N.z) ? bump.zyx : bump.xyz)));
+  s.metal = vMat.x;
+  s.rough = clamp(vMat.y + (wear.w - 0.5) * 0.35, 0.08, 1.0);
+  s.ao = mix(0.45, 1.0, smoothstep(0.0, 0.35, vObject.y + 0.05)) * mix(1.0, wear.z, 0.35);
+  float glow = uGlow;
+#ifdef INSTANCED
+  // Opened: whatever glowed in there is gone.
+  glow *= 1.0 - vState.y;
+#endif
+  s.glow = vColor * vMat.z * glow + uTint * uFlash;
+#ifdef IN_HAND
+  s.ao = 1.0;
+#endif
+#ifdef INSTANCED
+  float rim = pow(1.0 - max(dot(N, normalize(uEye - vWorld)), 0.0), 2.0);
+  s.glow += vec3(0.55, 0.75, 0.9) * vState.z * (0.05 + 0.6 * rim) * (0.75 + 0.25 * sin(uTime * 5.0));
+#endif
+  outColor = finish(s);
+}`;
+
+// Shape alone, through walls: a tagged mimic, or a teammate in trouble.
+const GHOST_FRAGMENT = /* glsl */ `
+precision highp float;
+uniform vec3 uEye, uTint;
+uniform float uTime, uGlow;
+uniform vec4 uClip;
+in vec3 vWorld;
+in vec3 vNormal;
+in vec3 vObject;
+in vec4 vState;
+out vec4 outColor;
+void main() {
+  if (dot(uClip.xyz, vObject) + uClip.w < 0.0) discard;
+  float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(uEye - vWorld))), 1.6);
+  float scan = 0.7 + 0.3 * sin(vWorld.y * 40.0 - uTime * 9.0);
+  outColor = vec4(uTint * (0.08 + rim) * scan * uGlow, 1.0);
+}`;
+
+const own = () => ({
+  uTint: { value: new THREE.Color(1, 1, 1) },
+  uClip: { value: new THREE.Vector4(0, 0, 0, 1) },
+  uGlow: { value: 1 },
+  uFlash: { value: 0 },
+  uTintIndex: { value: -1 },
+  uOpen: { value: 0 },
+});
+
+export function worldMaterial() {
+  return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: WORLD_VERTEX, fragmentShader: WORLD_FRAGMENT, uniforms: { ...shared } });
+}
+
+export function objectMaterial({ hinged = false, instanced = false, inHand = false, ghost = false, twoSided = false } = {}) {
+  const defines = {};
+  if (hinged) defines.HINGED = '';
+  if (instanced) defines.INSTANCED = '';
+  if (inHand) defines.IN_HAND = '';
+  return new THREE.RawShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    defines,
+    vertexShader: OBJECT_VERTEX,
+    fragmentShader: ghost ? GHOST_FRAGMENT : OBJECT_FRAGMENT,
+    uniforms: { ...shared, ...own() },
+    side: twoSided ? THREE.DoubleSide : THREE.FrontSide,
+    ...(ghost && { transparent: true, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false }),
+  });
+}
+
+// ---- Tileable surfaces, baked once on the GPU ----
+
+const BAKE = /* glsl */ `
+precision highp float;
+uniform int uKind;
+in vec2 vUv;
+out vec4 outColor;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p, float period) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  vec2 a = mod(i, period), b = mod(i + 1.0, period);
+  return mix(mix(hash(a), hash(vec2(b.x, a.y)), f.x), mix(hash(vec2(a.x, b.y)), hash(b), f.x), f.y);
+}
+float fbm(vec2 uv, float period) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 6; i++) { s += a * noise(uv * period, period); period *= 2.0; a *= 0.5; }
+  return s;
+}
+float cells(vec2 uv, float period) {
+  vec2 p = uv * period, i = floor(p); float d1 = 9.0, d2 = 9.0;
+  for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
+    vec2 c = i + vec2(x, y), m = mod(c, period);
+    float d = distance(p, c + vec2(hash(m), hash(m + 7.3)));
+    if (d < d1) { d2 = d1; d1 = d; } else d2 = min(d2, d);
+  }
+  return d2 - d1;
+}
+float groove(float x, float w) { float d = abs(fract(x) - 0.5); return smoothstep(0.5 - w, 0.5, d); }
+float bolt(vec2 p, float r) { return smoothstep(r, r * 0.6, length(p)); }
+float height(vec2 uv) {
+  float h;
+  if (uKind == 0) {
+    vec2 q = uv + (vec2(fbm(uv + 0.3, 4.0), fbm(uv + 0.7, 4.0)) - 0.5) * 0.14;
+    h = smoothstep(0.0, 0.35, cells(q, 6.0)) * 0.45 + smoothstep(0.0, 0.3, cells(q, 17.0)) * 0.2 + fbm(uv, 8.0) * 0.5;
+  } else if (uKind == 1) {
+    // Wall panels: a tall sheet, a seam, a half sheet, and bolts at the corners.
+    float seam = max(groove(uv.x * 2.0, 0.018), max(groove(uv.y * 2.0 + (uv.x > 0.5 ? 0.5 : 0.0), 0.018), groove(uv.y * 8.0, 0.05) * step(0.5, uv.x) * step(fract(uv.y * 2.0 + 0.5), 0.45) * 0.6));
+    vec2 b = abs(fract(uv * vec2(2.0, 4.0)) - 0.5);
+    h = 0.8 - seam * 0.6 + bolt((vec2(0.45, 0.42) - b) * vec2(1.0, 0.5), 0.016) * 0.3 + fbm(uv, 16.0) * 0.06;
+  } else if (uKind == 2) {
+    // Deck plate: seams every metre, and raised treads in between.
+    vec2 t = fract(uv * 16.0) - 0.5; float odd = mod(floor(uv.x * 16.0) + floor(uv.y * 16.0), 2.0);
+    vec2 r = odd > 0.5 ? vec2(t.x + t.y, t.x - t.y) : vec2(t.x - t.y, t.x + t.y);
+    float tread = smoothstep(0.14, 0.08, abs(r.x)) * smoothstep(0.48, 0.38, abs(r.y));
+    float seam = max(groove(uv.x * 2.0, 0.012), groove(uv.y * 2.0, 0.012));
+    h = 0.6 + tread * 0.22 - seam * 0.55 + fbm(uv, 16.0) * 0.05;
+  } else {
+    float scratch = noise(vec2(uv.x * 256.0, uv.y * 8.0), 256.0) * noise(uv * 12.0, 12.0);
+    h = 0.6 + fbm(uv, 8.0) * 0.25 - smoothstep(0.55, 0.8, scratch) * 0.18;
+  }
+  return h;
+}
+void main() {
+  vec2 e = vec2(1.0 / 1024.0, 0.0);
+  float h = height(vUv), strength = uKind == 0 ? 7.0 : (uKind == 3 ? 3.0 : 5.0);
+  vec2 n = vec2(h - height(vUv + e.xy), h - height(vUv + e.yx)) * strength;
+  float wear = fbm(vUv + 0.37, 5.0) * 0.75 + fbm(vUv + 0.11, 32.0) * 0.35;
+  outColor = vec4(clamp(n * 0.5 + 0.5, 0.0, 1.0), clamp(h, 0.0, 1.0), clamp((wear - 0.2) * 1.45, 0.0, 1.0));
+}`;
+
+export const FULLSCREEN = /* glsl */ `
+in vec3 position;
+out vec2 vUv;
+void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+
+/** Draw one fullscreen pass. */
+export class Pass {
+  constructor(fragmentShader, uniforms, options = {}) {
+    this.material = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: FULLSCREEN, fragmentShader, uniforms, depthTest: false, depthWrite: false, ...options });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+    this.scene = new THREE.Scene();
+    const mesh = new THREE.Mesh(geometry, this.material);
+    mesh.frustumCulled = false;
+    this.scene.add(mesh);
+    this.camera = new THREE.Camera();
+  }
+  render(renderer, target) {
+    renderer.setRenderTarget(target);
+    renderer.render(this.scene, this.camera);
+  }
+}
+
+export function bakeTextures(renderer) {
+  const pass = new Pass(BAKE, { uKind: { value: 0 } });
+  ['tRock', 'tPanel', 'tPlate', 'tWear'].forEach((name, kind) => {
+    const target = new THREE.WebGLRenderTarget(1024, 1024, {
+      wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter,
+      generateMipmaps: true, anisotropy: 8, depthBuffer: false,
+    });
+    pass.material.uniforms.uKind.value = kind;
+    pass.render(renderer, target);
+    shared[name].value = target.texture;
+  });
+  renderer.setRenderTarget(null);
+}

@@ -1,0 +1,111 @@
+// Multiplayer rooms, over real sockets.
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { WebSocket } from 'ws';
+import { serve } from '../server/index.mjs';
+import { BTN, decode } from '../web/src/core.js';
+
+const server = await serve({ port: 0, log: () => {} });
+after(() => server.close());
+const http = `http://127.0.0.1:${server.port}`;
+
+/** A client that remembers what it was told. */
+function client(options = {}) {
+  const socket = new WebSocket(`ws://127.0.0.1:${server.port}/play`, options);
+  socket.binaryType = 'arraybuffer';
+  const c = { socket, heard: [], snaps: [], waiting: [] };
+  const wake = () => { c.waiting = c.waiting.filter((w) => !w()); };
+  socket.on('message', (data, binary) => {
+    if (binary) c.snaps.push(decode(new Float32Array(data))); else c.heard.push(JSON.parse(data));
+    wake();
+  });
+  c.until = (test, what) => new Promise((done, fail) => {
+    const check = () => { const v = test(); if (v) { clearTimeout(timer); done(v); } return !!v; };
+    const timer = setTimeout(() => fail(new Error(`waited too long for ${what}`)), 5000);
+    if (!check()) c.waiting.push(check);
+  });
+  c.told = (t, extra = () => true) => c.until(() => c.heard.findLast((m) => m.t === t && extra(m)), t);
+  c.send = (m) => socket.send(typeof m === 'string' ? m : JSON.stringify(m));
+  c.open = new Promise((done, fail) => { socket.on('open', done); socket.on('error', fail); });
+  return c;
+}
+async function match(teams) {
+  const crew = [];
+  let code;
+  for (const [i, team] of teams.entries()) {
+    const c = client();
+    await c.open;
+    c.send(i ? { t: 'join', code, name: `P${i}` } : { t: 'host', name: 'P0' });
+    code = (await c.told('lobby')).code;
+    c.send({ t: 'side', team });
+    await c.told('lobby', (m) => m.players.find((p) => p.id === m.you).team === team);
+    crew.push(c);
+  }
+  crew[0].send({ t: 'begin' });
+  for (const c of crew) { c.start = await c.told('start'); await c.until(() => c.snaps.length, 'a snapshot'); }
+  return crew;
+}
+
+test('friends share a match, each on the side they chose', async () => {
+  const [a, b, c] = await match(['miner', 'mimic', 'miner']);
+  assert.equal(a.start.seed, b.start.seed);
+  assert.equal(new Set([a, b, c].map((x) => x.start.slot)).size, 3);
+  const mine = (x) => x.snaps.at(-1).actors.find((o) => o.slot === x.start.slot);
+  assert.deepEqual([a, b, c].map((x) => mine(x).mimic), [false, true, false]);
+  await a.told('names', (m) => Object.values(m.names).sort().join() === 'P0,P1,P2');
+
+  // One input per step for a second, as the browser sends them.
+  const from = mine(a);
+  let seq = 0;
+  const sending = setInterval(() => a.send({ t: 'input', i: [1, 2].map(() => [++seq, BTN.sprint, 0, 1, from.yaw, 0]) }), 33);
+  await a.until(() => a.snaps.at(-1).ack >= 50, 'inputs to be used');
+  clearInterval(sending);
+  const to = mine(a);
+  assert.ok(Math.hypot(to.x - from.x, to.z - from.z) > 1, 'the player moved');
+  await c.until(() => { const o = c.snaps.at(-1).actors.find((p) => p.slot === a.start.slot); return Math.hypot(o.x - to.x, o.z - to.z) < 0.5; }, 'the other player to see it');
+  for (const x of [a, b, c]) x.socket.close();
+});
+
+test('events reach each player once and in order', async () => {
+  const [a] = await match(['miner']);
+  await a.until(() => a.snaps.at(-1).time > 3, 'three seconds');
+  const seqs = a.snaps.flatMap((s) => s.events.map((e) => e.seq));
+  assert.ok(seqs.length > 5);
+  assert.deepEqual(seqs, [...new Set(seqs)].sort((x, y) => x - y));
+  a.socket.close();
+});
+
+test('leaving hands the body to a bot, and an empty room closes', async () => {
+  const [a, b] = await match(['miner', 'miner']);
+  const code = a.heard.find((m) => m.t === 'lobby').code;
+  b.socket.close();
+  await a.until(() => !a.snaps.at(-1).actors.find((o) => o.slot === b.start.slot).human, 'a bot to take over');
+  a.socket.close();
+  for (let i = 0; i < 100 && server.rooms.rooms.has(code); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(!server.rooms.rooms.has(code));
+});
+
+test('nonsense from a client is ignored', async () => {
+  const [a] = await match(['miner']);
+  for (const m of ['{', 'null', '7', '[]', '{"t":"input"}', '{"t":"input","i":[[1,2]]}', '{"t":"input","i":[["a",null,0,0,0,0]]}', '{"t":"input","i":[[1e9,4294967295,1e30,-1e30,1e30,1e30]]}', '{"t":"possess","hive":true}', '{"t":"begin"}', '{"t":"side","team":"both"}']) a.send(m);
+  const at = a.snaps.at(-1).tick;
+  await a.until(() => a.snaps.at(-1).tick > at + 60, 'the match to carry on');
+  assert.ok(a.snaps.at(-1).actors.every((o) => Number.isFinite(o.x) && Number.isFinite(o.z)));
+  a.socket.close();
+  const lost = client();
+  await lost.open;
+  lost.send({ t: 'join', code: 'ZZZZ' });
+  assert.match((await lost.told('refused')).why, /No game/);
+  lost.socket.close();
+});
+
+test('only the built game is served, and only its own page may play', async () => {
+  assert.equal((await fetch(`${http}/`)).status, 200);
+  assert.equal((await fetch(`${http}/mimic.wasm`)).headers.get('content-type'), 'application/wasm');
+  const notices = await fetch(`${http}/THIRD-PARTY-NOTICES.txt`);
+  assert.match(notices.headers.get('content-type'), /text\/plain/);
+  assert.match(await notices.text(), /three\.js authors/);
+  for (const path of ['/..%2f..%2fpackage.json', '/%2e%2e/%2e%2e/package.json', '/..%5c..%5cpackage.json', '/nothing.js']) assert.equal((await fetch(http + path)).status, 404, path);
+  assert.equal((await fetch(`${http}/%`)).status, 400);
+  await assert.rejects(client({ origin: 'http://elsewhere.example' }).open);
+});

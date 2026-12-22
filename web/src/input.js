@@ -1,0 +1,68 @@
+// Keyboard and mouse. `sample()` is called once per simulation step.
+import { BTN } from './core.js';
+import { clamp } from './session.js';
+
+// Ctrl is deliberately unused: Ctrl+W would close the tab mid-chase.
+const KEYS = {
+  ShiftLeft: BTN.sprint, ShiftRight: BTN.sprint, KeyC: BTN.crouch, KeyE: BTN.use, KeyG: BTN.flare,
+  KeyF: BTN.lamp, KeyQ: BTN.drop, Space: BTN.set, KeyT: BTN.rally,
+};
+
+export class Input {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.keys = new Set();
+    this.mouse = 0;
+    this.taps = 0;
+    this.yaw = 0;
+    this.pitch = 0;
+    this.sensitivity = 1;
+    this.active = false;
+    this.onKey = () => {};
+    this.onLock = () => {};
+    addEventListener('keydown', (e) => {
+      if (e.target instanceof HTMLInputElement) return;
+      if (this.active && (e.code === 'Tab' || e.code === 'Space' || KEYS[e.code])) e.preventDefault();
+      if (e.repeat) return;
+      this.keys.add(e.code);
+      // A tap shorter than one step still counts.
+      if (this.active && KEYS[e.code]) this.taps |= KEYS[e.code];
+      this.onKey(e.code, true);
+    });
+    addEventListener('keyup', (e) => { this.keys.delete(e.code); this.onKey(e.code, false); });
+    addEventListener('blur', () => { this.keys.clear(); this.mouse = 0; });
+    canvas.addEventListener('mousedown', (e) => {
+      if (!this.active) return;
+      if (!this.locked) { this.lock(); return; }
+      const bit = e.button === 0 ? BTN.fire : e.button === 2 ? BTN.alt : 0;
+      this.mouse |= bit;
+      this.taps |= bit;
+    });
+    addEventListener('mouseup', (e) => { this.mouse &= ~(e.button === 0 ? BTN.fire : e.button === 2 ? BTN.alt : 0); });
+    addEventListener('contextmenu', (e) => { if (this.active) e.preventDefault(); });
+    addEventListener('mousemove', (e) => {
+      if (!this.active || !this.locked) return;
+      // Browsers sometimes report one enormous jump just after locking.
+      if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
+      const k = 0.0021 * this.sensitivity;
+      this.yaw -= e.movementX * k;
+      this.pitch = clamp(this.pitch - e.movementY * k, -1.45, 1.45);
+    });
+    document.addEventListener('pointerlockchange', () => { if (!this.locked) this.mouse = 0; this.onLock(this.locked); });
+  }
+  get locked() { return document.pointerLockElement === this.canvas; }
+  lock() { this.canvas.requestPointerLock()?.catch?.(() => {}); }
+  release() { if (this.locked) document.exitPointerLock(); }
+  sample() {
+    const down = (c) => (this.active && this.keys.has(c) ? 1 : 0);
+    let buttons = this.mouse | this.taps;
+    this.taps = 0;
+    if (this.active) for (const [code, bit] of Object.entries(KEYS)) if (this.keys.has(code)) buttons |= bit;
+    return {
+      buttons: this.active ? buttons : 0,
+      mx: down('KeyD') + down('ArrowRight') - down('KeyA') - down('ArrowLeft'),
+      mz: down('KeyW') + down('ArrowUp') - down('KeyS') - down('ArrowDown'),
+      yaw: this.yaw, pitch: this.pitch,
+    };
+  }
+}

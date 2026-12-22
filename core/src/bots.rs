@@ -1,0 +1,824 @@
+//! Bots for both sides. They steer through the same `Input` a person does and play by what they
+//! could know: a miner bot treats a disguised mimic as the prop it looks like, and a mimic bot
+//! works from what it saw while roaming and what it has heard since.
+
+use crate::map::*;
+use crate::math::*;
+use crate::sim::*;
+use crate::tuning::*;
+use std::f32::consts::PI;
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Goal {
+    #[default]
+    Idle,
+    // Miners.
+    Search(usize),
+    Mine(usize),
+    Take(V2),
+    Visit(usize),
+    Rescue(usize),
+    Flee(V2),
+    Follow(usize),
+    Board,
+    // Mimics.
+    Lurk { spot: V2, yaw: f32, like: usize },
+    Wait,
+    Hunt(usize),
+    Slink(V2),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Brain {
+    pub goal: Goal,
+    until: f32,
+    path: Vec<V2>,
+    at: usize,
+    path_to: V2,
+    repath: f32,
+    react: f32,
+    /// 0 is reckless, 1 scans everything.
+    caution: f32,
+    /// Places to keep away from for a while, and props already judged.
+    avoid: Vec<(V2, f32)>,
+    judged: Vec<(usize, bool)>,
+    last: V2,
+    stuck: f32,
+    think: f32,
+    patience: f32,
+    pause: f32,
+    ping: f32,
+    /// Where a mimic last heard or saw each miner, and when.
+    heard: Vec<(V2, f32)>,
+}
+
+impl Brain {
+    pub fn new(rng: &mut Rng) -> Brain {
+        Brain { caution: rng.range(0.15, 0.85), patience: rng.range(10.0, 25.0), ..Brain::default() }
+    }
+    fn go(&mut self, goal: Goal, until: f32) {
+        self.goal = goal;
+        self.until = until;
+        self.path.clear();
+        self.repath = 0.0;
+        self.stuck = 0.0;
+    }
+    fn shuns(&self, p: V2, r: f32) -> bool {
+        self.avoid.iter().any(|a| a.0.dist(p) < r)
+    }
+}
+
+fn turn(from: f32, to: f32, rate: f32) -> f32 {
+    from + clamp(wrap_angle(to - from), -rate * DT, rate * DT)
+}
+
+impl Sim {
+    pub(crate) fn think(&mut self, i: usize) -> Input {
+        let mut b = std::mem::take(&mut self.actors[i].brain);
+        let now = self.time;
+        b.avoid.retain(|a| a.1 > now);
+        let input = match self.actors[i].team {
+            Team::Miner => self.think_miner(i, &mut b),
+            Team::Mimic => self.think_mimic(i, &mut b),
+        };
+        self.actors[i].brain = b;
+        input
+    }
+
+    /// The direction to walk to reach a place, or `None` once within `stop` of it.
+    fn route(&mut self, i: usize, b: &mut Brain, to: V2, stop: f32) -> Option<V2> {
+        let pos = self.actors[i].pos;
+        if pos.dist(to) < stop {
+            return None;
+        }
+        if b.repath <= self.time || b.path_to.dist(to) > 1.0 {
+            // The mine never changes shape: a path goes stale only as eyes and dangers move.
+            b.repath = self.time + if self.actors[i].team == Team::Mimic { 2.5 } else { 5.0 } + self.rng.unit();
+            b.path_to = to;
+            let sneaking = self.actors[i].team == Team::Mimic;
+            let eyes: Vec<(V2, V2)> = self
+                .actors
+                .iter()
+                .filter(|a| sneaking && a.team == Team::Miner && a.alive)
+                .map(|a| (a.pos, V2::facing(a.yaw)))
+                .collect();
+            let avoid = if sneaking { vec![] } else { b.avoid.clone() };
+            b.path = self
+                .nav
+                .path(pos, to, |p| {
+                    let watched: f32 = eyes
+                        .iter()
+                        .map(|&(at, f)| {
+                            let d = p - at;
+                            let l = d.len();
+                            if l < 13.0 && d.norm().dot(f) > 0.3 { 3.0 } else if l < 5.0 { 1.5 } else { 0.0 }
+                        })
+                        .sum();
+                    watched + if avoid.iter().any(|a| a.0.dist(p) < 3.0) { 5.0 } else { 0.0 }
+                })
+                .unwrap_or_default();
+            b.at = 0;
+            if b.path.is_empty() {
+                // No way there. Searching again every step would flood the whole map each time.
+                b.stuck += 10.0;
+            }
+        }
+        // Walk toward the furthest point ahead with a clear line.
+        while b.at + 1 < b.path.len() && (pos.dist(b.path[b.at]) < 0.45 || self.nav.clear_line(pos, b.path[b.at + 1])) {
+            b.at += 1;
+        }
+        // Progress check: a bot wedged on something picks a new life.
+        if b.last.dist(pos) > 0.6 {
+            (b.last, b.stuck) = (pos, 0.0);
+        } else {
+            b.stuck += DT;
+        }
+        let next = b.path.get(b.at).copied().unwrap_or(to);
+        let next = if b.at + 1 >= b.path.len() && self.nav.clear_line(pos, to) { to } else { next };
+        let mut dir = (next - pos).norm();
+        if b.stuck > 0.8 {
+            let side = if (self.time * 0.7 + i as f32) as i32 % 2 == 0 { 1.0 } else { -1.0 };
+            dir = (dir + dir.perp() * side * 1.4).norm();
+        }
+        Some(dir)
+    }
+
+    /// Input that walks along `dir` while looking wherever `input.yaw` says.
+    fn walk(input: &mut Input, dir: V2) {
+        let f = V2::facing(input.yaw);
+        input.mz = dir.dot(f);
+        input.mx = dir.dot(v2(-f.z, f.x));
+    }
+
+    fn look(&self, i: usize, input: &mut Input, at: V2, y: f32, rate: f32) {
+        let a = &self.actors[i];
+        let to = at - a.pos;
+        input.yaw = turn(a.yaw, to.yaw(), rate);
+        let pitch = (y - a.eye()).atan2(to.len().max(0.3));
+        input.pitch = a.pitch + clamp(pitch - a.pitch, -4.0 * DT, 4.0 * DT);
+    }
+
+    pub(crate) fn rally(&mut self, by: usize) {
+        let at = self.actors[by].pos;
+        let mut near: Vec<(f32, usize)> = (0..self.actors.len())
+            .filter(|&j| j != by && self.actors[j].team == Team::Miner && self.actors[j].alive && !self.actors[j].human)
+            .map(|j| (self.actors[j].pos.dist(at), j))
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for &(_, j) in near.iter().take(2) {
+            let until = self.time + 22.0;
+            self.actors[j].brain.go(Goal::Follow(by), until);
+        }
+    }
+
+    // ---- Miners ----
+
+    fn think_miner(&mut self, i: usize, b: &mut Brain) -> Input {
+        let now = self.time;
+        let me = self.actors[i].clone();
+        let mut input = Input { yaw: me.yaw, pitch: me.pitch * 0.9, ..Input::default() };
+        // Buttons a bot presses are released on alternate ticks so that each one is a fresh press.
+        let pulse = self.tick % 2 == 0;
+
+        match me.held {
+            Held::Snared(m) | Held::Grappled(m) => {
+                self.look(i, &mut input, self.actors[m].pos, 0.8, 9.0);
+                if b.react == 0.0 {
+                    // Panic is slower than practice.
+                    b.react = now + self.rng.range(0.55, 1.5) + me.fear * 0.004;
+                }
+                if now > b.react && pulse {
+                    input.buttons |= btn::FIRE;
+                }
+                return input;
+            }
+            Held::No => b.react = 0.0,
+        }
+
+        // A mimic with its legs out, in plain view.
+        let threat = (0..self.actors.len())
+            .filter(|&m| {
+                let o = &self.actors[m];
+                o.team == Team::Mimic && (o.set < 0.5 || o.tag > 0.0) && self.miner_sees(i, m)
+            })
+            .map(|m| (me.pos.dist(self.actors[m].pos), m))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((d, m)) = threat {
+            let o = &self.actors[m];
+            let (at, repelled, busy) = (o.pos, o.repelled > 0.0, o.victim().is_some());
+            if !b.shuns(at, 3.0) {
+                b.avoid.push((at, now + 14.0));
+            }
+            if d < SPRAY_RANGE - 0.3 && me.charges > 0 && !repelled {
+                self.look(i, &mut input, at, 0.7, 8.0);
+                if V2::facing(input.yaw).dot((at - me.pos).norm()) > 0.93 && pulse && self.rng.chance(0.12) {
+                    input.buttons |= btn::FIRE;
+                }
+                Self::walk(&mut input, if busy { (at - me.pos).norm() } else { (me.pos - at).norm() * 0.8 });
+                return input;
+            }
+            // Too far to spray, too close to turn your back on.
+            if d > 3.5 && d < 8.0 && !busy && self.wants_flare(&me, at) {
+                self.look(i, &mut input, at, 0.9, 8.0);
+                if V2::facing(input.yaw).dot((at - me.pos).norm()) > 0.95 && pulse && self.rng.chance(0.06) {
+                    input.buttons |= btn::FLARE;
+                }
+            }
+            if d < 7.0 && !busy && !matches!(b.goal, Goal::Flee(_) | Goal::Rescue(_) | Goal::Board) {
+                let away = (me.pos - at).norm();
+                let mut best = (f32::MIN, LIFT + v2(0.0, 4.5));
+                for _ in 0..12 {
+                    let t = self.rng.range(-1.3, 1.3);
+                    let dir = v2(away.x * t.cos() - away.z * t.sin(), away.x * t.sin() + away.z * t.cos());
+                    let run = self.map.cast(me.pos, dir, 13.0) - 0.8;
+                    let p = me.pos + dir * run.max(0.0);
+                    let score = p.dist(at) + self.light_at(p) * 4.0;
+                    if self.nav.is_free(p) && score > best.0 {
+                        best = (score, p);
+                    }
+                }
+                b.go(Goal::Flee(best.1), now + 3.0);
+            }
+        }
+
+        // Someone is being eaten. Nothing else matters if there is anything to spray.
+        if me.charges > 0 && !matches!(b.goal, Goal::Rescue(_)) && b.think <= now {
+            let caught = (0..self.actors.len())
+                .filter(|&j| j != i && self.actors[j].alive && matches!(self.actors[j].held, Held::Grappled(_)))
+                .map(|j| (me.pos.dist(self.actors[j].pos), j))
+                .filter(|(d, _)| *d < 24.0)
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            if let Some((_, j)) = caught {
+                let helpers = self.actors.iter().filter(|a| a.alive && !a.human && a.brain.goal == Goal::Rescue(j)).count();
+                // It takes a moment to place a scream, and not everyone runs toward it.
+                if helpers < 2 && self.rng.chance(0.75) {
+                    b.go(Goal::Rescue(j), now + 9.0);
+                }
+            }
+            b.think = now + 0.5;
+        }
+
+        if now > b.until || b.stuck > 4.0 || !self.still_wants(i, b.goal) {
+            if b.stuck > 4.0 {
+                b.avoid.push((b.path_to, now + 20.0));
+            }
+            // A breath between jobs: people stop, look round, and decide.
+            if b.pause == 0.0 && self.lift == Lift::Waiting && !matches!(b.goal, Goal::Flee(_) | Goal::Rescue(_)) {
+                b.pause = now + self.rng.range(1.2, 5.0);
+            }
+            if now < b.pause {
+                input.yaw = turn(me.yaw, me.yaw + (now * 1.3 + i as f32 * 2.1).sin(), 1.8);
+                return input;
+            }
+            b.pause = 0.0;
+            let goal = self.choose(i, b);
+            let limit = if matches!(goal, Goal::Board) { 200.0 } else { 26.0 };
+            b.go(goal, now + limit);
+        }
+        if me.job == Job::None && self.tick % 24 == i as u32 {
+            self.glance(i, b, &me);
+        }
+        self.pursue(i, b, &mut input, &me);
+        input
+    }
+
+    /// People open what they walk past. A lid in view beats a better one further on, and nothing
+    /// here can tell a disguise from the real thing.
+    fn glance(&mut self, i: usize, b: &mut Brain, me: &Actor) {
+        let Goal::Search(now) = b.goal else { return };
+        let Some(target) = self.prop(now).map(|p| p.pos.dist(me.pos)) else { return };
+        let ahead = |p: V2| p.dist(me.pos) < 8.0 && p.dist(me.pos) < target - 0.8 && V2::facing(me.yaw).dot((p - me.pos).norm()) > 0.0;
+        let claimed = |h: usize| self.actors.iter().enumerate().any(|(j, a)| j != i && a.alive && a.brain.goal == Goal::Search(h));
+        let real = self.map.props.iter().enumerate().filter(|(_, p)| Self::tempting(p)).map(|(h, p)| (h, p.pos));
+        let fake = self.actors.iter().enumerate().filter(|(_, o)| o.hidden() && o.tag <= 0.0 && Self::tempting(&o.disguise())).map(|(m, o)| (DISGUISED + m, o.pos));
+        let next = real
+            .chain(fake)
+            .filter(|&(h, p)| h != now && ahead(p) && !b.shuns(p, 4.5) && !claimed(h) && self.map.sees(me.pos, p))
+            .min_by(|x, y| x.1.dist(me.pos).total_cmp(&y.1.dist(me.pos)));
+        if let Some((h, _)) = next {
+            if self.rng.chance(0.8) {
+                b.go(Goal::Search(h), self.time + 26.0);
+            }
+        }
+    }
+
+    fn still_wants(&self, i: usize, goal: Goal) -> bool {
+        let a = &self.actors[i];
+        match goal {
+            Goal::Search(h) => self.prop(h).is_some_and(|p| Self::tempting(&p)) && !a.core && (h < DISGUISED || self.actors[h - DISGUISED].hidden()),
+            Goal::Mine(v) => self.map.veins[v].left > 0 && a.ore < ORE_CAP,
+            Goal::Take(p) => !a.core && self.cores.iter().any(|c| c.dist(p) < 0.5),
+            Goal::Visit(s) => self.offer(i, Focus::Station(s)).is_some(),
+            Goal::Rescue(j) => a.charges > 0 && self.actors[j].alive && matches!(self.actors[j].held, Held::Grappled(_)),
+            Goal::Flee(p) => a.pos.dist(p) > 1.0,
+            Goal::Follow(j) => self.actors[j].alive,
+            Goal::Board => self.lift != Lift::Waiting,
+            _ => false,
+        }
+    }
+
+    fn station(&self, what: Station) -> usize {
+        self.map.stations.iter().position(|s| s.what == what).unwrap()
+    }
+
+    /// Pick what to do next: a plain score for each thing worth doing, less how far away it is.
+    fn choose(&mut self, i: usize, b: &mut Brain) -> Goal {
+        let me = self.actors[i].clone();
+        if self.lift != Lift::Waiting && !(me.core && self.lift_cores < LIFT_CORES) {
+            return Goal::Board;
+        }
+        let lift = self.station(Station::Lift);
+        if me.core {
+            // Mostly the lift. A core to spare might go to keeping the lights on.
+            let carried = self.actors.iter().filter(|a| a.core).count() as i32;
+            if self.cores_spare() && (self.lift_cores + carried > LIFT_CORES || self.clock < 170.0 && self.rng.chance(0.3)) {
+                return Goal::Visit(self.station(Station::Manifold));
+            }
+            if self.lift_cores < LIFT_CORES {
+                return Goal::Visit(lift);
+            }
+            return if self.cores_spare() { Goal::Visit(self.station(Station::Manifold)) } else { Goal::Idle };
+        }
+        if self.can_call() {
+            return Goal::Visit(lift);
+        }
+        let carried_ore: i32 = self.actors.iter().filter(|a| a.alive).map(|a| a.ore).sum();
+        let carried_cores = self.actors.iter().filter(|a| a.alive && a.core).count() as i32;
+        let need_ore = self.quota - self.ore - carried_ore;
+        let need_cores = LIFT_CORES - self.lift_cores - carried_cores;
+        if me.ore >= ORE_CAP || me.ore > 0 && need_ore <= 0 || me.ore > 1 && me.pos.dist(LIFT) < 14.0 {
+            return Goal::Visit(lift);
+        }
+        let home = self.station(Station::Resupply);
+        if me.charges == 0 || me.fuel < 14.0 || me.fuel < 45.0 && me.charges < 2 {
+            return Goal::Visit(home);
+        }
+
+        let claimed: Vec<Goal> = self.actors.iter().enumerate().filter(|(j, a)| *j != i && a.alive && a.team == Team::Miner).map(|(_, a)| a.brain.goal).collect();
+        let mut best = (f32::MIN, Goal::Idle);
+        let mut consider = |score: f32, goal: Goal, taken: bool, rng: &mut Rng| {
+            let score = score + rng.range(0.0, 5.0) - if taken { 45.0 } else { 0.0 };
+            if score > best.0 {
+                best = (score, goal);
+            }
+        };
+        let far = |p: V2| me.pos.dist(p) * 1.15 + if b.shuns(p, 4.5) { 30.0 } else { 0.0 };
+        let mut rng = self.rng.clone();
+        if need_cores > 0 {
+            for &c in &self.cores {
+                consider(62.0 - far(c), Goal::Take(c), claimed.contains(&Goal::Take(c)), &mut rng);
+            }
+        }
+        for (h, p) in self.map.props.iter().enumerate().filter(|(_, p)| Self::tempting(p)) {
+            let base = match (p.kind == CRADLE, need_cores > 0) {
+                (true, true) => 52.0,
+                (false, true) => 30.0,
+                (false, false) if me.charges < 2 => 6.0,
+                _ => continue,
+            };
+            let lit = self.light.at(p.pos, &self.power).min(1.0) * 6.0;
+            consider(base + lit - far(p.pos), Goal::Search(h), claimed.contains(&Goal::Search(h)), &mut rng);
+        }
+        // A disguise a miner can see is just another prop.
+        for (m, o) in self.actors.iter().enumerate().filter(|(_, o)| o.hidden() && o.tag <= 0.0) {
+            let look = o.disguise();
+            if need_cores > 0 && Self::tempting(&look) && o.pos.dist(me.pos) < 24.0 && self.map.sees(me.pos, o.pos) {
+                let base = if look.kind == CRADLE { 52.0 } else { 30.0 };
+                consider(base + o.light.min(1.0) * 6.0 - far(o.pos), Goal::Search(DISGUISED + m), false, &mut rng);
+            }
+        }
+        if need_ore > 0 {
+            for (v, vein) in self.map.veins.iter().enumerate().filter(|(_, v)| v.left > 0) {
+                let more = if me.ore > 0 { 10.0 } else { 0.0 };
+                consider(34.0 + more - far(vein.pos) * 0.8, Goal::Mine(v), claimed.contains(&Goal::Mine(v)), &mut rng);
+            }
+        }
+        self.rng = rng;
+        best.1
+    }
+
+    fn pursue(&mut self, i: usize, b: &mut Brain, input: &mut Input, me: &Actor) {
+        let now = self.time;
+        let (target, y, stop) = match b.goal {
+            Goal::Search(h) => match self.prop(h) {
+                Some(p) => (p.pos + v2(p.yaw.sin(), p.yaw.cos()) * (KINDS[p.kind as usize].hz + 0.6), KINDS[p.kind as usize].h * 0.6, 0.45),
+                None => return,
+            },
+            Goal::Mine(v) => (self.map.veins[v].pos, 1.0, 1.35),
+            Goal::Take(p) => (p, 0.25, 1.2),
+            Goal::Visit(s) => (self.map.stations[s].pos, 1.15, 1.35),
+            Goal::Rescue(j) => (self.actors[j].pos, 0.8, 1.9),
+            Goal::Flee(p) => (p, 1.4, 0.6),
+            Goal::Follow(j) => (self.actors[j].pos, 1.4, 2.6),
+            Goal::Board => return self.board(i, b, input, me),
+            _ => return,
+        };
+        // What to look at once there, as opposed to where to stand.
+        let face = match b.goal {
+            Goal::Search(h) => self.prop(h).map_or(target, |p| p.pos),
+            _ => target,
+        };
+        if let Some(dir) = self.route(i, b, target, stop) {
+            input.yaw = turn(me.yaw, dir.yaw() + (now * 0.9 + i as f32 * 2.0).sin() * 0.22, 6.0);
+            Self::walk(input, dir);
+            let far = me.pos.dist(target) > 14.0;
+            let urgent = matches!(b.goal, Goal::Rescue(_) | Goal::Flee(_));
+            if urgent || far && me.fuel > if me.core || me.ore > 0 { 8.0 } else { 55.0 } {
+                input.buttons |= btn::SPRINT;
+            }
+            return;
+        }
+        self.look(i, input, face, y, 7.0);
+        match b.goal {
+            Goal::Rescue(j) => {
+                if let Held::Grappled(m) | Held::Snared(m) = self.actors[j].held {
+                    let at = self.actors[m].pos;
+                    self.look(i, input, at, 0.8, 9.0);
+                    let to = at - me.pos;
+                    if to.len() > SPRAY_RANGE - 0.7 {
+                        Self::walk(input, to.norm());
+                    } else if V2::facing(input.yaw).dot(to.norm()) > 0.92 && self.tick % 2 == 0 {
+                        input.buttons |= btn::FIRE;
+                    }
+                }
+            }
+            Goal::Search(h) => {
+                if !matches!(me.focus, Focus::Prop(f) if f == h) && me.job == Job::None {
+                    // Something else is in the way: shuffle closer.
+                    b.stuck += DT;
+                    if b.stuck > 1.0 {
+                        Self::walk(input, (face - me.pos).norm() * 0.5);
+                    }
+                    return;
+                }
+                // Decide once per prop whether this one gets scanned first.
+                let cleared = self.cleared.iter().any(|c| c.0 == h);
+                if !cleared && !b.judged.iter().any(|j| j.0 == h) {
+                    let gloom = if me.light < 0.4 { 0.2 } else { 0.0 };
+                    let p = 0.12 + 0.55 * b.caution + gloom + me.fear * 0.002;
+                    let scan = me.fuel > 22.0 && self.rng.chance(p);
+                    b.judged.push((h, scan));
+                }
+                let scan = !cleared && b.judged.iter().any(|j| j.0 == h && j.1);
+                input.buttons |= if scan { btn::ALT } else { btn::USE };
+            }
+            Goal::Mine(_) => input.buttons |= btn::USE,
+            Goal::Visit(_) => input.buttons |= btn::USE,
+            Goal::Take(_) if self.tick % 2 == 0 => input.buttons |= btn::USE,
+            _ => {}
+        }
+    }
+
+    /// Get to the lift and hold there until the doors close.
+    /// A flare is worth throwing where it is dim and nothing is burning yet.
+    fn wants_flare(&self, me: &Actor, at: V2) -> bool {
+        me.flares > 0 && self.light_at(at) < 0.4 && self.flares.iter().all(|f| f.pos.dist(at) > 7.0)
+    }
+
+    fn board(&mut self, i: usize, b: &mut Brain, input: &mut Input, me: &Actor) {
+        let spot = LIFT + v2((i as f32 * 1.1 - 1.8).clamp(-1.6, 1.6), 0.4 - (i % 2) as f32);
+        let door = LIFT + v2(0.0, LIFT_HALF + 1.3);
+        if matches!(self.lift, Lift::Open(_)) {
+            if Self::aboard(me.pos) || me.pos.dist(door) < 1.4 {
+                let to = spot - me.pos;
+                self.look(i, input, door + v2(0.0, 3.0), 1.2, 5.0);
+                if to.len() > 0.3 {
+                    Self::walk(input, to.norm());
+                }
+                return;
+            }
+            if let Some(dir) = self.route(i, b, door, 0.6) {
+                input.yaw = turn(me.yaw, dir.yaw(), 7.0);
+                Self::walk(input, dir);
+                input.buttons |= btn::SPRINT;
+            }
+            return;
+        }
+        let a = i as f32 * 1.7;
+        let hold = LIFT + v2(a.sin(), a.cos().abs()) * 4.6;
+        if me.charges < self.tune().charges && me.pos.dist(LIFT) < 12.0 {
+            let s = self.station(Station::Resupply);
+            let at = self.map.stations[s].pos;
+            if let Some(dir) = self.route(i, b, at, 1.35) {
+                input.yaw = turn(me.yaw, dir.yaw(), 7.0);
+                Self::walk(input, dir);
+            } else {
+                self.look(i, input, at, 1.15, 7.0);
+                input.buttons |= btn::USE;
+            }
+        } else if let Some(dir) = self.route(i, b, hold, 0.9) {
+            input.yaw = turn(me.yaw, dir.yaw(), 7.0);
+            Self::walk(input, dir);
+            input.buttons |= btn::SPRINT;
+        } else {
+            // Backs to the shaft, watching the dark. A flare on the approach keeps the furniture honest.
+            let out = me.pos + (me.pos - LIFT).norm() * 5.0;
+            if self.wants_flare(me, out) && self.rng.chance(0.02) {
+                input.buttons |= btn::FLARE;
+            }
+            self.look(i, input, out + v2((self.time * 0.8 + a).sin(), 0.0) * 4.0, 1.2, 3.0);
+        }
+    }
+
+    // ---- Mimics ----
+
+    fn think_mimic(&mut self, i: usize, b: &mut Brain) -> Input {
+        let now = self.time;
+        let me = self.actors[i].clone();
+        let mut input = Input { yaw: me.yaw, ..Input::default() };
+        if me.grip != Grip::Open || me.stagger > 0.0 {
+            b.go(Goal::Idle, 0.0);
+            return input;
+        }
+        self.listen(i, b, &me);
+        let hidden = me.set >= 1.0;
+
+        if me.repelled > 0.0 {
+            if !matches!(b.goal, Goal::Slink(_)) {
+                let to = self.refuge(me.pos);
+                b.go(Goal::Slink(to), now + 9.0);
+            }
+        } else if let Some(v) = self.prey(i) {
+            if self.wants_to_strike(i, v, b, &me) {
+                self.look(i, &mut input, self.actors[v].pos, 1.0, 30.0);
+                input.yaw = (self.actors[v].pos - me.pos).yaw();
+                if me.cooldown <= 0.0 && self.tick % 2 == 0 {
+                    input.buttons |= btn::FIRE;
+                }
+                return input;
+            }
+        } else {
+            b.react = 0.0;
+        }
+
+        if me.setting {
+            // Sitting still is the whole job, until it stops paying.
+            let near = self.closest_heard(b, me.pos, 9.0);
+            if near.is_some() {
+                b.patience = b.patience.max(now + 7.0);
+            } else if self.tick % 30 == 0 && self.closest_heard(b, me.pos, 16.0).is_none() && self.lids_near(me.pos) < 2 {
+                // This room has been picked clean. Nobody is coming back to it.
+                b.patience = b.patience.min(now + 5.0);
+            }
+            if hidden && !me.seen && self.tick % 60 == i as u32 {
+                if let Some(hunt) = self.stalk(b, me.pos) {
+                    b.go(hunt, now + 11.0);
+                    input.buttons |= btn::SET;
+                    return input;
+                }
+            }
+            if hidden && now > b.ping && near.is_none() && self.rng.chance(0.002) {
+                b.ping = now + 14.0;
+                input.buttons |= btn::ALT;
+            }
+            let exposed = me.tag > 0.0 && !me.scanned;
+            if now > b.patience && !me.seen || exposed && now > b.react {
+                input.buttons |= btn::SET;
+                b.go(Goal::Idle, 0.0);
+            }
+            return input;
+        }
+        if matches!(b.goal, Goal::Lurk { .. }) && self.tick % 60 == i as u32 && me.repelled <= 0.0 {
+            if let Some(hunt) = self.stalk(b, me.pos) {
+                b.go(hunt, now + 11.0);
+            }
+        }
+
+        // Caught walking: freeze if it might pass for scenery, otherwise get out of sight.
+        if me.seen && me.repelled <= 0.0 && me.tag <= 0.0 {
+            let watcher = self.actors.iter().filter(|a| a.team == Team::Miner && a.alive).map(|a| a.pos.dist(me.pos)).fold(99.0, f32::min);
+            let nerve = if matches!(b.goal, Goal::Hunt(_)) { 3.6 } else { 7.0 };
+            if watcher > nerve && me.light < BRIGHT && me.set <= 0.0 && self.tick % 2 == 0 {
+                input.buttons |= btn::SET;
+                b.patience = now + self.rng.range(3.0, 7.0);
+                return input;
+            }
+        }
+
+        if now > b.until || b.stuck > 3.5 || b.goal == Goal::Idle {
+            let goal = self.plot(i, b, &me);
+            let limit = match goal {
+                Goal::Hunt(_) => 11.0,
+                Goal::Slink(_) => 12.0,
+                _ => 32.0,
+            };
+            b.go(goal, now + limit);
+        }
+        match b.goal {
+            Goal::Lurk { spot, yaw, like } => {
+                if let Some(dir) = self.route(i, b, spot, 0.3) {
+                    input.yaw = turn(me.yaw, dir.yaw(), 8.0);
+                    Self::walk(&mut input, dir);
+                    // Close to the quarry, it creeps.
+                    if self.closest_heard(b, me.pos, 7.0).is_some() {
+                        input.buttons |= btn::CROUCH;
+                    }
+                } else {
+                    let prop = self.map.props[like].clone();
+                    let wearing = me.kind == prop.kind && me.tint == prop.tint && me.used == prop.used;
+                    if !wearing && me.job == Job::None {
+                        input.yaw = (prop.pos - me.pos).yaw();
+                        input.buttons |= if self.tick % 2 == 0 { btn::USE } else { 0 };
+                        b.until = b.until.min(now + 3.0);
+                    } else if me.job == Job::None {
+                        input.yaw = turn(me.yaw, yaw - PI, 9.0);
+                        if wrap_angle(me.body - yaw).abs() < 0.08 && self.tick % 2 == 0 {
+                            input.buttons |= btn::SET;
+                            // Rooms nobody has searched yet are worth a long wait, while the lights still allow one.
+                            b.patience = now + self.rng.range(20.0, 45.0) * [1.0, 0.75, 0.5][self.act];
+                            b.goal = Goal::Wait;
+                        }
+                    }
+                }
+            }
+            Goal::Wait => b.goal = Goal::Idle,
+            Goal::Hunt(v) => {
+                let at = self.actors[v].pos;
+                if !self.actors[v].alive || at.dist(me.pos) > 22.0 {
+                    b.go(Goal::Idle, 0.0);
+                } else if let Some(dir) = self.route(i, b, at, 1.2) {
+                    input.yaw = turn(me.yaw, dir.yaw(), 8.0);
+                    Self::walk(&mut input, dir);
+                }
+            }
+            Goal::Slink(to) => match self.route(i, b, to, 0.8) {
+                Some(dir) => {
+                    input.yaw = turn(me.yaw, dir.yaw(), 8.0);
+                    Self::walk(&mut input, dir);
+                }
+                None => b.go(Goal::Idle, 0.0),
+            },
+            _ => {}
+        }
+        input
+    }
+
+    /// Update where a mimic believes the miners are: sight while roaming, sound always.
+    fn listen(&mut self, i: usize, b: &mut Brain, me: &Actor) {
+        b.heard.resize(self.actors.len(), (V2::default(), -99.0));
+        if self.tick % 10 != i as u32 % 10 {
+            return;
+        }
+        for (j, a) in self.actors.iter().enumerate() {
+            if a.team != Team::Miner || !a.alive {
+                b.heard[j].1 = -99.0;
+                continue;
+            }
+            let d = a.pos.dist(me.pos);
+            let speed = a.vel.len();
+            let loud = if a.crouch { 0.0 } else if speed > 3.6 { 26.0 } else if speed > 1.0 { 17.0 } else { 0.0 };
+            let loud = if a.job != Job::None { f32::max(loud, 26.0) } else { loud };
+            let loud = if a.fear > 55.0 { f32::max(loud, 9.0) } else { loud };
+            let seen = me.set < 0.5 && d < 18.0 && (a.light > 0.15 || a.lamp) && self.map.sees(me.pos, a.pos);
+            if d < loud || seen {
+                b.heard[j] = (a.pos, self.time);
+            }
+        }
+    }
+
+    fn closest_heard(&self, b: &Brain, from: V2, within: f32) -> Option<usize> {
+        b.heard
+            .iter()
+            .enumerate()
+            .filter(|(_, h)| h.1 > self.time - 3.0 && h.0.dist(from) < within)
+            .min_by(|x, y| x.1.0.dist(from).total_cmp(&y.1.0.dist(from)))
+            .map(|(j, _)| j)
+    }
+
+    /// Strike now, or let them come closer? Patience is what makes a mimic frightening.
+    fn wants_to_strike(&mut self, i: usize, v: usize, b: &mut Brain, me: &Actor) -> bool {
+        let victim = &self.actors[v];
+        if b.react == 0.0 {
+            b.react = self.time + self.rng.range(0.12, 0.45);
+        }
+        if self.time < b.react || self.tick % 9 != 0 {
+            return false;
+        }
+        let looking = matches!(victim.focus, Focus::Prop(h) if h == DISGUISED + i);
+        let away = V2::facing(victim.yaw).dot((me.pos - victim.pos).norm()) < 0.2;
+        let working = !matches!(victim.job, Job::None | Job::Scan(_));
+        let guards = self
+            .actors
+            .iter()
+            .enumerate()
+            .filter(|(j, a)| *j != v && a.team == Team::Miner && a.alive && a.charges > 0 && a.pos.dist(me.pos) < 7.0)
+            .count();
+        let boldness = [0.7, 1.1, 1.6][self.act];
+        if me.set < 0.5 {
+            return self.rng.chance(0.35 * boldness);
+        }
+        let bait = Self::tempting(&me.disguise()) && !away;
+        let p = if bait && self.time < b.react + if looking { 3.5 } else { 1.2 } {
+            // They might be reaching for it. Let them.
+            0.0
+        } else if working {
+            0.8
+        } else if away {
+            0.45
+        } else {
+            0.16
+        };
+        self.rng.chance(p * boldness / (1.0 + guards as f32 * 0.8))
+    }
+
+    /// Unopened containers close enough to share a room with.
+    fn lids_near(&self, p: V2) -> usize {
+        self.map.props.iter().filter(|q| q.pos.dist(p) < 8.0 && Self::tempting(q)).count()
+    }
+
+    /// Somewhere to lick its wounds, out of every miner's sight.
+    fn refuge(&mut self, from: V2) -> V2 {
+        let mut best = (f32::MIN, from);
+        for _ in 0..24 {
+            let (t, r) = (self.rng.range(0.0, 6.28), self.rng.range(8.0, 20.0));
+            let p = self.nav.nearest(from + v2(t.sin(), t.cos()) * r);
+            if self.map.sd(p) < 0.4 {
+                continue;
+            }
+            let mut score = -self.light.at(p, &self.power) * 4.0;
+            for a in self.actors.iter().filter(|a| a.team == Team::Miner && a.alive) {
+                score += a.pos.dist(p).min(16.0) * 0.4 - if self.map.sees(a.pos, p) { 6.0 } else { 0.0 };
+            }
+            if score > best.0 {
+                best = (score, p);
+            }
+        }
+        best.1
+    }
+
+    /// Someone close, alone or busy, and looking the other way? Go and get them.
+    fn stalk(&mut self, b: &Brain, from: V2) -> Option<Goal> {
+        let v = self.closest_heard(b, from, [10.0, 13.0, 18.0][self.act])?;
+        let o = &self.actors[v];
+        let alone = !self.actors.iter().enumerate().any(|(j, a)| j != v && a.team == Team::Miner && a.alive && a.pos.dist(o.pos) < 6.0);
+        let distracted = o.charges == 0 || o.winded || o.job != Job::None;
+        let turned = V2::facing(o.yaw).dot((from - o.pos).norm()) < 0.3;
+        let nerve = [0.3, 0.45, 0.7][self.act] * if distracted { 1.0 } else { 0.4 } * if alone { 1.0 } else { 0.5 };
+        (o.free() && turned && o.light < BRIGHT && self.rng.chance(nerve)).then_some(Goal::Hunt(v))
+    }
+
+    /// Choose the next ambush: a gap beside a real prop, near something a miner will want.
+    fn plot(&mut self, i: usize, b: &mut Brain, me: &Actor) -> Goal {
+        if me.repelled <= 0.0 && me.tag <= 0.0 {
+            if let Some(hunt) = self.stalk(b, me.pos) {
+                return hunt;
+            }
+        }
+        let heard = |j: usize| b.heard.get(j).filter(|h| h.1 > self.time - 25.0).map(|h| h.0);
+        let mut miners: Vec<V2> = (0..self.actors.len()).filter_map(heard).collect();
+        // Half the time the hive lies in wait for a person rather than for whoever is nearest.
+        let people: Vec<V2> = (0..self.actors.len()).filter(|&j| self.actors[j].human).filter_map(heard).collect();
+        if !people.is_empty() && self.rng.chance(0.5) {
+            miners = people;
+        }
+        let mut best = (f32::MIN, Goal::Idle);
+        let calling = self.lift != Lift::Waiting;
+        let bait: Vec<V2> = self.map.props.iter().filter(|p| Self::tempting(p)).map(|p| p.pos).collect();
+        for _ in 0..120 {
+            let like = self.rng.below(self.map.props.len());
+            let p = self.map.props[like].clone();
+            let k = &KINDS[p.kind as usize];
+            let side = v2(p.yaw.cos(), -p.yaw.sin()) * if self.rng.chance(0.5) { 1.0 } else { -1.0 };
+            let spot = p.pos + side * (k.hx * 2.0 + self.rng.range(0.08, 0.3));
+            let light = self.light.at(spot, &self.power);
+            let crowded = {
+                let mut hit = self.map.sd(spot) < k.hz + 0.02;
+                self.map.near(spot, 2.0, |_, o| hit |= o.solid().push(spot).0 < 0.4);
+                hit
+            };
+            if crowded || light > BRIGHT * 0.9 || !self.nav.is_free(self.nav.nearest(spot)) || self.nav.nearest(spot).dist(spot) > 0.6 {
+                continue;
+            }
+            // Bait: things worth opening, and the places people stand while busy.
+            let mut score = if Self::tempting(&p) { 13.0 } else { 0.0 };
+            // A room still worth searching is a room someone will come to.
+            score += bait.iter().filter(|q| q.dist(spot) < 7.0).count().min(6) as f32 * 1.8;
+            score += if p.kind == CRADLE && !p.used { 6.0 } else { 0.0 };
+            for v in self.map.veins.iter().filter(|v| v.left > 0) {
+                score += (3.5 - v.pos.dist(spot)).max(0.0) * 2.0;
+            }
+            for (j, o) in self.actors.iter().enumerate() {
+                if j != i && o.team == Team::Mimic {
+                    score -= (10.0 - o.pos.dist(spot)).max(0.0);
+                }
+            }
+            score -= me.pos.dist(spot) * 0.28;
+            if let Some(d) = miners.iter().map(|m| m.dist(spot)).min_by(f32::total_cmp) {
+                score += 12.0 - (d - 9.0).abs() * 0.6;
+                // Be the next lid they come to, not the last.
+                let sooner = miners.iter().map(|m| bait.iter().filter(|q| q.dist(*m) < m.dist(spot)).count()).min().unwrap_or(0);
+                score -= sooner.min(8) as f32 * 2.0;
+                if miners.iter().any(|&m| m.dist(spot) < 14.0 && self.map.sees(m, spot)) {
+                    score -= 7.0;
+                }
+            }
+            if calling {
+                score += (16.0 - spot.dist(LIFT)).max(0.0);
+            }
+            if score > best.0 {
+                best = (score, Goal::Lurk { spot, yaw: p.yaw, like });
+            }
+        }
+        if best.1 == Goal::Idle { Goal::Slink(self.refuge(me.pos)) } else { best.1 }
+    }
+}

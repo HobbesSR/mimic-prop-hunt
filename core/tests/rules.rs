@@ -1,0 +1,203 @@
+//! The rules a playtest would notice breaking.
+
+use mimic_core::map::*;
+use mimic_core::math::*;
+use mimic_core::nav::Nav;
+use mimic_core::sim::*;
+use mimic_core::tuning::*;
+
+/// A match with everyone but the named slots parked far away and driven by hand.
+fn stage() -> (Sim, usize, usize) {
+    let mut sim = Sim::new(42, 3, 1);
+    for a in &mut sim.actors {
+        a.human = true;
+    }
+    (sim, 0, 3)
+}
+
+fn run(sim: &mut Sim, seconds: f32) {
+    for _ in 0..(seconds / DT) as usize {
+        sim.step();
+    }
+}
+
+fn press(sim: &mut Sim, slot: usize, buttons: u32) {
+    let yaw = sim.actors[slot].yaw;
+    sim.steer(slot, Input { buttons, yaw, ..Input::default() });
+}
+
+/// Stand a mimic, set, in a dim open spot, with a miner `gap` metres in front looking at it.
+fn face_off(sim: &mut Sim, miner: usize, mimic: usize, gap: f32) {
+    sim.dark = [true; SECTORS];
+    let spot = (0..TX * TZ)
+        .map(|i| v2((i % TX) as f32 * TILE, (i / TX) as f32 * TILE))
+        .find(|&p| {
+            let mut clear = sim.map.sd(p) > 1.0 && sim.map.sd(p + v2(0.0, gap)) > 1.0 && p.dist(LIFT) > 25.0;
+            sim.map.near(p, 5.0, |_, _| clear = false);
+            clear && sim.map.stations.iter().all(|s| s.pos.dist(p) > 5.0) && sim.map.veins.iter().all(|v| v.pos.dist(p) > 5.0)
+        })
+        .expect("an empty stretch of floor");
+    run(sim, 1.0);
+    let m = &mut sim.actors[mimic];
+    (m.pos, m.set, m.setting, m.kind, m.used, m.light) = (spot, 1.0, true, CRATE, false, 0.0);
+    let a = &mut sim.actors[miner];
+    a.pos = spot + v2(0.0, gap);
+    (a.yaw, a.pitch, a.light) = (0.0, -0.45, 0.0);
+    sim.steer(miner, Input { yaw: 0.0, pitch: -0.45, ..Input::default() });
+}
+
+fn aim_and(sim: &mut Sim, miner: usize, buttons: u32) {
+    sim.steer(miner, Input { buttons, yaw: 0.0, pitch: -0.45, ..Input::default() });
+}
+
+#[test]
+fn everything_in_the_mine_can_be_reached() {
+    for seed in 0..60 {
+        let map = Map::new(&mut Rng::new(seed));
+        let nav = Nav::new(&map);
+        let near = |p: V2, r: f32| nav.nearest(p).dist(p) < r;
+        assert_eq!(map.veins.len(), 9, "seed {seed}");
+        for s in &map.stations {
+            assert!(near(s.pos, 1.3), "seed {seed}: {:?} is walled in", s.what);
+        }
+        for v in &map.veins {
+            assert!(near(v.pos, 1.3), "seed {seed}: a vein is walled in");
+        }
+        for p in map.props.iter().filter(|p| Sim::tempting(p)) {
+            let front = p.pos + v2(p.yaw.sin(), p.yaw.cos()) * (KINDS[p.kind as usize].hz + 0.6);
+            assert!(near(front, 0.8), "seed {seed}: a {} at {:?} is walled in", p.kind, p.pos);
+        }
+        assert_eq!(map.props.iter().filter(|p| p.loot == Loot::Core).count(), CORES_ON_MAP, "seed {seed}");
+        for s in 0..SECTORS {
+            let floor = (0..TX * TZ).filter(|&i| map.sector[i] as usize == s && nav.is_free(v2((i % TX) as f32 * TILE + 0.2, (i / TX) as f32 * TILE + 0.2))).count();
+            assert!(floor > 200, "seed {seed}: sector {s} is cut off");
+        }
+    }
+}
+
+#[test]
+fn a_seed_replays_exactly() {
+    let play = || {
+        let mut sim = Sim::new(7, 4, 2);
+        run(&mut sim, 60.0);
+        sim.actors.iter().map(|a| (a.pos.x.to_bits(), a.pos.z.to_bits())).collect::<Vec<_>>()
+    };
+    assert_eq!(play(), play());
+}
+
+#[test]
+fn reaching_into_a_mimic_is_an_instant_grapple() {
+    let (mut sim, a, m) = stage();
+    face_off(&mut sim, a, m, 1.4);
+    aim_and(&mut sim, a, btn::USE);
+    sim.step();
+    assert_eq!(sim.actors[a].held, Held::Grappled(m));
+    run(&mut sim, tuning_eat() + 0.5);
+    assert!(!sim.actors[a].alive);
+}
+
+fn tuning_eat() -> f32 {
+    ACTS[0].eat
+}
+
+#[test]
+fn a_snared_miner_can_spray_free_but_a_grappled_one_cannot() {
+    let (mut sim, a, m) = stage();
+    face_off(&mut sim, a, m, 1.6);
+    press(&mut sim, m, btn::FIRE);
+    sim.step();
+    assert_eq!(sim.actors[a].held, Held::Snared(m));
+    aim_and(&mut sim, a, btn::FIRE);
+    run(&mut sim, 0.3);
+    assert_eq!(sim.actors[a].held, Held::No);
+    assert!(sim.actors[m].repelled > 0.0 && sim.actors[m].tag > 0.0);
+
+    let (mut sim, a, m) = stage();
+    face_off(&mut sim, a, m, 1.6);
+    sim.grapple(m, a, false);
+    aim_and(&mut sim, a, btn::FIRE);
+    run(&mut sim, 2.0);
+    assert_eq!(sim.actors[a].held, Held::Grappled(m));
+}
+
+#[test]
+fn a_teammate_can_spray_a_victim_free() {
+    let (mut sim, a, m) = stage();
+    face_off(&mut sim, a, m, 1.4);
+    sim.grapple(m, a, false);
+    let at = sim.actors[m].pos;
+    sim.actors[1].pos = at + v2(0.0, 2.6);
+    sim.steer(1, Input { buttons: btn::FIRE, ..Input::default() });
+    run(&mut sim, 0.3);
+    assert_eq!(sim.actors[a].held, Held::No);
+    assert_eq!(sim.actors[1].stats[2], 1.0);
+}
+
+#[test]
+fn scans_expose_a_mimic_unless_it_holds_its_breath() {
+    for (needle, caught) in [(3.0, true), (0.0, false)] {
+        let (mut sim, a, m) = stage();
+        face_off(&mut sim, a, m, 3.0);
+        for _ in 0..200 {
+            aim_and(&mut sim, a, btn::ALT);
+            sim.step();
+            (sim.actors[m].needle, sim.actors[m].needle_v) = (needle, 0.0);
+            if !sim.actors[m].scanned {
+                break;
+            }
+        }
+        assert_eq!(sim.actors[m].tag > 0.0, caught);
+        // Bluffed or honest, a clear reading marks the prop the same way.
+        assert_eq!(sim.cleared.iter().any(|c| c.0 == DISGUISED + m), !caught);
+    }
+}
+
+#[test]
+fn no_disguise_holds_in_bright_light() {
+    let (mut sim, a, m) = stage();
+    face_off(&mut sim, a, m, 5.0);
+    run(&mut sim, 0.5);
+    assert!(sim.actors[m].hidden());
+    let pos = sim.actors[m].pos;
+    sim.flares.push(Flare { pos: pos + v2(1.0, 0.0), y: 0.1, vel: v2(0.0, 0.0), vy: 0.0, left: 10.0 });
+    run(&mut sim, 1.0);
+    assert!(!sim.actors[m].setting, "a flare should peel it");
+}
+
+#[test]
+fn a_miners_snapshot_never_names_a_hidden_mimic() {
+    let (mut sim, a, m) = stage();
+    face_off(&mut sim, a, m, 3.0);
+    let mut out = vec![];
+    mimic_core::snapshot::write(&sim, a, 0, &mut out);
+    let actors = out[24] as usize;
+    assert_eq!(actors, 3);
+    assert!((0..actors).all(|k| out[72 + k * 30 + 1] == 0.0));
+    assert_eq!(out[25], 1.0, "it is there, as a prop");
+}
+
+#[test]
+fn a_dead_player_wakes_up_in_another_body() {
+    let mut sim = Sim::new(5, 3, 1);
+    let a = sim.join(Team::Miner).unwrap();
+    sim.actors[a].alive = false;
+    let b = sim.possess(a, false).unwrap();
+    assert!(b != a && sim.actors[b].human && !sim.actors[a].human);
+    sim.actors[b].alive = false;
+    let c = sim.possess(b, true).unwrap();
+    assert_eq!(sim.actors[c].team, Team::Mimic);
+}
+
+#[test]
+fn the_lift_leaves_with_whoever_is_aboard() {
+    let (mut sim, a, _) = stage();
+    (sim.lift_cores, sim.ore) = (LIFT_CORES, sim.quota);
+    assert!(sim.can_call());
+    sim.lift = Lift::Called(0.1);
+    run(&mut sim, 0.3);
+    assert!(matches!(sim.lift, Lift::Open(_)));
+    sim.actors[a].pos = LIFT;
+    run(&mut sim, LIFT_HOLD + 0.5);
+    assert_eq!(sim.outcome, Outcome::Escaped);
+    assert_eq!(sim.actors.iter().filter(|a| a.escaped).count(), 1);
+}

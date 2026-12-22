@@ -1,0 +1,106 @@
+// The WASM core and its JavaScript wrapper agree with each other.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import { BTN, KINDS, SIZE, WHAT, decode, loadCore } from '../web/src/core.js';
+import { LocalSession } from '../web/src/session.js';
+
+const read = (p) => readFile(new URL(`../${p}`, import.meta.url));
+const core = await loadCore(await read('web/dist/mimic.wasm'));
+const rust = async (p) => (await read(`core/src/${p}`)).toString();
+const still = { sample: () => ({ buttons: 0, mx: 0, mz: 0, yaw: 0, pitch: 0 }) };
+
+test('names and numbers copied from Rust still match it', async () => {
+  const sim = await rust('sim.rs');
+  const variants = sim.match(/pub enum What \{([\s\S]*?)\n\}/)[1].replace(/\/\/.*$/gm, '').split(',').map((s) => s.trim()).filter(Boolean);
+  assert.deepEqual(variants.map((v) => v.replace(/\s*=.*/, '')).map((v) => v[0].toLowerCase() + v.slice(1)), WHAT);
+  for (const [name, bit] of Object.entries(BTN)) {
+    const m = sim.match(new RegExp(`pub const ${name.toUpperCase()}: u32 = ([^;]+);`));
+    assert.ok(m, `btn::${name.toUpperCase()} exists`);
+    const [a, b] = m[1].split('<<').map(Number);
+    assert.equal(b === undefined ? a : a << b, bit, name);
+  }
+  const map = await rust('map.rs');
+  const rows = [...map.match(/pub const KINDS: \[Kind; \d+\] = \[([\s\S]*?)\n\];/)[1].matchAll(/kind\(([\d.]+), ([\d.]+), ([\d.]+),/g)].map((m) => m.slice(1).map(Number));
+  assert.deepEqual(rows, KINDS.map((k) => [k.hx, k.hz, k.h]));
+});
+
+test('a snapshot decodes to exactly its own length, whoever it is for', () => {
+  const game = core.newGame(11, 4, 3);
+  for (let i = 0; i < 3000; i++) game.step();
+  for (let slot = 0; slot < 7; slot++) {
+    const flat = game.snapshot(slot), s = decode(flat);
+    assert.equal(s.slot, slot);
+    assert.equal(s.used.length, game.table(2).length / 5);
+    assert.equal(s.veins.length, game.table(4).length / 3);
+    assert.ok(flat.every(Number.isFinite), 'every float is a number');
+    assert.ok(s.actors.every((a) => a.x > 0 && a.x < SIZE.width && a.z > 0 && a.z < SIZE.depth));
+    const floats = 72 + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.flares.length * 4 + s.cleared.length * 2 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
+    assert.equal(flat.length, floats);
+  }
+  game.free();
+});
+
+test('a miner is never told that a set mimic is anything but furniture', () => {
+  const game = core.newGame(5, 4, 3);
+  let hidden = 0;
+  for (let i = 0; i < 9000; i++) {
+    game.step();
+    if (i % 30) continue;
+    const s = decode(game.snapshot(0));
+    if (s.outcome) break;
+    hidden += s.disguised.length;
+    for (const d of s.disguised) assert.ok(!s.actors.some((a) => a.slot === d.handle - 1000), 'listed as a prop and as a mimic');
+  }
+  assert.ok(hidden > 50, 'mimics did hide');
+  game.free();
+});
+
+test('the same seed builds the same mine and plays the same match', () => {
+  const run = () => {
+    const game = core.newGame(99, 4, 3), scenery = game.scenery();
+    for (let i = 0; i < 2400; i++) game.step();
+    const end = game.snapshot(0);
+    game.free();
+    return { scenery, end };
+  };
+  assert.deepEqual(run(), run());
+});
+
+test('a solo session joins either side, and a dead player can come back as a miner or a mimic', () => {
+  for (const [team, mimic] of [['miner', false], ['mimic', true]]) {
+    const s = new LocalSession(core, { seed: 3, miners: 4, mimics: 2, team });
+    const view = s.frame(0.05, still);
+    assert.equal(view.actors.get(view.snap.slot).mimic, mimic);
+    assert.equal(view.actors.get(view.snap.slot).human, true);
+    s.close();
+  }
+  // Out of the lit shaft and into the excavation, where standing still is unwise.
+  const south = { buttons: 0, mx: 0, mz: 1, yaw: Math.PI, pitch: 0 };
+  for (const hive of [false, true]) {
+    let done = false;
+    for (let seed = 1; seed < 30 && !done; seed++) {
+      const s = new LocalSession(core, { seed, miners: 6, mimics: 3, team: 'miner' });
+      while (!s.now.outcome && s.now.actors.find((a) => a.slot === s.slot).alive) s.step(south);
+      if (!s.now.outcome) {
+        assert.ok(s.possess(hive), 'there is a body to take');
+        const me = s.now.actors.find((a) => a.slot === s.slot);
+        assert.deepEqual([me.mimic, me.alive, me.human], [hive, true, true]);
+        done = true;
+      }
+      s.close();
+    }
+    assert.ok(done, 'someone standing about in the mine gets eaten');
+  }
+});
+
+test('memory does not grow without end as matches come and go', () => {
+  const size = () => core.newGame(1, 4, 3);
+  const first = size();
+  const { memory } = first.wasm;
+  first.free();
+  for (let i = 0; i < 6; i++) size().free();
+  const before = memory.buffer.byteLength;
+  for (let i = 0; i < 20; i++) size().free();
+  assert.equal(memory.buffer.byteLength, before);
+});

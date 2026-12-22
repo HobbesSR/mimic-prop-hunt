@@ -1,0 +1,17 @@
+[package]
+name = "mimic-core"
+description = "The whole Mimic Hunt simulation, built to one WASM module that the browser and the Node server both load."
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+# cdylib is the WASM module; rlib lets `cargo test` and the balance example run natively.
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"

@@ -1,0 +1,29 @@
+// Every test, with the slow suites side by side:  npm test
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { build } from './build.mjs';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const run = (name, command, args) => new Promise((done) => {
+  const started = Date.now();
+  let text = '';
+  const p = spawn(command, args, { cwd: root });
+  for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { text += d; });
+  p.on('error', (e) => done({ name, ok: false, text: e.message }));
+  p.on('close', (code) => done({ name, ok: code === 0, text, seconds: ((Date.now() - started) / 1000).toFixed(1) }));
+});
+
+await build();
+const node = (file) => [process.execPath, ['--test', `tests/${file}.test.mjs`]];
+const results = await Promise.all([
+  run('rules', 'cargo', ['test', '--release', '--tests', '--manifest-path', 'core/Cargo.toml']),
+  // A second build with overflow checks and debug assertions on.
+  run('rules, debug build', 'cargo', ['test', '--tests', '--manifest-path', 'core/Cargo.toml']),
+  ...['core', 'server', 'browser'].map((f) => run(f, ...node(f))),
+  run('licences', process.execPath, ['tools/notices.mjs', '--check']),
+]);
+for (const r of results) {
+  console.log(`${r.ok ? 'passed' : 'FAILED'}  ${r.name}  ${r.seconds ?? 0} s  ${r.text.match(/skipped [1-9].*/)?.[0] ?? ''}`);
+  if (!r.ok) console.log(r.text.split('\n').filter((l) => !/^\s+(duration_ms|type:)/.test(l)).slice(-60).join('\n'));
+}
+process.exitCode = results.every((r) => r.ok) ? 0 : 1;

@@ -1,0 +1,162 @@
+// Where a match runs. Both kinds answer `frame()` with the same view: the newest snapshot, every
+// actor's pose for this instant, and the events since the last frame.
+import { TICK, LIFT_STATE, GRIP, decode } from './core.js';
+
+const TAU = Math.PI * 2;
+export const wrap = (a) => a - TAU * Math.round(a / TAU);
+export const lerp = (a, b, t) => a + (b - a) * t;
+export const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+
+function blend(a, b, t) {
+  // A pose that jumped (a new body, a new match) should cut, not slide across the map.
+  if (!a || Math.hypot(a.x - b.x, a.z - b.z) > 4) return { ...b };
+  return {
+    ...b,
+    x: lerp(a.x, b.x, t), z: lerp(a.z, b.z, t),
+    yaw: a.yaw + wrap(b.yaw - a.yaw) * t, pitch: lerp(a.pitch, b.pitch, t),
+    body: a.body + wrap(b.body - a.body) * t, set: lerp(a.set, b.set, t),
+  };
+}
+
+const poses = (before, after, t) => {
+  const was = new Map(before?.actors.map((a) => [a.slot, a]));
+  return new Map(after.actors.map((a) => [a.slot, blend(was.get(a.slot), a, t)]));
+};
+
+/** A match against bots, simulated on this page. */
+export class LocalSession {
+  constructor(core, { seed, miners, mimics, team }) {
+    this.game = core.newGame(seed, miners, mimics);
+    this.slot = team === 'spectate' ? 0 : this.game.join(team === 'mimic' ? 1 : 0);
+    this.watching = team === 'spectate';
+    this.seq = 0;
+    this.seen = 0;
+    this.owed = 0;
+    this.events = [];
+    this.now = this.before = this.#read();
+  }
+  #read() {
+    const s = decode(this.game.snapshot(this.slot, this.seen));
+    this.seen = s.eventSeq;
+    this.events.push(...s.events);
+    return s;
+  }
+  step(input) {
+    if (!this.watching) this.game.input(this.slot, { ...input, seq: ++this.seq });
+    this.game.step();
+    this.before = this.now;
+    this.now = this.#read();
+  }
+  frame(dt, input) {
+    // After a stall, drop the time rather than race to catch up.
+    this.owed = Math.min(this.owed + dt, 0.1);
+    while (this.owed >= TICK) {
+      this.owed -= TICK;
+      this.step(input.sample());
+    }
+    const actors = poses(this.before, this.now, this.owed / TICK);
+    const events = this.events;
+    this.events = [];
+    return { snap: this.now, actors, events };
+  }
+  possess(hive) {
+    const slot = this.game.possess(this.slot, hive);
+    if (slot < 0) return false;
+    this.slot = slot;
+    this.now = this.before = this.#read();
+    return true;
+  }
+  close() { this.game.free(); }
+}
+
+/** A match on a server. Others are shown a moment in the past; you are predicted, then corrected. */
+export class NetSession {
+  constructor(core, socket, start) {
+    this.game = core.newGame(start.seed, start.miners, start.mimics);
+    this.socket = socket;
+    this.slot = start.slot;
+    this.seq = 0;
+    this.owed = 0;
+    this.buffer = [];
+    this.events = [];
+    this.pending = [];
+    this.self = null;
+    this.error = { x: 0, z: 0 };
+    this.offset = null;
+  }
+  receive(bytes) {
+    const s = decode(new Float32Array(bytes));
+    const here = performance.now() / 1000 - s.time;
+    // Track the least-delayed packet as the clock, easing upward so that one slow stretch heals.
+    this.offset = this.offset === null || here < this.offset ? here : this.offset + (here - this.offset) * 0.01;
+    this.buffer.push(s);
+    if (this.buffer.length > 40) this.buffer.shift();
+    this.events.push(...s.events);
+    if (s.slot !== this.slot) { this.slot = s.slot; this.self = null; this.pending = []; }
+    this.#reconcile(s);
+  }
+  #reconcile(s) {
+    const mine = s.actors.find((a) => a.slot === s.slot);
+    if (!mine) return;
+    this.game.walls(s.lift === LIFT_STATE.open, s.disguised.filter((p) => p.handle !== 1000 + s.slot));
+    const was = this.self;
+    let at = { x: mine.x, z: mine.z, vx: mine.vx, vz: mine.vz };
+    this.pending = this.pending.filter((i) => i.seq > s.ack);
+    for (const input of this.pending) at = this.#predict(at, input, s, mine);
+    if (was) {
+      const [dx, dz] = [was.x + this.error.x - at.x, was.z + this.error.z - at.z];
+      this.error = Math.hypot(dx, dz) < 2 ? { x: dx, z: dz } : { x: 0, z: 0 };
+    }
+    this.self = at;
+  }
+  #predict(at, input, s, mine) {
+    const m = s.me;
+    const rooted = mine.mimic
+      ? m.set > 0.05 || m.setting || m.grip !== GRIP.open || m.stagger > 0 || m.job === 10
+      : m.held === 2 || (m.job >= 1 && m.job <= 7 && m.job !== 4);
+    const sprint = !mine.mimic && input.buttons & 1 && !(input.buttons & 2) && input.mz > 0.3 && m.job === 0 && !m.held;
+    let speed = sprint ? m.sprint : m.walk;
+    if (input.buttons & 2) speed = mine.mimic ? m.walk * 0.55 : 1.55;
+    return this.game.walk(at, input, rooted ? 0 : speed, mine.mimic);
+  }
+  frame(dt, input) {
+    const last = this.buffer.at(-1);
+    if (!last) return null;
+    const mine = last.actors.find((a) => a.slot === last.slot);
+    this.owed = Math.min(this.owed + dt, 0.1);
+    const batch = [];
+    while (this.owed >= TICK) {
+      this.owed -= TICK;
+      const i = { ...input.sample(), seq: ++this.seq };
+      batch.push(i);
+      if (mine?.alive && this.self) {
+        this.pending.push(i);
+        this.self = this.#predict(this.self, i, last, mine);
+      }
+    }
+    if (batch.length && this.socket.readyState === 1) {
+      this.socket.send(JSON.stringify({ t: 'input', i: batch.map((i) => [i.seq, i.buttons, i.mx, i.mz, +i.yaw.toFixed(4), +i.pitch.toFixed(4)]) }));
+    }
+    const fade = Math.exp(-dt * 12);
+    this.error.x *= fade;
+    this.error.z *= fade;
+
+    const t = performance.now() / 1000 - this.offset - 0.09;
+    let k = this.buffer.findIndex((s) => s.time > t);
+    if (k < 0) k = this.buffer.length - 1;
+    const [a, b] = [this.buffer[Math.max(0, k - 1)], this.buffer[k]];
+    const actors = poses(a, b, clamp((t - a.time) / Math.max(1e-3, b.time - a.time), 0, 1));
+    if (mine) {
+      const at = mine.alive && this.self ? { x: this.self.x + this.error.x, z: this.self.z + this.error.z, vx: this.self.vx, vz: this.self.vz } : {};
+      actors.set(mine.slot, { ...(actors.get(mine.slot) ?? mine), ...mine, ...at });
+    }
+    const events = this.events;
+    this.events = [];
+    return { snap: last, actors, events };
+  }
+  possess(hive) {
+    this.socket.send(JSON.stringify({ t: 'possess', hive }));
+    return true;
+  }
+  close() { this.game.free(); }
+}

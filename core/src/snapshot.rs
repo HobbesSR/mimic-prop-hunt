@@ -1,0 +1,235 @@
+//! What one player is told, as a flat run of floats. The browser reads it straight out of WASM
+//! memory in solo play and off the socket in multiplayer. web/src/core.js decodes it; change both.
+//!
+//! A miner's snapshot never lists a set mimic as an actor. It is one more prop.
+
+use crate::map::*;
+use crate::sim::*;
+use crate::tuning::*;
+
+pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
+    out.clear();
+    let me = &sim.actors[slot];
+    let hive = me.team == Team::Mimic;
+    let over = sim.outcome != Outcome::Playing;
+
+    let shown: Vec<usize> = (0..sim.actors.len())
+        .filter(|&j| {
+            let a = &sim.actors[j];
+            hive || over || a.team == Team::Miner || !a.hidden() && a.alive && (a.pos.dist(me.pos) < 30.0 || a.victim().is_some())
+        })
+        .collect();
+    let disguised: Vec<usize> = (0..sim.actors.len()).filter(|&j| sim.actors[j].hidden()).collect();
+    let events: Vec<&Event> = sim
+        .events
+        .iter()
+        .filter(|e| e.seq > after)
+        .filter(|e| match e.to {
+            To::All => true,
+            To::Mimics => hive,
+            To::One(j) => j == slot,
+        })
+        .collect();
+    let (lift, lift_t) = match sim.lift {
+        Lift::Waiting => (0.0, 0.0),
+        Lift::Called(t) => (1.0, t),
+        Lift::Open(t) => (2.0, t),
+        Lift::Gone => (3.0, 0.0),
+    };
+
+    out.extend_from_slice(&[
+        sim.tick as f32,
+        sim.time,
+        sim.outcome as u8 as f32,
+        sim.act as f32,
+        sim.clock,
+        sim.ambient,
+        sim.lift_cores as f32,
+        LIFT_CORES as f32,
+        sim.ore as f32,
+        sim.quota as f32,
+        lift,
+        lift_t,
+        slot as f32,
+        me.input.seq as f32,
+        sim.sabotage,
+        flag(sim.stowaway),
+    ]);
+    out.extend_from_slice(&sim.power);
+    out.extend_from_slice(&[
+        shown.len() as f32,
+        disguised.len() as f32,
+        sim.cores.len() as f32,
+        sim.flares.len() as f32,
+        sim.cleared.len() as f32,
+        events.len() as f32,
+        sim.map.props.len() as f32,
+        sim.map.veins.len() as f32,
+        flag(sim.cores_spare()),
+        flag(sim.can_call()),
+        sim.event_seq as f32,
+        0.0,
+    ]);
+    debug_assert_eq!(out.len(), 36);
+
+    // The viewer.
+    let (focus, id) = match me.focus {
+        Focus::None => (0.0, -1.0),
+        Focus::Prop(h) => (1.0, h as f32),
+        Focus::Vein(v) => (2.0, v as f32),
+        Focus::Station(s) => (3.0, s as f32),
+        Focus::Core(c) => (4.0, c as f32),
+    };
+    let miner = !hive && me.alive;
+    let offer = if miner { sim.offer(slot, me.focus).map_or(0.0, Job::code) } else { 0.0 };
+    let scan = match if miner { sim.aim(slot, SCAN_RANGE) } else { Focus::None } {
+        Focus::Prop(h) => h as f32,
+        _ => -1.0,
+    };
+    let (walk, sprint) = sim.speeds(slot);
+    let (held, by, squeeze) = held_by(sim, me);
+    let (grip, squeeze_own, _) = grip_on(me);
+    out.extend_from_slice(&[
+        me.fuel,
+        me.charges as f32,
+        me.flares as f32,
+        me.fear,
+        me.ore as f32,
+        flag(me.core),
+        me.job.code(),
+        progress(me),
+        focus,
+        id,
+        offer,
+        me.light,
+        flag(me.seen),
+        me.set,
+        flag(me.setting),
+        me.blend,
+        me.sonar / sim.tune().sonar_cooldown,
+        me.cooldown,
+        me.repelled,
+        me.tag,
+        me.needle,
+        flag(me.scanned),
+        walk,
+        sprint,
+        held,
+        by,
+        squeeze,
+        grip,
+        squeeze_own,
+        flag(me.winded),
+        me.stagger,
+        if hive { sim.prey(slot).map_or(-1.0, |v| v as f32) } else { -1.0 },
+        scan,
+        flag(me.lamp),
+        sim.tune().charges as f32,
+        flag(me.light > BRIGHT),
+    ]);
+    debug_assert_eq!(out.len(), 72);
+
+    for &j in &shown {
+        let a = &sim.actors[j];
+        let bits = [a.crouch, a.sprint, a.lamp, a.core, a.seen, a.repelled > 0.0, a.stagger > 0.0, a.setting, a.escaped];
+        let flags: u32 = bits.iter().enumerate().map(|(k, &b)| (b as u32) << k).sum();
+        let (grip, squeeze, partner) = grip_on(a);
+        let (held, by, _) = held_by(sim, a);
+        out.extend_from_slice(&[
+            j as f32,
+            flag(a.team == Team::Mimic),
+            flag(a.alive),
+            flag(a.human),
+            a.name as f32,
+            a.pos.x,
+            a.pos.z,
+            a.vel.x,
+            a.vel.z,
+            a.yaw,
+            a.pitch,
+            flags as f32,
+            a.job.code(),
+            progress(a),
+            a.kind as f32,
+            a.tint as f32,
+            flag(a.used),
+            a.body,
+            a.set,
+            grip,
+            squeeze,
+            if grip > 0.0 { partner } else { by },
+            a.tag,
+            held,
+            a.ore as f32,
+            a.stats[0],
+            a.stats[1],
+            a.stats[2],
+            a.stats[3],
+            0.0,
+        ]);
+    }
+    for &j in &disguised {
+        let a = &sim.actors[j];
+        out.extend_from_slice(&[(DISGUISED + j) as f32, a.kind as f32, a.tint as f32, flag(a.used), a.pos.x, a.pos.z, a.body, a.tag]);
+    }
+    for c in &sim.cores {
+        out.extend_from_slice(&[c.x, c.z]);
+    }
+    for f in &sim.flares {
+        out.extend_from_slice(&[f.pos.x, f.y, f.pos.z, f.left]);
+    }
+    for &(h, until) in &sim.cleared {
+        out.extend_from_slice(&[h as f32, until - sim.time]);
+    }
+    for e in events {
+        out.extend_from_slice(&[e.seq as f32, e.what as u8 as f32, e.a, e.b, e.pos.x, e.pos.z]);
+    }
+    // Which props are open, 24 to a float: every one of those integers is exact.
+    for chunk in sim.map.props.chunks(24) {
+        let bits: u32 = chunk.iter().enumerate().map(|(k, p)| (p.used as u32) << k).sum();
+        out.push(bits as f32);
+    }
+    out.extend(sim.map.veins.iter().map(|v| v.left as f32));
+}
+
+fn flag(b: bool) -> f32 {
+    b as u8 as f32
+}
+
+fn progress(a: &Actor) -> f32 {
+    if a.job == Job::None { 0.0 } else { (a.job_t / a.job_len.max(0.01)).min(1.0) }
+}
+
+fn grip_on(a: &Actor) -> (f32, f32, f32) {
+    match a.grip {
+        Grip::Open => (0.0, 0.0, -1.0),
+        Grip::Snare { victim, t, len } => (1.0, t / len, victim as f32),
+        Grip::Grapple { victim, t, len } => (2.0, t / len, victim as f32),
+        Grip::Digest(t) => (3.0, 1.0 - t / DIGEST, -1.0),
+    }
+}
+
+fn held_by(sim: &Sim, a: &Actor) -> (f32, f32, f32) {
+    match a.held {
+        Held::No => (0.0, -1.0, 0.0),
+        Held::Snared(m) => (1.0, m as f32, grip_on(&sim.actors[m]).1),
+        Held::Grappled(m) => (2.0, m as f32, grip_on(&sim.actors[m]).1),
+    }
+}
+
+/// The parts of a match that never change, for drawing it. The browser builds these from the seed.
+pub fn props(map: &Map) -> Vec<f32> {
+    map.props.iter().flat_map(|p| [p.kind as f32, p.tint as f32, p.pos.x, p.pos.z, p.yaw]).collect()
+}
+pub fn stations(map: &Map) -> Vec<f32> {
+    map.stations.iter().flat_map(|s| [s.what as u8 as f32, s.pos.x, s.pos.z, s.yaw, s.sector as f32]).collect()
+}
+pub fn veins(map: &Map) -> Vec<f32> {
+    map.veins.iter().flat_map(|v| [v.pos.x, v.pos.z, v.yaw]).collect()
+}
+pub fn lamps(map: &Map) -> Vec<f32> {
+    map.lamps.iter().flat_map(|l| [l.pos.x, l.y, l.pos.z, l.sector as f32, map.ceiling_at(l.pos)]).collect()
+}
+pub fn doors() -> Vec<f32> {
+    DOORS.iter().flat_map(|d| [d.0, d.1, d.2, flag(d.3)]).collect()
+}
