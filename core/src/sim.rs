@@ -834,7 +834,7 @@ impl Sim {
             a.beat -= dt;
             let fear = a.fear;
             // Fear is audible, but only to them.
-            if fear > 55.0 && a.beat <= 0.0 {
+            if fear > FEAR_HEARTBEAT && a.beat <= 0.0 {
                 a.beat = 1.25 - fear * 0.006;
                 self.emit(What::Heartbeat, To::Mimics, i as f32, fear, pos);
             }

@@ -93,8 +93,16 @@ impl Sim {
             Team::Miner => self.think_miner(i, &mut b),
             Team::Mimic => self.think_mimic(i, &mut b),
         };
-        if self.actors[i].team == Team::Miner && input.buttons & btn::FIRE != 0 && self.actors[i].tool != Tool::Spray {
-            input.buttons |= btn::DRAW;
+        let me = &self.actors[i];
+        if me.team == Team::Miner && me.tool != Tool::Spray && me.charges > 0 {
+            // Cautious miners check the can while looking around. Everyone prepares for a rescue.
+            let cautious = b.caution >= DRAW_CAUTION || me.fear > FEAR_HEARTBEAT;
+            let checking = cautious && b.pause > now && b.pause - now < b.caution * DRAW_AHEAD;
+            let preparing = checking || matches!(b.goal, Goal::Rescue(_) | Goal::Flee(_) | Goal::Board);
+            let idle = me.free() && me.job == Job::None && input.buttons & (btn::USE | btn::ALT) == 0;
+            if input.buttons & btn::FIRE != 0 || preparing && idle && !me.core {
+                input.buttons |= btn::DRAW;
+            }
         }
         if input.buttons & btn::USE != 0 {
             Self::operate(&self.actors[i], &mut input);
@@ -916,8 +924,12 @@ impl Sim {
             let d = a.pos.dist(me.pos);
             let speed = a.vel.len();
             let loud = if a.crouch { 0.0 } else if speed > 3.6 { 26.0 } else if speed > 1.0 { 17.0 } else { 0.0 };
-            let loud = if a.job != Job::None { f32::max(loud, 26.0) } else { loud };
-            let loud = if a.fear > 55.0 { f32::max(loud, 9.0) } else { loud };
+            let loud = match a.job {
+                Job::None => loud,
+                Job::Draw => f32::max(loud, DRAW_HEARING),
+                _ => f32::max(loud, 26.0),
+            };
+            let loud = if a.fear > FEAR_HEARTBEAT { f32::max(loud, 9.0) } else { loud };
             if d < loud || self.hunter_sees(me, a) {
                 b.heard[j] = (a.pos, self.time);
             }

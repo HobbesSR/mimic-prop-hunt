@@ -101,6 +101,11 @@ pub const SPRAY_RANGE: f32 = 3.5;
 /// Cosine of the spray cone's half angle.
 pub const SPRAY_CONE: f32 = 0.86;
 pub const DRAW_SPRAY: f32 = 0.28;
+/// Cautious miners prepare near the end of a pause. Other miners wait for a threat or rescue.
+pub const DRAW_CAUTION: f32 = 0.35;
+pub const DRAW_AHEAD: f32 = 4.0;
+pub const DRAW_HEARING: f32 = 5.0;
+pub const FEAR_HEARTBEAT: f32 = 55.0;
 pub const SPRAY_TRIGGER: f32 = 0.08;
 pub const SPRAY_CAST: f32 = 0.42;
 /// A burst hangs where the stream landed and spreads along the floor.
