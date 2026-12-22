@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 4;
+export const VERSION = 5;
 export const TICK = 1 / 60;
 export const DISGUISED = 1000;
 export const SIZE = { width: 96, depth: 80, gx: 384, gz: 320, tx: 192, ty: 8, tz: 160, layer: 0.85, peak: 1.6 };
@@ -134,7 +134,7 @@ export function decode(f) {
   if (f[35]) {
     const [id, stop, x, z] = f.subarray(o, o + 4);
     o += 4;
-    s.me.work = { id, stop, x, z, track: take(f[35], 2, (p) => ({ x: p[0], z: p[1] })) };
+    s.me.work = { job: s.me.job, id, stop, x, z, track: take(f[35], 2, (p) => ({ x: p[0], z: p[1] })) };
   }
   s.actors = take(actors, ACTOR, (a) => ({
     slot: a[0], mimic: a[1] === 1, alive: a[2] === 1, human: a[3] === 1, name: a[4],

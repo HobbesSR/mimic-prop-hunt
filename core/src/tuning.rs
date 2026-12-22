@@ -70,7 +70,6 @@ pub const SPRINT_FUEL: f32 = 7.5;
 pub const ORE_CAP: i32 = 4;
 pub const ORE_WEIGHT: f32 = 0.035;
 pub const CORE_WEIGHT: f32 = 0.10;
-/// Long enough to regret.
 /// Time a practised bot budgets to slide a lock through its stops.
 pub const SEARCH: f32 = 2.2;
 /// Maximum travel across a mechanism in board units per second.
@@ -80,7 +79,11 @@ pub const DIAL_SPEED: f32 = 2.8;
 pub const DIAL_DRAG: f32 = 0.36;
 pub const DIAL_MARGIN: f32 = 0.19;
 pub const DIAL_STEADY: f32 = 0.2;
-/// Bot time budgets for station work.
+/// Travel per second, capture radius and time to punch through a crystal.
+pub const PICK_SPEED: f32 = 2.25;
+pub const PICK_RADIUS: f32 = 0.12;
+pub const PICK_BITE: f32 = 0.3;
+/// Bot time budgets for station work and mining.
 pub const FEED: f32 = 0.8;
 pub const DEPOSIT: f32 = 0.6;
 pub const CALL_LIFT: f32 = 1.5;

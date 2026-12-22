@@ -10,6 +10,7 @@ pub struct Work {
     pub hand: V2,
     pub stop: usize,
     pub last: usize,
+    pub bite: f32,
 }
 
 impl Work {
@@ -31,7 +32,7 @@ impl Work {
             v2(b * x, end * z),
             v2(0.82 * x, end * z),
         ];
-        Self { track, hand: track[0], stop: 0, last: track.len() - 1 }
+        Self { track, hand: track[0], last: track.len() - 1, ..Self::default() }
     }
 
     /// The bolt can move only along the current slot. Each corner catches a ratchet.
@@ -77,6 +78,38 @@ impl Work {
             let rate = if matched { DIAL_SPEED * DIAL_DRAG } else { DIAL_SPEED };
             self.hand.x = clamp(self.hand.x + pull * rate * DT, -1.0, 1.0);
             self.hand.z = 0.0;
+        }
+        self.stop == self.last
+    }
+
+    /// Each layer of rock has a different fault. The pick starts at the centre.
+    pub fn seam(vein: usize, left: i32, pos: V2) -> Self {
+        let cut = vein * 5 + left as usize * 11 + pos.x as usize + pos.z as usize;
+        let x = if cut & 1 == 0 { 1.0 } else { -1.0 };
+        let z = if cut & 2 == 0 { 1.0 } else { -1.0 };
+        let mut work = Self { last: 3, ..Self::default() };
+        work.track[1] = v2(x * (0.54 + 0.06 * ((cut / 4) % 3) as f32), z * 0.21);
+        work.track[2] = v2(x * (0.09 - 0.09 * ((cut / 12) % 3) as f32), -z * 0.19);
+        work.track[3] = v2(-x * 0.62, z * (0.10 + 0.05 * ((cut / 8) % 3) as f32));
+        work
+    }
+
+    /// The point catches the bright spot on contact. Keep working to drive it through.
+    pub fn chip(&mut self, motion: V2) -> bool {
+        let target = self.track[self.stop + 1];
+        if self.hand == target {
+            self.bite += DT;
+            if self.bite >= PICK_BITE {
+                self.stop += 1;
+                self.bite = 0.0;
+            }
+        } else {
+            self.hand += motion * (PICK_SPEED * DT / motion.len().max(1.0));
+            self.hand.x = clamp(self.hand.x, -0.84, 0.84);
+            self.hand.z = clamp(self.hand.z, -0.35, 0.35);
+            if self.hand.dist(target) <= PICK_RADIUS {
+                self.hand = target;
+            }
         }
         self.stop == self.last
     }
@@ -142,6 +175,28 @@ mod tests {
                         assert_eq!(dial.tune(0.0), dial.stop == dial.last);
                     }
                     assert_eq!(dial.stop, contact);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_pick_can_catch_every_crystal_on_a_slightly_off_centre_swipe() {
+        for vein in 0..72 {
+            for drift in [-0.12, 0.0, 0.12] {
+                let mut work = Work::seam(vein, 3, v2(40.0, 30.0));
+                for pocket in 1..=work.last {
+                    let toward = (work.track[pocket] - work.hand).norm();
+                    let swipe = toward + toward.perp() * drift;
+                    for _ in 0..60 {
+                        let done = work.chip(swipe);
+                        assert_eq!(done, work.stop == work.last);
+                        if work.stop == pocket {
+                            break;
+                        }
+                    }
+                    assert_eq!(work.stop, pocket);
+                    assert_eq!(work.hand, work.track[pocket]);
                 }
             }
         }

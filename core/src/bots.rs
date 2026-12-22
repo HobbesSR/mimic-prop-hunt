@@ -91,27 +91,34 @@ impl Sim {
 
     /// Drive the same handle as a player, allowing time to read each turn.
     fn operate(me: &Actor, input: &mut Input) {
+        if me.job.mechanism() == Focus::None {
+            return;
+        }
+        input.buttons |= btn::HAND;
         let work = &me.work;
+        let due = me.job_len * (work.stop + 1) as f32 / work.last as f32;
+        let target = work.track[work.stop + 1];
         if matches!(me.job, Job::Search(_)) {
             // The first step engages the lock before the mechanism is visible.
-            let due = DT + SEARCH * (work.stop + 1) as f32 / work.last as f32;
-            let toward = work.track[work.stop + 1] - work.hand;
-            let motion = toward * (1.0 / ((due - me.job_t).max(DT) * HAND_SPEED));
+            let motion = (target - work.hand) * (1.0 / ((DT + due - me.job_t).max(DT) * HAND_SPEED));
             input.mx = clamp(motion.x, -1.0, 1.0);
             input.mz = clamp(motion.z, -1.0, 1.0);
-            input.buttons |= btn::HAND;
-        } else if me.job.station().is_some() {
-            input.buttons |= btn::HAND;
-            let notch = work.track[work.stop + 1];
-            let left = notch.x - work.hand.x;
-            let due = me.job_len * (work.stop + 1) as f32 / work.last as f32;
-            let travel = ((left.abs() - notch.z) / (DIAL_SPEED * DT)).ceil() as usize;
-            let settle = (DIAL_STEADY / DT).ceil() as usize;
-            // Project with the job clock's own step, including its floating point rounding.
-            let finish = (0..travel + settle).fold(me.job_t, |t, _| t + DT);
-            if travel > 0 && finish >= due {
-                input.mx = left.signum();
-            }
+            return;
+        }
+        // Allow time to read each new target before committing to a full-speed stroke.
+        let (delta, margin, speed, dwell) = if matches!(me.job, Job::Mine(_)) {
+            (target - work.hand, PICK_RADIUS, PICK_SPEED, PICK_BITE)
+        } else {
+            (v2(target.x - work.hand.x, 0.0), target.z, DIAL_SPEED, DIAL_STEADY)
+        };
+        let travel = ((delta.len() - margin) / (speed * DT)).ceil() as usize;
+        let settle = (dwell / DT).ceil() as usize;
+        // Project with the job clock's own step, including its floating point rounding.
+        let finish = (0..travel + settle).fold(me.job_t, |t, _| t + DT);
+        if travel > 0 && finish >= due {
+            let motion = delta.norm();
+            input.mx = motion.x;
+            input.mz = motion.z;
         }
     }
 

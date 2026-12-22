@@ -61,7 +61,7 @@ export class Input {
   }
   get locked() { return document.pointerLockElement === this.canvas; }
   guide(work) {
-    if (!work || this.work?.id !== work.id || this.work.stop !== work.stop) this.pullX = this.pullZ = 0;
+    if (!work || this.work?.id !== work.id || this.work.job !== work.job || this.work.stop !== work.stop) this.pullX = this.pullZ = 0;
     this.work = work;
   }
   lock() { this.canvas.requestPointerLock()?.catch?.(() => {}); }

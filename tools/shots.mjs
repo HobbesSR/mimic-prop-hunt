@@ -89,6 +89,7 @@ const SCENES = {
   lit: async (page) => { await until(page, (s) => s.power[1] < 0.12 && s.act >= 1); await free(page, { x: 12, y: 1.62, z: 18, yaw: -0.9, pitch: -0.1, fov: 74, lamp: true }); await settle(page); },
   latch: async (page) => { await until(page, (s) => s.actors.some((a) => a.job === 1)); await ride(page, (a) => a.job === 1); await settle(page, 600); },
   relay: async (page) => { await until(page, (s) => s.actors.some((a) => a.job === 5)); await ride(page, (a) => a.job === 5); await settle(page, 350); },
+  seam: async (page) => { await until(page, (s) => s.actors.some((a) => a.job === 2)); await ride(page, (a) => a.job === 2); await settle(page, 800); },
   scan: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.job === 4 && a.jobT > 0.2)); await ride(page, (a) => !a.mimic && a.job === 4); await settle(page, 120); },
   carry: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.alive && a.core)); await ride(page, (a) => a.core); await settle(page, 700); },
   lobby: async (page) => { await page.click('[data-host]'); await settle(page, 1200); },

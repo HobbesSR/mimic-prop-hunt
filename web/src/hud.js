@@ -153,10 +153,7 @@ export class Hud {
     const m = s.me, alive = me.alive && !me.escaped;
     const working = alive && m.work && !s.outcome;
     this.root.className = me.mimic ? 'mimic' : working ? 'miner working' : 'miner';
-    if (working) {
-      const part = m.job === JOB.search ? KINDS[this.scenery.props[m.work.id].kind].name : this.#stationTask(m);
-      this.mechanism.draw(m, part);
-    }
+    if (working) this.mechanism.draw(m.work, this.#workName(m));
 
     this.#say('#clock', s.lift === LIFT_STATE.called ? `Lift in ${Math.ceil(s.liftT)}` : s.lift === LIFT_STATE.open ? `Leaving in ${Math.ceil(s.liftT)}` : time(s.clock));
     this.#class('#clock', 'late', s.lift === LIFT_STATE.waiting ? s.clock < 60 : s.lift === LIFT_STATE.open);
@@ -218,7 +215,9 @@ export class Hud {
     if (this.mapOn) drawMap($('#map'), this.scenery, s, me, actors, (a) => this.name(a));
   }
 
-  #stationTask(m) {
+  #workName(m) {
+    if (m.job === JOB.search) return KINDS[this.scenery.props[m.work.id].kind].name;
+    if (m.job === JOB.mine) return `Richium · ${m.ore} held`;
     if (m.job === JOB.deposit) return `Bank ${m.ore} richium`;
     if (m.job === JOB.resupply) return 'Resupply';
     if (m.job === JOB.callLift) return 'Call lift';

@@ -9,7 +9,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - They hear skittering, setting down and sonar, placed in space and muffled by rock.
 - An exposed mimic is outlined through walls until its tag fades.
 - A grappled teammate is outlined and named at any distance, because rescue is the point.
-- A miner working a mechanism sees the close-up across most of the screen, with sound and some peripheral vision. Only the operator gets the track and the click at each stop. Other players can hear rummaging.
+- A miner working a mechanism sees the close-up across most of the screen, with sound and some peripheral vision. Only the operator gets the layout and the clicks of locks and meters. Other players can hear rummaging and individual pick strikes.
 
 ## Mimics
 

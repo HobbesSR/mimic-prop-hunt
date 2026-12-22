@@ -87,10 +87,13 @@ impl Job {
         }
     }
 
-    pub fn station(self) -> Option<usize> {
+    /// The hardware being worked, independent of where the miner is looking this step.
+    pub fn mechanism(self) -> Focus {
         match self {
-            Job::Resupply(s) | Job::Feed(s) | Job::Deposit(s) | Job::CallLift(s) => Some(s),
-            _ => None,
+            Job::Search(h) => Focus::Prop(h),
+            Job::Mine(v) => Focus::Vein(v),
+            Job::Resupply(s) | Job::Feed(s) | Job::Deposit(s) | Job::CallLift(s) => Focus::Station(s),
+            _ => Focus::None,
         }
     }
 }
@@ -855,7 +858,7 @@ impl Sim {
         let a = &self.actors[i];
         match focus {
             Focus::Prop(h) => self.prop(h).filter(Self::tempting).filter(|p| p.kind != CRADLE || !a.core).map(|_| Job::Search(h)),
-            Focus::Vein(v) => (a.ore < ORE_CAP && !a.core).then_some(Job::Mine(v)),
+            Focus::Vein(v) => (a.ore < ORE_CAP && !a.core && self.map.veins[v].left > 0).then_some(Job::Mine(v)),
             Focus::Core(_) => None,
             Focus::Station(s) => {
                 let at = &self.map.stations[s];
@@ -966,7 +969,7 @@ impl Sim {
         // Walking.
         let (walk, sprint) = self.speeds(i);
         let a = &mut self.actors[i];
-        let rooted = down(btn::HAND) || a.job.station().is_some() || matches!(a.job, Job::Search(_) | Job::Mine(_));
+        let rooted = down(btn::HAND) || a.job.mechanism() != Focus::None;
         a.sprint = down(btn::SPRINT) && !a.crouch && input.mz > 0.3 && !a.winded && !rooted && a.job == Job::None && held == Held::No;
         if a.sprint && a.vel.len() > 2.0 {
             a.fuel -= SPRINT_FUEL * DT * if a.light < DARK { 1.1 } else { 1.0 };
@@ -1007,14 +1010,18 @@ impl Sim {
                 self.actors[i].work = Work::latch(h, self.map.props[h].pos);
                 SEARCH
             }
-            Job::Mine(_) => MINE,
+            Job::Mine(v) => {
+                let vein = &self.map.veins[v];
+                self.actors[i].work = Work::seam(v, vein.left, vein.pos);
+                MINE
+            }
             Job::Resupply(_) => RESUPPLY,
             Job::Feed(_) => FEED,
             Job::Deposit(_) => DEPOSIT,
             Job::CallLift(_) => CALL_LIFT,
             _ => return,
         };
-        if let Some(s) = job.station() {
+        if let Focus::Station(s) = job.mechanism() {
             let setting = s + self.lift_cores as usize + self.ore as usize + job.code() as usize + self.actors[i].ore as usize;
             self.actors[i].work = Work::dial(setting, matches!(job, Job::Resupply(_) | Job::CallLift(_)));
         }
@@ -1026,7 +1033,7 @@ impl Sim {
     fn run_job(&mut self, i: usize, using: bool, scanning: bool) {
         let job = self.actors[i].job;
         let before = self.actors[i].job_t;
-        let mut done = {
+        let done = {
             let a = &mut self.actors[i];
             if job == Job::None {
                 return;
@@ -1063,44 +1070,40 @@ impl Sim {
             }
             _ => {}
         }
-        // Someone else may have opened the lid or taken the last socket since we started.
-        if let Some(s) = job.station() && self.offer(i, Focus::Station(s)) != Some(job) {
+        // Another miner may have taken the contents or filled the last socket.
+        let target = job.mechanism();
+        if self.offer(i, target) != Some(job) {
             self.actors[i].job = Job::None;
             return;
         }
         let a = &mut self.actors[i];
         let stop = a.work.stop;
-        let pulling = a.input.buttons & btn::HAND != 0;
-        if let Job::Search(h) = job {
-            if self.map.props[h].used {
-                a.job = Job::None;
-                return;
-            }
-            done = pulling && a.work.slide(v2(a.input.mx, a.input.mz));
-        } else if job.station().is_some() {
-            done = pulling && a.work.tune(a.input.mx);
-        }
+        let motion = v2(a.input.mx, a.input.mz);
+        let complete = a.input.buttons & btn::HAND != 0 && match job {
+            Job::Search(_) => a.work.slide(motion),
+            Job::Mine(_) => a.work.chip(motion),
+            _ => a.work.tune(motion.x),
+        };
         if a.work.stop != stop {
-            self.emit(What::Ratchet, To::One(i), i as f32, (stop + 1) as f32, pos);
+            if matches!(job, Job::Mine(_)) {
+                self.emit(What::Pick, To::All, i as f32, (stop + 1) as f32, pos);
+            } else {
+                self.emit(What::Ratchet, To::One(i), i as f32, (stop + 1) as f32, pos);
+            }
         }
-        // Work is loud, every so often.
-        let beat = if matches!(job, Job::Mine(_)) { 0.62 } else { 0.45 };
-        if (before / beat) as i32 != (t / beat) as i32 {
-            let what = if matches!(job, Job::Mine(_)) { What::Pick } else { What::Rummage };
-            self.emit(what, To::All, i as f32, job.code(), pos);
+        if !matches!(job, Job::Mine(_)) && (before / 0.45) as i32 != (t / 0.45) as i32 {
+            self.emit(What::Rummage, To::All, i as f32, job.code(), pos);
         }
-        if !done {
+        if !complete {
             return;
         }
         self.actors[i].job = Job::None;
         match job {
             Job::Search(h) => self.open(i, h),
             Job::Mine(v) => {
-                if self.map.veins[v].left > 0 {
-                    self.map.veins[v].left -= 1;
-                    self.actors[i].ore += 1;
-                    self.emit(What::Ore, To::All, i as f32, v as f32, self.map.veins[v].pos);
-                }
+                self.map.veins[v].left -= 1;
+                self.actors[i].ore += 1;
+                self.emit(What::Ore, To::All, i as f32, v as f32, self.map.veins[v].pos);
             }
             Job::Resupply(_) => {
                 let full = self.tune().charges;
@@ -1124,6 +1127,10 @@ impl Sim {
                 self.emit(What::LiftCalled, To::All, i as f32, 0.0, LIFT);
             }
             _ => {}
+        }
+        // Keep the tool up while E is held across layers of rock or consecutive loads.
+        if self.actors[i].focus == target && let Some(next) = self.offer(i, target) {
+            self.begin(i, next);
         }
     }
 

@@ -11,9 +11,9 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     out.clear();
     let me = &sim.actors[slot];
     let hive = me.team == Team::Mimic;
-    let work = match me.job {
-        Job::Search(h) => Some(h),
-        _ => me.job.station(),
+    let work = match me.job.mechanism() {
+        Focus::Prop(id) | Focus::Vein(id) | Focus::Station(id) => Some(id),
+        _ => None,
     };
     let over = sim.outcome != Outcome::Playing;
 
@@ -136,7 +136,12 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     if let Some(id) = work {
         let w = &me.work;
         out.extend_from_slice(&[id as f32, w.stop as f32, w.hand.x, w.hand.z]);
-        for p in &w.track[..=w.last] {
+        if matches!(me.job, Job::Mine(_)) {
+            out.extend_from_slice(&[PICK_RADIUS, w.bite / PICK_BITE]);
+        } else {
+            out.extend_from_slice(&[w.track[0].x, w.track[0].z]);
+        }
+        for p in &w.track[1..=w.last] {
             out.extend_from_slice(&[p.x, p.z]);
         }
     }
@@ -212,7 +217,8 @@ fn progress(a: &Actor) -> f32 {
     match a.job {
         Job::None => 0.0,
         Job::Search(_) => a.work.stop as f32 / a.work.last as f32,
-        job if job.station().is_some() => (a.work.stop as f32 + a.work.hand.z) / a.work.last as f32,
+        Job::Mine(_) => (a.work.stop as f32 + a.work.bite / PICK_BITE) / a.work.last as f32,
+        job if matches!(job.mechanism(), Focus::Station(_)) => (a.work.stop as f32 + a.work.hand.z) / a.work.last as f32,
         _ => (a.job_t / a.job_len.max(0.01)).min(1.0),
     }
 }

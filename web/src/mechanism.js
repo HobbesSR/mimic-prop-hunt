@@ -1,10 +1,12 @@
 // Close-ups of the hardware under a miner's hands. Only the simulation moves a part.
 import { JOB } from './core.js';
+import { seam, pick } from './seam.js';
 
 const WIDTH = 1000, HEIGHT = 590;
 const amber = '#ffb340', mint = '#82ffcd';
-const px = (p) => 500 + p.x * 414;
-const py = (p) => 291 - p.z * 414;
+const scale = 414;
+const px = (p) => 500 + p.x * scale;
+const py = (p) => 291 - p.z * scale;
 
 function wash(g, x, y, u, v, ...colours) {
   const gradient = g.createLinearGradient(x, y, u, v);
@@ -55,12 +57,16 @@ function screw(g, x, y, r) {
   g.restore();
 }
 
-// Thin scratches cluster near the edges and around the heavy latch.
-function patina(g, seed) {
-  const rand = () => {
+function grain(seed) {
+  return () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
+}
+
+// Thin scratches cluster near the edges and around the heavy latch.
+function patina(g, seed) {
+  const rand = grain(seed);
   for (let i = 0; i < 8500; i++) {
     const x = 45 + rand() * 910, y = 39 + rand() * 503;
     const scuffed = Math.min(Math.abs(y - 110), Math.abs(y - 479), Math.abs(x - 82), Math.abs(x - 918)) < 12;
@@ -312,16 +318,25 @@ export class Mechanism {
     }
   }
 
-  draw({ job, work }, part) {
+  draw(work, part) {
+    const { job } = work;
     const latch = job === JOB.search;
+    const mine = job === JOB.mine;
+    const steps = work.track.length - 1;
+    const bite = mine ? work.track[0].z : 0;
     const notch = work.track[work.stop + 1];
-    const key = latch ? 'lid-' + work.id : part + '-' + notch.x;
-    if (this.key === key && this.x === work.x && this.z === work.z) return;
+    let key = latch ? 'lid-' + work.id : part + '-' + notch.x;
+    if (mine) key = [part, work.id, work.stop, ...work.track.slice(1).map((p) => p.x + ',' + p.z)].join('/');
+    if (this.key === key && this.x === work.x && this.z === work.z && this.bite === bite) return;
     if (this.key !== key) {
       const bg = this.back.getContext('2d');
       if (latch) {
         housing(bg, 'Slide the bolt', part, work.id, 'Move mouse or arrow keys');
         keyway(bg, work.track);
+      } else if (mine) {
+        housing(bg, 'Aim at the gold', part, work.id, 'Move mouse or arrow keys');
+        const points = work.track.slice(1).map((p) => [px(p), py(p)]);
+        seam(bg, points, work.stop, work.track[0].x * scale, grain(work.id));
       } else {
         housing(bg, 'Steady in green', part, work.id, 'Move mouse or use  ←  →');
         dialFace(bg, notch);
@@ -331,17 +346,19 @@ export class Mechanism {
     const g = this.canvas.getContext('2d');
     this.x = work.x;
     this.z = work.z;
+    this.bite = bite;
     g.clearRect(0, 0, WIDTH, HEIGHT);
     g.drawImage(this.back, 0, 0, WIDTH, HEIGHT);
-    const steps = work.track.length - 1;
     const spacing = 240 / steps;
+    const partial = mine ? bite : latch ? 0 : work.z;
     for (let i = 0; i < steps; i++) {
       const colour = i < work.stop ? mint : i === work.stop ? amber : '#343b3a';
       const x = 664 + i * spacing;
       plate(g, x, 51, spacing - 5, 17, 2, colour);
-      if (!latch && i === work.stop && work.z > 0) plate(g, x, 51, (spacing - 5) * work.z, 17, 2, mint);
+      if (i === work.stop && partial > 0) plate(g, x, 51, (spacing - 5) * partial, 17, 2, mint);
     }
     if (latch) drawBolt(g, work);
+    else if (mine) pick(g, px(work), py(work), bite);
     else drawNeedle(g, work);
   }
 }

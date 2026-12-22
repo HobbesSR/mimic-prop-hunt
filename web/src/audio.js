@@ -157,7 +157,16 @@ export class Audio {
       case 'eaten': { const o = near(1.6, 1); for (let i = 0; i < 5; i++) this.#noise(o, { t: i * 0.16, dur: 0.12, type: 'lowpass', from: 1100 - i * 100, to: 130, gain: 1.2 }); this.#voice(o, { t: 0.9, dur: 0.6, type: 'sawtooth', from: 85, to: 48, gain: 0.4, wobble: 14, rate: 19 }); if (mine) this.#sting(1.2); break; }
       case 'freed': { const o = near(0.9); this.#noise(o, { dur: 0.2, from: 1800, to: 400, q: 1.5, gain: 0.7 }); if (mine || e.b === slot) chime([523, 784], 0.12); break; }
       case 'rummage': { const o = mine ? flat(0.4, 0.2) : near(0.8, 0.4); this.#noise(o, { dur: 0.08, from: 700 + r() * 900, q: 2, gain: 0.6 }); this.#noise(o, { t: 0.09, dur: 0.05, from: 1500 + r() * 1500, q: 4, gain: 0.35 }); break; }
-      case 'pick': { const o = mine ? flat(0.6, 0.5) : near(1.2, 0.8); this.#voice(o, { dur: 0.28, type: 'triangle', from: 1850 + r() * 300, to: 1700, gain: 0.16 }); this.#voice(o, { dur: 0.2, from: 2900, to: 2700, gain: 0.06 }); this.#noise(o, { dur: 0.07, from: 2400, to: 700, gain: 0.7 }); break; }
+      case 'pick': {
+        const o = mine ? flat(0.6, 0.5) : near(1.2, 0.8);
+        // Each blow rings higher. The last one shakes loose a little rock.
+        const pitch = [0, 1319, 1568, 1976][e.b];
+        this.#voice(o, { dur: 0.28, type: 'triangle', from: pitch * 1.08, to: pitch, gain: 0.16 });
+        this.#voice(o, { dur: 0.2, from: 2900, to: 2700, gain: 0.06 });
+        this.#noise(o, { dur: 0.07, from: 2400, to: 700, gain: 0.7 });
+        if (e.b === 3) this.#noise(o, { t: 0.03, dur: 0.23, type: 'lowpass', from: 950, to: 100, gain: 0.55, brown: true });
+        break;
+      }
       case 'ratchet': {
         const o = flat(0.6, 0.2);
         this.#noise(o, { dur: 0.04, from: 2400, to: 600, gain: 0.6, q: 3 });

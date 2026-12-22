@@ -153,6 +153,37 @@ fn two_operators_can_only_fill_the_last_lift_socket_once() {
 }
 
 #[test]
+fn mining_takes_real_strikes_and_stops_when_the_seam_runs_out() {
+    let (mut sim, miner, _) = stage();
+    let vein = &sim.map.veins[0];
+    let from = vein.pos + v2(vein.yaw.sin(), vein.yaw.cos()) * 1.3;
+    let aim = Input { buttons: btn::USE | btn::HAND, yaw: (vein.pos - from).yaw(), pitch: -0.4, ..Input::default() };
+    sim.actors[miner].pos = from;
+    sim.steer(miner, aim);
+    run(&mut sim, MINE + 0.5);
+    assert_eq!(sim.actors[miner].job, Job::Mine(0));
+    assert_eq!(sim.actors[miner].ore, 0);
+    let left = sim.map.veins[0].left;
+    for _ in 0..240 {
+        let work = &sim.actors[miner].work;
+        let pull = (work.track[work.stop + 1] - work.hand).norm();
+        sim.steer(miner, Input { mx: pull.x, mz: pull.z, ..aim });
+        sim.step();
+        if sim.actors[miner].ore > 0 {
+            break;
+        }
+    }
+    assert_eq!(sim.actors[miner].ore, 1);
+    assert_eq!(sim.map.veins[0].left, left - 1);
+    assert_eq!(sim.actors[miner].job, Job::Mine(0));
+    assert_eq!(sim.actors[miner].work.stop, 0);
+    sim.map.veins[0].left = 0;
+    sim.step();
+    assert_eq!(sim.actors[miner].job, Job::None);
+    assert_eq!(sim.actors[miner].ore, 1);
+}
+
+#[test]
 fn reaching_into_a_mimic_is_an_instant_grapple() {
     let (mut sim, a, m) = stage();
     face_off(&mut sim, a, m, 1.4);
