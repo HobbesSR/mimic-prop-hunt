@@ -113,10 +113,13 @@ export class Audio {
       this.#noise(o, { dur, from: 3400, to: 900, q: 2.5, gain: gain * 0.8 });
     };
     switch (e.what) {
+      case 'falseStep':
       case 'footstep': {
-        const o = mine ? flat(0.35 + 0.35 * e.b, 0.25) : near(1.6 + 2.2 * e.b, 0.5);
+        const echo = e.what === 'falseStep';
+        const o = echo ? near(2.8, 0.8) : mine ? flat(0.35 + 0.35 * e.b, 0.25) : near(1.6 + 2.2 * e.b, 0.5);
         this.#noise(o, { dur: 0.09, type: 'lowpass', from: 420 + r() * 160, to: 110, gain: 0.9, brown: true });
         this.#noise(o, { t: 0.012, dur: 0.05, from: 1900 + r() * 900, q: 1.5, gain: 0.22 });
+        if (echo && e.b) this.#voice(o, { t: 0.045, dur: 0.29, from: 580, to: 210, gain: 0.09, wobble: 18, rate: 12 });
         break;
       }
       case 'skitter': {

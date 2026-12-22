@@ -378,6 +378,7 @@ fn mist_coats_on_entry_and_again_after_leaving() {
     sim.step();
     assert!(sim.actors[m].in_mist);
     assert!(sim.actors[m].tag > 0.0 && sim.actors[m].repelled > 0.0);
+    assert!(sim.actors[m].ringing > 0.0);
     assert!(!sim.actors[m].setting);
     let count = sim.events.iter().filter(|e| matches!(e.what, What::Misted)).count();
     assert_eq!(count, 1);
@@ -769,4 +770,76 @@ fn the_lift_leaves_with_whoever_is_aboard() {
     run(&mut sim, LIFT_HOLD + 0.5);
     assert_eq!(sim.outcome, Outcome::Escaped);
     assert_eq!(sim.actors.iter().filter(|a| a.escaped).count(), 1);
+}
+
+#[test]
+fn ringing_creates_only_private_echoes_and_no_prey() {
+    let (mut sim, miner, hunter) = stage();
+    face_off(&mut sim, miner, hunter, 4.0);
+    for i in 0..hunter {
+        sim.actors[i].pos = LIFT;
+    }
+    sim.repel(hunter, miner);
+    assert_eq!(sim.actors[hunter].ringing, RINGING);
+    let mut out = vec![];
+    mimic_core::snapshot::write(&sim, hunter, 0, &mut out);
+    assert_eq!(out[73], sim.actors[hunter].ringing);
+    mimic_core::snapshot::write(&sim, miner, 0, &mut out);
+    assert_eq!(out[73], 0.0);
+
+    sim.actors[hunter].repelled = 0.0;
+    sim.actors[hunter].vel = V2::default();
+    sim.actors[hunter].stagger = 0.0;
+    sim.actors[hunter].setting = true;
+    sim.actors[hunter].set = 0.99;
+    let before = sim.event_seq;
+    let actor_count = sim.actors.len();
+    run(&mut sim, 0.2);
+    let echo = sim.events.iter().find(|e| e.seq > before && e.what == What::Mirage).expect("setting while ringing creates an echo");
+    assert_eq!(echo.to, To::One(hunter));
+    assert!(echo.a.is_finite() && echo.b.is_finite());
+    assert!(sim.nav.is_free(echo.pos));
+    assert!(sim.nav.clear_line(echo.pos, v2(echo.a, echo.b)));
+    assert_eq!(sim.actors.len(), actor_count);
+    assert_eq!(sim.prey(hunter), None);
+    mimic_core::snapshot::write(&sim, hunter, before, &mut out);
+    let row = [echo.seq as f32, What::Mirage as u8 as f32, echo.a, echo.b, echo.pos.x, echo.pos.z];
+    assert!(out.windows(row.len()).any(|event| event == row));
+    mimic_core::snapshot::write(&sim, miner, before, &mut out);
+    assert!(!out.windows(row.len()).any(|event| event == row));
+    press(&mut sim, hunter, btn::FIRE);
+    sim.step();
+    assert!(sim.actors.iter().all(|a| a.held == Held::No));
+}
+
+#[test]
+fn false_echoes_require_ringing_and_sonar_can_create_them() {
+    let (mut sim, miner, hunter) = stage();
+    face_off(&mut sim, miner, hunter, 4.0);
+    sim.actors[hunter].set = 0.99;
+    let before = sim.event_seq;
+    run(&mut sim, 0.2);
+    assert!(!sim.events.iter().any(|e| e.seq > before && e.what == What::Mirage));
+
+    sim.repel(hunter, miner);
+    sim.actors[hunter].vel = V2::default();
+    sim.actors[hunter].stagger = 0.0;
+    sim.actors[hunter].repelled = 0.0;
+    sim.actors[hunter].setting = true;
+    sim.actors[hunter].set = 1.0;
+    let before = sim.event_seq;
+    press(&mut sim, hunter, btn::ALT);
+    sim.step();
+    assert!(sim.events.iter().any(|e| e.seq > before && e.what == What::Mirage && e.to == To::One(hunter)));
+
+    press(&mut sim, hunter, 0);
+    run(&mut sim, RINGING + 1.0);
+    assert_eq!(sim.actors[hunter].ringing, 0.0);
+    sim.actors[hunter].sonar = 0.0;
+    sim.actors[hunter].setting = true;
+    sim.actors[hunter].set = 1.0;
+    let before = sim.event_seq;
+    press(&mut sim, hunter, btn::ALT);
+    sim.step();
+    assert!(!sim.events.iter().any(|e| e.seq > before && e.what == What::Mirage));
 }

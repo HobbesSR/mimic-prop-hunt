@@ -117,6 +117,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #can.ready { color: var(--mist); }
 #shape { font-size: 1.3rem; font-weight: 600; }
 #state { color: #cfc6b1; }
+#ringing { color: var(--mist); font-weight: 600; }
 #breath { display: none; z-index: 1; left: 50%; bottom: 55%; translate: -50%; text-align: center; width: min(25rem, 86vw); padding: 0.55rem 1rem; background: linear-gradient(90deg, transparent, #0d071bee 15% 85%, transparent); }
 #breath.on { display: block; }
 #breath p { font-size: 1.25rem; font-weight: 600; }

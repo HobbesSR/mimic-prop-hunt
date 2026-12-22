@@ -191,6 +191,7 @@ pub enum What {
     Misted,
     Draw,
     Ready,
+    Mirage,
 }
 
 /// Who gets to know.
@@ -259,6 +260,7 @@ pub struct Actor {
     pub seen: bool,
     pub tag: f32,
     pub repelled: f32,
+    pub ringing: f32,
     pub in_mist: bool,
     pub heat: f32,
     pub scorched: bool,
@@ -494,6 +496,7 @@ impl Sim {
             seen: false,
             tag: 0.0,
             repelled: 0.0,
+            ringing: 0.0,
             in_mist: false,
             heat: 0.0,
             scorched: false,
@@ -1392,6 +1395,7 @@ impl Sim {
         o.setting = false;
         o.tag = tag;
         o.repelled = REPELLED;
+        o.ringing = RINGING;
         // Only the jet has the pressure to throw a hunter. Mist restarts the backward stride.
         o.stagger = if hit == What::Repelled { SPRAY_SHOVE + BACKPEDAL } else { BACKPEDAL };
         o.job = Job::None;
@@ -1434,6 +1438,9 @@ impl Sim {
         let sticky = hunter.repelled > 0.0 && (hunter.in_mist || bright || self.miner_in_sight(pos, REPEL_CLEARANCE).is_some());
         let a = &mut self.actors[i];
         a.repelled = coating_left(a.repelled, sticky, DT);
+        if a.repelled <= 0.0 {
+            a.ringing = (a.ringing - DT).max(0.0);
+        }
         // Light wards off a new lunge. A grip already won still needs a rescue.
         if bright && a.grip == Grip::Open {
             a.heat = (a.heat + DT / SCORCH_TIME).min(1.0);
@@ -1451,6 +1458,37 @@ impl Sim {
             self.emit(What::Scorched, To::All, i as f32, 0.0, pos);
         } else if burning && !a.burning() {
             self.emit(What::Cooled, To::One(i), i as f32, 0.0, pos);
+        }
+    }
+
+    /// Lay short footsteps on real floor without consulting the crew or advancing the match RNG.
+    fn false_steps(&mut self, i: usize, count: usize) {
+        let a = &self.actors[i];
+        if a.ringing <= 0.0 {
+            return;
+        }
+        let (origin, yaw) = (a.pos, a.yaw);
+        let mut noise = self.rng.clone();
+        let side = if noise.chance(0.5) { 1.0 } else { -1.0 };
+        let mut first = None;
+        for attempt in 0..36 {
+            // Prefer a return in front. In a tight corner a sound behind you works too.
+            let spread = if attempt < 16 { 0.66 } else { std::f32::consts::PI };
+            let offset = noise.range(0.06, spread) * if attempt % 2 == 0 { side } else { -side };
+            let ray = V2::facing(yaw + offset);
+            let from = origin + ray * noise.range(GRAB + 2.4, SONAR_RANGE - 1.5);
+            if first.is_some_and(|other| from.dist(other) < 3.0) || !self.nav.is_free(from) {
+                continue;
+            }
+            let across = ray.perp() * offset.signum() * noise.range(0.3, 2.2);
+            let to = from - ray * noise.range(1.3, 2.0) + across;
+            if self.nav.clear_line(from, to) && self.map.sees(origin, from) && self.map.sees(origin, to) {
+                self.emit(What::Mirage, To::One(i), to.x, to.z, from);
+                if count == 1 || first.is_some() {
+                    return;
+                }
+                first = Some(from);
+            }
         }
     }
 
@@ -1523,8 +1561,11 @@ impl Sim {
         if hit(btn::ALT) && self.actors[i].set >= 1.0 && self.actors[i].sonar <= 0.0 {
             self.actors[i].sonar = act.sonar_cooldown;
             self.emit(What::Sonar, To::All, i as f32, SONAR_RANGE, pos);
+            self.false_steps(i, 2);
             // The pulse shakes the disguise that sent it.
             self.show_tell(i, 6.0);
+        } else if before < 1.0 && after >= 1.0 {
+            self.false_steps(i, 1);
         }
         if self.actors[i].set >= 1.0 {
             self.actors[i].tell -= DT;

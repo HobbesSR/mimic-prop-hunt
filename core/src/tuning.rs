@@ -161,3 +161,5 @@ pub const DIGEST: f32 = 3.5;
 pub const MORPH: f32 = 0.55;
 pub const MORPH_RANGE: f32 = 7.0;
 pub const SONAR_RANGE: f32 = 11.0;
+/// After the coating dries, the first few seconds of echovision can still invent footsteps.
+pub const RINGING: f32 = 12.0;

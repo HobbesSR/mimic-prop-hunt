@@ -19,6 +19,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - The snapshot does carry every miner's position, so a modified client could show them.
 - Set, a mimic's screen shows only surfaces that sound has touched. This is how it is drawn, not a limit on what is sent ([22.4](22.4-rendering.md#echovision)).
 - Frightened hearts are sent to mimics only.
+- Only the sprayed hunter receives its ringing timer and false footpaths. A path uses open floor and the hunter's view, independent of real miners. The resulting figures have no name, grip, map marker, light or collision. The true sonar pulse is still public.
 - A hunter gets a grab prompt for a valid target in reach. A separate guard flag explains why it cannot set or grab a nearby miner facing it. A different miner can still leave their back open.
 - A sprayed hunter knows whether a free miner is close enough to slow recovery. The gauge reports proximity without naming or locating the miner. The recovery click is private. Scorching is audible in the mine and visible on exposed bodies.
 

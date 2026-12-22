@@ -287,12 +287,37 @@ function faceBite(dt, { snap, actors }) {
   pull.t = t;
 }
 
+// Private trails live for one crossing. Keep them outside the actor list used for labels and aim.
+function falseEchoes(dt, view) {
+  const { snap, events } = view;
+  if (snap.outcome || snap.me.set < 1 || snap.me.ringing <= 0 || game.shot || game.mode === 'menu') return;
+  const last = game.view;
+  const trails = last?.snap.slot === snap.slot ? last.echoes : null;
+  const echoes = trails?.filter((e) => e.age < 1.35) ?? [];
+  for (const e of events) {
+    if (e.what !== 'mirage') continue;
+    const vx = e.a - e.x, vz = e.b - e.z;
+    echoes.push({ from: e, vx, vz, yaw: Math.atan2(-vx, -vz), age: -0.14 - (e.seq % 3) * 0.11, steps: 0 });
+  }
+  for (const echo of echoes) {
+    echo.age += dt;
+    const t = clamp(echo.age, 0, 1);
+    echo.x = echo.from.x + echo.vx * t;
+    echo.z = echo.from.z + echo.vz * t;
+    if (echo.steps < 2 && echo.age >= echo.steps * 0.55) {
+      events.push({ what: 'falseStep', x: echo.x, z: echo.z, a: -1, b: echo.steps++ });
+    }
+  }
+  view.echoes = echoes;
+}
+
 function tick(dt) {
   const { session } = game;
   if (!session || (game.paused && game.mode === 'solo')) return;
   const view = session.frame(dt, input);
   if (!view) return;
   if (game.mode === 'net' && view.snap.slot !== game.view?.snap.slot) aimAsActor(view.actors.get(view.snap.slot));
+  falseEchoes(dt, view);
   game.view = view;
   game.time += dt;
   faceBite(dt, view);

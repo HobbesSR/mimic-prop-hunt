@@ -66,6 +66,7 @@ export class Renderer {
     this.scene = new THREE.Scene();
     this.time = 0;
     this.pings = [];
+    this.echoBodies = [];
     this.panels = [];
     this.shakes = new Map();
     this.bodies = new Map();
@@ -311,8 +312,8 @@ export class Renderer {
 
   // ---- Events ----
 
-  ping(x, z, { range, speed = 10, strength = 1, color, tail = 1.1 }) {
-    this.pings.push({ x, z, t: 0, range, speed, strength, color, tail });
+  ping(x, z, { range, speed = 10, strength = 1, color, tail = 1.1, privateTo }) {
+    this.pings.push({ x, z, t: 0, range, speed, strength, color, tail, privateTo });
     if (this.pings.length > MAX_PINGS) this.pings.shift();
   }
 
@@ -321,6 +322,12 @@ export class Renderer {
     const who = view.actors.get(e.a);
     switch (e.what) {
       case 'footstep': this.ping(e.x, e.z, { range: 4 + 6 * e.b, color: [0.22, 0.75, 1.0], strength: 0.5 + 0.6 * e.b }); break;
+      case 'falseStep': {
+        // The second foot rings longer and carries the green of the repellent.
+        const color = e.b ? [0.12, 1.0, 0.55] : [0.22, 0.75, 1.0];
+        this.ping(e.x, e.z, { range: 5, color, strength: 0.86, tail: e.b ? 0.54 : 1.1, privateTo: self });
+        break;
+      }
       case 'heartbeat': this.ping(e.x, e.z, { range: 4.5, speed: 6, color: [1.0, 0.10, 0.16], strength: 0.9 }); break;
       case 'rummage': this.ping(e.x, e.z, { range: 7, color: [1.0, 0.66, 0.22], strength: 0.8 }); break;
       case 'draw': this.ping(e.x, e.z, { range: 3.6, color: [0.36, 1.0, 0.69], strength: 0.55 }); break;
@@ -366,6 +373,7 @@ export class Renderer {
     this.#aim(dt, view, me, look);
     this.#dressProps(dt, view, me);
     this.#people(dt, view, me, look);
+    this.#falseCrew(dt, view);
     this.#fixtures(dt, snap);
     this.#lights(view, me, hive, look);
     this.#echo(dt, me, snap, hive);
@@ -378,7 +386,8 @@ export class Renderer {
     lens.uHurt.value += (hurt - lens.uHurt.value) * ease(7, dt);
     const burn = snap.me.repelled > 0 ? -snap.me.repelled : me?.heat ?? 0;
     lens.uBurn.value += ((hive && !look.free ? burn : 0) - lens.uBurn.value) * ease(10, dt);
-    lens.uDaze.value = hive && !look.free && !this.reducedMotion.matches ? Math.sqrt(snap.me.repelled) : 0;
+    const ringing = snap.me.set * Math.min(snap.me.ringing, 1) * 0.5;
+    lens.uDaze.value = hive && !look.free && !this.reducedMotion.matches ? Math.max(Math.sqrt(snap.me.repelled), ringing) : 0;
     lens.uGray.value += ((me && !me.alive ? 0.75 : 0) - lens.uGray.value) * ease(2, dt);
     lens.uExposure.value = hive ? 1.55 : 1.3;
 
@@ -701,6 +710,24 @@ export class Renderer {
     }
   }
 
+  #falseCrew(dt, { snap, echoes = [] }) {
+    let count = 0;
+    for (const echo of echoes) {
+      if (echo.age < 0) continue;
+      if (count === this.echoBodies.length) {
+        const body = new MinerBody(0);
+        this.scene.add(body.root);
+        this.echoBodies.push(body);
+      }
+      const body = this.echoBodies[count++];
+      body.root.visible = true;
+      const life = Math.min(echo.age * 9, (1.35 - echo.age) * 3, snap.me.ringing * 3, 1);
+      const pose = { ...echo, name: 0, pitch: 0, job: JOB.none, tool: TOOL.hands, crouch: false, lamp: false };
+      body.update(dt, this.time, pose, { trouble: false, cutaway: 1 - life });
+    }
+    for (; count < this.echoBodies.length; count++) this.echoBodies[count].root.visible = false;
+  }
+
   #fixtures(dt, s) {
     this.#drawBoard(s);
     const open = s.lift === LIFT_STATE.open;
@@ -806,7 +833,11 @@ export class Renderer {
     if (want === 0 && shared.uEcho.value < 0.004) shared.uEcho.value = 0;
     if (me) shared.uSelf.value.set(me.x, 0.5, me.z);
     for (const p of this.panels) p.visible = shared.uEcho.value < 0.5;
-    this.pings = this.pings.filter((p) => { p.t += dt; return p.t * p.speed < p.range + 2.5 / p.tail; });
+    this.pings = this.pings.filter((p) => {
+      if (p.privateTo != null && (p.privateTo !== snap.slot || want < 1 || !snap.me.ringing)) return false;
+      p.t += dt;
+      return p.t * p.speed < p.range + 2.5 / p.tail;
+    });
     this.pings.forEach((p, i) => {
       const radius = p.t * p.speed, fade = clamp(1 - (radius - p.range * 0.4) / (p.range * 0.6 + 2.5 / p.tail), 0, 1);
       // Rock muffles: a sound from the next room is a smudge, not a map.

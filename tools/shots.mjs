@@ -100,6 +100,30 @@ const SCENES = {
     await ride(page, (a) => a.mimic && a.repelled && a.stagger);
     await settle(page, 650);
   },
+  mirage: async (page) => {
+    await page.evaluate(() => {
+      // Watch an actual private return. Hold the frame before the second foot lands.
+      for (let seed = 7; seed < 17; seed++) {
+        mh.solo('spectate', seed);
+        const { game, input } = mh, s = game.session;
+        s.slot = 6;
+        while (!s.now.outcome) {
+          s.events.length = 0;
+          s.step(input.sample());
+          const e = s.events.find((e) => e.what === 'mirage');
+          if (!e || s.now.me.ringing < 1.5) continue;
+          const me = s.now.actors.find((a) => a.slot === s.slot);
+          input.yaw = Math.atan2(me.x - (e.x + e.a) / 2, me.z - (e.z + e.b) / 2);
+          input.pitch = -0.1;
+          for (let i = 0; i < 6; i++) mh.tick(0.1);
+          if (!game.view.echoes?.length) continue;
+          game.paused = true;
+          return;
+        }
+      }
+      throw new Error('No private return in the sample');
+    });
+  },
   mist: async (page) => {
     await page.evaluate(() => mh.solo('spectate', 7));
     await until(page, (s) => s.mists.some((m) => m.age > 0.25 && m.age < 0.4));

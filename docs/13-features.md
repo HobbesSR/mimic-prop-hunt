@@ -13,7 +13,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | A close-up task that splits a miner's attention | Built. Slide a bolt, aim a pick or steady a needle while listening for danger | [14.1](14.1-miners.md#searching), [14.4](14.4-lift-and-objectives.md#station-controls) |
 | Searches holster the spray, mining equips a pick and R draws the can | Built. Drawing takes time and can start during work or a snare | [14.1](14.1-miners.md#repellent) |
 | Fuel and repellent that need trips back to base | Built | [14.1](14.1-miners.md) |
-| Mimics see by sound once set, with sonar | Built | [14.2](14.2-mimics.md) |
+| Mimics see by sound once set, with sonar and false returns after spray | Built. The second step gives a phantom away | [14.2](14.2-mimics.md#sonar) |
 | Failing light as the clock, in three acts | Built | [14.3](14.3-light-and-acts.md) |
 | Cores for the lift, for a sector's lights, or for more time | Built | [14.4](14.4-lift-and-objectives.md) |
 | A richium quota | Built | [14.4](14.4-lift-and-objectives.md) |
