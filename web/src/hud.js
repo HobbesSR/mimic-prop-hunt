@@ -1,10 +1,12 @@
 // What the player reads: needs, prompts, warnings, the scanner's trace and the map.
-import { DISGUISED, FOCUS, GRIP, JOB, KINDS, LIFT, LIFT_STATE, LOOT, SIZE, STATION } from './core.js';
+import { DISGUISED, FOCUS, GRIP, JOB, KINDS, LIFT, LIFT_STATE, LOOT, STATION } from './core.js';
 import { HIVE, SUITS } from './gfx/models.js';
-import { SECTORS, SECTOR_PAINT } from './gfx/renderer.js';
+import { SECTORS } from './gfx/renderer.js';
+import { drawMap } from './map.js';
 
 const $ = (s) => document.querySelector(s);
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
+const aboard = (a) => Math.abs(a.x - LIFT.x) < LIFT.half && Math.abs(a.z - LIFT.z) < LIFT.half;
 const time = (t) => `${Math.floor(Math.ceil(t) / 60)}:${String(Math.ceil(t) % 60).padStart(2, '0')}`;
 
 export class Hud {
@@ -25,7 +27,9 @@ export class Hud {
   start(scenery, names = {}) {
     this.scenery = scenery;
     this.names = names;
-    this.mapArt = null;
+    this.desk = scenery.stations.find((st) => st.what === STATION.lift);
+    this.refill = scenery.stations.find((st) => st.what === STATION.resupply);
+    this.gate = { x: LIFT.x, z: LIFT.z + LIFT.half };
     this.trace = { t: 9, result: null };
     $('#feed').replaceChildren();
     this.root.hidden = false;
@@ -70,7 +74,7 @@ export class Hud {
     }
   }
 
-  /** One line on what to do next, and one on why. */
+  /** The next action, its explanation and an optional destination. */
   #task(s, me) {
     if (me.mimic) {
       if (s.me.grip !== GRIP.open || s.me.scanned) return ['', ''];
@@ -81,13 +85,18 @@ export class Hud {
     }
     const m = s.me;
     if (m.held) return ['', ''];
-    if (s.lift === LIFT_STATE.open) return ['Get in the lift', 'It leaves with whoever is aboard.'];
-    if (s.lift === LIFT_STATE.called) return ['Hold out by the shaft', 'Every mimic in the mine heard that.'];
-    if (m.core) return s.cores < s.coresNeeded ? ['Take the core to the lift', s.spare ? 'Or spend it: the manifold buys time, a node relights its sector.' : 'You can’t spray with your hands full. Spraying drops it.'] : ['The lift is powered. Spend this core', 'The manifold buys time. A node relights its sector.'];
-    if (s.canCall) return ['Call the lift', 'Use the console by the shaft.'];
-    if (m.ore >= 4) return ['Take the richium to the lift', 'You’re carrying all you can.'];
-    if (m.charges === 0) return ['You’re out of repellent', 'Refill at the locker in the shaft.'];
-    if (m.fuel < 12) return ['You’re out of fuel', 'You can’t run. Refill at the locker in the shaft.'];
+    if (s.lift === LIFT_STATE.open) {
+      if (aboard(me)) return ['You’re aboard', 'Cover the gate. Keep your crew free.'];
+      return ['Get in the lift', 'It leaves with whoever is aboard.', this.gate];
+    }
+    if (s.lift === LIFT_STATE.called) return ['Hold out by the shaft', 'Every mimic in the mine heard that.', this.gate];
+    if (s.canCall) return ['Call the lift', 'Hold E at the yellow desk beside the gate.', this.desk];
+    if (m.core && s.cores < s.coresNeeded) return ['Load the core at the lift console', 'Look for the yellow desk. Spraying drops your core.', this.desk];
+    const nearShaft = Math.hypot(me.x - LIFT.x, me.z - LIFT.z) < 10;
+    if (m.ore && (m.ore >= 4 || s.ore + m.ore >= s.quota || nearShaft)) return ['Bank richium at the lift console', 'Hold E at the yellow desk beside the gate.', this.desk];
+    if (m.core) return ['The lift is powered. Spend this core', 'The manifold buys time. A node relights its sector.'];
+    if (m.charges === 0) return ['You’re out of repellent', 'Refill at the green cabinet in the Shaft.', this.refill];
+    if (m.fuel < 12) return ['Low fuel', 'Refill at the green cabinet in the Shaft.', this.refill];
     if (s.cores < s.coresNeeded) return ['Find power cores', 'Look in closed crates, lockers, toolboxes, carts and desks. Some glow in cradles.'];
     return ['Mine richium', m.ore ? 'Bank it at the lift console.' : 'Gold veins in the rock, mostly in Excavation.'];
   }
@@ -119,7 +128,15 @@ export class Hud {
     if (m.focus === FOCUS.station) {
       const st = this.scenery.stations[m.focusId];
       if (m.offer) return ['E', { [JOB.feed]: ['Load the core into the lift', 'Feed the core to the manifold', '', `Relight ${SECTORS[st.sector]}`][st.what], [JOB.deposit]: `Bank ${m.ore} richium`, [JOB.callLift]: 'Hold to call the lift', [JOB.resupply]: 'Hold to refill fuel and repellent' }[m.offer], 0];
-      if (st.what === STATION.lift) return ['', s.lift === LIFT_STATE.waiting ? `Needs ${Math.max(0, s.coresNeeded - s.cores)} more cores, ${Math.max(0, s.quota - s.ore)} more richium` : 'On its way', 0];
+      if (st.what === STATION.lift) {
+        if (s.lift === LIFT_STATE.open) return ['', 'Gate open', 0];
+        if (s.lift === LIFT_STATE.called) return ['', 'On its way', 0];
+        const cores = s.coresNeeded - s.cores, ore = s.quota - s.ore;
+        const needs = [];
+        if (cores > 0) needs.push(`${cores} more core${cores === 1 ? '' : 's'}`);
+        if (ore > 0) needs.push(`${ore} more richium`);
+        return needs.length ? ['', `Needs ${needs.join(', ')}`, 0] : null;
+      }
       if (st.what === STATION.resupply) return ['', 'You’re fully stocked', 0];
       return ['', m.core && !s.spare ? 'The lift needs this core' : st.what === STATION.manifold ? 'Takes a core. Buys time' : 'Takes a core. Relights this sector', 0];
     }
@@ -138,7 +155,7 @@ export class Hud {
     const pips = (n, of) => `<span class="pips">${Array.from({ length: of }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
     this.#say('#cores', `Cores ${pips(s.cores, s.coresNeeded)}`, true);
     this.#say('#ore', `Richium ${s.ore} of ${s.quota}`);
-    const [main, note] = alive ? this.#task(s, me) : ['', ''];
+    const [main, note, target] = alive ? this.#task(s, me) : ['', ''];
     this.#say('#task-main', main);
     this.#say('#task-note', note);
 
@@ -181,7 +198,7 @@ export class Hud {
     }
     this.#alarm(s, me, alive);
     this.#scanner(dt, s, me);
-    this.#labels(s, me, actors, renderer);
+    this.#labels(s, me, actors, renderer, target);
 
     this.#class('#after', 'on', !me.alive && !me.mimic && s.outcome === 0);
     if (!me.alive) {
@@ -190,7 +207,7 @@ export class Hud {
       this.#say('#after .keys', `${crew ? '<span><kbd>1</kbd> Wake up as another miner</span>' : ''}<span><kbd>2</kbd> Join the hive</span>`, true);
     }
     this.#class('#map', 'on', this.mapOn);
-    if (this.mapOn) this.#map(s, me, actors);
+    if (this.mapOn) drawMap($('#map'), this.scenery, s, me, actors, (a) => this.name(a));
   }
 
   #alarm(s, me, alive) {
@@ -232,7 +249,7 @@ export class Hud {
     g.stroke();
   }
 
-  #labels(s, me, actors, renderer) {
+  #labels(s, me, actors, renderer, target) {
     const want = [];
     const add = (x, y, z, text, kind = '') => { const p = renderer.project(x, y, z); if (p) want.push({ ...p, text, kind }); };
     const blind = me.mimic && s.me.set > 0.4;
@@ -245,10 +262,8 @@ export class Hud {
       } else if (me.mimic && a.mimic) add(a.x, 1.4, a.z, `${this.name(a)}, ${d} m`, 'kin');
       else if (me.mimic && !blind && d < 12 && renderer.game.reach(me.x, me.z, a.x, a.z) > 0.95) add(a.x, 2.05, a.z, this.name(a));
     }
-    if (!me.mimic && me.alive) {
-      const m = s.me, d = Math.round(Math.hypot(LIFT.x - me.x, LIFT.z - me.z));
-      if ((m.core || m.ore >= 4 || s.canCall || s.lift !== LIFT_STATE.waiting || m.charges === 0 || m.fuel < 12) && d > 7) add(LIFT.x, 3, LIFT.z, `The shaft, ${d} m`, 'goal');
-    }
+    const goal = this.#goal(target, s, me, renderer);
+    if (goal) want.push(goal);
     const box = $('#marks');
     while (this.marks.length < want.length) { const e = document.createElement('span'); box.append(e); this.marks.push(e); }
     this.marks.forEach((e, i) => {
@@ -261,34 +276,22 @@ export class Hud {
     });
   }
 
-  #map(s, me, actors) {
-    const c = $('#map'), g = c.getContext('2d'), k = c.width / SIZE.width;
-    if (!this.mapArt) {
-      // The floor plan, straight from the distance field.
-      const { gx, gz } = SIZE, art = document.createElement('canvas');
-      [art.width, art.height] = [gx, gz];
-      const pen = art.getContext('2d'), img = pen.createImageData(gx, gz);
-      for (let i = 0; i < gx * gz; i++) { const d = this.scenery.sdf[i]; img.data.set(d > 0.3 ? [58, 60, 62, 255] : d > 0 ? [190, 182, 160, 255] : [0, 0, 0, 0], i * 4); }
-      pen.putImageData(img, 0, 0);
-      this.mapArt = art;
+  /** The gate and desk are separated by a cage wall. Aim at the usable one. */
+  #goal(target, s, me, renderer) {
+    if (!target || s.outcome || this.mapOn) return null;
+    if (s.me.focus === FOCUS.station && this.scenery.stations[s.me.focusId] === target) return null;
+    const dx = target.x - me.x, dz = target.z - me.z;
+    const d = Math.hypot(dx, dz);
+    if (target === this.gate && d < (s.lift === LIFT_STATE.called ? 6 : 2)) return null;
+    const label = target === this.gate ? 'Lift gate' : target === this.refill ? 'Resupply' : 'Lift console';
+    const p = renderer.project(target.x, 2.3, target.z);
+    const text = `${label}  ${Math.ceil(d)} m`;
+    const edge = Math.min(86, innerWidth * 0.25);
+    if (!p || p.x < edge || p.x > innerWidth - edge) {
+      const left = p ? p.x < edge : dx * Math.cos(me.yaw) - dz * Math.sin(me.yaw) < 0;
+      return { x: left ? edge : innerWidth - edge, y: innerHeight * 0.48, text, kind: left ? 'goal left' : 'goal right' };
     }
-    g.clearRect(0, 0, c.width, c.height);
-    g.imageSmoothingEnabled = true;
-    g.drawImage(this.mapArt, 0, 0, c.width, c.height);
-    const dot = (x, z, r, color) => { g.fillStyle = color; g.beginPath(); g.arc(x * k, z * k, r, 0, 7); g.fill(); };
-    const label = (text, x, z, color, px = 17) => { g.font = `600 ${px}px Bahnschrift, "DIN Alternate", "Arial Narrow", sans-serif`; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = '#000'; g.strokeText(text, x * k, z * k); g.fillStyle = color; g.fillText(text, x * k, z * k); };
-    for (const v of this.scenery.veins.filter((_, i) => s.veins[i] > 0)) dot(v.x, v.z, 6, '#ffae3d');
-    for (const st of this.scenery.stations) dot(st.x, st.z, 7, st.what === STATION.node ? SECTOR_PAINT[st.sector] : '#7dffb0');
-    [[48, 33], [22, 6.6], [74, 6.6], [18, 36.2], [79, 35.4], [48, 78.4]].forEach(([x, z], i) => label(SECTORS[i] + (i && s.power[i] < 0.1 ? ', dark' : ''), x, z, i && s.power[i] < 0.1 ? '#ff5a3c' : '#e9dfc7'));
-    for (const c2 of s.loose) dot(c2.x, c2.z, 6, '#4fb8ff');
-    for (const a of actors.values()) {
-      if (!a.alive || a.escaped || a.mimic !== me.mimic) continue;
-      const [x, z] = [a.x * k, a.z * k];
-      g.save(); g.translate(x, z); g.rotate(-a.yaw);
-      g.fillStyle = a.slot === s.slot ? '#fff' : a.held ? '#ff5a3c' : me.mimic ? '#b78cff' : '#9fd4ff';
-      g.beginPath(); g.moveTo(0, -13); g.lineTo(8, 9); g.lineTo(0, 4); g.lineTo(-8, 9); g.fill(); g.restore();
-      if (a.slot !== s.slot) label(this.name(a), a.x, a.z + 2.2, '#cfc6b1', 14);
-    }
+    return { x: p.x, y: Math.max(innerHeight * 0.27, Math.min(innerHeight * 0.72, p.y - 26)), text, kind: 'goal pin' };
   }
 }
 export { LOOT };

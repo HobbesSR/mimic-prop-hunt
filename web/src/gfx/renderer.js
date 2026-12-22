@@ -102,6 +102,7 @@ export class Renderer {
     const add = (g, x, y, z, yaw = 0, material = plain) => { const m = new THREE.Mesh(g, material); m.position.set(x, y, z); m.rotation.y = yaw; return solid(m); };
     const stationShapes = [0, 1, 2, 3].map(stationModel);
     this.stations = scenery.stations.map((s) => ({ ...s, mesh: add(stationShapes[s.what], s.x, 0, s.z, s.yaw, objectMaterial()) }));
+    this.#consoleSign(this.stations.find((s) => s.what === STATION.lift));
     this.veins = scenery.veins.map((v, i) => ({ ...v, mesh: add(veinModel(i), v.x, 0, v.z, v.yaw, objectMaterial()) }));
     for (const d of scenery.doors) { add(doorModel(d.half), d.x, 0, d.z, d.alongX ? Math.PI / 2 : 0); this.#signs(d); }
 
@@ -227,6 +228,30 @@ export class Renderer {
       const m = this.#panel(texture, 1.7, 0.24, 0.55);
       m.position.set(d.x + across[0] * side * 0.315, 2.72, d.z + across[1] * side * 0.315);
       m.rotation.y = d.alongX ? side * Math.PI / 2 : side > 0 ? 0 : Math.PI;
+    }
+  }
+
+  /** Both approaches need a readable sign, including the back of the desk behind the mesh. */
+  #consoleSign(desk) {
+    const { g, texture } = this.#canvas(384, 120);
+    g.fillStyle = '#ffb330';
+    g.fillRect(0, 0, 384, 120);
+    g.fillStyle = '#191511';
+    g.fillRect(14, 14, 92, 92);
+    g.strokeStyle = '#ffb330';
+    g.lineWidth = 12;
+    g.beginPath();
+    g.moveTo(32, 62); g.lineTo(60, 34); g.lineTo(88, 62);
+    g.moveTo(60, 38); g.lineTo(60, 88);
+    g.stroke();
+    g.font = 'bold 96px "Bahnschrift", sans-serif';
+    g.textAlign = 'center';
+    g.fillText('LIFT', 244, 95, 234);
+    for (const side of [-1, 1]) {
+      const face = this.#panel(texture, 1, 0.31);
+      desk.mesh.add(face);
+      face.position.set(0, 2.04, -0.24 + side * 0.082);
+      face.rotation.y = side < 0 ? Math.PI : 0;
     }
   }
 

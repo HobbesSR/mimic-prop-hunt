@@ -13,6 +13,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Failing light as the clock, in three acts | Built | [14.3](14.3-light-and-acts.md) |
 | Cores for the lift, for a sector's lights, or for more time | Built | [14.4](14.4-lift-and-objectives.md) |
 | A richium quota | Built | [14.4](14.4-lift-and-objectives.md) |
+| Team map and bearings to the console, resupply and gate | Built | [14.4](14.4-lift-and-objectives.md) |
 | Mimics hinder the miners' work | Partly: they can cut a sector's power | [14.2](14.2-mimics.md) |
 | A mini-game for a mimic keeping up its disguise | Built. Steer the needle and hold still through a scan | [14.2](14.2-mimics.md#holding-its-breath) |
 | Repairing sabotaged equipment as a task | Not built | |

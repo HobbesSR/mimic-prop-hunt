@@ -399,7 +399,7 @@ export function stationModel(what) {
   // The lift console and the manifold: a sloped desk with sockets for cores.
   const manifold = what === 1;
   const w = manifold ? 1.5 : 1.0;
-  m.box(0, 0, -0.05, w * 0.86, 0.85, 0.42, paint(0.23, 0.24, 0.26), 0.04);
+  m.box(0, 0, -0.05, w * 0.86, 0.85, 0.42, manifold ? paint(0.23, 0.24, 0.26) : YELLOW, 0.04);
   m.at(0, 0.83, 0, (q) => {
     q.box(0, 0, 0, w, 0.1, 0.58, paint(0.29, 0.3, 0.32), 0.03);
     q.box(-w * 0.2, 0.09, -0.08, w * 0.42, 0.015, 0.26, manifold ? AMBER_GLOW : GREEN_GLOW, 0.004);
@@ -412,7 +412,19 @@ export function stationModel(what) {
       m.can(x, 0, -0.55, r, 2.6, paint(0.3, 0.26, 0.2, { metal: 0.6 }), 18, 0.05);
       for (const y of [0.7, 1.5, 2.2]) m.lathe(x, y, -0.55, [[r + 0.012, 0], [r + 0.012, 0.05]], AMBER_GLOW, 18);
     }
-  } else m.pipe([0.36, 0.9, -0.15], [0.36, 1.9, -0.15], 0.025, STEEL, 8).box(0.36, 1.85, -0.15, 0.16, 0.12, 0.12, AMBER_GLOW, 0.02);
+  } else {
+    // The lift desk stands clear of the cage. Leave sight lines through the sign supports.
+    m.box(0, 0, -0.05, 0.95, 0.12, 0.56, DARK);
+    m.box(0, 0.22, 0.16, 0.57, 0.43, 0.035, DARK, 0.01);
+    for (let i = 0; i < 5; i++) m.box(0, 0.28 + i * 0.07, 0.18, 0.46, 0.018, 0.035, STEEL, 0.004);
+    for (const x of [-0.4, 0.4]) {
+      m.can(x, 0.8, -0.24, 0.035, 1.12, DARK, 8);
+      m.can(x, 1.65, -0.24, 0.045, 0.15, AMBER_GLOW, 8);
+    }
+    m.box(0, 1.84, -0.24, 1.12, 0.4, 0.16, DARK, 0.025);
+    m.box(0, 2.23, -0.24, 1.16, 0.05, 0.22, YELLOW, 0.01);
+    for (const x of [-0.55, 0.55]) m.box(x, 1.89, -0.24, 0.045, 0.3, 0.12, AMBER_GLOW, 0.008);
+  }
   return m.build();
 }
 
