@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 7;
+export const VERSION = 8;
 export const TICK = 1 / 60;
 export const DISGUISED = 1000;
 export const SIZE = { width: 96, depth: 80, gx: 384, gz: 320, tx: 192, ty: 8, tz: 160, layer: 0.85, peak: 1.6 };
@@ -72,6 +72,12 @@ export class Game {
     return new Uint8Array(this.wasm.memory.buffer, this.wasm.game_volume(this.ptr, which), tx * ty * tz * 4).slice();
   }
   reach(ax, az, bx, bz) { return this.wasm.game_reach(this.ptr, ax, az, bx, bz); }
+
+  /** Light relative to the burn threshold, at tile centres starting from this corner. */
+  glare(x, z, side, power, flares) {
+    for (const f of flares) this.wasm.glare_flare(this.ptr, f.x, f.z, f.strength);
+    return this.#out(this.wasm.game_glare(this.ptr, x, z, side, ...power));
+  }
 
   /** Tell a predicting copy what the server says is solid. */
   walls(gateOpen, disguised, miners = []) {

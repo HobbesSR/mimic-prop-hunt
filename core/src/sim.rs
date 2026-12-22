@@ -540,11 +540,17 @@ impl Sim {
     }
 
     pub fn light_at(&self, p: V2) -> f32 {
-        let mut e = self.light.at(p, &self.power);
-        for f in &self.flares {
-            let d = f.pos.dist(p);
-            if d < FLARE_RADIUS * 2.0 && f.left > 0.0 && self.map.cast(f.pos, (p - f.pos).norm(), d) >= d - 0.3 {
-                e += f.strength() * 1.3 * (1.0 - d / (FLARE_RADIUS * 2.0));
+        self.light_with(p, &self.power, self.flares.iter().map(|f| (f.pos, f.strength())))
+    }
+
+    /// A predicting client has the same rock and baked lamps, but its power
+    /// and burning flares come from the latest frame sent by the server.
+    pub(crate) fn light_with(&self, p: V2, power: &[f32; CHANNELS], flares: impl Iterator<Item = (V2, f32)>) -> f32 {
+        let mut e = self.light.at(p, power);
+        for (at, strength) in flares {
+            let d = at.dist(p);
+            if d < FLARE_RADIUS * 2.0 && self.map.cast(at, (p - at).norm(), d) >= d - 0.3 {
+                e += strength * 1.3 * (1.0 - d / (FLARE_RADIUS * 2.0));
             }
         }
         e

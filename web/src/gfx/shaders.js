@@ -21,6 +21,7 @@ export const shared = {
   uPower: { value: new Float32Array(8) },
   uLampColor: { value: vec(8, () => new THREE.Color()) },
   tSdf: { value: null }, tFloorAo: { value: null }, tSector: { value: null },
+  tGlare: { value: null }, uGlare: { value: new THREE.Vector4() },
   tRock: { value: null }, tPanel: { value: null }, tPlate: { value: null }, tWear: { value: null },
   uHead: { value: new THREE.Vector3() }, uHeadDir: { value: new THREE.Vector3(0, 0, -1) }, uHeadOn: { value: 0 },
   uHeadMatrix: { value: new THREE.Matrix4() }, tHeadShadow: { value: null },
@@ -218,6 +219,8 @@ void main() {
 
 const WORLD_FRAGMENT = FRAGMENT + /* glsl */ `
 in vec4 vInfo;
+uniform sampler2D tGlare;
+uniform vec4 uGlare;
 
 // A texture stores its normal in xy, its cavity in z and its wear in w.
 vec4 plane(sampler2D t, vec2 uv, vec3 axis, float flip, float w, inout vec3 n, float bump) {
@@ -283,6 +286,24 @@ void main() {
     for (int i = 0; i < uBlobs; i++) {
       float d = distance(vWorld.xz, uBlob[i].xy) / uBlob[i].z;
       s.ao *= 1.0 - uBlob[i].w * (1.0 - smoothstep(0.35, 1.0, d));
+    }
+    if (uGlare.w > 0.0) {
+      vec2 uv = (vWorld.xz - uGlare.xy) * uGlare.z;
+      float heat = textureLod(tGlare, uv, 0.0).r - 1.0;
+      float near = (1.0 - smoothstep(0.29, 0.48, length(uv - 0.5))) * uGlare.w;
+      // A shallow falloff at the rim of a flare should still catch a thin edge.
+      vec2 offset = vec2(uGlare.z * 0.5, 0.0);
+      vec2 slope = vec2(
+        textureLod(tGlare, uv + offset.xy, 0.0).r - textureLod(tGlare, uv - offset.xy, 0.0).r,
+        textureLod(tGlare, uv + offset.yx, 0.0).r - textureLod(tGlare, uv - offset.yx, 0.0).r
+      );
+      float depth = heat / max(0.09, length(slope));
+      float edge = 1.0 - smoothstep(0.01, 0.108, abs(depth));
+      float hot = smoothstep(-0.04, 0.24, depth);
+      float glint = smoothstep(0.32, 0.79, r2.w + (cavity - 0.8) * 0.45);
+      float shimmer = 0.86 + 0.14 * sin(dot(vWorld.xz, vec2(3.0, 1.7)) + r.w * 5.0 - uTime * 2.6);
+      s.albedo *= mix(vec3(1.0), vec3(1.2, 0.72, 0.56), near * hot);
+      s.glow += near * vec3(1.0, 0.23, 0.032) * (0.07 * hot + edge * (0.18 + glint) * shimmer);
     }
   }
   outColor = finish(s);

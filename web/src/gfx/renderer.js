@@ -18,6 +18,7 @@ const QUALITY = {
   high: { scale: 1.5, samples: 4, haze: true, shadow: 1024 },
 };
 const AO_SCALE = 10;
+const GLARE_TILES = 32;
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 export class Renderer {
@@ -178,6 +179,8 @@ export class Renderer {
       return t;
     };
     flat('tSdf', Uint16Array.from(this.scenery.sdf, (v) => THREE.DataUtils.toHalfFloat(v)), gx, gz, THREE.RedFormat, THREE.HalfFloatType);
+    flat('tGlare', new Uint16Array(GLARE_TILES ** 2), GLARE_TILES, GLARE_TILES, THREE.RedFormat, THREE.HalfFloatType);
+    this.glareTick = null;
     const paint = SECTOR_PAINT.map((c) => new THREE.Color(c));
     const tint = new Uint8Array(tx * tz * 4);
     this.scenery.sectors.forEach((s, i) => tint.set((paint[s] ?? paint[0]).toArray().map((v) => v * 255).concat(255), i * 4));
@@ -363,6 +366,7 @@ export class Renderer {
     this.#fixtures(dt, snap);
     this.#lights(view, me, hive, look);
     this.#echo(dt, me, snap, hive);
+    this.#glare(snap, me, look);
     this.particles.update(dt);
 
     const fear = hive ? 0 : clamp((snap.me.fear - 25) / 75, 0, 1), lens = this.post.lens.material.uniforms;
@@ -744,6 +748,30 @@ export class Renderer {
     const feet = [...actors.values()].filter((a) => a.alive && !a.escaped && !(a.mimic && a.set >= 1)).slice(0, MAX_BLOBS);
     feet.forEach((a, i) => shared.uBlob.value[i].set(a.x, a.z, a.mimic ? KINDS[a.kind].hx + 0.55 : 0.55, a.mimic ? 0.6 : 0.5));
     shared.uBlobs.value = feet.length;
+  }
+
+  /** A crawling hunter sees the hot edge on the floor before stepping over it. */
+  #glare(snap, me, look) {
+    const patch = shared.uGlare.value;
+    if (!me?.mimic || !me.alive || me.grip !== GRIP.open || snap.me.set >= 1 || look.free || snap.outcome) {
+      patch.w = 0;
+      this.glareTick = null;
+      return;
+    }
+    patch.w = 1 - snap.me.set;
+    const interval = snap.flares.length ? 3 : 6;
+    if (this.glareTick !== null && snap.tick >= this.glareTick && snap.tick - this.glareTick < interval) return;
+    this.glareTick = snap.tick;
+
+    // Stay aligned with the simulation's baked texels as the camera moves.
+    const tile = SIZE.width / SIZE.tx, width = GLARE_TILES * tile;
+    patch.x = Math.round(me.x / tile) * tile - width / 2;
+    patch.y = Math.round(me.z / tile) * tile - width / 2;
+    patch.z = 1 / width;
+    const readings = this.game.glare(patch.x, patch.y, GLARE_TILES, snap.power, snap.flares);
+    const texture = shared.tGlare.value, data = texture.image.data;
+    for (let i = 0; i < readings.length; i++) data[i] = THREE.DataUtils.toHalfFloat(readings[i]);
+    texture.needsUpdate = true;
   }
 
   #echo(dt, me, snap, hive) {

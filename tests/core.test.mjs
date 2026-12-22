@@ -42,6 +42,43 @@ test('a snapshot decodes to exactly its own length, whoever it is for', () => {
   game.free();
 });
 
+test('predicted glare samples the authoritative light without changing either game', async () => {
+  const bright = Number((await rust('tuning.rs')).match(/pub const BRIGHT: f32 = ([\d.]+);/)[1]);
+  const game = core.newGame(42, 1, 1), prediction = core.newGame(42, 1, 1);
+  try {
+    const slot = game.join(1);
+    for (let i = 0; i < 12; i++) game.step();
+    while (decode(game.snapshot(slot)).tick % 6 !== slot % 6) game.step();
+    const before = game.snapshot(slot), snap = decode(before);
+    const hunter = snap.actors.find((a) => a.slot === slot);
+    const tile = SIZE.width / SIZE.tx, side = 3;
+    const x = hunter.x - tile * 1.5, z = hunter.z - tile * 1.5;
+    const predictedBefore = prediction.snapshot(slot);
+    const patch = prediction.glare(x, z, side, snap.power, snap.flares);
+    assert.ok(patch instanceof Float32Array);
+    assert.equal(patch.length, side * side);
+    assert.ok(Math.abs(patch[4] * bright - snap.me.light) < 0.0001);
+    for (let row = 0; row < side; row++) {
+      for (let col = 0; col < side; col++) {
+        const sample = prediction.glare(x + col * tile, z + row * tile, 1, snap.power, snap.flares);
+        assert.ok(Math.abs(patch[row * side + col] - sample[0]) < 0.0001);
+      }
+    }
+    const dark = Array(8).fill(0);
+    const baseline = prediction.glare(x, z, side, dark, []);
+    const flare = { x: hunter.x, z: hunter.z, strength: 1 };
+    const lit = prediction.glare(x, z, side, dark, [flare]);
+    const fading = prediction.glare(x, z, side, dark, [{ ...flare, strength: 0.5 }]);
+    assert.ok(lit[4] > fading[4] && fading[4] > baseline[4]);
+    assert.deepEqual(prediction.glare(x, z, side, dark, []), baseline);
+    assert.deepEqual(game.snapshot(slot), before);
+    assert.deepEqual(prediction.snapshot(slot), predictedBefore);
+  } finally {
+    game.free();
+    prediction.free();
+  }
+});
+
 test('a predicted hunter has to go around the miner until the next clear snapshot', () => {
   const game = core.newGame(42, 1, 1);
   const walk = { ...still.sample(), mz: 1, yaw: Math.PI };
