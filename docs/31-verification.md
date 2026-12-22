@@ -1,0 +1,39 @@
+# 31. Verification
+
+| Child | Open it for |
+| --- | --- |
+| [31.1](31.1-tools.md) | Screenshots, balance runs, driving the game from a script |
+
+## Before calling a change done
+
+`npm test` builds everything and runs every suite side by side, in about half a minute. It needs Chrome or Edge, and the browser suite is reported as skipped without one.
+
+## While working
+
+Run the narrowest check that would fail if the edit were wrong. The Node suites use the last build, so run `npm run build` first.
+
+| Changed | Read first | Quick check |
+| --- | --- | --- |
+| A rule in `core/src/sim.rs` | Its child of [14](14-match-rules.md), [22.1](22.1-core.md) | `cargo test --release --tests --manifest-path core/Cargo.toml` |
+| A number in `core/src/tuning.rs` | [42.1](42.1-balance.md) | `npm run balance -- 200 4 3`, before and after |
+| Bots | [22.7](22.7-bots.md) | The same |
+| Snapshot or exports | [22.2](22.2-core-boundary.md) | `node --test tests/core.test.mjs` |
+| The mine or its light | [22.6](22.6-mine-and-light.md) | The rules tests, then `npm run shots -- above shaft` |
+| Anything drawn | [22.4](22.4-rendering.md) | `npm run shots` with the scenes it touches, and look at them |
+| Menus, HUD, input, sound | [22.3](22.3-client.md) | `node --test tests/browser.test.mjs` |
+| Server or netcode | [22.5](22.5-server.md) | `node --test tests/server.test.mjs` |
+| A dependency | [21.1](21.1-licences.md) | `npm run notices` |
+| Documents | [33](33-maintenance.md) | `npm run docs -- --check` |
+
+## What the suites cover
+
+| Suite | Covers |
+| --- | --- |
+| rules | The rules in Rust, in release and again with overflow checks |
+| core | The JavaScript wrapper agrees with the WASM |
+| server | Rooms, events, bad input and file serving, over real sockets |
+| browser | Real key presses, two browsers in one match, a whole match on each side, and no console warnings |
+| licences | Every dependency is declared, and the notices are current |
+| docs | Links, numbering and size, and that every name in a document still exists |
+
+No suite can say whether it is fun, frightening or audible. That is [17.3](17.3-playtests.md).

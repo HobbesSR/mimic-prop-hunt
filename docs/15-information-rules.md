@@ -1,0 +1,26 @@
+# 15. Information rules
+
+What each side may know. The game is about doubt, so a leak here is a bug in the design. `core/src/snapshot.rs` enforces it, one snapshot per player.
+
+## Miners
+
+- A set mimic is never listed among the actors. It appears as one more prop.
+- A roaming mimic is listed only within about 30 metres, or while it holds someone.
+- They hear skittering, setting down and sonar, placed in space and muffled by rock.
+- An exposed mimic is outlined through walls until its tag fades.
+- A grappled teammate is outlined and named at any distance, because rescue is the point.
+
+## Mimics
+
+- The screen shows where the rest of the hive is, at any distance. It names miners only when they are close and in view, and the map never shows them.
+- The snapshot does carry every miner's position, so a modified client could show them.
+- Set, a mimic's screen shows only surfaces that sound has touched. This is how it is drawn, not a limit on what is sent ([22.4](22.4-rendering.md#echovision)).
+- Frightened hearts are sent to mimics only.
+
+## Bots
+
+Bots play by what a person could know. A miner bot treats a disguise as the prop it looks like, and a mimic bot works from what it saw while roaming and what it has heard since. Keep it that way, or balance figures stop meaning anything.
+
+## Known leak
+
+A miner's client must draw disguises, and is told which props they are: their handles start at `DISGUISED`. A bluffed scan is marked too, to draw its shiver. The game never shows either, but a modified client could. Multiplayer is fine among friends, and not ready for strangers.

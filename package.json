@@ -16,7 +16,8 @@
     "test": "node tools/check.mjs",
     "balance": "cargo run --release --manifest-path core/Cargo.toml --example balance --",
     "shots": "node tools/shots.mjs",
-    "notices": "node tools/notices.mjs"
+    "notices": "node tools/notices.mjs",
+    "docs": "node tools/docs.mjs"
   },
   "dependencies": {
     "three": "^0.188.0",

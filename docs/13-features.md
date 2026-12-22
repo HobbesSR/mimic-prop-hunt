@@ -1,0 +1,23 @@
+# 13. Features and status
+
+What has been asked for, and whether it exists. "Built" means it works in the browser game and a test or a full match has exercised it. The requests are quoted in [17.1](17.1-original-pitch.md).
+
+| Feature | Status | Rules |
+| --- | --- | --- |
+| Reverse prop hunt: miners against disguised mimics | Built | [14](14-match-rules.md) |
+| Reaching into a mimic is an instant grapple that only a teammate can end | Built | [14.2](14.2-mimics.md) |
+| Snare first when a mimic lunges, with time to spray it yourself | Built | [14.2](14.2-mimics.md) |
+| Proactive scanning, and repellent | Built | [14.1](14.1-miners.md) |
+| Fuel and repellent that need trips back to base | Built | [14.1](14.1-miners.md) |
+| Mimics see by sound once set, with sonar | Built | [14.2](14.2-mimics.md) |
+| Failing light as the clock, in three acts | Built | [14.3](14.3-light-and-acts.md) |
+| Cores for the lift, for a sector's lights, or for more time | Built | [14.4](14.4-lift-and-objectives.md) |
+| A richium quota | Built | [14.4](14.4-lift-and-objectives.md) |
+| Mimics hinder the miners' work | Partly: they can cut a sector's power | [14.2](14.2-mimics.md) |
+| A mini-game for a mimic keeping up its disguise | Partly: holding its breath under a scan | [14.2](14.2-mimics.md) |
+| Repairing sabotaged equipment as a task | Not built | |
+| A mimic working the object it is imitating | Not built | |
+| Solo play against bots, either side | Built | [22.7](22.7-bots.md) |
+| Multiplayer with room codes | Built, tested on one computer only | [22.5](22.5-server.md) |
+| Public hosting for strangers | Not built. See the [known leak](15-information-rules.md#known-leak) | |
+| Gamepad and touch controls | Not built | |

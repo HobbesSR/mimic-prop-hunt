@@ -21,6 +21,7 @@ const results = await Promise.all([
   run('rules, debug build', 'cargo', ['test', '--tests', '--manifest-path', 'core/Cargo.toml']),
   ...['core', 'server', 'browser'].map((f) => run(f, ...node(f))),
   run('licences', process.execPath, ['tools/notices.mjs', '--check']),
+  run('docs', process.execPath, ['tools/docs.mjs', '--check']),
 ]);
 for (const r of results) {
   console.log(`${r.ok ? 'passed' : 'FAILED'}  ${r.name}  ${r.seconds ?? 0} s  ${r.text.match(/skipped [1-9].*/)?.[0] ?? ''}`);

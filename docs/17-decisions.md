@@ -1,0 +1,11 @@
+# 17. Decisions and open questions
+
+A guide. These records keep the designer's own words, so that later work can check what was actually asked for.
+
+| Child | Open it for |
+| --- | --- |
+| [17.1](17.1-original-pitch.md) | The original pitch: roles, grappling, sound sight, acts, light, setting |
+| [17.2](17.2-browser-game-direction.md) | Direction for the browser game, and choices made on the designer's behalf |
+| [17.3](17.3-playtests.md) | Questions only a person playing can answer |
+
+Quotes are evidence, not rules. A settled rule lives in its own document and links back here. If a rule and a quote disagree, ask.

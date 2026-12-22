@@ -98,6 +98,7 @@ const SCENES = {
   eating: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 2)); await page.evaluate(() => { const s = mh.game.session; s.slot = s.now.actors.find((a) => a.held === 2).partner; s.step(mh.input.sample()); }); await ride(page, (a) => a.slot === mh.game.session.slot); await settle(page, 400); },
   tagged: async (page) => { await until(page, (s) => s.actors.some((a) => a.mimic && a.tag > 5) || s.disguised.some((d) => d.tag > 5)); await stare(page, (a) => !a.mimic && a.alive, { dist: 3 }); await page.evaluate(() => { const s = mh.game.session.now, t = s.actors.find((a) => a.mimic && a.tag > 5) ?? s.disguised.find((d) => d.tag > 5); const f = mh.game.shot; const d = Math.hypot(t.x - f.x, t.z - f.z); f.yaw = Math.atan2(f.x - t.x, f.z - t.z); }); await settle(page, 300); },
   how: async (page) => { await page.evaluate(() => mh.show('how')); await settle(page); },
+  settings: async (page) => { await page.evaluate(() => mh.show('settings')); await settle(page); },
   mimic: async (page) => { await page.evaluate(() => mh.solo('mimic')); await settle(page, 1500); },
 };
 
