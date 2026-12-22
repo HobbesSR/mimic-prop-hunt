@@ -256,6 +256,22 @@ fn a_dead_player_wakes_up_in_another_body() {
 }
 
 #[test]
+fn a_remote_mimic_bot_leaves_its_hiding_spot_on_the_lift_alarm() {
+    let (mut sim, miner, mimic) = stage();
+    face_off(&mut sim, miner, mimic, 3.0);
+    sim.actors[miner].pos = sim.actors[1].pos;
+    sim.actors[mimic].human = false;
+    let spot = sim.actors[mimic].pos;
+    run(&mut sim, 0.5);
+    assert!(sim.actors[mimic].setting);
+
+    sim.lift = Lift::Called(LIFT_ETA);
+    run(&mut sim, 1.0);
+    assert!(!sim.actors[mimic].setting);
+    assert!(sim.actors[mimic].pos.dist(spot) > 0.5);
+}
+
+#[test]
 fn the_lift_leaves_with_whoever_is_aboard() {
     let (mut sim, a, _) = stage();
     (sim.lift_cores, sim.ore) = (LIFT_CORES, sim.quota);

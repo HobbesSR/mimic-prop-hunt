@@ -26,6 +26,7 @@ pub enum Goal {
     Wait,
     Hunt(usize),
     Slink(V2),
+    Intercept,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -95,7 +96,7 @@ impl Sim {
             // The mine never changes shape: a path goes stale only as eyes and dangers move.
             b.repath = self.time + if self.actors[i].team == Team::Mimic { 2.5 } else { 5.0 } + self.rng.unit();
             b.path_to = to;
-            let sneaking = self.actors[i].team == Team::Mimic;
+            let sneaking = self.actors[i].team == Team::Mimic && b.goal != Goal::Intercept;
             let eyes: Vec<(V2, V2)> = self
                 .actors
                 .iter()
@@ -551,6 +552,12 @@ impl Sim {
             b.react = 0.0;
         }
 
+        let called = self.lift != Lift::Waiting;
+        if called && me.repelled <= 0.0 {
+            self.intercept(i, b, &mut input, &me);
+            return input;
+        }
+
         if me.setting {
             // Sitting still is the whole job, until it stops paying.
             let near = self.closest_heard(b, me.pos, 9.0);
@@ -595,7 +602,7 @@ impl Sim {
             }
         }
 
-        if now > b.until || b.stuck > 3.5 || b.goal == Goal::Idle {
+        if !called && (now > b.until || b.stuck > 3.5 || b.goal == Goal::Idle) {
             let goal = self.plot(i, b, &me);
             let limit = match goal {
                 Goal::Hunt(_) => 11.0,
@@ -651,6 +658,48 @@ impl Sim {
             _ => {}
         }
         input
+    }
+
+    /// The alarm tells the entire hive where the miners have to go.
+    fn intercept(&mut self, i: usize, b: &mut Brain, input: &mut Input, me: &Actor) {
+        let patient = b.caution > 0.5;
+        if b.goal != Goal::Intercept {
+            b.go(Goal::Intercept, self.time + LIFT_STALK);
+        }
+        let waiting = matches!(self.lift, Lift::Called(t) if t > LAST_RUSH);
+        let gate = LIFT + v2(0.0, LIFT_HALF + 1.0);
+        let near = me.pos.dist(gate) < if patient { LIFT_OUTER } else { LIFT_INNER };
+        let heard = self.closest_heard(b, me.pos, LIFT_PURSUIT).map(|j| b.heard[j].0);
+        // Hide on a runner's route. A scan or the lift's arrival flushes the ambush.
+        let runner = heard.is_some_and(|at| me.pos.dist(at) < LIFT_RUNNER);
+        let can_wait = waiting && (patient || self.time < b.until) && (near || runner);
+        if me.setting {
+            if (!can_wait || me.tag > 0.0) && self.tick % 2 == 0 {
+                input.buttons |= btn::SET;
+            }
+            return;
+        }
+        if waiting && me.tag > 0.0 && !me.seen {
+            // Lying low lets the tag wear off before the next approach.
+            input.yaw = turn(me.yaw, (gate - me.pos).yaw(), 8.0);
+            return;
+        }
+        if can_wait && !me.seen && me.light < BRIGHT {
+            if self.tick % 2 == 0 {
+                input.buttons |= btn::SET;
+            }
+            return;
+        }
+        let fallback = if waiting && patient {
+            self.map.stations[self.station(Station::Resupply)].pos
+        } else {
+            gate
+        };
+        let target = heard.filter(|at| at.dist(gate) < LIFT_PURSUIT).unwrap_or(fallback);
+        if let Some(dir) = self.route(i, b, target, 0.9) {
+            input.yaw = turn(me.yaw, dir.yaw(), 8.0);
+            Self::walk(input, dir);
+        }
     }
 
     /// Update where a mimic believes the miners are: sight while roaming, sound always.
@@ -772,7 +821,6 @@ impl Sim {
             miners = people;
         }
         let mut best = (f32::MIN, Goal::Idle);
-        let calling = self.lift != Lift::Waiting;
         let bait: Vec<V2> = self.map.props.iter().filter(|p| Self::tempting(p)).map(|p| p.pos).collect();
         for _ in 0..120 {
             let like = self.rng.below(self.map.props.len());
@@ -811,9 +859,6 @@ impl Sim {
                 if miners.iter().any(|&m| m.dist(spot) < 14.0 && self.map.sees(m, spot)) {
                     score -= 7.0;
                 }
-            }
-            if calling {
-                score += (16.0 - spot.dist(LIFT)).max(0.0);
             }
             if score > best.0 {
                 best = (score, Goal::Lurk { spot, yaw: p.yaw, like });

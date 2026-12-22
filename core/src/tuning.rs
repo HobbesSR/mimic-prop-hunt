@@ -48,6 +48,18 @@ pub const LOOTED: f32 = 0.5;
 pub const QUOTA_PER_MINER: i32 = 5;
 pub const LIFT_ETA: f32 = 50.0;
 pub const LIFT_HOLD: f32 = 24.0;
+// The hive's response to the lift call.
+/// When the lift is this close, a waiting hunter breaks cover and makes for the gate.
+pub const LAST_RUSH: f32 = 9.0;
+/// How long the bolder hunters give a lift ambush before they break cover.
+pub const LIFT_STALK: f32 = 14.0;
+/// Ambush distances from the gate for bolder and more patient hunters.
+pub const LIFT_INNER: f32 = 10.0;
+pub const LIFT_OUTER: f32 = 16.0;
+/// Intercept a runner this close even before reaching the Shaft.
+pub const LIFT_RUNNER: f32 = 6.0;
+/// Limit pursuit both from the hunter and from the gate.
+pub const LIFT_PURSUIT: f32 = 12.0;
 
 // Miners.
 pub const WALK: f32 = 3.1;
