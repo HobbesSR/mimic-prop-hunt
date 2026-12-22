@@ -46,6 +46,20 @@ pub enum Team {
 /// Props are named by handle: an index into the map's props, or this plus a slot for a set mimic.
 pub const DISGUISED: usize = 1000;
 
+/// A hunter can have an open back to strike and another miner watching it at the same time.
+#[derive(Default)]
+pub struct Contact {
+    pub prey: Option<usize>,
+    pub guarded: bool,
+}
+
+/// Resolve soft body contact first. Even a charging miner cannot push a hunter through the cage.
+#[derive(Default)]
+pub struct Solids {
+    pub walls: Vec<Obb>,
+    pub miners: Vec<V2>,
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Focus {
     None,
@@ -245,6 +259,9 @@ impl Actor {
     }
     pub fn free(&self) -> bool {
         self.held == Held::No
+    }
+    fn free_miner(&self) -> bool {
+        self.team == Team::Miner && self.alive && !self.escaped && self.free()
     }
     /// Passing for a prop: legs in, eyes shut.
     pub fn hidden(&self) -> bool {
@@ -541,11 +558,16 @@ impl Sim {
     }
 
     /// Everything that blocks walking and is not part of the map's props.
-    pub fn solids(&self, except: usize) -> Vec<Obb> {
+    pub fn solids(&self, except: usize) -> Solids {
         let gate = matches!(self.lift, Lift::Open(_)) as usize;
-        let mut solids = self.map.cage[..4 - gate].to_vec();
-        solids.extend(self.actors.iter().enumerate().filter(|(j, a)| *j != except && a.hidden()).map(|(_, a)| a.disguise().solid()));
-        solids
+        let mut walls = self.map.cage[..4 - gate].to_vec();
+        walls.extend(self.actors.iter().enumerate().filter(|(j, a)| *j != except && a.hidden()).map(|(_, a)| a.disguise().solid()));
+        let mut miners = Vec::new();
+        let me = &self.actors[except];
+        if me.team == Team::Mimic && !me.hidden() && me.grip == Grip::Open {
+            miners.extend(self.actors.iter().filter(|a| a.free_miner()).map(|a| a.pos));
+        }
+        Solids { walls, miners }
     }
 
     /// Walking and sprinting speeds, with the act, the load and the snare counted in.
@@ -1324,6 +1346,10 @@ impl Sim {
             self.actors[i].setting = false;
             self.emit(What::Burned, To::All, i as f32, 1.0, pos);
         }
+        // A miner who catches the transformation in reach can stop it by facing the hunter.
+        if self.actors[i].setting && !self.actors[i].hidden() && self.contact(i).guarded {
+            self.actors[i].setting = false;
+        }
         let a = &mut self.actors[i];
         let before = a.set;
         let rate = DT / act.set_time;
@@ -1453,17 +1479,49 @@ impl Sim {
 
     /// The miner a mimic could grab right now.
     pub fn prey(&self, m: usize) -> Option<usize> {
-        let a = &self.actors[m];
-        let f = V2::facing(a.yaw);
-        self.actors
-            .iter()
-            .enumerate()
-            .filter(|(_, o)| o.team == Team::Miner && o.alive && !o.escaped && o.free())
-            .map(|(j, o)| (j, o.pos - a.pos))
-            .filter(|(_, to)| to.len() < GRAB && (a.set > 0.5 || to.len() < 1.0 || to.norm().dot(f) > 0.25))
-            .filter(|(_, to)| self.map.cast(a.pos, to.norm(), to.len()) >= to.len() - 0.2)
-            .min_by(|x, y| x.1.len().total_cmp(&y.1.len()))
-            .map(|(j, _)| j)
+        self.contact(m).prey
+    }
+
+    /// Teach the guard only when looking straight at an exposed hunter on its feet.
+    pub fn guarding(&self, i: usize) -> bool {
+        let miner = &self.actors[i];
+        if !miner.free_miner() || miner.job != Job::None {
+            return false;
+        }
+        self.actors.iter().enumerate().any(|(m, hunter)| {
+            if hunter.team != Team::Mimic || !hunter.alive || hunter.grip != Grip::Open || hunter.set > 0.0 || hunter.repelled > 0.0 {
+                return false;
+            }
+            let to = hunter.pos - miner.pos;
+            to.len() < GRAB && V2::facing(miner.yaw).dot(to.norm()) > 0.8 && self.miner_sees(i, m)
+        })
+    }
+
+    pub fn contact(&self, m: usize) -> Contact {
+        let hunter = &self.actors[m];
+        let mut result = Contact::default();
+        let mut nearest = GRAB;
+        for (j, miner) in self.actors.iter().enumerate().filter(|(_, a)| a.free_miner()) {
+            let to = miner.pos - hunter.pos;
+            let distance = to.len();
+            if distance >= GRAB || !self.map.sees(hunter.pos, miner.pos) {
+                continue;
+            }
+            if !hunter.hidden() {
+                if V2::facing(miner.yaw).dot(to) <= 0.0 {
+                    result.guarded = true;
+                    continue;
+                }
+                if distance >= 1.0 && to.norm().dot(V2::facing(hunter.yaw)) <= 0.25 {
+                    continue;
+                }
+            }
+            if distance < nearest {
+                result.prey = Some(j);
+                nearest = distance;
+            }
+        }
+        result
     }
 
     pub fn snare(&mut self, m: usize, v: usize) {
@@ -1554,9 +1612,16 @@ fn wish(input: &Input) -> V2 {
 }
 
 /// One step of walking. The client predicts its own movement with this same function.
-pub fn walk_step(map: &Map, solids: &[Obb], pos: V2, vel: V2, wish: V2, accel: f32, r: f32) -> (V2, V2) {
+pub fn walk_step(map: &Map, solids: &Solids, pos: V2, vel: V2, wish: V2, accel: f32, r: f32) -> (V2, V2) {
     let vel = vel + (wish - vel) * (accel * DT).min(1.0);
-    let next = map.resolve(pos + vel * DT, r, solids);
+    let mut next = pos + vel * DT;
+    for &miner in &solids.miners {
+        let delta = next - miner;
+        if delta.len() < r + MINER_RADIUS {
+            next = miner + delta.norm() * (r + MINER_RADIUS);
+        }
+    }
+    let next = map.resolve(next, r, &solids.walls);
     let real = (next - pos) * (1.0 / DT);
     // Sliding along a wall keeps its speed; being pushed out of one adds none.
     let vel = if real.len() > vel.len() { real.norm() * vel.len() } else { real };

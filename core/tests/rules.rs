@@ -199,6 +199,47 @@ fn tuning_eat() -> f32 {
 }
 
 #[test]
+fn face_a_hunter_to_stop_a_rush_but_keep_watching() {
+    let (mut sim, a, m) = stage();
+    face_off(&mut sim, a, m, 1.6);
+    sim.actors[a].lamp = true;
+    assert!(!sim.guarding(a), "a settled disguise must not give a hint");
+    assert_eq!(sim.prey(m), Some(a));
+
+    let yaw = std::f32::consts::PI;
+    sim.actors[m].set = 0.0;
+    sim.actors[m].setting = false;
+    sim.steer(m, Input { yaw, mz: 1.0, buttons: btn::SET | btn::FIRE, ..Input::default() });
+    run(&mut sim, 2.0);
+    assert!(sim.actors[a].free() && sim.guarding(a));
+    assert!(sim.contact(m).guarded && !sim.actors[m].setting);
+    assert!(sim.actors[m].pos.z < sim.actors[a].pos.z - MINER_RADIUS);
+    assert_eq!(sim.prey(m), None);
+
+    sim.steer(m, Input { yaw, ..Input::default() });
+    sim.steer(a, Input { yaw, ..Input::default() });
+    sim.step();
+    assert_eq!(sim.prey(m), Some(a));
+    press(&mut sim, m, btn::FIRE);
+    sim.step();
+    assert_eq!(sim.actors[a].held, Held::Snared(m));
+}
+
+#[test]
+fn a_watcher_does_not_protect_another_miners_back() {
+    let (mut sim, a, m) = stage();
+    face_off(&mut sim, a, m, 1.2);
+    sim.actors[m].set = 0.0;
+    sim.actors[m].setting = false;
+    sim.actors[m].yaw = std::f32::consts::PI;
+    sim.actors[1].pos = sim.actors[m].pos + v2(0.6, 1.8);
+    sim.actors[1].yaw = std::f32::consts::PI;
+    let contact = sim.contact(m);
+    assert!(contact.guarded);
+    assert_eq!(contact.prey, Some(1));
+}
+
+#[test]
 fn a_snared_miner_can_spray_free_but_a_grappled_one_cannot() {
     let (mut sim, a, m) = stage();
     face_off(&mut sim, a, m, 1.6);
@@ -367,6 +408,16 @@ fn a_remote_mimic_bot_leaves_its_hiding_spot_on_the_lift_alarm() {
     run(&mut sim, 1.0);
     assert!(!sim.actors[mimic].setting);
     assert!(sim.actors[mimic].pos.dist(spot) > 0.5);
+}
+
+#[test]
+fn a_bot_on_the_door_sill_keeps_backing_into_the_lift() {
+    let (mut sim, a, _) = stage();
+    sim.lift = Lift::Open(LIFT_HOLD);
+    sim.actors[a].human = false;
+    sim.actors[a].pos = LIFT + v2(-1.16, 2.82);
+    run(&mut sim, 2.0);
+    assert!(Sim::aboard(sim.actors[a].pos));
 }
 
 #[test]

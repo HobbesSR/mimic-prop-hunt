@@ -20,13 +20,13 @@ use math::*;
 use sim::*;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 pub struct Game {
     sim: Sim,
     out: Vec<f32>,
-    /// Boxes a predicting client must not walk through: the cage, its gate, and set mimics.
-    walls: Vec<Obb>,
+    /// Matches the moving obstacles that the server uses for this player.
+    solids: Solids,
 }
 
 #[unsafe(no_mangle)]
@@ -37,8 +37,8 @@ pub extern "C" fn version() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn game_new(seed: u32, miners: u32, mimics: u32) -> *mut Game {
     let sim = Sim::new(seed, miners.clamp(1, 8) as usize, mimics.clamp(1, 4) as usize);
-    let walls = sim.map.cage.clone();
-    Box::into_raw(Box::new(Game { sim, out: vec![], walls }))
+    let solids = Solids { walls: sim.map.cage.clone(), miners: vec![] };
+    Box::into_raw(Box::new(Game { sim, out: vec![], solids }))
 }
 
 /// # Safety
@@ -171,8 +171,9 @@ pub unsafe extern "C" fn game_reach(game: *mut Game, ax: f32, az: f32, bx: f32, 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn walls_reset(game: *mut Game, gate_open: u32) {
     let g = game!(game);
-    g.walls.clear();
-    g.walls.extend_from_slice(&g.sim.map.cage[..4 - (gate_open == 1) as usize]);
+    g.solids.miners.clear();
+    g.solids.walls.clear();
+    g.solids.walls.extend_from_slice(&g.sim.map.cage[..4 - (gate_open == 1) as usize]);
 }
 
 /// # Safety
@@ -180,7 +181,16 @@ pub unsafe extern "C" fn walls_reset(game: *mut Game, gate_open: u32) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn walls_add(game: *mut Game, kind: u32, x: f32, z: f32, yaw: f32) {
     let k = &KINDS[(kind as usize).min(KINDS.len() - 1)];
-    game!(game).walls.push(Obb::new(v2(x, z), k.hx, k.hz, yaw, k.h));
+    game!(game).solids.walls.push(Obb::new(v2(x, z), k.hx, k.hz, yaw, k.h));
+}
+
+/// Predict an exposed hunter moving around a free miner.
+///
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn walls_miner(game: *mut Game, x: f32, z: f32) {
+    game!(game).solids.miners.push(v2(x, z));
 }
 
 /// Walk one step exactly as the simulation would. Leaves x, z, vx, vz in the output buffer.
@@ -192,7 +202,7 @@ pub unsafe extern "C" fn walk(game: *mut Game, x: f32, z: f32, vx: f32, vz: f32,
     let g = game!(game);
     let wish = predict_wish(&Input { mx, mz, yaw, ..Input::default() }, speed);
     let (accel, r) = if mimic == 1 { (9.0, 0.4) } else { (13.0, 0.34) };
-    let (p, v) = walk_step(&g.sim.map, &g.walls, v2(x, z), v2(vx, vz), wish, accel, r);
+    let (p, v) = walk_step(&g.sim.map, &g.solids, v2(x, z), v2(vx, vz), wish, accel, r);
     g.out.clear();
     g.out.extend_from_slice(&[p.x, p.z, v.x, v.z]);
 }

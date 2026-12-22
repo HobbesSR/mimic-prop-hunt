@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { BTN, KINDS, SIZE, WHAT, decode, loadCore } from '../web/src/core.js';
+import { BTN, KINDS, LIFT, SIZE, WHAT, decode, loadCore } from '../web/src/core.js';
 import { LocalSession } from '../web/src/session.js';
 
 const read = (p) => readFile(new URL(`../${p}`, import.meta.url));
@@ -39,6 +39,19 @@ test('a snapshot decodes to exactly its own length, whoever it is for', () => {
     const floats = 72 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.flares.length * 4 + s.cleared.length * 2 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
     assert.equal(flat.length, floats);
   }
+  game.free();
+});
+
+test('a predicted hunter has to go around the miner until the next clear snapshot', () => {
+  const game = core.newGame(42, 1, 1);
+  const walk = { ...still.sample(), mz: 1, yaw: Math.PI };
+  let at = { x: LIFT.x, z: LIFT.z - 1.5, vx: 0, vz: 0 };
+  game.walls(true, [], [LIFT]);
+  for (let i = 0; i < 60; i++) at = game.walk(at, walk, 3, true);
+  assert.ok(at.z > LIFT.z - 1.5 && at.z < LIFT.z - 0.4);
+  game.walls(true, []);
+  for (let i = 0; i < 30; i++) at = game.walk(at, walk, 3, true);
+  assert.ok(at.z > LIFT.z);
   game.free();
 });
 

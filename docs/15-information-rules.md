@@ -6,6 +6,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 
 - A set mimic is never listed among the actors. It appears as one more prop.
 - A roaming mimic is listed only within about 30 metres, or while it holds someone.
+- The reminder to keep facing a hunter appears only on a close, visible, fully unfolded threat in front of a free miner with idle hands.
 - They hear skittering, setting down and sonar, placed in space and muffled by rock.
 - An exposed mimic is outlined through walls until its tag fades.
 - A grappled teammate is outlined and named at any distance, because rescue is the point.
@@ -17,6 +18,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - The snapshot does carry every miner's position, so a modified client could show them.
 - Set, a mimic's screen shows only surfaces that sound has touched. This is how it is drawn, not a limit on what is sent ([22.4](22.4-rendering.md#echovision)).
 - Frightened hearts are sent to mimics only.
+- A hunter gets a grab prompt for a valid target in reach. A separate guard flag explains why it cannot set or grab a nearby miner facing it. A different miner can still leave their back open.
 
 ## Bots
 

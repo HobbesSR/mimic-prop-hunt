@@ -82,6 +82,8 @@ export class Hud {
     if (me.mimic) {
       if (s.me.grip !== GRIP.open || s.me.scanned) return ['', ''];
       if (s.me.repelled > 0) return ['Get away', 'You can’t grab anyone until the repellent wears off.'];
+      if (s.me.prey >= 0 && s.me.set < 1 && s.me.cooldown <= 0) return ['Their back is open', 'Grab before they turn around.'];
+      if (s.me.guarded && s.me.prey < 0) return ['They’re facing you', 'You can’t set this close. Get behind a miner or back off.'];
       if (s.lift !== LIFT_STATE.waiting) return ['The lift is coming. Don’t let them board', 'They have to stand close to the shaft and wait.'];
       if (s.me.bright) return ['Slip out of the light', 'Find a shadow to hold a disguise.'];
       if (s.me.set >= 1) {
@@ -115,7 +117,8 @@ export class Hud {
       if (m.grip !== GRIP.open) return null;
       if (m.job === JOB.morph) return ['', 'Changing', m.jobT];
       if (m.job === JOB.sabotage) return ['E', 'Cutting the power', m.jobT];
-      if (m.prey >= 0 && m.cooldown <= 0 && m.repelled <= 0 && m.grip === GRIP.open) return ['Left mouse', 'Grab', 0];
+      if (m.prey >= 0 && m.cooldown <= 0 && m.repelled <= 0) return ['Left mouse', 'Grab', 0];
+      if (m.guarded && m.prey < 0 && m.repelled <= 0) return ['', 'Circle behind them', 0];
       if (m.set > 0) return null;
       if (m.focus === FOCUS.prop) { const p = this.scenery.props[m.focusId]; return p.kind === me.kind && p.tint === me.tint ? null : ['E', `Copy the ${KINDS[p.kind].name}`, 0]; }
       if (m.focus === FOCUS.station) return ['E', 'Hold to cut the power', 0];
@@ -123,6 +126,7 @@ export class Hud {
     }
     const busy = { [JOB.search]: 'Searching', [JOB.mine]: 'Mining', [JOB.resupply]: 'Refilling', [JOB.feed]: 'Loading the core', [JOB.deposit]: 'Banking', [JOB.callLift]: 'Calling the lift' }[m.job];
     if (busy) return ['E', busy, m.jobT];
+    if (m.guarding) return m.charges ? ['Left mouse', 'Spray or keep facing it', 0] : ['', 'Keep facing it', 0];
     if (m.focus === FOCUS.core) return m.core ? null : ['E', 'Pick up the core', 0];
     if (m.focus === FOCUS.prop) {
       const p = m.focusId >= DISGUISED ? s.disguised.find((d) => d.handle === m.focusId) : this.scenery.props[m.focusId];
@@ -178,14 +182,21 @@ export class Hud {
     }
     $('#cross').hidden = !alive || (me.mimic && m.set > 0.5 && m.prey < 0);
     this.#class('#cross', 'hot', p?.[0] && !me.mimic);
-    this.#class('#cross', 'prey', me.mimic && m.prey >= 0 && m.cooldown <= 0);
+    this.#class('#cross', 'prey', me.mimic && m.prey >= 0 && m.cooldown <= 0 && m.repelled <= 0 && m.grip === GRIP.open);
 
     if (me.mimic) {
       this.#say('#shape', cap(KINDS[me.kind].name) + (me.used ? ', opened' : ''));
       $('#blend').style.setProperty('--v', m.blend);
       $('#sonar').style.setProperty('--v', 1 - m.sonar);
       const left = Math.ceil(Math.max(m.repelled, m.cooldown));
-      this.#say('#state', m.repelled > 0 ? `Burning. ${left}` : m.tag > 0 ? `They can see you for ${Math.ceil(m.tag)}` : m.set >= 1 ? 'Set. Space to get up' : m.seen ? 'Someone is watching you' : m.bright ? 'Too bright to set' : 'Unseen. Space to set');
+      let state = m.seen ? 'Someone is watching you' : 'Unseen. Space to set';
+      if (m.repelled > 0) state = `Burning. ${left}`;
+      else if (m.tag > 0) state = `They can see you for ${Math.ceil(m.tag)}`;
+      else if (m.grip !== GRIP.open) state = '';
+      else if (m.set >= 1) state = 'Set. Space to get up';
+      else if (m.bright) state = 'Too bright to set';
+      else if (m.guarded) state = 'Too close to set';
+      this.#say('#state', state);
       const hold = m.scanned && alive;
       this.#class('#breath', 'on', hold);
       if (hold) {

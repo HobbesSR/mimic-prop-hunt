@@ -113,6 +113,10 @@ pub const BRIGHT: f32 = 0.95;
 pub const DARK: f32 = 0.22;
 pub const DARK_SPEED: f32 = 0.25;
 pub const GRAB: f32 = 2.5;
+/// A roaming mimic has to go round a miner's boots.
+pub const MINER_RADIUS: f32 = 0.24;
+/// How much room a bot leaves to circle a miner while keeping its claws in reach.
+pub const FLANK_RADIUS: f32 = 1.25;
 pub const SNARE_LEASH: f32 = 4.2;
 pub const SNARE_DRAG: f32 = 0.35;
 pub const GRAB_COOLDOWN: f32 = 3.0;

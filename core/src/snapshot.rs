@@ -93,6 +93,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     let (walk, sprint) = sim.speeds(slot);
     let (held, by, squeeze) = held_by(sim, me);
     let (grip, squeeze_own, _) = grip_on(me);
+    let contact = if hive { sim.contact(slot) } else { Contact::default() };
     out.extend_from_slice(&[
         me.fuel,
         me.charges as f32,
@@ -125,11 +126,11 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         squeeze_own,
         flag(me.winded),
         me.stagger,
-        if hive { sim.prey(slot).map_or(-1.0, |v| v as f32) } else { -1.0 },
+        contact.prey.map_or(-1.0, |v| v as f32),
         scan,
         flag(me.lamp),
         sim.tune().charges as f32,
-        flag(me.light > BRIGHT),
+        flag(me.light > BRIGHT) + 2.0 * flag(contact.guarded) + 4.0 * flag(sim.guarding(slot)),
     ]);
     debug_assert_eq!(out.len(), 72);
 

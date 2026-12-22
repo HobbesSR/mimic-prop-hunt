@@ -45,6 +45,8 @@ pub struct Brain {
     judged: Vec<(usize, bool)>,
     last: V2,
     stuck: f32,
+    /// Commit to the other shoulder after running into cover.
+    detour: Option<(f32, f32)>,
     think: f32,
     patience: f32,
     pause: f32,
@@ -66,6 +68,13 @@ impl Brain {
     }
     fn shuns(&self, p: V2, r: f32) -> bool {
         self.avoid.iter().any(|a| a.0.dist(p) < r)
+    }
+    fn progress(&mut self, pos: V2) {
+        if self.last.dist(pos) > 0.6 {
+            (self.last, self.stuck) = (pos, 0.0);
+        } else {
+            self.stuck += DT;
+        }
     }
 }
 
@@ -165,11 +174,7 @@ impl Sim {
             b.at += 1;
         }
         // Progress check: a bot wedged on something picks a new life.
-        if b.last.dist(pos) > 0.6 {
-            (b.last, b.stuck) = (pos, 0.0);
-        } else {
-            b.stuck += DT;
-        }
+        b.progress(pos);
         let next = b.path.get(b.at).copied().unwrap_or(to);
         let next = if b.at + 1 >= b.path.len() && self.nav.clear_line(pos, to) { to } else { next };
         let mut dir = (next - pos).norm();
@@ -516,7 +521,10 @@ impl Sim {
         let spot = LIFT + v2((i as f32 * 1.1 - 1.8).clamp(-1.6, 1.6), 0.4 - (i % 2) as f32);
         let door = LIFT + v2(0.0, LIFT_HALF + 1.3);
         if matches!(self.lift, Lift::Open(_)) {
-            if Self::aboard(me.pos) || me.pos.dist(door) < 1.4 {
+            // Once aligned, back all the way in. A circle around the approach point
+            // can send miners at either edge of the doorway back out mid-step.
+            let aligned = (me.pos.x - LIFT.x).abs() < LIFT_HALF - 0.5 && (LIFT.z..door.z + 1.4).contains(&me.pos.z);
+            if Self::aboard(me.pos) || aligned {
                 let to = spot - me.pos;
                 self.look(i, input, door + v2(0.0, 3.0), 1.2, 5.0);
                 if to.len() > 0.3 {
@@ -586,6 +594,9 @@ impl Sim {
             }
         } else {
             b.react = 0.0;
+            if !me.setting && me.set <= 0.0 && me.job == Job::None && self.flank(i, b, &mut input, &me) {
+                return input;
+            }
         }
 
         let called = self.lift != Lift::Waiting;
@@ -696,6 +707,41 @@ impl Sim {
         input
     }
 
+    /// Aim at the miner while skirting the nearer shoulder. Split a head-on rush.
+    fn flank(&self, i: usize, b: &mut Brain, input: &mut Input, me: &Actor) -> bool {
+        let Some(v) = self.closest_heard(b, me.pos, GRAB) else { return false };
+        let miner = &self.actors[v];
+        let to = miner.pos - me.pos;
+        if !miner.free() || !miner.alive || to.len() >= GRAB || !self.hunter_sees(me, miner) {
+            return false;
+        }
+        self.look(i, input, miner.pos, 1.0, 9.0);
+        let front = V2::facing(miner.yaw);
+        if front.dot(to) > 0.0 {
+            return true;
+        }
+        let forward = to.norm();
+        let offset = front.perp().dot(forward);
+        let mut side = if let Some((dir, _)) = b.detour.filter(|&(_, until)| until > self.time) {
+            dir
+        } else if offset.abs() > 0.15 {
+            offset.signum()
+        } else if b.caution < 0.5 {
+            1.0
+        } else {
+            -1.0
+        };
+        b.progress(me.pos);
+        if b.stuck > 0.55 {
+            side = -side;
+            b.detour = Some((side, self.time + 2.0));
+            b.stuck = 0.0;
+        }
+        let step = forward.perp() * side + forward * (to.len() - FLANK_RADIUS);
+        Self::walk(input, step.norm());
+        true
+    }
+
     /// The alarm tells the entire hive where the miners have to go.
     fn intercept(&mut self, i: usize, b: &mut Brain, input: &mut Input, me: &Actor) {
         let patient = b.caution > 0.5;
@@ -738,6 +784,10 @@ impl Sim {
         }
     }
 
+    fn hunter_sees(&self, me: &Actor, a: &Actor) -> bool {
+        me.set < 0.5 && me.pos.dist(a.pos) < 18.0 && (a.light > 0.15 || a.lamp) && self.map.sees(me.pos, a.pos)
+    }
+
     /// Update where a mimic believes the miners are: sight while roaming, sound always.
     fn listen(&mut self, i: usize, b: &mut Brain, me: &Actor) {
         b.heard.resize(self.actors.len(), (V2::default(), -99.0));
@@ -754,8 +804,7 @@ impl Sim {
             let loud = if a.crouch { 0.0 } else if speed > 3.6 { 26.0 } else if speed > 1.0 { 17.0 } else { 0.0 };
             let loud = if a.job != Job::None { f32::max(loud, 26.0) } else { loud };
             let loud = if a.fear > 55.0 { f32::max(loud, 9.0) } else { loud };
-            let seen = me.set < 0.5 && d < 18.0 && (a.light > 0.15 || a.lamp) && self.map.sees(me.pos, a.pos);
-            if d < loud || seen {
+            if d < loud || self.hunter_sees(me, a) {
                 b.heard[j] = (a.pos, self.time);
             }
         }
@@ -776,6 +825,10 @@ impl Sim {
         if b.react == 0.0 {
             b.react = self.time + self.rng.range(0.12, 0.45);
         }
+        // A back can turn for only a moment. Wait for a search only in a full disguise.
+        if !me.hidden() {
+            return self.time >= b.react;
+        }
         if self.time < b.react || self.tick % 9 != 0 {
             return false;
         }
@@ -789,9 +842,6 @@ impl Sim {
             .filter(|(j, a)| *j != v && a.team == Team::Miner && a.alive && a.charges > 0 && a.pos.dist(me.pos) < 7.0)
             .count();
         let boldness = [0.7, 1.1, 1.6][self.act];
-        if me.set < 0.5 {
-            return self.rng.chance(0.35 * boldness);
-        }
         let bait = Self::tempting(&me.disguise()) && !away;
         let p = if bait && self.time < b.react + if looking { 3.5 } else { 1.2 } {
             // They might be reaching for it. Let them.

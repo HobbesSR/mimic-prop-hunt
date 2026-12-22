@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 5;
+export const VERSION = 6;
 export const TICK = 1 / 60;
 export const DISGUISED = 1000;
 export const SIZE = { width: 96, depth: 80, gx: 384, gz: 320, tx: 192, ty: 8, tz: 160, layer: 0.85, peak: 1.6 };
@@ -74,9 +74,10 @@ export class Game {
   reach(ax, az, bx, bz) { return this.wasm.game_reach(this.ptr, ax, az, bx, bz); }
 
   /** Tell a predicting copy what the server says is solid. */
-  walls(gateOpen, disguised) {
+  walls(gateOpen, disguised, miners = []) {
     this.wasm.walls_reset(this.ptr, gateOpen ? 1 : 0);
     for (const p of disguised) this.wasm.walls_add(this.ptr, p.kind, p.x, p.z, p.yaw);
+    for (const a of miners) this.wasm.walls_miner(this.ptr, a.x, a.z);
   }
   walk(s, input, speed, mimic) {
     this.wasm.walk(this.ptr, s.x, s.z, s.vx, s.vz, input.mx, input.mz, input.yaw, speed, mimic ? 1 : 0);
@@ -123,7 +124,8 @@ export function decode(f) {
     focus: m[8], focusId: m[9], offer: m[10], light: m[11], seen: m[12] === 1, set: m[13], setting: m[14] === 1,
     blend: m[15], sonar: m[16], cooldown: m[17], repelled: m[18], tag: m[19], needle: m[20], scanned: m[21] > 0, scanT: m[21],
     walk: m[22], sprint: m[23], held: m[24], heldBy: m[25], squeeze: m[26], grip: m[27], gripT: m[28],
-    winded: m[29] === 1, stagger: m[30], prey: m[31], scan: m[32], lamp: m[33] === 1, fullCharges: m[34], bright: m[35] === 1,
+    winded: m[29] === 1, stagger: m[30], prey: m[31], scan: m[32], lamp: m[33] === 1, fullCharges: m[34],
+    bright: !!(m[35] & 1), guarded: !!(m[35] & 2), guarding: !!(m[35] & 4),
   };
   let o = HEAD + SELF;
   const take = (n, size, read) => Array.from({ length: n }, () => {

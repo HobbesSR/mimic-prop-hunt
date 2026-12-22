@@ -87,10 +87,68 @@ fn return_after_spray(turn_away: bool) {
     println!("turn away {turn_away}: no snare within 15s");
 }
 
+#[derive(Debug, Clone, Copy)]
+enum Tactic {
+    Charge,
+    SetInView,
+    Circle,
+    CircleWatched,
+}
+
+fn challenge(tactic: Tactic) {
+    let mut sim = stage(false, false);
+    let centre = sim.actors[HUNTER].pos;
+    sim.actors[MINER].pos = centre;
+    sim.actors[HUNTER].pos = centre - v2(0.0, 1.7);
+    let mut nearest = 1.7f32;
+    let mut arc = 0.0f32;
+    let mut ever_set = false;
+    for tick in 0..240 {
+        let offset = sim.actors[HUNTER].pos - centre;
+        nearest = nearest.min(offset.len());
+        let guard = if matches!(tactic, Tactic::CircleWatched) { offset.yaw() } else { 0.0 };
+        sim.steer(MINER, Input { yaw: guard, ..Input::default() });
+        let mut input = Input { yaw: (-offset).yaw(), buttons: if tick % 2 == 0 { btn::FIRE } else { 0 }, ..Input::default() };
+        match tactic {
+            Tactic::Charge => {
+                // Keep running straight through the miner, then turn back.
+                if offset.z < 0.8 {
+                    input.yaw = std::f32::consts::PI;
+                    input.mz = 1.0;
+                }
+            }
+            Tactic::SetInView => {
+                if tick < 60 {
+                    input.buttons = if tick == 0 { btn::SET } else { 0 };
+                }
+            }
+            Tactic::Circle | Tactic::CircleWatched => {
+                arc = (arc + DT * 1.55).min(std::f32::consts::PI);
+                let point = v2(arc.sin(), -arc.cos()) * 1.45;
+                let dir = (point - offset).norm();
+                let facing = V2::facing(input.yaw);
+                input.mx = dir.dot(facing.perp());
+                input.mz = dir.dot(facing);
+            }
+        }
+        sim.steer(HUNTER, input);
+        sim.step();
+        ever_set |= sim.actors[HUNTER].hidden();
+        if !sim.actors[MINER].free() {
+            println!("{tactic:?}: snared at {:.2}s, nearest {nearest:.2}m, set {ever_set}", (tick + 1) as f32 * DT);
+            return;
+        }
+    }
+    println!("{tactic:?}: stood firm for 4s, nearest {nearest:.2}m, set {ever_set}");
+}
+
 fn main() {
     sweep(false, false);
     sweep(false, true);
     sweep(true, false);
     return_after_spray(false);
     return_after_spray(true);
+    for tactic in [Tactic::Charge, Tactic::SetInView, Tactic::Circle, Tactic::CircleWatched] {
+        challenge(tactic);
+    }
 }
