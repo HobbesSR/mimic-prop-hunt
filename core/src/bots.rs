@@ -139,11 +139,11 @@ impl Sim {
         if pos.dist(to) < stop {
             return None;
         }
+        let sneaking = self.actors[i].team == Team::Mimic && b.goal != Goal::Intercept;
         if b.repath <= self.time || b.path_to.dist(to) > 1.0 {
             // The mine never changes shape: a path goes stale only as eyes and dangers move.
             b.repath = self.time + if self.actors[i].team == Team::Mimic { 2.5 } else { 5.0 } + self.rng.unit();
             b.path_to = to;
-            let sneaking = self.actors[i].team == Team::Mimic && b.goal != Goal::Intercept;
             let eyes: Vec<(V2, V2)> = self
                 .actors
                 .iter()
@@ -162,7 +162,8 @@ impl Sim {
                             if l < 13.0 && d.norm().dot(f) > 0.3 { 3.0 } else if l < 5.0 { 1.5 } else { 0.0 }
                         })
                         .sum();
-                    watched + if avoid.iter().any(|a| a.0.dist(p) < 3.0) { 5.0 } else { 0.0 }
+                    let glare = if sneaking && self.light.at(p, &self.power) > BRIGHT { GLARE_COST } else { 0.0 };
+                    watched + glare + if avoid.iter().any(|a| a.0.dist(p) < 3.0) { 5.0 } else { 0.0 }
                 })
                 .unwrap_or_default();
             b.at = 0;
@@ -171,8 +172,13 @@ impl Sim {
                 b.stuck += 10.0;
             }
         }
-        // Walk toward the furthest point ahead with a clear line.
-        while b.at + 1 < b.path.len() && (pos.dist(b.path[b.at]) < 0.45 || self.nav.clear_line(pos, b.path[b.at + 1])) {
+        // A hunter following the edge of a lamp should keep the bends of its path.
+        while b.at + 1 < b.path.len() {
+            let next = b.path[b.at + 1];
+            let shortcut = !sneaking || pos.dist(next) < STALK_AHEAD;
+            if pos.dist(b.path[b.at]) >= 0.45 && !(shortcut && self.nav.clear_line(pos, next)) {
+                break;
+            }
             b.at += 1;
         }
         // Progress check: a bot wedged on something picks a new life.
@@ -643,7 +649,7 @@ impl Sim {
             }
             return input;
         }
-        if matches!(b.goal, Goal::Lurk { .. }) && self.tick % 60 == i as u32 && me.repelled <= 0.0 {
+        if matches!(b.goal, Goal::Lurk { .. }) && self.tick % 60 == i as u32 && !me.burning() {
             if let Some(hunt) = self.stalk(b, me.pos) {
                 b.go(hunt, now + 11.0);
             }
@@ -734,10 +740,17 @@ impl Sim {
         }
         b.progress(me.pos);
         if arrived || b.stuck > 0.6 {
+            // A dash can end on the wrong side of a pool of light. Once clear
+            // of the threat, let the planned route carry us out of the room.
+            let Some(at) = near else {
+                b.shade = None;
+                b.repath = 0.0;
+                return false;
+            };
             if b.shade.is_none() && !b.shuns(me.pos, GRAB) {
                 b.avoid.push((me.pos, self.time + FLARE_HOT));
             }
-            b.shade = self.find_shade(me.pos, near);
+            b.shade = self.find_shade(me.pos, at);
             b.stuck = 0.0;
             b.repath = 0.0;
         }
@@ -747,7 +760,7 @@ impl Sim {
     }
 
     /// Prefer a short, clear run into darkness, ideally around a corner.
-    fn find_shade(&self, from: V2, threat: Option<V2>) -> Option<V2> {
+    fn find_shade(&self, from: V2, threat: V2) -> Option<V2> {
         let start = self.nav.nearest(from);
         let mut best = (f32::MAX, None);
         for step in 0..16 {
@@ -762,12 +775,10 @@ impl Sim {
                 if light > BRIGHT {
                     cost += 10.0;
                 }
-                if let Some(at) = threat {
-                    cost += (REPEL_CLEARANCE - at.dist(p)).max(0.0) * 3.0;
-                    cost += (at - from).norm().dot(dir) * 1.5;
-                    if !self.map.sees(at, p) {
-                        cost -= 3.0;
-                    }
+                cost += (REPEL_CLEARANCE - threat.dist(p)).max(0.0) * 3.0;
+                cost += (threat - from).norm().dot(dir) * 1.5;
+                if !self.map.sees(threat, p) {
+                    cost -= 3.0;
                 }
                 if cost < best.0 {
                     best = (cost, Some(p));
@@ -967,7 +978,7 @@ impl Sim {
 
     /// Choose the next ambush: a gap beside a real prop, near something a miner will want.
     fn plot(&mut self, i: usize, b: &mut Brain, me: &Actor) -> Goal {
-        if me.repelled <= 0.0 && me.tag <= 0.0 {
+        if !me.burning() && me.tag <= 0.0 {
             if let Some(hunt) = self.stalk(b, me.pos) {
                 return hunt;
             }
@@ -1024,5 +1035,25 @@ impl Sim {
             }
         }
         if best.1 == Goal::Idle { Goal::Slink(self.refuge(me.pos)) } else { best.1 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dash_that_misses_shade_ends_when_the_threat_is_gone() {
+        let sim = Sim::new(7, 1, 1);
+        let mut hunter = sim.actors[1].clone();
+        hunter.scorched = true;
+        hunter.heat = 1.0;
+        let mut plan = Brain { shade: Some(hunter.pos), ..Brain::default() };
+        let mut input = Input::default();
+        hunter.light = DARK;
+        assert!(sim.cool_off(&mut plan, &mut input, &hunter), "stay here to cool");
+        hunter.light = BRIGHT + 0.1;
+        assert!(!sim.cool_off(&mut plan, &mut input, &hunter), "resume the route");
+        assert!(plan.shade.is_none());
     }
 }

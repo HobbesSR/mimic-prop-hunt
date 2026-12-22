@@ -127,6 +127,9 @@ pub const GRAB: f32 = 2.5;
 pub const MINER_RADIUS: f32 = 0.24;
 /// How much room a bot leaves to circle a miner while keeping its claws in reach.
 pub const FLANK_RADIUS: f32 = 1.25;
+/// Extra path cost in hot light and how far a stalking bot can cut a corner.
+pub const GLARE_COST: f32 = 1.0;
+pub const STALK_AHEAD: f32 = 2.5;
 pub const SNARE_LEASH: f32 = 4.2;
 pub const SNARE_DRAG: f32 = 0.35;
 pub const GRAB_COOLDOWN: f32 = 3.0;
