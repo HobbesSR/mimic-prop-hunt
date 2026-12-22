@@ -1,4 +1,4 @@
-// Every model in the game, built from chamfered boxes, lathes and rocks. Props match the sizes in
+// The mine and its props, built from chamfered boxes, lathes and rocks. Props match the sizes in
 // KINDS (core.js), because the core collides with, aims at and hides mimics inside those boxes.
 import * as THREE from 'three';
 import { KINDS } from '../core.js';
@@ -88,6 +88,30 @@ export class Mesher {
     }
     return this;
   }
+  /** Join rounded rectangular sections [height, half width, half depth, z offset].
+   * Smooth around a section, keep the folds and seams between them crisp. */
+  loft(rings, s, sides = 12, power = 0.75) {
+    const curve = (v) => Math.sign(v) * Math.pow(Math.abs(v), power);
+    const circle = Array.from({ length: sides }, (_, i) => {
+      const t = i * 2 * Math.PI / sides;
+      return [curve(Math.sin(t)), curve(Math.cos(t))];
+    });
+    const rows = rings.map(([y, w, d, z = 0]) => circle.map(([x, v]) => new THREE.Vector3(x * w, y, z + v * d)));
+    for (let j = 1; j < rows.length; j++) {
+      const lo = rows[j - 1], hi = rows[j];
+      const rim = rings[j][1] > 0 ? hi : lo;
+      const n = rim.map((v, i) => {
+        const tangent = rim[(i + 1) % sides].clone().sub(rim[(i + sides - 1) % sides]);
+        return tangent.cross(hi[i].clone().sub(lo[i])).normalize().toArray();
+      });
+      for (let i = 0; i < sides; i++) {
+        const k = (i + 1) % sides;
+        if (rings[j - 1][1]) this.#tri(lo[i].toArray(), lo[k].toArray(), hi[k].toArray(), n[i], n[k], n[k], s);
+        if (rings[j][1]) this.#tri(lo[i].toArray(), hi[k].toArray(), hi[i].toArray(), n[i], n[k], n[i], s);
+      }
+    }
+    return this;
+  }
   /** A capped cylinder with softened rims. */
   can(x, y, z, r, h, s, sides = 18, cut = 0.015) {
     return this.lathe(x, y, z, [[0, 0], [r - cut, 0], [r, cut], [r, h - cut], [r - cut, h], [0, h]], s, sides);
@@ -146,6 +170,7 @@ const BLUE_GLOW = paint(0.18, 0.62, 1.0, { glow: 3.2 });
 const AMBER_GLOW = paint(1.0, 0.55, 0.14, { glow: 2.6 });
 const GREEN_GLOW = paint(0.25, 1.0, 0.5, { glow: 1.6 });
 const GOLD = paint(1.0, 0.62, 0.14, { metal: 0.6, rough: 0.2, glow: 0.75 });
+export { paint, DARK, RUBBER, STEEL, YELLOW };
 
 // ---- Props, one per kind, in the core's order. Fronts face +z. ----
 
@@ -297,54 +322,31 @@ export const SUITS = [
 ];
 export const HIVE = ['Skitter', 'Lurch', 'Hush', 'Gullet'];
 
-/** A miner in parts, so the limbs can swing. Faces -z, like the camera. */
-export function minerParts(color) {
-  const suit = paint(...color, { metal: 0.05, rough: 0.75 });
-  const pad = paint(color[0] * 0.45, color[1] * 0.45, color[2] * 0.45, { metal: 0.1, rough: 0.8 });
-  const part = (draw) => { const m = new Mesher(); draw(m); return m.build(); };
-  return {
-    torso: part((m) => {
-      m.box(0, 0.86, 0, 0.42, 0.52, 0.27, suit, 0.07);
-      m.box(0, 0.8, 0, 0.38, 0.12, 0.25, RUBBER, 0.03);
-      m.box(0, 1.1, -0.15, 0.26, 0.2, 0.05, pad, 0.02);
-      m.box(0.07, 1.17, -0.18, 0.05, 0.03, 0.01, GREEN_GLOW, 0.003);
-      m.box(0, 0.92, 0.21, 0.34, 0.46, 0.17, DARK, 0.04);
-      for (const x of [-0.09, 0.09]) m.can(x, 0.96, 0.32, 0.065, 0.36, STEEL, 12);
-      m.box(0, 1.42, 0.2, 0.2, 0.02, 0.03, paint(...color, { glow: 1.6 }), 0.005);
-    }),
-    head: part((m) => {
-      m.ball(0, 0.13, 0, 0.175, paint(...color, { rough: 0.35, metal: 0.15 }), 1.05, 18);
-      m.at(0, 0.12, -0.075, (q) => q.ball(0, 0, 0, 0.128, paint(0.03, 0.04, 0.05, { rough: 0.06, metal: 0.4 }), 0.85, 16));
-      m.box(0, 0.27, -0.12, 0.1, 0.06, 0.09, DARK, 0.015);
-      m.at(0, 0.3, -0.168, (q) => q.can(0, 0, 0, 0.032, 0.012, paint(1, 0.96, 0.85, { glow: 7 }), 12), Math.PI / 2);
-      m.can(0, -0.06, 0, 0.12, 0.06, DARK, 14);
-    }),
-    arm: part((m) => { m.ball(0, 0, 0, 0.085, pad, 1, 10); m.box(0, -0.3, 0, 0.12, 0.3, 0.13, suit, 0.04); m.box(0, -0.56, -0.05, 0.1, 0.28, 0.11, suit, 0.035); m.box(0, -0.62, -0.06, 0.1, 0.1, 0.12, RUBBER, 0.03); }),
-    leg: part((m) => { m.box(0, -0.42, 0, 0.155, 0.44, 0.17, suit, 0.045); m.box(0, -0.72, 0, 0.14, 0.36, 0.15, suit, 0.04); m.box(0, -0.46, -0.07, 0.12, 0.13, 0.05, pad, 0.02); m.box(0, -0.86, -0.04, 0.15, 0.15, 0.28, RUBBER, 0.04); }),
-  };
-}
-
 // ---- Things in your hands, drawn relative to the camera ----
 
-export function sprayer() {
+export function sprayer(inHand = true) {
   const m = new Mesher();
   m.can(0, -0.2, 0.02, 0.052, 0.2, paint(0.16, 0.42, 0.36, { rough: 0.35, metal: 0.4 }), 16);
   m.lathe(0, -0.13, 0.02, [[0.0535, 0], [0.0535, 0.05]], YELLOW, 16);
   m.box(0, 0, 0, 0.05, 0.06, 0.13, DARK, 0.012);
   m.at(0, 0.035, -0.06, (q) => q.lathe(0, 0, 0, [[0.012, 0], [0.012, 0.09], [0.034, 0.15], [0.03, 0.15], [0.0, 0.1]], STEEL, 12), -Math.PI / 2);
   m.box(0, -0.055, -0.035, 0.014, 0.055, 0.02, STEEL, 0.004);
-  m.box(0.02, -0.12, 0.09, 0.11, 0.1, 0.1, RUBBER, 0.035);
-  m.box(0.04, -0.2, 0.28, 0.1, 0.12, 0.34, paint(0.2, 0.2, 0.21, { metal: 0, rough: 0.9 }), 0.04);
+  if (inHand) {
+    m.box(0.02, -0.12, 0.09, 0.11, 0.1, 0.1, RUBBER, 0.035);
+    m.box(0.04, -0.2, 0.28, 0.1, 0.12, 0.34, paint(0.2, 0.2, 0.21, { metal: 0, rough: 0.9 }), 0.04);
+  }
   return m.build();
 }
-export function scanner() {
+export function scanner(inHand = true) {
   const m = new Mesher();
   m.box(0, -0.06, 0, 0.12, 0.17, 0.045, DARK, 0.014);
   m.box(0, 0.0, 0.024, 0.096, 0.085, 0.004, paint(0.25, 0.9, 0.75, { glow: 0.55 }), 0.002);
   m.box(0, -0.045, 0.024, 0.07, 0.02, 0.006, YELLOW, 0.003);
   for (const x of [-0.035, 0.035]) m.pipe([x, 0.1, 0], [x * 1.5, 0.17, -0.02], 0.007, STEEL, 6);
-  m.box(-0.02, -0.12, 0.03, 0.11, 0.1, 0.08, RUBBER, 0.03);
-  m.box(-0.04, -0.21, 0.2, 0.1, 0.12, 0.32, paint(0.2, 0.2, 0.21, { metal: 0, rough: 0.9 }), 0.04);
+  if (inHand) {
+    m.box(-0.02, -0.12, 0.03, 0.11, 0.1, 0.08, RUBBER, 0.03);
+    m.box(-0.04, -0.21, 0.2, 0.1, 0.12, 0.32, paint(0.2, 0.2, 0.21, { metal: 0, rough: 0.9 }), 0.04);
+  }
   return m.build();
 }
 /** A power cell: loose on the floor, or in someone's arms. */

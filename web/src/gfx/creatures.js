@@ -1,8 +1,9 @@
 // The things that move: miners, and mimics with their legs out.
 import * as THREE from 'three';
-import { GRIP, KINDS } from '../core.js';
+import { GRIP, JOB, KINDS } from '../core.js';
 import { clamp, lerp, wrap } from '../session.js';
-import { SUITS, eyeball, gum, limb, minerParts, powerCore, sprayer, tooth, CHITIN, FLESH } from './models.js';
+import { SUITS, eyeball, gum, limb, tooth, CHITIN, FLESH } from './models.js';
+import { minerParts } from './crew.js';
 import { objectMaterial } from './shaders.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -187,22 +188,38 @@ export class MimicBody {
 
 export class MinerBody {
   constructor(name) {
-    const suit = SUITS[name % SUITS.length];
-    const parts = minerParts(suit.color);
+    const parts = minerParts(name % SUITS.length);
     this.material = objectMaterial();
     this.root = new THREE.Group();
     this.hips = new THREE.Group();
     this.root.add(this.hips);
-    const mesh = (g, x, y, z, parent = this.hips) => { const m = new THREE.Mesh(g, this.material); m.position.set(x, y, z); m.layers.enable(1); parent.add(m); return m; };
-    this.torso = new THREE.Group();
-    this.hips.add(this.torso);
-    mesh(parts.torso, 0, 0, 0, this.torso);
-    this.head = mesh(parts.head, 0, 1.45, 0, this.torso);
-    this.arms = [-1, 1].map((s) => mesh(parts.arm, s * 0.27, 1.32, 0, this.torso));
-    this.legs = [-1, 1].map((s) => mesh(parts.leg, s * 0.11, 0.86, 0));
-    this.core = mesh(powerCore(), 0, 0.86, -0.36, this.torso);
-    this.tool = mesh(sprayer(), 0, -0.62, -0.12, this.arms[1]);
-    this.tool.rotation.x = -Math.PI / 2;
+    const mesh = (g, parent, x, y, z) => {
+      const m = new THREE.Mesh(g, this.material);
+      m.position.set(x, y, z);
+      m.layers.enable(1);
+      parent.add(m);
+      return m;
+    };
+    this.torso = mesh(parts.torso, this.hips, 0, 0, 0);
+    this.head = mesh(parts.head, this.torso, 0, 0.566, -0.01);
+    this.head.material = objectMaterial();
+    this.arms = [-1, 1].map((side) => {
+      const upper = mesh(parts.upperArm, this.torso, side * 0.282, 0.447, 0);
+      upper.rotation.order = 'YXZ';
+      const lower = mesh(parts.forearm, upper, 0, -0.29, 0);
+      return { upper, lower };
+    });
+    this.legs = [-1, 1].map((side) => {
+      const thigh = mesh(parts.thigh, this.hips, side * 0.113, 0, 0);
+      thigh.rotation.order = 'ZXY';
+      const shin = mesh(parts.shin, thigh, 0, -0.38, 0);
+      const boot = mesh(parts.boot, shin, 0, -0.38, 0);
+      return { thigh, shin, boot };
+    });
+    this.core = mesh(parts.core, this.torso, 0, -0.015, -0.414);
+    this.spray = mesh(parts.sprayer, this.arms[1].lower, 0, -0.338, -0.086);
+    this.scan = mesh(parts.scanner, this.arms[0].lower, 0, -0.355, -0.079);
+    this.spray.rotation.x = this.scan.rotation.x = -Math.PI / 2;
     this.ghost = new THREE.Mesh(parts.torso, objectMaterial({ ghost: true }));
     this.ghost.material.uniforms.uTint.value.set(1, 0.12, 0.08);
     this.torso.add(this.ghost);
@@ -213,28 +230,72 @@ export class MinerBody {
   /** `trouble` outlines this miner through walls. */
   update(dt, time, pose, { trouble }) {
     const speed = Math.hypot(pose.vx, pose.vz);
-    this.stride += speed * dt * 2.35;
-    const swing = Math.min(speed / 3.2, 1.25), a = Math.sin(this.stride) * 0.62 * swing;
-    const forward = -(pose.vx * Math.sin(pose.yaw) + pose.vz * Math.cos(pose.yaw)) >= -0.1 ? 1 : -1;
+    this.stride += speed * dt * (pose.sprint ? 2.9 : 3.6);
+    const pace = Math.min(speed / 2.6, 1);
+    const forward = -(pose.vx * Math.sin(pose.yaw) + pose.vz * Math.cos(pose.yaw)) / Math.max(0.1, speed);
+    const side = (pose.vx * Math.cos(pose.yaw) - pose.vz * Math.sin(pose.yaw)) / Math.max(0.1, speed);
+    const swing = Math.sin(this.stride) * pace;
     this.crouch += ((pose.crouch ? 1 : 0) - this.crouch) * ease(10, dt);
     this.fall += ((pose.held === 2 ? 1 : 0) - this.fall) * ease(6, dt);
     this.root.position.set(pose.x, 0, pose.z);
     this.root.rotation.y = pose.yaw;
-    this.hips.position.y = -this.crouch * 0.36 - this.fall * 0.5 + Math.abs(Math.cos(this.stride)) * 0.035 * swing;
-    this.torso.rotation.x = -0.1 * swing - this.crouch * 0.35 + this.fall * 0.5;
-    this.head.rotation.x = clamp(pose.pitch, -0.9, 0.9) + this.crouch * 0.3;
-    this.legs[0].rotation.x = a * forward + this.crouch * 0.9 + this.fall * 1.2;
-    this.legs[1].rotation.x = -a * forward - this.crouch * 0.5 + this.fall * 0.8;
-    const flail = pose.held ? Math.sin(time * 21) * 0.5 : 0;
-    const busy = pose.core || pose.job === 1 || pose.job === 2 || pose.job === 5;
-    const work = pose.job === 2 ? Math.sin(time * 10) * 0.45 : 0;
-    const reach = busy ? 1.15 + work : pose.job === 8 || pose.job === 4 ? 1.45 : 0.25;
-    this.arms[0].rotation.x = lerp(-a * 0.8, busy ? 1.15 - work : 0.25, busy ? 1 : 0.25) + this.fall * 1.6 + flail;
-    this.arms[1].rotation.x = lerp(a * 0.8, reach, busy || pose.job ? 1 : 0.35) + this.fall * 1.8 - flail;
-    this.core.visible = pose.core;
-    this.tool.visible = !busy;
+    const dip = (pose.sprint ? 0.107 : 0.073) * swing * swing * (1 - side * side * 0.7);
+    this.hips.position.y = 0.879 - 0.35 * this.crouch * (1 - this.fall) - 0.43 * this.fall - dip;
+    const stoop = -0.12 * pace - this.crouch * 0.34 + this.fall * 0.48;
+    this.torso.rotation.set(stoop + 0.009 * Math.sin(time * 2.4 + pose.name), swing * 0.083, -side * pace * 0.08);
+    this.head.rotation.x = clamp(pose.pitch - stoop * 0.8, -0.72, 0.8);
+    this.head.material.uniforms.uGlow.value = pose.lamp ? 1 : 0;
+    const step = (pose.sprint ? 0.371 : 0.293) * (1 - this.crouch * 0.3);
+    this.legs.forEach((leg, i) => {
+      const phase = i === 0 ? 1 : -1;
+      const ahead = swing * phase * forward * step + this.fall * (0.35 + phase * 0.12);
+      const across = (swing * side * 0.084 - Math.abs(side) * pace * 0.058) * phase;
+      const rise = Math.max(0, Math.cos(this.stride) * phase) * pace * (pose.sprint ? 0.16 : 0.09);
+      this.#plant(leg, ahead, across, rise);
+    });
+    this.#work(dt, time, pose, swing * forward);
     this.ghost.visible = trouble;
     this.ghost.material.uniforms.uGlow.value = 0.6 + 0.4 * Math.sin(time * 8);
+  }
+  /** Solve two equal leg segments from hip to ankle. Keep each sole level as the knee bends. */
+  #plant({ thigh, shin, boot }, forward, across, rise) {
+    const down = this.hips.position.y - 0.125 - rise;
+    const reach = Math.hypot(down, across);
+    const bend = Math.acos(Math.min(1, Math.hypot(reach, forward) / 0.76));
+    thigh.rotation.z = Math.atan2(across, down);
+    thigh.rotation.x = Math.atan2(forward, reach) + bend;
+    shin.rotation.x = -2 * bend;
+    boot.rotation.x = -thigh.rotation.x - shin.rotation.x;
+    boot.rotation.z = -thigh.rotation.z;
+  }
+  #work(dt, time, pose, swing) {
+    const scan = pose.job === JOB.scan, spray = pose.job === JOB.spray;
+    const work = pose.job !== JOB.none && !scan && !spray;
+    const digging = pose.job === JOB.mine;
+    const aim = clamp(pose.pitch - this.torso.rotation.x, -0.9, 0.65);
+    for (let i = 0; i < 2; i++) {
+      const { upper, lower } = this.arms[i];
+      const side = i === 0 ? -1 : 1;
+      let shoulder = side * swing * 0.49 - 0.09, elbow = i === 0 ? 0.32 : 0.7, inward = 0;
+      if (pose.held) {
+        shoulder = 1.49 + side * Math.sin(time * 18) * 0.56;
+        elbow = 0.69 - side * 0.25;
+      } else if (pose.core) {
+        shoulder = 0.48; elbow = 1.07; inward = 0.31;
+      } else if (work) {
+        shoulder = 0.88 + aim * 0.6 + Math.sin(time * (digging ? 10 : 6)) * side * (digging ? 0.54 : 0.19);
+        elbow = 0.68; inward = 0.18;
+      } else if (i === 0 ? scan : spray) {
+        shoulder = 0.99 + aim; elbow = 0.56; inward = 0.16;
+      }
+      const t = ease(19, dt);
+      upper.rotation.x = lerp(upper.rotation.x, shoulder, t);
+      upper.rotation.y = lerp(upper.rotation.y, side * inward, t);
+      lower.rotation.x = lerp(lower.rotation.x, elbow, t);
+    }
+    this.core.visible = pose.core;
+    this.spray.visible = !pose.core && !work && !scan;
+    this.scan.visible = scan;
   }
 }
 
