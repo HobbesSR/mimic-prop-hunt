@@ -180,6 +180,23 @@ fn challenge(tactic: Tactic) {
     println!("{tactic:?}: stood firm for 4s, nearest {nearest:.2}m, set {ever_set}");
 }
 
+fn backpedal() {
+    for (action, mx, mz) in [("idle", 0.0, 0.0), ("into spray", 0.0, 1.0), ("left", -1.0, 0.0), ("right", 1.0, 0.0)] {
+        let mut sim = stage(false, false);
+        let origin = sim.actors[HUNTER].pos;
+        let yaw = (sim.actors[MINER].pos - origin).yaw();
+        sim.repel(HUNTER, MINER);
+        sim.steer(HUNTER, Input { yaw, mx, mz, ..Input::default() });
+        let start = sim.tick;
+        while sim.actors[HUNTER].stagger > 0.0 {
+            sim.step();
+        }
+        let offset = sim.actors[HUNTER].pos - origin;
+        let duration = (sim.tick - start) as f32 * DT;
+        println!("impact {action}, {duration:.2}s: back {:.2}m, sideways {:.2}m", -offset.z, offset.x);
+    }
+}
+
 fn steering_probe(sprayed: bool, forward: bool) {
     let mut sim = stage(false, false);
     let origin = sim.actors[HUNTER].pos;
@@ -208,6 +225,7 @@ fn main() {
     return_after_spray(true, false);
     return_after_spray(true, true);
     flare_window();
+    backpedal();
     steering_probe(false, true);
     steering_probe(true, true);
     steering_probe(true, false);

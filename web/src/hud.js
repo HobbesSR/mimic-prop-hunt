@@ -81,6 +81,7 @@ export class Hud {
   #task(s, me) {
     if (me.mimic) {
       if (s.me.grip !== GRIP.open || s.me.scanned) return ['', ''];
+      if (s.me.stagger > 0) return ['Running backwards', 'Turn or strafe to steer.'];
       if (s.me.repelled > 0) return ['Your legs are swerving', 'Steer for shade. Put rock or distance between you and the crew.'];
       if (me.scorched) return ['Scorched', 'Find shade to bite and change shape again. The darker, the faster.'];
       if (s.me.prey >= 0 && s.me.set < 1 && s.me.cooldown <= 0) return ['Their back is open', 'Grab before they turn around.'];
@@ -249,7 +250,8 @@ export class Hud {
     gauge.hidden = !alive || !me.mimic || m.grip !== GRIP.open || (!sprayed && me.heat <= 0);
     if (gauge.hidden) return;
     let label = 'Heat · Slowing';
-    if (sprayed) {
+    if (m.stagger > 0) label = 'Reeling · Turn or strafe';
+    else if (sprayed) {
       label = m.bright ? 'Sprayed · Find shade' : m.crowded ? 'Sprayed · Back away' : 'Repellent clearing';
     } else if (!m.bright) label = 'Cooling';
     else if (me.scorched) label = 'Scorched · Find shade';

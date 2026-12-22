@@ -1310,7 +1310,7 @@ impl Sim {
         o.setting = false;
         o.tag = tag;
         o.repelled = REPELLED;
-        o.stagger = 0.7;
+        o.stagger = SPRAY_SHOVE + BACKPEDAL;
         o.vel = away * 7.0;
         o.job = Job::None;
         let pos = o.pos;
@@ -1376,10 +1376,10 @@ impl Sim {
             let a = &mut self.actors[i];
             a.yaw = input.yaw;
             a.pitch = clamp(input.pitch, -1.5, 1.5);
-            a.crouch = down(btn::CROUCH);
             for t in [&mut a.tag, &mut a.stagger, &mut a.cooldown, &mut a.sonar] {
                 *t = (*t - DT).max(0.0);
             }
+            a.crouch = down(btn::CROUCH) && a.stagger <= 0.0;
             if scanned {
                 let tremor = (self.time * 11.0 + i as f32).sin() * BREATH_TREMOR;
                 let speed = clamp(input.mx, -1.0, 1.0) * BREATH_SPEED + tremor;
@@ -1482,7 +1482,7 @@ impl Sim {
         let a = &self.actors[i];
         let rooted = a.set > 0.05 || a.setting || a.grip != Grip::Open || matches!(a.job, Job::Sabotage(_));
         let stride = if rooted { 0.0 } else if a.crouch { speed * 0.55 } else { speed };
-        let (push, accel) = hunter_motion(&input, stride, a.repelled / REPELLED, a.stagger > 0.0);
+        let (push, accel) = hunter_motion(&input, stride, a.repelled / REPELLED, a.stagger);
         let solids = self.solids(i);
         let a = &mut self.actors[i];
         let from = a.pos;
@@ -1680,19 +1680,22 @@ pub(crate) fn coating_left(remaining: f32, sticky: bool, elapsed: f32) -> f32 {
     (remaining - elapsed * if sticky { REPEL_SLOW } else { 1.0 }).max(0.0)
 }
 
-/// Repellent bends the stride, never the hunter's gaze or a released stick.
-/// Both the simulation and prediction know how much coating remains.
-pub(crate) fn hunter_motion(input: &Input, speed: f32, coating: f32, staggered: bool) -> (V2, f32) {
-    if staggered {
+/// The first involuntary strides feel like holding S. Turning and strafing still work.
+pub(crate) fn hunter_motion(input: &Input, speed: f32, coating: f32, stagger: f32) -> (V2, f32) {
+    if stagger > BACKPEDAL {
         return (V2::default(), 3.0);
     }
-    let mut push = wish(input) * speed;
-    if coating > 0.0 {
-        let phase = (1.0 - coating) * SPRAY_WEAVES * std::f32::consts::TAU;
-        let turn = SPRAY_SWAY * coating * phase.sin();
-        push = push * turn.cos() + push.perp() * turn.sin();
+    let stride = if stagger > 0.0 {
+        wish(&Input { mz: -1.0, ..*input })
+    } else {
+        wish(input)
+    } * speed;
+    if coating <= 0.0 {
+        return (stride, 9.0);
     }
-    (push, 9.0)
+    let phase = (1.0 - coating) * SPRAY_WEAVES * std::f32::consts::TAU;
+    let turn = SPRAY_SWAY * coating * phase.sin();
+    (stride * turn.cos() + stride.perp() * turn.sin(), 9.0)
 }
 
 /// One step of walking. The client predicts its own movement with this same function.

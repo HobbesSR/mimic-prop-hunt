@@ -385,6 +385,7 @@ fn spray_recovery_is_faster_clear_of_crew_and_light() {
         aim_and(&mut sim, a, 0);
         // Isolate recovery from the initial kick.
         sim.actors[m].vel = V2::default();
+        sim.actors[m].stagger = 0.0;
         if !near {
             sim.actors[a].pos = sim.actors[1].pos;
         }
@@ -398,6 +399,28 @@ fn spray_recovery_is_faster_clear_of_crew_and_light() {
     assert_eq!(remaining(false, false), 0.0);
     assert!(remaining(true, false) > 0.0);
     assert!(remaining(false, true) > 0.0);
+}
+
+#[test]
+fn after_the_shove_the_hunter_runs_backwards_and_can_still_turn_and_strafe() {
+    let recoil = |mx, turn| {
+        let (mut sim, miner, hunter) = stage();
+        face_off(&mut sim, miner, hunter, 1.6);
+        let origin = sim.actors[hunter].pos;
+        let toward = (sim.actors[miner].pos - origin).norm();
+        sim.repel(hunter, miner);
+        // Remove the impulse. Even holding forward and crouching, the legs run back.
+        sim.actors[hunter].vel = V2::default();
+        let yaw = toward.yaw() + turn;
+        sim.steer(hunter, Input { yaw, mx, mz: 1.0, buttons: btn::CROUCH, ..Input::default() });
+        run(&mut sim, SPRAY_SHOVE + 0.18);
+        let offset = sim.actors[hunter].pos - origin;
+        assert!(offset.dot(V2::facing(yaw)) < -0.05);
+        assert!(!sim.actors[hunter].crouch);
+        offset.dot(toward.perp())
+    };
+    assert!(recoil(1.0, 0.0) > recoil(-1.0, 0.0) + 0.1);
+    recoil(0.0, std::f32::consts::PI);
 }
 
 #[test]
@@ -504,7 +527,8 @@ fn a_miners_snapshot_never_names_a_hidden_mimic() {
     mimic_core::snapshot::write(&sim, a, 0, &mut out);
     let actors = out[24] as usize;
     assert_eq!(actors, 3);
-    assert!((0..actors).all(|k| out[72 + k * 30 + 1] == 0.0));
+    let first = mimic_core::snapshot::FIXED_FIELDS;
+    assert!((0..actors).all(|k| out[first + k * 30 + 1] == 0.0));
     assert_eq!(out[25], 1.0, "it is there, as a prop");
 }
 

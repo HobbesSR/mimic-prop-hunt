@@ -243,7 +243,7 @@ pub unsafe extern "C" fn walk(
         // Extrapolate from the last server sample until the next correction.
         let elapsed = ahead as f32 * DT;
         let left = coating_left(coating * tuning::REPELLED, sticky != 0, elapsed);
-        let (push, accel) = hunter_motion(&input, speed, left / tuning::REPELLED, stagger > elapsed);
+        let (push, accel) = hunter_motion(&input, speed, left / tuning::REPELLED, stagger - elapsed);
         (push, accel, 0.4)
     } else {
         (predict_wish(&input, speed), 13.0, 0.34)

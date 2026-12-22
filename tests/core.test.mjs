@@ -111,7 +111,11 @@ test('spray bends the predicted stride both ways and leaves aim and idle alone',
     assert.ok(left && right);
     assert.equal(forward.yaw, 0);
     const hit = { repelled: 1, stagger: 0.25 };
-    assert.deepEqual(game.walk(at, forward, 3, true, hit), at);
+    const reeling = game.walk(at, forward, 3, true, hit);
+    assert.ok(reeling.z > at.z);
+    assert.deepEqual(game.walk(at, still.sample(), 3, true, hit), reeling);
+    assert.deepEqual(game.walk(at, { ...forward, mz: -1 }, 3, true, hit), reeling);
+    assert.ok(game.walk(at, { ...forward, yaw: Math.PI }, 3, true, hit).z < at.z);
     assert.deepEqual(game.walk(at, forward, 3, true, hit, 600), clean);
   } finally {
     game.free();

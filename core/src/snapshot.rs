@@ -7,6 +7,9 @@ use crate::map::*;
 use crate::sim::*;
 use crate::tuning::*;
 
+/// Header and viewer, up to the optional close-up of a task.
+pub const FIXED_FIELDS: usize = 72;
+
 pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     out.clear();
     let me = &sim.actors[slot];
@@ -133,7 +136,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         flag(me.light > BRIGHT) + 2.0 * flag(contact.guarded) + 4.0 * flag(sim.guarding(slot))
             + 8.0 * flag(me.repelled > 0.0 && sim.miner_in_sight(me.pos, REPEL_CLEARANCE).is_some()),
     ]);
-    debug_assert_eq!(out.len(), 72);
+    debug_assert_eq!(out.len(), FIXED_FIELDS);
 
     if let Some(id) = work {
         let w = &me.work;

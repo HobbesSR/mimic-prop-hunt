@@ -140,6 +140,9 @@ pub const REPEL_SLOW: f32 = 0.30;
 /// Maximum steering error in radians and oscillations over one coating.
 pub const SPRAY_SWAY: f32 = 0.88;
 pub const SPRAY_WEAVES: f32 = 2.20;
+/// The hit knocks the hunter loose, then its legs insist on walking backwards.
+pub const SPRAY_SHOVE: f32 = 0.24;
+pub const BACKPEDAL: f32 = 0.90;
 pub const DIGEST: f32 = 3.5;
 pub const MORPH: f32 = 0.55;
 pub const MORPH_RANGE: f32 = 7.0;

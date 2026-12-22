@@ -146,6 +146,9 @@ struct Exposure {
     repels: usize,
     returns: usize,
     displacement: Vec<f32>,
+    recoil: Vec<f32>,
+    close_after_hit: usize,
+    blocked_hit: Option<(u32, usize, usize)>,
     bright_rear: [usize; 3],
     roaming_ticks: u64,
     bright_ticks: u64,
@@ -175,6 +178,7 @@ struct Hunter {
     hidden: bool,
     // Start of this continuous spell, position of the most recent hit.
     sprayed: Option<(u32, V2)>,
+    shove: Option<(V2, usize)>,
     ready: Option<u32>,
     bright_run: u32,
     burn_ticks: u32,
@@ -189,6 +193,14 @@ impl Exposure {
         let bright = actor.light > BRIGHT;
         self.roaming_ticks += roaming as u64;
         self.bright_ticks += (roaming && bright) as u64;
+        if actor.stagger <= 0.0 && let Some((from, by)) = hunter.shove.take() {
+            let shifted = from.dist(actor.pos);
+            self.recoil.push(shifted);
+            self.close_after_hit += sim.miner_in_sight(actor.pos, GRAB).is_some() as usize;
+            if shifted < 0.5 {
+                self.blocked_hit.get_or_insert((sim.tick, by, slot));
+            }
+        }
         hunter.bright_run = if roaming && bright { hunter.bright_run + 1 } else { 0 };
         hunter.burn_ticks = if actor.scorched { hunter.burn_ticks + 1 } else { 0 };
         self.scorched_ticks += actor.scorched as u64;
@@ -249,6 +261,7 @@ impl Exposure {
                 self.sprayed_hot += (hunter.burn_ticks > 0) as usize;
                 let start = hunter.sprayed.map_or(sim.tick, |(start, _)| start);
                 hunter.sprayed = Some((start, e.pos));
+                hunter.shove = Some((e.pos, e.b as usize));
                 hunter.ready = None;
             }
             What::Snare => {
@@ -629,6 +642,14 @@ fn main() {
         );
         if let Some((tick, hunter)) = worst.exposure.burn_replay {
             println!("burn: node tools/replay.mjs {} {miners} {mimics} {tick} {hunter}", worst.seed);
+        }
+        let mut recoil: Vec<_> = all.iter().flat_map(|m| m.exposure.recoil.iter().copied()).collect();
+        println!(
+            "recoils {}, median {}, under half a metre {}, still within grab range of a free miner {}",
+            recoil.len(), median(&mut recoil, "m"), recoil.iter().filter(|&&d| d < 0.5).count(), sum(|s| s.close_after_hit)
+        );
+        if let Some((seed, (tick, by, hunter))) = all.iter().find_map(|m| m.exposure.blocked_hit.map(|hit| (m.seed, hit))) {
+            println!("short recoil: node tools/replay.mjs {seed} {miners} {mimics} {tick} {by} {hunter}");
         }
     }
 }
