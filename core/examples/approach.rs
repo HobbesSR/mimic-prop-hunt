@@ -13,9 +13,13 @@ fn stage(flare: bool, hide: bool) -> Sim {
     let at = (0..TX * TZ)
         .map(|i| v2((i % TX) as f32 * TILE, (i / TX) as f32 * TILE))
         .find(|&p| {
-            let mut clear = sim.map.sd(p) > 2.6 && p.dist(LIFT) > 25.0;
-            sim.map.near(p, 4.0, |_, _| clear = false);
-            clear
+            // Keep an open lane behind the hunter for an actual retreat.
+            p.dist(LIFT) > 25.0 && [0.0, -3.0, -6.0].iter().all(|&z| {
+                let at = p + v2(0.0, z);
+                let mut clear = sim.map.sd(at) > 2.6;
+                sim.map.near(at, 3.0, |_, _| clear = false);
+                clear
+            })
         })
         .expect("an open stretch of floor");
     for a in &mut sim.actors {
@@ -60,31 +64,65 @@ fn sweep(flare: bool, hide: bool) {
     println!("hidden {hide}, flare {flare}: frontal {front}/180, rear {rear}/180");
 }
 
-fn return_after_spray(turn_away: bool) {
+fn return_after_spray(turn_away: bool, retreat: bool) {
     let mut sim = stage(false, false);
     sim.steer(MINER, Input { buttons: btn::FIRE, ..Input::default() });
     let mut hit = None;
-    for tick in 0..900 {
+    let mut ready = None;
+    let mut far = 0.0f32;
+    for tick in 0..1500 {
         if hit == Some(sim.tick) {
             let yaw = if turn_away { std::f32::consts::PI } else { 0.0 };
             sim.steer(MINER, Input { yaw, ..Input::default() });
         }
         let toward = sim.actors[MINER].pos - sim.actors[HUNTER].pos;
+        far = far.max(toward.len());
         let buttons = if tick % 2 == 0 && hit.is_some() { btn::FIRE } else { 0 };
-        let mz = if toward.len() > 1.5 { 1.0 } else { 0.0 };
+        let backing = retreat && sim.actors[HUNTER].repelled > 0.0;
+        let mz = if backing && toward.len() < 6.0 {
+            -1.0
+        } else if !backing && toward.len() > 1.5 {
+            1.0
+        } else {
+            0.0
+        };
         sim.steer(HUNTER, Input { yaw: toward.yaw(), mz, buttons, ..Input::default() });
         sim.step();
         if sim.actors[HUNTER].repelled > 0.0 {
             hit.get_or_insert(sim.tick);
+        } else if let Some(start) = hit {
+            ready.get_or_insert((sim.tick - start) as f32 * DT);
         }
         if !sim.actors[MINER].free() {
             let delay = (sim.tick - hit.unwrap()) as f32 * DT;
-            println!("turn away {turn_away}: snared {delay:.2}s after spray");
+            println!("turn away {turn_away}, retreat {retreat}: furthest {far:.1}m, ready {:.2}s, snared {delay:.2}s after spray", ready.unwrap());
             return;
         }
     }
     assert!(hit.is_some());
-    println!("turn away {turn_away}: no snare within 15s");
+    let recovery = ready.map_or("still burning".to_string(), |time| format!("ready {time:.2}s"));
+    println!("turn away {turn_away}, retreat {retreat}: furthest {far:.1}m, {recovery}, no snare within 24s");
+}
+
+fn flare_window() {
+    // Independent trials. Switch off the flare at 3s and keep the target in reach.
+    let mut grabs = String::new();
+    for attack in (0..=300).step_by(15) {
+        let mut sim = stage(false, false);
+        let pos = sim.actors[HUNTER].pos;
+        sim.steer(MINER, Input { yaw: std::f32::consts::PI, ..Input::default() });
+        sim.flares.push(Flare { pos, y: 0.1, vel: V2::default(), vy: 0.0, left: FLARE_BURN });
+        for tick in 0..=attack {
+            if tick == 180 {
+                sim.flares.clear();
+            }
+            let buttons = if tick == attack { btn::FIRE } else { 0 };
+            sim.steer(HUNTER, Input { yaw: std::f32::consts::PI, buttons, ..Input::default() });
+            sim.step();
+        }
+        grabs.push(if sim.actors[MINER].free() { '-' } else { 'X' });
+    }
+    println!("rear grab every 0.25s through 5s, flare out at 3s: {grabs}");
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -146,8 +184,10 @@ fn main() {
     sweep(false, false);
     sweep(false, true);
     sweep(true, false);
-    return_after_spray(false);
-    return_after_spray(true);
+    return_after_spray(false, false);
+    return_after_spray(true, false);
+    return_after_spray(true, true);
+    flare_window();
     for tactic in [Tactic::Charge, Tactic::SetInView, Tactic::Circle, Tactic::CircleWatched] {
         challenge(tactic);
     }

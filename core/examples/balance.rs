@@ -146,13 +146,21 @@ struct Exposure {
     repels: usize,
     returns: usize,
     displacement: Vec<f32>,
+    bright_rear: [usize; 3],
+    roaming_ticks: u64,
+    bright_ticks: u64,
+    spells: Vec<f32>,
+    near_recovery: usize,
+    long_spells: usize,
 }
 
 #[derive(Default, Clone, Copy)]
 struct Hunter {
     hidden: bool,
-    sprayed: Option<V2>,
+    // Start of this continuous spell, position of the most recent hit.
+    sprayed: Option<(u32, V2)>,
     ready: Option<u32>,
+    bright_run: u32,
 }
 
 impl Exposure {
@@ -161,7 +169,8 @@ impl Exposure {
             What::Repelled => {
                 self.repels += 1;
                 let hunter = &mut hunters[e.a as usize];
-                hunter.sprayed = Some(e.pos);
+                let start = hunter.sprayed.map_or(sim.tick, |(start, _)| start);
+                hunter.sprayed = Some((start, e.pos));
                 hunter.ready = None;
             }
             What::Snare => {
@@ -175,6 +184,11 @@ impl Exposure {
                         self.front += 1;
                     } else {
                         self.rear += 1;
+                        if sim.actors[mimic].light > BRIGHT {
+                            self.bright_rear[0] += 1;
+                            self.bright_rear[1] += (hunter.bright_run as f32 * DT >= 1.0) as usize;
+                            self.bright_rear[2] += (hunter.bright_run as f32 * DT >= 2.0) as usize;
+                        }
                     }
                     self.bright += (sim.actors[mimic].light > BRIGHT) as usize;
                 }
@@ -248,6 +262,12 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool,
             // Snaring resets the disguise. Remember which hunters started the step hidden.
             for (hunter, actor) in hunters.iter_mut().zip(&sim.actors).skip(miners) {
                 hunter.hidden = actor.hidden();
+                if exposure {
+                    let roaming = actor.alive && !actor.hidden() && actor.grip == Grip::Open && actor.repelled <= 0.0;
+                    attacks.roaming_ticks += roaming as u64;
+                    attacks.bright_ticks += (roaming && actor.light > BRIGHT) as u64;
+                    hunter.bright_run = if roaming && actor.light > BRIGHT { hunter.bright_run + 1 } else { 0 };
+                }
             }
         }
         if pressure {
@@ -256,9 +276,16 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool,
         sim.step();
         if exposure {
             for (hunter, actor) in hunters.iter_mut().zip(&sim.actors).skip(miners) {
-                if actor.repelled <= 0.0 && let Some(from) = hunter.sprayed.take() {
+                if actor.repelled <= 0.0 && let Some((start, from)) = hunter.sprayed.take() {
                     attacks.displacement.push(actor.pos.dist(from));
                     hunter.ready = Some(sim.tick);
+                    let duration = (sim.tick - start) as f32 * DT;
+                    attacks.spells.push(duration);
+                    attacks.long_spells += (duration > 8.0) as usize;
+                    let close = sim.actors[..miners].iter().any(|miner| {
+                        miner.alive && !miner.escaped && miner.free() && miner.pos.dist(actor.pos) <= 4.0 && sim.map.sees(miner.pos, actor.pos)
+                    });
+                    attacks.near_recovery += close as usize;
                 }
             }
         }
@@ -307,6 +334,13 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool,
             stats.near = Some(sim.time - stats.called_at);
         }
         last = sim.event_seq;
+    }
+    if exposure {
+        for hunter in hunters.iter().skip(miners) {
+            if let Some((start, _)) = hunter.sprayed {
+                attacks.long_spells += (((sim.tick - start) as f32 * DT) > 8.0) as usize;
+            }
+        }
     }
     if let Some(stats) = &mut final_stats {
         stats.escaped = sim.actors.iter().filter(|a| a.team == Team::Miner && a.escaped).count();
@@ -472,6 +506,27 @@ fn main() {
             let before = tick.saturating_sub((0.3 / DT).round() as u32).max(1);
             println!("warning: node tools/replay.mjs {seed} {miners} {mimics} {before} {miner} {hunter}");
         }
+    }
+    if exposure {
+        let sum = |f: fn(&Exposure) -> usize| all.iter().map(|m| f(&m.exposure)).sum::<usize>();
+        let bright = |i| all.iter().map(|m| m.exposure.bright_rear[i]).sum::<usize>();
+        let roaming: u64 = all.iter().map(|m| m.exposure.roaming_ticks).sum();
+        let lit: u64 = all.iter().map(|m| m.exposure.bright_ticks).sum();
+        let mut spells: Vec<_> = all.iter().flat_map(|m| m.exposure.spells.iter().copied()).collect();
+        let med = median(&mut spells, "s");
+        let p90 = if spells.is_empty() {
+            "none".to_string()
+        } else {
+            format!("{:.1}s", spells[(spells.len() * 9).div_ceil(10) - 1])
+        };
+        println!(
+            "bright rear starts {}, preceded by >=1s {}, >=2s {}, bright {:.1} of {:.1} roaming mimic-seconds",
+            bright(0), bright(1), bright(2), lit as f32 * DT, roaming as f32 * DT
+        );
+        println!(
+            "repelled spells completed {}, median {}, p90 {}, recovered near visible free miner {}, over 8s including censored {}",
+            spells.len(), med, p90, sum(|s| s.near_recovery), sum(|s| s.long_spells)
+        );
     }
 }
 
