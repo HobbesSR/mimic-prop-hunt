@@ -223,7 +223,7 @@ export class Hud {
 
     this.#class('#after', 'on', !me.alive && !me.mimic && s.outcome === 0);
     if (!me.alive) {
-      const crew = [...actors.values()].some((a) => !a.mimic && a.alive && !a.human);
+      const crew = [...actors.values()].some((a) => !a.mimic && a.alive && !a.human && !a.held);
       this.#say('#after-note', 'You’re not finished yet.');
       this.#say('#after .keys', `${crew ? '<span><kbd>1</kbd> Wake up as another miner</span>' : ''}<span><kbd>2</kbd> Join the hive</span>`, true);
     }

@@ -96,7 +96,12 @@ test('a solo session joins either side, and a dead player can come back as a min
     for (let seed = 1; seed < 30 && !done; seed++) {
       const s = new LocalSession(core, { seed, miners: 6, mimics: 3, team: 'miner' });
       while (!s.now.outcome && s.now.actors.find((a) => a.slot === s.slot).alive) s.step(south);
-      if (!s.now.outcome) {
+      const freeMiner = s.now.actors.some((a) => !a.mimic && a.alive && !a.human && !a.held);
+      if (!s.now.outcome && !hive && !freeMiner) {
+        const dead = s.slot;
+        assert.equal(s.possess(false), false, 'a trapped survivor cannot be taken over');
+        assert.equal(s.slot, dead);
+      } else if (!s.now.outcome) {
         assert.ok(s.possess(hive), 'there is a body to take');
         const me = s.now.actors.find((a) => a.slot === s.slot);
         assert.deepEqual([me.mimic, me.alive, me.human], [hive, true, true]);

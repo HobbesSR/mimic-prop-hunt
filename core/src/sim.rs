@@ -1325,14 +1325,14 @@ impl Sim {
     // ---- Mimics ----
 
     /// Ducking behind cover works even if the crew is close on the other side.
-    pub fn crew_in_sight(&self, pos: V2, range: f32) -> bool {
-        self.actors.iter().any(|a| a.free_miner() && a.pos.dist(pos) < range && self.map.sees(pos, a.pos))
+    pub fn miner_in_sight(&self, pos: V2, range: f32) -> Option<usize> {
+        self.actors.iter().position(|a| a.free_miner() && a.pos.dist(pos) < range && self.map.sees(pos, a.pos))
     }
 
     fn exposure(&mut self, i: usize, bright: bool) {
         let hunter = &self.actors[i];
         let (pos, burning, scorched) = (hunter.pos, hunter.burning(), hunter.scorched);
-        let sticky = hunter.repelled > 0.0 && (bright || self.crew_in_sight(pos, REPEL_CLEARANCE));
+        let sticky = hunter.repelled > 0.0 && (bright || self.miner_in_sight(pos, REPEL_CLEARANCE).is_some());
         let a = &mut self.actors[i];
         a.repelled = (a.repelled - DT * if sticky { REPEL_SLOW } else { 1.0 }).max(0.0);
         // Light wards off a new lunge. A grip already won still needs a rescue.

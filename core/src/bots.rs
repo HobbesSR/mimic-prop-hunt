@@ -47,6 +47,8 @@ pub struct Brain {
     stuck: f32,
     /// Commit to the other shoulder after running into cover.
     detour: Option<(f32, f32)>,
+    /// A short dash to shade interrupts the hunt without erasing the plan.
+    shade: Option<V2>,
     think: f32,
     patience: f32,
     pause: f32,
@@ -578,6 +580,15 @@ impl Sim {
         self.listen(i, b, &me);
         let hidden = me.set >= 1.0;
 
+        if me.scorched && me.repelled <= 0.0 {
+            b.react = 0.0;
+            if self.cool_off(b, &mut input, &me) {
+                return input;
+            }
+        } else {
+            b.shade = None;
+        }
+
         if me.repelled > 0.0 {
             if !matches!(b.goal, Goal::Slink(_)) {
                 let to = self.refuge(me.pos);
@@ -594,7 +605,7 @@ impl Sim {
             }
         } else {
             b.react = 0.0;
-            if !me.setting && me.set <= 0.0 && me.job == Job::None && self.flank(i, b, &mut input, &me) {
+            if !me.scorched && !me.setting && me.set <= 0.0 && me.job == Job::None && self.flank(i, b, &mut input, &me) {
                 return input;
             }
         }
@@ -639,7 +650,7 @@ impl Sim {
         }
 
         // Caught walking: freeze if it might pass for scenery, otherwise get out of sight.
-        if me.seen && me.repelled <= 0.0 && me.tag <= 0.0 {
+        if me.seen && !me.burning() && me.tag <= 0.0 {
             let watcher = self.actors.iter().filter(|a| a.team == Team::Miner && a.alive).map(|a| a.pos.dist(me.pos)).fold(99.0, f32::min);
             let nerve = if matches!(b.goal, Goal::Hunt(_)) { 3.6 } else { 7.0 };
             if watcher > nerve && me.light < BRIGHT && me.set <= 0.0 && self.tick % 2 == 0 {
@@ -707,6 +718,65 @@ impl Sim {
         input
     }
 
+    /// When a flare catches us on the attack, back out facing the last sound.
+    /// Crossing a lit passage alone is no reason to turn around.
+    fn cool_off(&self, b: &mut Brain, input: &mut Input, me: &Actor) -> bool {
+        let near = self.closest_heard(b, me.pos, REPEL_CLEARANCE).map(|j| b.heard[j].0);
+        if b.shade.is_none() && near.is_none() {
+            return false;
+        }
+        if let Some(at) = near {
+            input.yaw = turn(me.yaw, (at - me.pos).yaw(), 9.0);
+        }
+        let arrived = b.shade.is_none_or(|p| p.dist(me.pos) < 0.4);
+        if arrived && me.light <= BRIGHT && near.is_none_or(|p| p.dist(me.pos) > GRAB) {
+            return true;
+        }
+        b.progress(me.pos);
+        if arrived || b.stuck > 0.6 {
+            if b.shade.is_none() && !b.shuns(me.pos, GRAB) {
+                b.avoid.push((me.pos, self.time + FLARE_HOT));
+            }
+            b.shade = self.find_shade(me.pos, near);
+            b.stuck = 0.0;
+            b.repath = 0.0;
+        }
+        let Some(to) = b.shade else { return false };
+        Self::walk(input, (to - me.pos).norm());
+        true
+    }
+
+    /// Prefer a short, clear run into darkness, ideally around a corner.
+    fn find_shade(&self, from: V2, threat: Option<V2>) -> Option<V2> {
+        let start = self.nav.nearest(from);
+        let mut best = (f32::MAX, None);
+        for step in 0..16 {
+            let dir = V2::facing(step as f32 * PI / 8.0);
+            for distance in [GRAB, GRAB * 2.0, GRAB * 3.0] {
+                let p = from + dir * distance;
+                if !self.nav.clear_line(start, p) {
+                    break;
+                }
+                let light = self.light_at(p);
+                let mut cost = distance + light * 2.0;
+                if light > BRIGHT {
+                    cost += 10.0;
+                }
+                if let Some(at) = threat {
+                    cost += (REPEL_CLEARANCE - at.dist(p)).max(0.0) * 3.0;
+                    cost += (at - from).norm().dot(dir) * 1.5;
+                    if !self.map.sees(at, p) {
+                        cost -= 3.0;
+                    }
+                }
+                if cost < best.0 {
+                    best = (cost, Some(p));
+                }
+            }
+        }
+        best.1
+    }
+
     /// Aim at the miner while skirting the nearer shoulder. Split a head-on rush.
     fn flank(&self, i: usize, b: &mut Brain, input: &mut Input, me: &Actor) -> bool {
         let Some(v) = self.closest_heard(b, me.pos, GRAB) else { return false };
@@ -754,7 +824,10 @@ impl Sim {
         let heard = self.closest_heard(b, me.pos, LIFT_PURSUIT).map(|j| b.heard[j].0);
         // Hide on a runner's route. A scan or the lift's arrival flushes the ambush.
         let runner = heard.is_some_and(|at| me.pos.dist(at) < LIFT_RUNNER);
-        let can_wait = waiting && (patient || self.time < b.until) && (near || runner);
+        // Even a bold hunter will let the flare burn down before trying that lane again.
+        let burned = me.tag <= 0.0 && b.shuns(me.pos, LIFT_RUNNER);
+        let ambush = (patient || self.time < b.until) && (near || runner);
+        let can_wait = waiting && (burned || ambush);
         if me.setting {
             if (!can_wait || me.tag > 0.0) && self.tick % 2 == 0 {
                 input.buttons |= btn::SET;
@@ -766,7 +839,7 @@ impl Sim {
             input.yaw = turn(me.yaw, (gate - me.pos).yaw(), 8.0);
             return;
         }
-        if can_wait && !me.seen && me.light < BRIGHT {
+        if can_wait && (!me.seen || burned) && !me.burning() && me.light < BRIGHT {
             if self.tick % 2 == 0 {
                 input.buttons |= btn::SET;
             }

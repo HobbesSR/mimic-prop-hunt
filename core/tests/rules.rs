@@ -456,6 +456,21 @@ fn a_dead_player_wakes_up_in_another_body() {
 }
 
 #[test]
+fn a_scorched_bot_breaks_off_instead_of_circling_a_miner() {
+    let (mut sim, miner, hunter) = stage();
+    face_off(&mut sim, miner, hunter, 1.6);
+    let spot = sim.actors[miner].pos;
+    flare_beside(&mut sim, spot);
+    run(&mut sim, SCORCH_TIME + 0.5);
+    assert!(sim.actors[hunter].scorched);
+    sim.actors[hunter].human = false;
+    run(&mut sim, 2.0);
+    assert!(sim.actors[hunter].pos.dist(spot) > GRAB);
+    assert!(!sim.actors[hunter].scorched);
+    assert!(sim.light_at(spot) > BRIGHT);
+}
+
+#[test]
 fn a_remote_mimic_bot_leaves_its_hiding_spot_on_the_lift_alarm() {
     let (mut sim, miner, mimic) = stage();
     face_off(&mut sim, miner, mimic, 3.0);
