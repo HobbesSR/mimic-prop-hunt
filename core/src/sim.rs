@@ -174,6 +174,8 @@ pub enum What {
     CoreDropped,
     Bluffed,
     Ratchet,
+    Scorched,
+    Cooled,
 }
 
 /// Who gets to know.
@@ -239,6 +241,8 @@ pub struct Actor {
     pub seen: bool,
     pub tag: f32,
     pub repelled: f32,
+    pub heat: f32,
+    pub scorched: bool,
     pub stagger: f32,
     pub grip: Grip,
     pub cooldown: f32,
@@ -263,6 +267,10 @@ impl Actor {
     fn free_miner(&self) -> bool {
         self.team == Team::Miner && self.alive && !self.escaped && self.free()
     }
+    /// Spray and sustained glare both disable a new bite or disguise.
+    pub fn burning(&self) -> bool {
+        self.repelled > 0.0 || self.scorched
+    }
     /// Passing for a prop: legs in, eyes shut.
     pub fn hidden(&self) -> bool {
         self.team == Team::Mimic && self.alive && self.set >= 1.0
@@ -285,6 +293,14 @@ pub struct Flare {
     pub vel: V2,
     pub vy: f32,
     pub left: f32,
+}
+
+impl Flare {
+    /// The stick still lights the way after its white-hot centre dies down.
+    pub fn strength(&self) -> f32 {
+        let fade = clamp((FLARE_BURN - self.left - FLARE_HOT) / FLARE_FADE, 0.0, 1.0);
+        (1.0 - fade * (1.0 - FLARE_EMBER)) * clamp(self.left / 2.0, 0.0, 1.0)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -435,6 +451,8 @@ impl Sim {
             seen: false,
             tag: 0.0,
             repelled: 0.0,
+            heat: 0.0,
+            scorched: false,
             stagger: 0.0,
             grip: Grip::Open,
             cooldown: 0.0,
@@ -466,6 +484,7 @@ impl Sim {
         }
         let yaw = self.rng.range(-3.1, 3.1);
         let i = self.spawn(Team::Mimic, name, best.1, yaw);
+        self.actors[i].light = self.light_at(best.1);
         let mut look = None;
         self.map.near(best.1, 12.0, |_, p| {
             let d = p.pos.dist(best.1);
@@ -525,7 +544,7 @@ impl Sim {
         for f in &self.flares {
             let d = f.pos.dist(p);
             if d < FLARE_RADIUS * 2.0 && f.left > 0.0 && self.map.cast(f.pos, (p - f.pos).norm(), d) >= d - 0.3 {
-                e += 1.3 * (1.0 - d / (FLARE_RADIUS * 2.0));
+                e += f.strength() * 1.3 * (1.0 - d / (FLARE_RADIUS * 2.0));
             }
         }
         e
@@ -1305,6 +1324,32 @@ impl Sim {
 
     // ---- Mimics ----
 
+    /// Ducking behind cover works even if the crew is close on the other side.
+    pub fn crew_in_sight(&self, pos: V2, range: f32) -> bool {
+        self.actors.iter().any(|a| a.free_miner() && a.pos.dist(pos) < range && self.map.sees(pos, a.pos))
+    }
+
+    fn exposure(&mut self, i: usize, bright: bool) {
+        let hunter = &self.actors[i];
+        let (pos, burning, scorched) = (hunter.pos, hunter.burning(), hunter.scorched);
+        let sticky = hunter.repelled > 0.0 && (bright || self.crew_in_sight(pos, REPEL_CLEARANCE));
+        let a = &mut self.actors[i];
+        a.repelled = (a.repelled - DT * if sticky { REPEL_SLOW } else { 1.0 }).max(0.0);
+        // Light wards off a new lunge. A grip already won still needs a rescue.
+        if bright && a.grip == Grip::Open {
+            a.heat = (a.heat + DT / SCORCH_TIME).min(1.0);
+            a.scorched |= a.heat >= 1.0;
+        } else {
+            a.heat = (a.heat - DT / COOL_TIME).max(0.0);
+            a.scorched &= a.heat > 0.0;
+        }
+        if !scorched && a.scorched {
+            self.emit(What::Scorched, To::All, i as f32, 0.0, pos);
+        } else if burning && !a.burning() {
+            self.emit(What::Cooled, To::One(i), i as f32, 0.0, pos);
+        }
+    }
+
     fn step_mimic(&mut self, i: usize) {
         let act = self.tune();
         let input = self.actors[i].input;
@@ -1314,12 +1359,13 @@ impl Sim {
         let bright = self.actors[i].light > BRIGHT;
         let pos = self.actors[i].pos;
         let scanned = self.scan_progress(i) > 0.0;
+        self.exposure(i, bright);
         {
             let a = &mut self.actors[i];
             a.yaw = input.yaw;
             a.pitch = clamp(input.pitch, -1.5, 1.5);
             a.crouch = down(btn::CROUCH);
-            for t in [&mut a.tag, &mut a.repelled, &mut a.stagger, &mut a.cooldown, &mut a.sonar] {
+            for t in [&mut a.tag, &mut a.stagger, &mut a.cooldown, &mut a.sonar] {
                 *t = (*t - DT).max(0.0);
             }
             if scanned {
@@ -1334,11 +1380,11 @@ impl Sim {
             let a = &mut self.actors[i];
             if a.setting {
                 a.setting = false;
-            } else if !bright && a.repelled <= 0.0 {
+            } else if !bright && !a.burning() {
                 a.setting = true;
                 a.job = Job::None;
             } else if bright {
-                self.emit(What::Burned, To::One(i), 0.0, 0.0, pos);
+                self.emit(What::Burned, To::One(i), i as f32, 0.0, pos);
             }
         }
         if bright && self.actors[i].setting {
@@ -1363,7 +1409,7 @@ impl Sim {
         }
 
         self.actors[i].focus = self.covet(i);
-        if hit(btn::FIRE) && !busy && self.actors[i].cooldown <= 0.0 && self.actors[i].repelled <= 0.0 {
+        if hit(btn::FIRE) && !busy && self.actors[i].cooldown <= 0.0 {
             if let Some(v) = self.prey(i) {
                 self.snare(i, v);
                 return;
@@ -1489,7 +1535,7 @@ impl Sim {
             return false;
         }
         self.actors.iter().enumerate().any(|(m, hunter)| {
-            if hunter.team != Team::Mimic || !hunter.alive || hunter.grip != Grip::Open || hunter.set > 0.0 || hunter.repelled > 0.0 {
+            if hunter.team != Team::Mimic || !hunter.alive || hunter.grip != Grip::Open || hunter.set > 0.0 || hunter.burning() {
                 return false;
             }
             let to = hunter.pos - miner.pos;
@@ -1500,6 +1546,9 @@ impl Sim {
     pub fn contact(&self, m: usize) -> Contact {
         let hunter = &self.actors[m];
         let mut result = Contact::default();
+        if hunter.burning() {
+            return result;
+        }
         let mut nearest = GRAB;
         for (j, miner) in self.actors.iter().enumerate().filter(|(_, a)| a.free_miner()) {
             let to = miner.pos - hunter.pos;

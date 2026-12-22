@@ -102,6 +102,9 @@ pub const SPRAY_RANGE: f32 = 3.5;
 pub const SPRAY_CONE: f32 = 0.86;
 pub const SPRAY_CAST: f32 = 0.42;
 pub const FLARE_BURN: f32 = 24.0;
+pub const FLARE_HOT: f32 = 6.0;
+pub const FLARE_FADE: f32 = 5.0;
+pub const FLARE_EMBER: f32 = 0.26;
 pub const FLARE_RADIUS: f32 = 4.6;
 pub const EYE: f32 = 1.62;
 pub const EYE_CROUCH: f32 = 1.05;
@@ -109,6 +112,9 @@ pub const EYE_CROUCH: f32 = 1.05;
 // Mimics.
 /// No disguise holds where the light is stronger than this. Props under a working lamp are safe.
 pub const BRIGHT: f32 = 0.95;
+/// A short crossing is safe. Once scorched, a hunter needs shade to bite again.
+pub const SCORCH_TIME: f32 = 0.9;
+pub const COOL_TIME: f32 = 0.85;
 /// Below this, a mimic moves faster and miners get frightened.
 pub const DARK: f32 = 0.22;
 pub const DARK_SPEED: f32 = 0.25;
@@ -120,7 +126,10 @@ pub const FLANK_RADIUS: f32 = 1.25;
 pub const SNARE_LEASH: f32 = 4.2;
 pub const SNARE_DRAG: f32 = 0.35;
 pub const GRAB_COOLDOWN: f32 = 3.0;
-pub const REPELLED: f32 = 4.5;
+pub const REPELLED: f32 = 3.6;
+/// A spray dries fastest outside the light and clear of the crew.
+pub const REPEL_CLEARANCE: f32 = 4.0;
+pub const REPEL_SLOW: f32 = 0.30;
 pub const DIGEST: f32 = 3.5;
 pub const MORPH: f32 = 0.55;
 pub const MORPH_RANGE: f32 = 7.0;

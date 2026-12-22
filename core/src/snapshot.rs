@@ -113,7 +113,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         me.blend,
         me.sonar / sim.tune().sonar_cooldown,
         me.cooldown,
-        me.repelled,
+        me.repelled / REPELLED,
         me.tag,
         me.needle,
         sim.scan_progress(slot),
@@ -130,7 +130,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         scan,
         flag(me.lamp),
         sim.tune().charges as f32,
-        flag(me.light > BRIGHT) + 2.0 * flag(contact.guarded) + 4.0 * flag(sim.guarding(slot)),
+        flag(me.light > BRIGHT) + 2.0 * flag(contact.guarded) + 4.0 * flag(sim.guarding(slot))
+            + 8.0 * flag(me.repelled > 0.0 && sim.crew_in_sight(me.pos, REPEL_CLEARANCE)),
     ]);
     debug_assert_eq!(out.len(), 72);
 
@@ -149,7 +150,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
 
     for &j in &shown {
         let a = &sim.actors[j];
-        let bits = [a.crouch, a.sprint, a.lamp, a.core, a.seen, a.repelled > 0.0, a.stagger > 0.0, a.setting, a.escaped];
+        let bits = [a.crouch, a.sprint, a.lamp, a.core, a.seen, a.repelled > 0.0, a.stagger > 0.0, a.setting, a.escaped, a.scorched];
         let flags: u32 = bits.iter().enumerate().map(|(k, &b)| (b as u32) << k).sum();
         let (grip, squeeze, partner) = grip_on(a);
         let (held, by, _) = held_by(sim, a);
@@ -183,7 +184,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
             a.stats[1],
             a.stats[2],
             a.stats[3],
-            0.0,
+            a.heat,
         ]);
     }
     for &j in &disguised {
@@ -194,7 +195,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         out.extend_from_slice(&[c.x, c.z]);
     }
     for f in &sim.flares {
-        out.extend_from_slice(&[f.pos.x, f.y, f.pos.z, f.left]);
+        out.extend_from_slice(&[f.pos.x, f.y, f.pos.z, f.left, f.strength()]);
     }
     for &(h, until) in &sim.cleared {
         out.extend_from_slice(&[h as f32, until - sim.time]);

@@ -358,6 +358,10 @@ fn getting_up_hides_breath_control_but_scan_can_finish() {
     assert!(sim.actors[m].tag > 0.0);
 }
 
+fn flare_beside(sim: &mut Sim, pos: V2) {
+    sim.flares.push(Flare { pos: pos + v2(1.0, 0.0), y: 0.05, vel: V2::default(), vy: 0.0, left: FLARE_BURN });
+}
+
 #[test]
 fn no_disguise_holds_in_bright_light() {
     let (mut sim, a, m) = stage();
@@ -365,9 +369,66 @@ fn no_disguise_holds_in_bright_light() {
     run(&mut sim, 0.5);
     assert!(sim.actors[m].hidden());
     let pos = sim.actors[m].pos;
-    sim.flares.push(Flare { pos: pos + v2(1.0, 0.0), y: 0.1, vel: v2(0.0, 0.0), vy: 0.0, left: 10.0 });
+    flare_beside(&mut sim, pos);
     run(&mut sim, 1.0);
     assert!(!sim.actors[m].setting, "a flare should peel it");
+}
+
+#[test]
+fn spray_recovery_is_faster_clear_of_crew_and_light() {
+    let remaining = |near: bool, bright: bool| {
+        let (mut sim, a, m) = stage();
+        face_off(&mut sim, a, m, 1.6);
+        aim_and(&mut sim, a, btn::FIRE);
+        run(&mut sim, 0.3);
+        assert!(sim.actors[m].repelled > 0.0);
+        aim_and(&mut sim, a, 0);
+        // Isolate recovery from the initial kick.
+        sim.actors[m].vel = V2::default();
+        if !near {
+            sim.actors[a].pos = sim.actors[1].pos;
+        }
+        if bright {
+            let spot = sim.actors[m].pos;
+            flare_beside(&mut sim, spot);
+        }
+        run(&mut sim, REPELLED + 0.2);
+        sim.actors[m].repelled
+    };
+    assert_eq!(remaining(false, false), 0.0);
+    assert!(remaining(true, false) > 0.0);
+    assert!(remaining(false, true) > 0.0);
+}
+
+#[test]
+fn scorching_blocks_a_rear_grab_until_cooled_but_does_not_release_a_grapple() {
+    let (mut sim, a, m) = stage();
+    face_off(&mut sim, a, m, 1.2);
+    sim.actors[m].set = 0.0;
+    sim.actors[m].setting = false;
+    let yaw = std::f32::consts::PI;
+    sim.steer(m, Input { yaw, ..Input::default() });
+    sim.steer(a, Input { yaw, ..Input::default() });
+    let spot = sim.actors[m].pos;
+    flare_beside(&mut sim, spot);
+    run(&mut sim, SCORCH_TIME + 0.5);
+    assert!(sim.actors[m].scorched);
+    press(&mut sim, m, btn::FIRE);
+    sim.step();
+    assert_eq!(sim.actors[a].held, Held::No);
+    // The same stick continues lighting the rock after its hot phase.
+    press(&mut sim, m, 0);
+    run(&mut sim, FLARE_HOT + FLARE_FADE + COOL_TIME);
+    assert_eq!(sim.flares.len(), 1);
+    assert!(sim.actors[m].light < BRIGHT);
+    assert!(!sim.actors[m].scorched);
+    press(&mut sim, m, btn::FIRE);
+    sim.step();
+    assert_eq!(sim.actors[a].held, Held::Snared(m));
+    sim.grapple(m, a, false);
+    flare_beside(&mut sim, spot);
+    run(&mut sim, SCORCH_TIME + 0.2);
+    assert_eq!(sim.actors[a].held, Held::Grappled(m));
 }
 
 #[test]

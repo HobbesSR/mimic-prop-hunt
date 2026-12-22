@@ -138,6 +138,21 @@ export class Audio {
       case 'scanMimic': { const o = mine ? flat(0.9, 0.4) : near(0.8, 0.5); for (let i = 0; i < 4; i++) this.#voice(o, { t: i * 0.11, dur: 0.09, type: 'square', from: i % 2 ? 620 : 830, gain: 0.13 }); if (hive || mine) screech(near(0.5), 0.4, 0.4); break; }
       case 'spray': { const o = mine ? flat(0.8, 0.4) : near(1.1, 0.5); this.#noise(o, { dur: 0.6, type: 'highpass', from: 1800, to: 4200, gain: 0.55, attack: 0.02 }); this.#noise(o, { dur: 0.35, from: 700, to: 1500, q: 0.8, gain: 0.3 }); break; }
       case 'repelled': screech(near(1.3, 0.8), 0.9, 1.1); break;
+      case 'scorched': {
+        const o = mine ? flat(0.7, 0.25) : near(0.9, 0.4);
+        this.#noise(o, { dur: 0.48, type: 'highpass', from: 1800, to: 6500, gain: 0.32 });
+        this.#voice(o, { dur: 0.18, type: 'triangle', from: 240, to: 62, gain: 0.45 });
+        this.#noise(o, { dur: 0.08, from: 950, to: 300, gain: 0.52, brown: true });
+        break;
+      }
+      case 'cooled': {
+        const o = flat(0.65, 0.25);
+        for (const t of [0, 0.08]) {
+          this.#noise(o, { t, dur: 0.055, from: 1800, to: 600, q: 1.8, gain: 0.35 });
+          this.#voice(o, { t, dur: 0.08, type: 'triangle', from: 270 + 800 * t, to: 125, gain: 0.21 });
+        }
+        break;
+      }
       case 'snare': {
         const o = mine ? flat(1, 0.7) : near(1.2, 0.9);
         this.#noise(o, { dur: 0.35, from: 300, to: 2600, q: 2, gain: 0.9 });
@@ -227,12 +242,18 @@ export class Audio {
       const o = this.#out(null, fear * 0.6, 0);
       for (const t of [0, 0.15]) this.#voice(o, { t, dur: 0.13, from: 66, to: 36, gain: 0.8 });
     }
-    const flare = snap.flares.reduce((d, f) => Math.min(d, Math.hypot(f.x - me.x, f.z - me.z)), 99);
-    to(this.flareNoise.g, flare < 12 ? 0.035 / (1 + flare * 0.5) * (0.7 + Math.random() * 0.6) : 0, 0.05);
+    const burn = hive && !over ? Math.max(me.heat, snap.me.repelled) : 0;
+    to(this.hiss.g, burn * 0.052, 0.08);
+    to(this.hiss.f, 1100 + burn * 2300, 0.08);
+    const flare = snap.flares.reduce((level, f) => {
+      const d = Math.hypot(f.x - me.x, f.z - me.z);
+      return d < 12 ? Math.max(level, f.strength / (1 + d * 0.5)) : level;
+    }, 0);
+    to(this.flareNoise.g, 0.035 * flare * (0.7 + Math.random() * 0.6), 0.05);
     const called = snap.lift === LIFT_STATE.called || snap.lift === LIFT_STATE.open;
     const away = Math.hypot(LIFT.x - me.x, LIFT.z - me.z);
     to(this.siren.g, called && !over ? 0.05 / (1 + away * 0.06) : 0, 0.1);
     this.siren.f.value = 400 + 130 * Math.sin(now * 2.4);
   }
-  quiet() { if (this.ctx) for (const p of [this.breath, this.flareNoise, this.siren, ...this.dread, ...this.hum]) p.g.setTargetAtTime(0, this.ctx.currentTime, 0.2); }
+  quiet() { if (this.ctx) for (const p of [this.breath, this.hiss, this.flareNoise, this.siren, ...this.dread, ...this.hum]) p.g.setTargetAtTime(0, this.ctx.currentTime, 0.2); }
 }

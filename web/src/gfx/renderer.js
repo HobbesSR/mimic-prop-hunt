@@ -133,7 +133,7 @@ export class Renderer {
     this.scene.add(this.particles.mesh, dust());
     this.tendrils = Array.from({ length: 4 }, () => { const t = new Tendrils(); this.scene.add(t.mesh); return t; });
     this.loose = Array.from({ length: 10 }, () => add(this.coreShape ??= powerCore(), 0, -9, 0));
-    this.sticks = Array.from({ length: 10 }, () => add(this.stickShape ??= flareStick(), 0, -9, 0));
+    this.sticks = Array.from({ length: 10 }, () => add(this.stickShape ??= flareStick(), 0, -9, 0, 0, objectMaterial()));
     this.ticks = Array.from({ length: 24 }, () => this.#tick());
     this.ghostSkins = [false, true].map((hinged) => Array.from({ length: 4 }, () => { const m = objectMaterial({ ghost: true, hinged }); m.uniforms.uTint.value.set(1.0, 0.42, 0.08); return m; }));
     this.ghosts = Array.from({ length: 4 }, () => {
@@ -338,6 +338,7 @@ export class Renderer {
         break;
       }
       case 'repelled': P.burst(60, { x: e.x, y: 0.7, z: e.z, spread: 2.2, vy: 0.8, color: [0.12, 0.5, 0.26], size: 0.11, life: 1.2, drag: 2, grow: 2, jitter: 0.4 }); break;
+      case 'scorched': P.burst(32, { x: e.x, y: 0.7, z: e.z, spread: 1.9, vy: 1.1, color: [4, 0.65, 0.08], size: 0.028, life: 0.7, gravity: 4 }); break;
       case 'eaten': P.burst(130, { x: e.x, y: 0.9, z: e.z, spread: 2.6, vy: 1.4, color: [1.1, 0.05, 0.04], size: 0.05, life: 1.0, gravity: 8, jitter: 0.25 }); break;
       case 'snare': case 'grapple': this.ping(e.x, e.z, { range: 9, color: [1, 0.2, 0.3], strength: 1.3 }); break;
       case 'coreFed': P.burst(50, { x: e.x, y: 1.1, z: e.z, spread: 1.6, vy: 1.2, color: [0.4, 1.3, 2.4], size: 0.03, life: 0.9, gravity: 2 }); break;
@@ -368,6 +369,8 @@ export class Renderer {
     lens.uFear.value += (fear - lens.uFear.value) * ease(3, dt);
     const hurt = me?.alive && snap.me.held ? 0.35 + 0.65 * snap.me.squeeze * (snap.me.held === 2 ? 1 : 0.5) : 0;
     lens.uHurt.value += (hurt - lens.uHurt.value) * ease(7, dt);
+    const burn = snap.me.repelled > 0 ? -snap.me.repelled : me?.heat ?? 0;
+    lens.uBurn.value += ((hive && !look.free ? burn : 0) - lens.uBurn.value) * ease(10, dt);
     lens.uGray.value += ((me && !me.alive ? 0.75 : 0) - lens.uGray.value) * ease(2, dt);
     lens.uExposure.value = hive ? 1.55 : 1.3;
 
@@ -651,6 +654,11 @@ export class Renderer {
           prey: holds ? partner : null, watch: holds ? partner : near,
           tagged: !me?.mimic && a.tag > 0, cutaway: a.slot === snap.slot ? this.cam.cutaway : crowd,
         });
+        if ((a.repelled || a.scorched) && Math.random() < dt * 20) {
+          const y = SEAM[a.kind] + 0.32;
+          if (a.repelled) this.particles.burst(2, { x: a.x, y, z: a.z, spread: 1.5, color: [0.16, 1.6, 0.89], size: 0.045, life: 0.55, gravity: 6 });
+          else this.particles.burst(1, { x: a.x, y, z: a.z, spread: 1, vy: 0.9, color: [2.4, 0.4, 0.04], size: 0.033, life: 0.75, jitter: 0.3 });
+        }
         if (holds && partner && rope < this.tendrils.length) {
           const t = this.tendrils[rope++], mine = partner.slot === snap.slot;
           const from = new THREE.Vector3(a.x, SEAM[a.kind] + 0.4, a.z);
@@ -694,9 +702,11 @@ export class Renderer {
     this.sticks.forEach((m, i) => {
       const f = s.flares[i];
       m.position.set(f?.x ?? 0, f ? f.y : -9, f?.z ?? 0);
+      if (!f) return;
       m.rotation.y = i * 2.1;
-      if (f && Math.random() < dt * 45) this.particles.burst(1, { x: f.x, y: f.y + 0.05, z: f.z, spread: 0.5, vy: 1.3, color: [3.2, 0.9, 0.5], size: 0.022, life: 0.6, gravity: 2 });
-      if (f && Math.random() < dt * 9) this.particles.burst(1, { x: f.x, y: f.y + 0.15, z: f.z, spread: 0.12, vy: 0.6, color: [0.16, 0.05, 0.04], size: 0.28, life: 1.8, grow: 2.5, drag: 0.4 });
+      m.material.uniforms.uGlow.value = f.strength;
+      if (Math.random() < dt * 45 * f.strength ** 2) this.particles.burst(1, { x: f.x, y: f.y + 0.05, z: f.z, spread: 0.5, vy: 1.3, color: [3.2, 0.9, 0.5], size: 0.022, life: 0.6, gravity: 2 });
+      if (Math.random() < dt * 9 * f.strength) this.particles.burst(1, { x: f.x, y: f.y + 0.15, z: f.z, spread: 0.12, vy: 0.6, color: [0.16, 0.05, 0.04], size: 0.28, life: 1.8, grow: 2.5, drag: 0.4 });
     });
   }
 
@@ -712,7 +722,10 @@ export class Renderer {
 
     const blue = [0.35, 1.0, 1.9], points = [];
     const add = (x, y, z, r, color, k = 1) => points.push({ x, y, z, r, color: color.map((c) => c * k), d: Math.hypot(x - eye.x, z - eye.z) - r });
-    for (const f of snap.flares) { const k = (0.85 + Math.random() * 0.3) * Math.min(1, f.left / 2); add(f.x, f.y + 0.25, f.z, 11, [6.5, 1.7, 0.95], k); }
+    for (const f of snap.flares) {
+      const k = (0.85 + Math.random() * 0.3) * f.strength;
+      add(f.x, f.y + 0.25, f.z, 6 + 5 * f.strength, [6.5, 0.7 + f.strength, 0.12 + 0.83 * f.strength], k);
+    }
     for (const c of snap.loose) add(c.x, 0.3, c.z, 5, blue);
     const cradle = (p) => add(p.x, 1.0, p.z, 5, blue, 0.9);
     this.scenery.props.forEach((p, i) => { if (p.kind === 11 && !snap.used[i]) cradle(p); });

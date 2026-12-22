@@ -68,7 +68,7 @@ impl Pressure {
                 // An opportunity to stare down the hunter, independent of the current attack rule.
                 let active = miner.alive && !miner.escaped && miner.free()
                     && hunter.alive && !hunter.hidden() && hunter.grip == Grip::Open
-                    && hunter.cooldown <= 0.0 && hunter.stagger <= 0.0 && hunter.repelled <= 0.0
+                    && hunter.cooldown <= 0.0 && hunter.stagger <= 0.0 && !hunter.burning()
                     && miner.pos.dist(hunter.pos) < GRAB
                     && V2::facing(miner.yaw).dot(hunter.pos - miner.pos) >= 0.0
                     && sim.map.sees(miner.pos, hunter.pos);
@@ -149,6 +149,13 @@ struct Exposure {
     bright_rear: [usize; 3],
     roaming_ticks: u64,
     bright_ticks: u64,
+    shaft_ticks: u64,
+    shaft_scorched: u64,
+    shaft_lamps: u64,
+    shaft_flares: u64,
+    scorched_close: u64,
+    lingering: usize,
+    longest_linger: u32,
     spells: Vec<f32>,
     near_recovery: usize,
     long_spells: usize,
@@ -161,9 +168,39 @@ struct Hunter {
     sprayed: Option<(u32, V2)>,
     ready: Option<u32>,
     bright_run: u32,
+    close_run: u32,
 }
 
 impl Exposure {
+    fn sample(&mut self, sim: &Sim, hunter: &mut Hunter, actor: &Actor) {
+        let roaming = actor.alive && !hunter.hidden && actor.grip == Grip::Open && actor.repelled <= 0.0;
+        let bright = actor.light > BRIGHT;
+        self.roaming_ticks += roaming as u64;
+        self.bright_ticks += (roaming && bright) as u64;
+        hunter.bright_run = if roaming && bright { hunter.bright_run + 1 } else { 0 };
+
+        // A hunter circling a miner it cannot bite should have a reason to leave.
+        if roaming && actor.scorched && sim.crew_in_sight(actor.pos, GRAB) {
+            self.scorched_close += 1;
+            hunter.close_run += 1;
+            self.longest_linger = self.longest_linger.max(hunter.close_run);
+            self.lingering += (hunter.close_run == (2.0 / DT).round() as u32) as usize;
+        } else {
+            hunter.close_run = 0;
+        }
+        if roaming && sim.lift != Lift::Waiting && actor.pos.dist(LIFT) <= 10.0 {
+            self.shaft_ticks += 1;
+            self.shaft_scorched += actor.scorched as u64;
+            if bright {
+                if sim.light.at(actor.pos, &sim.power) > BRIGHT {
+                    self.shaft_lamps += 1;
+                } else {
+                    self.shaft_flares += 1;
+                }
+            }
+        }
+    }
+
     fn observe(&mut self, sim: &Sim, hunters: &mut [Hunter], e: &Event) {
         match e.what {
             What::Repelled => {
@@ -263,10 +300,7 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool,
             for (hunter, actor) in hunters.iter_mut().zip(&sim.actors).skip(miners) {
                 hunter.hidden = actor.hidden();
                 if exposure {
-                    let roaming = actor.alive && !actor.hidden() && actor.grip == Grip::Open && actor.repelled <= 0.0;
-                    attacks.roaming_ticks += roaming as u64;
-                    attacks.bright_ticks += (roaming && actor.light > BRIGHT) as u64;
-                    hunter.bright_run = if roaming && actor.light > BRIGHT { hunter.bright_run + 1 } else { 0 };
+                    attacks.sample(&sim, hunter, actor);
                 }
             }
         }
@@ -510,8 +544,7 @@ fn main() {
     if exposure {
         let sum = |f: fn(&Exposure) -> usize| all.iter().map(|m| f(&m.exposure)).sum::<usize>();
         let bright = |i| all.iter().map(|m| m.exposure.bright_rear[i]).sum::<usize>();
-        let roaming: u64 = all.iter().map(|m| m.exposure.roaming_ticks).sum();
-        let lit: u64 = all.iter().map(|m| m.exposure.bright_ticks).sum();
+        let seconds = |f: fn(&Exposure) -> u64| all.iter().map(|m| f(&m.exposure)).sum::<u64>() as f32 * DT;
         let mut spells: Vec<_> = all.iter().flat_map(|m| m.exposure.spells.iter().copied()).collect();
         let med = median(&mut spells, "s");
         let p90 = if spells.is_empty() {
@@ -521,11 +554,20 @@ fn main() {
         };
         println!(
             "bright rear starts {}, preceded by >=1s {}, >=2s {}, bright {:.1} of {:.1} roaming mimic-seconds",
-            bright(0), bright(1), bright(2), lit as f32 * DT, roaming as f32 * DT
+            bright(0), bright(1), bright(2), seconds(|s| s.bright_ticks), seconds(|s| s.roaming_ticks)
         );
         println!(
             "repelled spells completed {}, median {}, p90 {}, recovered near visible free miner {}, over 8s including censored {}",
             spells.len(), med, p90, sum(|s| s.near_recovery), sum(|s| s.long_spells)
+        );
+        println!(
+            "roaming near called lift {:.1}s, scorched {:.1}s, bright from lamps {:.1}s, other bright {:.1}s",
+            seconds(|s| s.shaft_ticks), seconds(|s| s.shaft_scorched), seconds(|s| s.shaft_lamps), seconds(|s| s.shaft_flares)
+        );
+        let longest = all.iter().map(|m| m.exposure.longest_linger).max().unwrap_or(0);
+        println!(
+            "scorched in reach {:.1}s, spells >=2s {}, longest {:.2}s",
+            seconds(|s| s.scorched_close), sum(|s| s.lingering), longest as f32 * DT
         );
     }
 }

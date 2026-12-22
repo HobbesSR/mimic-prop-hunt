@@ -125,7 +125,13 @@ export class MimicBody {
     let gape = 0.10 + 0.05 * Math.sin(t * 2.3) + Math.min(speed * 0.035, 0.1) * (0.6 + 0.4 * Math.sin(t * 17));
     if (grabbing) gape = 0.95 + 0.1 * Math.sin(t * 23);
     if (chewing) gape = 0.18 + 0.3 * Math.abs(Math.sin(t * 6.5));
-    if (pose.repelled) gape = 0.55 + 0.25 * Math.sin(t * 31);
+    if (pose.scorched) gape = 0.03;
+    if (pose.repelled) gape = 0.44 + 0.19 * Math.sin(t * 22);
+    const skin = this.skin.uniforms;
+    if (pose.repelled) skin.uTint.value.setRGB(0.08, 1, 0.62);
+    else if (pose.scorched) skin.uTint.value.setRGB(1, 0.16, 0.035);
+    else skin.uTint.value.setScalar(1);
+    skin.uFlash.value = pose.repelled || pose.scorched ? 0.23 + 0.06 * Math.sin(t * 10) : 0;
     this.gape += (gape * out - this.gape) * ease(grabbing ? 22 : 11, dt);
     // Upright things have further to swing.
     this.jaw.rotation.x = -this.gape * (h > 1.5 ? 0.8 : 1);
@@ -160,8 +166,8 @@ export class MimicBody {
       e.scale.set(open, open * blink, open);
       e.visible = open > 0.02;
       if (eye) e.lookAt(eye);
-      e.material.uniforms.uGlow.value = grabbing ? 1.5 : 1;
-      if (pose.repelled) e.material.uniforms.uTint.value.set(0.4, 1, 0.7); else e.material.uniforms.uTint.value.set(1, 1, 1);
+      e.material.uniforms.uGlow.value = pose.repelled ? 0.18 : grabbing ? 1.5 : 1;
+      e.material.uniforms.uTint.value.copy(skin.uTint.value);
     });
     for (const m of this.teeth) m.visible = this.gape > 0.02;
     this.ghost.visible = tagged;

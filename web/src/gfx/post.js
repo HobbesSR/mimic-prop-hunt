@@ -85,7 +85,7 @@ void main() {
 const LENS = /* glsl */ `
 precision highp float;
 uniform sampler2D tScene, tHaze, tBloom;
-uniform float uTime, uFear, uHurt, uEcho, uExposure, uFlash, uGray;
+uniform float uTime, uFear, uHurt, uEcho, uExposure, uFlash, uGray, uBurn;
 uniform vec2 uSize;
 in vec2 vUv;
 out vec4 outColor;
@@ -107,6 +107,9 @@ void main() {
   float l = dot(c, vec3(0.3, 0.6, 0.1));
   c = mix(c, vec3(l), 0.35 * uFear * uFear + uGray);
   c = mix(c, vec3(l * 1.3, l * 0.12, l * 0.10), uHurt * (0.25 + 0.75 * edge));
+  // Repellent coats the edges in green. Scorched jaws burn orange.
+  vec3 burn = uBurn < 0.0 ? vec3(0.03, 0.83, 0.51) : vec3(1.0, 0.17, 0.03);
+  c += burn * abs(uBurn) * smoothstep(0.12, 0.5, r2) * 0.54;
   c += uFlash;
   c = pow(c, vec3(1.0 / 2.2));
   c += (hash(gl_FragCoord.xy) - 0.5) * mix(0.028, 0.06, uFear);
@@ -122,7 +125,7 @@ export class Post {
     this.up = new Pass(UP, { tSource: { value: null }, uTexel: { value: new THREE.Vector2() } }, { blending: THREE.AdditiveBlending, transparent: true });
     this.lens = new Pass(LENS, {
       tScene: { value: null }, tHaze: { value: null }, tBloom: { value: null }, uTime: shared.uTime, uEcho: shared.uEcho,
-      uFear: { value: 0 }, uHurt: { value: 0 }, uExposure: { value: 1.25 }, uFlash: { value: 0 }, uGray: { value: 0 }, uSize: { value: new THREE.Vector2() },
+      uFear: { value: 0 }, uHurt: { value: 0 }, uBurn: { value: 0 }, uExposure: { value: 1.25 }, uFlash: { value: 0 }, uGray: { value: 0 }, uSize: { value: new THREE.Vector2() },
     });
     this.targets = [];
   }

@@ -412,7 +412,13 @@ void main() {
   // Opened: whatever glowed in there is gone.
   glow *= 1.0 - vState.y;
 #endif
-  s.glow = vColor * vMat.z * glow + uTint * uFlash;
+  s.glow = vColor * vMat.z * glow;
+  if (uFlash > 0.0) {
+    // The chemical burn catches the ridges of chitin and travels down the legs.
+    float rim = 1.0 - abs(dot(N, normalize(uEye - vWorld)));
+    float vein = sin(vObject.y * 16.0 + 6.0 * uTime + wear.w * 9.0);
+    s.glow += uTint * uFlash * (0.1 + rim * rim + 0.65 * smoothstep(0.1, 1.0, vein));
+  }
 #ifdef IN_HAND
   s.ao = 1.0;
 #endif

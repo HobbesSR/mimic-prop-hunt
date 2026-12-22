@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 6;
+export const VERSION = 7;
 export const TICK = 1 / 60;
 export const DISGUISED = 1000;
 export const SIZE = { width: 96, depth: 80, gx: 384, gz: 320, tx: 192, ty: 8, tz: 160, layer: 0.85, peak: 1.6 };
@@ -13,7 +13,7 @@ export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, 
 export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanStart', 'scanClear', 'scanMimic', 'spray', 'repelled',
   'snare', 'grapple', 'eaten', 'freed', 'rummage', 'loot', 'pick', 'ore', 'coreTaken', 'coreFed', 'oreBanked', 'blackout', 'relight',
   'act', 'liftCalled', 'liftHere', 'liftGone', 'flareThrown', 'twitch', 'phantom', 'heartbeat', 'resupplied', 'sabotage', 'over',
-  'morph', 'burned', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet'];
+  'morph', 'burned', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'scorched', 'cooled'];
 export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, feed: 5, deposit: 6, callLift: 7, spray: 8, sabotage: 10, morph: 11 };
 export const FOCUS = { none: 0, prop: 1, vein: 2, station: 3, core: 4 };
 export const STATION = { lift: 0, manifold: 1, resupply: 2, node: 3 };
@@ -125,7 +125,7 @@ export function decode(f) {
     blend: m[15], sonar: m[16], cooldown: m[17], repelled: m[18], tag: m[19], needle: m[20], scanned: m[21] > 0, scanT: m[21],
     walk: m[22], sprint: m[23], held: m[24], heldBy: m[25], squeeze: m[26], grip: m[27], gripT: m[28],
     winded: m[29] === 1, stagger: m[30], prey: m[31], scan: m[32], lamp: m[33] === 1, fullCharges: m[34],
-    bright: !!(m[35] & 1), guarded: !!(m[35] & 2), guarding: !!(m[35] & 4),
+    bright: !!(m[35] & 1), guarded: !!(m[35] & 2), guarding: !!(m[35] & 4), crowded: !!(m[35] & 8),
   };
   let o = HEAD + SELF;
   const take = (n, size, read) => Array.from({ length: n }, () => {
@@ -142,13 +142,13 @@ export function decode(f) {
     slot: a[0], mimic: a[1] === 1, alive: a[2] === 1, human: a[3] === 1, name: a[4],
     x: a[5], z: a[6], vx: a[7], vz: a[8], yaw: a[9], pitch: a[10],
     crouch: !!(a[11] & 1), sprint: !!(a[11] & 2), lamp: !!(a[11] & 4), core: !!(a[11] & 8), seen: !!(a[11] & 16),
-    repelled: !!(a[11] & 32), stagger: !!(a[11] & 64), setting: !!(a[11] & 128), escaped: !!(a[11] & 256),
+    repelled: !!(a[11] & 32), stagger: !!(a[11] & 64), setting: !!(a[11] & 128), escaped: !!(a[11] & 256), scorched: !!(a[11] & 512),
     job: a[12], jobT: a[13], kind: a[14], tint: a[15], used: a[16] === 1, body: a[17], set: a[18],
-    grip: a[19], gripT: a[20], partner: a[21], tag: a[22], held: a[23], ore: a[24], stats: Array.from(a.subarray(25, 29)),
+    grip: a[19], gripT: a[20], partner: a[21], tag: a[22], held: a[23], ore: a[24], stats: Array.from(a.subarray(25, 29)), heat: a[29],
   }));
   s.disguised = take(disguised, 8, (p) => ({ handle: p[0], kind: p[1], tint: p[2], used: p[3] === 1, x: p[4], z: p[5], yaw: p[6], tag: p[7] }));
   s.loose = take(loose, 2, (p) => ({ x: p[0], z: p[1] }));
-  s.flares = take(flares, 4, (p) => ({ x: p[0], y: p[1], z: p[2], left: p[3] }));
+  s.flares = take(flares, 5, (p) => ({ x: p[0], y: p[1], z: p[2], left: p[3], strength: p[4] }));
   s.cleared = take(cleared, 2, (p) => ({ handle: p[0], left: p[1] }));
   s.events = take(events, 6, (e) => ({ seq: e[0], what: WHAT[e[1]], a: e[2], b: e[3], x: e[4], z: e[5] }));
   const words = f.subarray(o, o += Math.ceil(props / 24));

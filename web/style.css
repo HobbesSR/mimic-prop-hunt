@@ -100,6 +100,13 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #alarm-main { font-size: 2.6rem; font-weight: 700; color: #fff; line-height: 1.1; }
 #alarm-note { font-size: 1.15rem; }
 #alarm i { display: block; height: 5px; margin-top: 0.7rem; background: var(--raw); transform-origin: left; border-radius: 3px; }
+#burn { --tone: var(--amber); left: 50%; bottom: 19%; translate: -50%; text-align: center; font-weight: 600; width: 13rem; }
+#burn::after, #burn i { content: ""; display: block; height: 5px; border-radius: 2px; }
+#burn::after { margin-top: 0.3rem; background: #170e09c9; box-shadow: 0 1px 5px #0008; }
+#burn i { position: absolute; bottom: 0; width: 100%; background: var(--tone); transform-origin: left; }
+#burn.sprayed { --tone: #75f2d2; }
+#burn.locked { --tone: var(--raw); }
+#burn.cooling { --tone: var(--mist); }
 #miner-kit, #mimic-kit { left: 1.8rem; bottom: 1.6rem; width: 15rem; display: grid; gap: 0.35rem; }
 .bar { display: grid; grid-template-columns: 4rem 1fr; align-items: center; }
 .bar i { height: 9px; border-radius: 2px; background: linear-gradient(90deg, var(--tone, var(--amber)) calc(var(--v, 1) * 100%), rgb(255 255 255 / 0.14) 0); }
