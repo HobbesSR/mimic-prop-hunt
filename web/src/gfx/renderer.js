@@ -1,10 +1,10 @@
 // Turns a session's view into a picture.
 import * as THREE from 'three';
-import { DISGUISED, FOCUS, GRIP, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATION } from '../core.js';
+import { DISGUISED, FOCUS, GRIP, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, lerp, wrap } from '../session.js';
 import { MimicBody, MinerBody, SEAM, Tendrils, bitePitch } from './creatures.js';
 import { Particles, dust } from './fx.js';
-import { doorModel, flareStick, lampModel, liftParts, powerCore, propGeometry, scanner, sprayer, stationModel, veinModel } from './models.js';
+import { doorModel, flareStick, lampModel, liftParts, miningPick, powerCore, propGeometry, scanner, sprayer, stationModel, veinModel } from './models.js';
 import { Post } from './post.js';
 import { MAX_BLOBS, MAX_PINGS, MAX_POINTS, MAX_SPOTS, bakeTextures, objectMaterial, shared, worldMaterial } from './shaders.js';
 
@@ -147,10 +147,11 @@ export class Renderer {
     this.hands = new THREE.Group();
     const inHand = objectMaterial({ inHand: true });
     this.spray = new THREE.Mesh(sprayer(), inHand);
+    this.pick = new THREE.Mesh(miningPick(), inHand);
     this.scan = new THREE.Mesh(scanner(), objectMaterial({ inHand: true }));
     this.held = new THREE.Mesh(powerCore(), inHand);
-    for (const m of [this.spray, this.scan, this.held]) m.frustumCulled = false;
-    this.hands.add(this.spray, this.scan, this.held);
+    for (const m of [this.spray, this.pick, this.scan, this.held]) m.frustumCulled = false;
+    this.hands.add(this.spray, this.pick, this.scan, this.held);
     this.scene.add(this.hands);
     this.resize();
   }
@@ -322,6 +323,7 @@ export class Renderer {
       case 'footstep': this.ping(e.x, e.z, { range: 4 + 6 * e.b, color: [0.22, 0.75, 1.0], strength: 0.5 + 0.6 * e.b }); break;
       case 'heartbeat': this.ping(e.x, e.z, { range: 4.5, speed: 6, color: [1.0, 0.10, 0.16], strength: 0.9 }); break;
       case 'rummage': this.ping(e.x, e.z, { range: 7, color: [1.0, 0.66, 0.22], strength: 0.8 }); break;
+      case 'draw': this.ping(e.x, e.z, { range: 3.6, color: [0.36, 1.0, 0.69], strength: 0.55 }); break;
       case 'pick': {
         this.ping(e.x, e.z, { range: 11, color: [1.0, 0.66, 0.22], strength: 1.1 });
         const near = this.veins.reduce((a, b) => (Math.hypot(a.x - e.x, a.z - e.z) < Math.hypot(b.x - e.x, b.z - e.z) ? a : b));
@@ -565,15 +567,26 @@ export class Renderer {
     h.visible = s.held !== 2;
     h.position.copy(cam.position);
     h.quaternion.copy(cam.quaternion);
-    const poses = this.poses ??= { spray: 0, scan: 0, core: 0 };
+    const poses = this.poses ??= { spray: me.tool === TOOL.spray ? 0 : -1, pick: 0, scan: 0, core: 0 };
     const busy = [JOB.search, JOB.mine, JOB.feed, JOB.deposit, JOB.callLift, JOB.resupply].includes(s.job);
     poses.core += ((s.core ? 1 : 0) - poses.core) * ease(9, dt);
-    poses.spray += ((s.job === JOB.spray ? 1 : busy || s.core ? -1 : 0) - poses.spray) * ease(13, dt);
+    if (s.job === JOB.draw) {
+      // Track the actual draw. At the click the barrel has to be up even on a slow frame.
+      poses.spray = THREE.MathUtils.smoothstep(s.jobT, 0.12, 0.94) - 1;
+    } else {
+      const ready = me.tool === TOOL.spray && !busy;
+      poses.spray += ((s.job === JOB.spray ? 1 : ready ? 0 : -1) - poses.spray) * ease(17, dt);
+    }
+    poses.pick += ((me.tool === TOOL.pick && !busy ? 1 : 0) - poses.pick) * ease(17, dt);
     poses.scan += ((s.job === JOB.scan ? 1 : busy || s.core ? -1 : 0) - poses.scan) * ease(11, dt);
     const bx = Math.cos(this.cam.bob) * 0.012 * stride, by = Math.abs(Math.sin(this.cam.bob)) * -0.014 * stride + Math.sin(this.time * 1.4) * 0.002;
     const up = Math.max(0, poses.spray), away = Math.max(0, -poses.spray);
+    this.spray.visible = away < 0.98;
     this.spray.position.set(0.23 - up * 0.10 + bx, -0.20 + up * 0.05 - away * 0.35 + by, -0.44 - up * 0.08 + this.cam.kick * 0.05);
-    this.spray.rotation.set(0.08 + this.cam.kick * 0.18 - (me.sprint ? 0.35 : 0), 0.1 - up * 0.1, me.sprint ? -0.25 : 0);
+    this.spray.rotation.set(0.08 + this.cam.kick * 0.18 - (me.sprint ? 0.35 : 0), 0.1 - up * 0.1, -0.62 * away - (me.sprint ? 0.25 : 0));
+    this.pick.visible = poses.pick > 0.03;
+    this.pick.position.set(0.30 + bx, -0.77 + poses.pick * 0.50 + by, -0.49);
+    this.pick.rotation.set(-0.32 - (me.sprint ? 0.34 : 0), -0.51, -0.24 - 0.4 * (1 - poses.pick));
     const up2 = Math.max(0, poses.scan), away2 = Math.max(0, -poses.scan);
     this.scan.position.set(-0.27 + up2 * 0.14 + bx, -0.27 + up2 * 0.13 - away2 * 0.35 + by * 0.8, -0.46 + up2 * 0.03);
     this.scan.rotation.set(-0.25 + up2 * 0.25, 0.35 - up2 * 0.25, 0.08);

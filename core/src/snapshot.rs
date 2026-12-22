@@ -156,7 +156,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     for &j in &shown {
         let a = &sim.actors[j];
         let bits = [a.crouch, a.sprint, a.lamp, a.core, a.seen, a.repelled > 0.0, a.stagger > 0.0, a.setting, a.escaped, a.scorched];
-        let flags: u32 = bits.iter().enumerate().map(|(k, &b)| (b as u32) << k).sum();
+        let flags = bits.iter().enumerate().map(|(k, &b)| (b as u32) << k).sum::<u32>() | ((a.tool as u32) << 10);
         let (grip, squeeze, partner) = grip_on(a);
         let (held, by, _) = held_by(sim, a);
         out.extend_from_slice(&[

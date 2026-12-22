@@ -2,6 +2,7 @@
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { launch } from './browser.mjs';
+import { JOB, TOOL } from '../web/src/core.js';
 
 const out = fileURLToPath(new URL('../.shots/', import.meta.url));
 mkdirSync(out, { recursive: true });
@@ -51,28 +52,34 @@ const stare = (page, pick, { list = 'actors', dist = 3, angle = 0.7, y = 1.5, pi
 
 const room = (x, z, yaw, more = {}) => async (page) => { await skip(page, 1); await free(page, { x, y: 1.7, z, yaw, pitch: -0.08, fov: 74, ...more }); await settle(page); };
 
+const lineup = (poses) => async (page) => {
+  await page.evaluate((poses) => {
+    const { game } = mh;
+    const read = game.session.frame.bind(game.session);
+    game.session.frame = (dt, input) => {
+      const view = read(dt, input);
+      const actors = new Map();
+      poses.forEach((pose, slot) => {
+        const a = view.actors.get(slot);
+        actors.set(slot, { ...a, x: 46.35 + slot * 1.1, z: 46.4, pitch: 0, vx: 0, vz: 0, lamp: false, job: 0, ...pose });
+      });
+      return { ...view, actors };
+    };
+  }, poses);
+  await free(page, { x: 48, y: 1.35, z: 49.8, yaw: 0, pitch: -0.13, fov: 42 });
+  await settle(page);
+};
+
 const SCENES = {
   menu: async (page) => { await settle(page, 2500); },
   start: async (page) => { await page.evaluate(() => mh.solo('miner')); await settle(page, 1200); },
-  crew: async (page) => {
-    await page.evaluate(() => {
-      const { game } = mh;
-      const read = game.session.frame.bind(game.session);
-      // Helmet, carrying pose, backpack and working crouch under the same lamps.
-      const poses = [{ yaw: Math.PI, lamp: true }, { yaw: 2.55, core: true }, { yaw: -0.4 }, { yaw: 1.92, crouch: true, job: 4 }];
-      game.session.frame = (dt, input) => {
-        const view = read(dt, input);
-        const actors = new Map();
-        poses.forEach((pose, slot) => {
-          const a = view.actors.get(slot);
-          actors.set(slot, { ...a, x: 46.35 + slot * 1.1, z: 46.4, pitch: 0, vx: 0, vz: 0, lamp: false, job: 0, ...pose });
-        });
-        return { ...view, actors };
-      };
-    });
-    await free(page, { x: 48, y: 1.35, z: 49.8, yaw: 0, pitch: -0.13, fov: 42 });
-    await settle(page);
-  },
+  crew: lineup([{ yaw: Math.PI, lamp: true }, { yaw: 2.55, core: true }, { yaw: -0.4 }, { yaw: 1.92, crouch: true, job: JOB.scan }]),
+  gear: lineup([
+    { yaw: 3.62, job: JOB.search, tool: TOOL.hands },
+    { yaw: 4.26, job: JOB.mine, jobT: 0.15, tool: TOOL.pick },
+    { yaw: 3.27, tool: TOOL.pick },
+    { yaw: 2.85, tool: TOOL.spray },
+  ]),
   shaft: room(48, 50, 0),
   processing: room(12, 18, -0.9),
   refinery: room(84, 18, 0.9),

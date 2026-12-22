@@ -1,20 +1,21 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 10;
+export const VERSION = 11;
 export const TICK = 1 / 60;
 export const DISGUISED = 1000;
 export const SIZE = { width: 96, depth: 80, gx: 384, gz: 320, tx: 192, ty: 8, tz: 160, layer: 0.85, peak: 1.6 };
 export const LIFT = { x: 48, z: 40, half: 2.3 };
 
 /** Input bits: `btn` in core/src/sim.rs. */
-export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, lamp: 64, drop: 128, set: 256, rally: 512, hand: 1024 };
+export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, lamp: 64, drop: 128, set: 256, rally: 512, hand: 1024, draw: 2048 };
 /** Events: `What` in core/src/sim.rs, in order. */
 export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanStart', 'scanClear', 'scanMimic', 'spray', 'repelled',
   'snare', 'grapple', 'eaten', 'freed', 'rummage', 'loot', 'pick', 'ore', 'coreTaken', 'coreFed', 'oreBanked', 'blackout', 'relight',
   'act', 'liftCalled', 'liftHere', 'liftGone', 'flareThrown', 'twitch', 'phantom', 'heartbeat', 'resupplied', 'sabotage', 'over',
-  'morph', 'burned', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'scorched', 'cooled', 'misted'];
-export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, feed: 5, deposit: 6, callLift: 7, spray: 8, sabotage: 10, morph: 11 };
+  'morph', 'burned', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'scorched', 'cooled', 'misted', 'draw', 'ready'];
+export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, feed: 5, deposit: 6, callLift: 7, spray: 8, draw: 9, sabotage: 10, morph: 11 };
+export const TOOL = { hands: 0, spray: 1, pick: 2 };
 export const FOCUS = { none: 0, prop: 1, vein: 2, station: 3, core: 4 };
 export const STATION = { lift: 0, manifold: 1, resupply: 2, node: 3 };
 export const GRIP = { open: 0, snare: 1, grapple: 2, digest: 3 };
@@ -150,7 +151,7 @@ export function decode(f) {
     x: a[5], z: a[6], vx: a[7], vz: a[8], yaw: a[9], pitch: a[10],
     crouch: !!(a[11] & 1), sprint: !!(a[11] & 2), lamp: !!(a[11] & 4), core: !!(a[11] & 8), seen: !!(a[11] & 16),
     repelled: !!(a[11] & 32), stagger: !!(a[11] & 64), setting: !!(a[11] & 128), escaped: !!(a[11] & 256), scorched: !!(a[11] & 512),
-    job: a[12], jobT: a[13], kind: a[14], tint: a[15], used: a[16] === 1, body: a[17], set: a[18],
+    tool: (a[11] >> 10) & 3, job: a[12], jobT: a[13], kind: a[14], tint: a[15], used: a[16] === 1, body: a[17], set: a[18],
     grip: a[19], gripT: a[20], partner: a[21], tag: a[22], held: a[23], ore: a[24], stats: Array.from(a.subarray(25, 29)), heat: a[29],
   }));
   s.disguised = take(disguised, 8, (p) => ({ handle: p[0], kind: p[1], tint: p[2], used: p[3] === 1, x: p[4], z: p[5], yaw: p[6], tag: p[7] }));

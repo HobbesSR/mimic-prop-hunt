@@ -138,6 +138,18 @@ export class Audio {
       }
       case 'scanMimic': { const o = mine ? flat(0.9, 0.4) : near(0.8, 0.5); for (let i = 0; i < 4; i++) this.#voice(o, { t: i * 0.11, dur: 0.09, type: 'square', from: i % 2 ? 620 : 830, gain: 0.13 }); if (hive || mine) screech(near(0.5), 0.4, 0.4); break; }
       case 'spray': { const o = mine ? flat(0.8, 0.4) : near(1.1, 0.5); this.#noise(o, { dur: 0.6, type: 'highpass', from: 1800, to: 4200, gain: 0.55, attack: 0.02 }); this.#noise(o, { dur: 0.35, from: 700, to: 1500, q: 0.8, gain: 0.3 }); break; }
+      case 'draw': {
+        const o = mine ? flat(0.62, 0.12) : near(0.45, 0.22);
+        this.#noise(o, { dur: 0.17, from: 420, to: 2240, q: 0.85, gain: 0.38, attack: 0.025 });
+        this.#voice(o, { t: 0.07, dur: 0.08, type: 'triangle', from: 460, to: 320, gain: 0.15 });
+        break;
+      }
+      case 'ready': {
+        const o = mine ? flat(0.87, 0.12) : near(0.42, 0.2);
+        this.#noise(o, { dur: 0.055, from: 2800, to: 1150, q: 2.7, gain: 0.48, attack: 0.007 });
+        this.#voice(o, { dur: 0.085, type: 'triangle', from: 1180, to: 1140, gain: 0.22, attack: 0.008 });
+        break;
+      }
       case 'misted':
       case 'repelled': {
         if (e.what === 'misted') {

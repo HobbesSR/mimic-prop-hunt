@@ -1,6 +1,6 @@
 // The things that move: miners, and mimics with their legs out.
 import * as THREE from 'three';
-import { GRIP, JOB, KINDS } from '../core.js';
+import { GRIP, JOB, KINDS, TOOL } from '../core.js';
 import { clamp, lerp, wrap } from '../session.js';
 import { SUITS, eyeball, gum, limb, tooth, CHITIN, FLESH } from './models.js';
 import { minerParts } from './crew.js';
@@ -238,6 +238,7 @@ export class MinerBody {
     });
     this.core = mesh(parts.core, this.torso, 0, -0.015, -0.414);
     this.spray = mesh(parts.sprayer, this.arms[1].lower, 0, -0.338, -0.086);
+    this.pick = mesh(parts.pick, this.arms[1].lower, 0, -0.338, -0.086);
     this.scan = mesh(parts.scanner, this.arms[0].lower, 0, -0.355, -0.079);
     this.spray.rotation.x = this.scan.rotation.x = -Math.PI / 2;
     this.ghost = new THREE.Mesh(parts.torso, objectMaterial({ ghost: true }));
@@ -292,8 +293,11 @@ export class MinerBody {
   }
   #work(dt, time, pose, swing) {
     const scan = pose.job === JOB.scan, spray = pose.job === JOB.spray;
-    const work = pose.job !== JOB.none && !scan && !spray;
+    const draw = pose.job === JOB.draw;
+    const work = pose.job !== JOB.none && !scan && !spray && !draw;
     const digging = pose.job === JOB.mine;
+    // The three bites fill equal thirds of the server's meter. Raise the pick during each bite.
+    const lift = digging ? Math.sin(Math.PI * ((pose.jobT * 3) % 1)) : 0;
     const aim = clamp(pose.pitch - this.torso.rotation.x, -0.9, 0.65);
     for (let i = 0; i < 2; i++) {
       const { upper, lower } = this.arms[i];
@@ -304,11 +308,19 @@ export class MinerBody {
         elbow = 0.69 - side * 0.25;
       } else if (pose.core) {
         shoulder = 0.48; elbow = 1.07; inward = 0.31;
+      } else if (i === 1 && digging) {
+        shoulder = 0.74 + aim * 0.5 + lift * 0.64;
+        elbow = 0.36 + lift * 0.42;
       } else if (work) {
-        shoulder = 0.88 + aim * 0.6 + Math.sin(time * (digging ? 10 : 6)) * side * (digging ? 0.54 : 0.19);
+        shoulder = 0.88 + aim * 0.6 + Math.sin(time * 6) * side * 0.19;
         elbow = 0.68; inward = 0.18;
+      } else if (i === 1 && draw) {
+        shoulder = -0.58 * Math.sin(Math.PI * pose.jobT);
+        elbow = 0.28 + pose.jobT * 0.55;
       } else if (i === 0 ? scan : spray) {
         shoulder = 0.99 + aim; elbow = 0.56; inward = 0.16;
+      } else if (i === 1 && pose.tool === TOOL.pick) {
+        elbow = 1.16;
       }
       const t = ease(19, dt);
       upper.rotation.x = lerp(upper.rotation.x, shoulder, t);
@@ -316,7 +328,9 @@ export class MinerBody {
       lower.rotation.x = lerp(lower.rotation.x, elbow, t);
     }
     this.core.visible = pose.core;
-    this.spray.visible = !pose.core && !work && !scan;
+    this.spray.visible = !pose.core && !work && !scan && (pose.tool === TOOL.spray || (draw && pose.jobT > 0.48));
+    this.pick.visible = pose.tool === TOOL.pick && (!work || digging) && !scan;
+    this.pick.rotation.set(-Math.PI / 2, digging ? -Math.PI / 2 : -0.28, 0);
     this.scan.visible = scan;
   }
 }

@@ -93,6 +93,9 @@ impl Sim {
             Team::Miner => self.think_miner(i, &mut b),
             Team::Mimic => self.think_mimic(i, &mut b),
         };
+        if self.actors[i].team == Team::Miner && input.buttons & btn::FIRE != 0 && self.actors[i].tool != Tool::Spray {
+            input.buttons |= btn::DRAW;
+        }
         if input.buttons & btn::USE != 0 {
             Self::operate(&self.actors[i], &mut input);
         }

@@ -118,6 +118,94 @@ fn a_search_needs_distinct_pulls_and_can_be_abandoned() {
 }
 
 #[test]
+fn drawing_interrupts_search_and_held_fire_waits_for_the_spray() {
+    let (mut sim, miner, _) = stage();
+    let h = sim.map.props.iter().position(|p| p.kind == CRATE && !p.used).unwrap();
+    let lid = &sim.map.props[h];
+    let from = lid.pos + v2(lid.yaw.sin(), lid.yaw.cos()) * 1.1;
+    let aim = Input { yaw: (lid.pos - from).yaw(), pitch: -0.74, ..Input::default() };
+    sim.actors[miner].pos = from;
+    assert_eq!(sim.actors[miner].tool, Tool::Spray);
+    sim.steer(miner, Input { buttons: btn::USE, ..aim });
+    sim.step();
+    assert_eq!(sim.actors[miner].job, Job::Search(h));
+    assert_eq!(sim.actors[miner].tool, Tool::Hands);
+    sim.steer(miner, Input { buttons: btn::USE | btn::FIRE, ..aim });
+    run(&mut sim, SPRAY_TRIGGER + 0.2);
+    assert!(sim.mists.is_empty());
+    sim.steer(miner, Input { buttons: btn::USE | btn::DRAW | btn::FIRE, ..aim });
+    sim.step();
+    assert_eq!(sim.actors[miner].job, Job::Draw);
+    let charges = sim.actors[miner].charges;
+    run(&mut sim, DRAW_SPRAY - 3.0 * DT);
+    assert_eq!(sim.actors[miner].tool, Tool::Hands);
+    assert_eq!(sim.actors[miner].charges, charges);
+    run(&mut sim, SPRAY_TRIGGER + 0.3);
+    assert_eq!(sim.actors[miner].tool, Tool::Spray);
+    assert_eq!(sim.actors[miner].charges, charges - 1);
+    assert_eq!(sim.mists.len(), 1);
+    run(&mut sim, 0.3);
+    assert_eq!(sim.mists.len(), 1);
+    assert_ne!(sim.actors[miner].job, Job::Search(h));
+    sim.steer(miner, aim);
+    sim.step();
+    sim.steer(miner, Input { buttons: btn::USE, ..aim });
+    sim.step();
+    assert_eq!(sim.actors[miner].job, Job::Search(h));
+}
+
+#[test]
+fn mining_leaves_the_pick_equipped_until_drawn() {
+    let (mut sim, miner, _) = stage();
+    let vein = &sim.map.veins[0];
+    let from = vein.pos + v2(vein.yaw.sin(), vein.yaw.cos()) * 1.3;
+    let aim = Input { yaw: (vein.pos - from).yaw(), pitch: -0.4, ..Input::default() };
+    sim.actors[miner].pos = from;
+    sim.steer(miner, Input { buttons: btn::USE, ..aim });
+    sim.step();
+    assert_eq!(sim.actors[miner].tool, Tool::Pick);
+    sim.steer(miner, aim);
+    sim.step();
+    assert_eq!(sim.actors[miner].tool, Tool::Pick);
+    sim.steer(miner, Input { buttons: btn::FIRE, ..aim });
+    run(&mut sim, SPRAY_TRIGGER + 0.2);
+    assert!(sim.mists.is_empty());
+}
+
+#[test]
+fn snaring_preserves_a_draw_but_grappling_cancels_it() {
+    let (mut sim, miner, hunter) = stage();
+    face_off(&mut sim, miner, hunter, 1.6);
+    sim.actors[miner].tool = Tool::Hands;
+    aim_and(&mut sim, miner, btn::DRAW);
+    sim.step();
+    assert_eq!(sim.actors[miner].job, Job::Draw);
+    sim.snare(hunter, miner);
+    assert_eq!(sim.actors[miner].job, Job::Draw);
+    sim.grapple(hunter, miner, false);
+    assert_eq!(sim.actors[miner].job, Job::None);
+}
+
+#[test]
+fn taking_a_loose_core_holsters_and_drawing_drops_it() {
+    let (mut sim, miner, hunter) = stage();
+    face_off(&mut sim, miner, hunter, 4.0);
+    let at = sim.actors[miner].pos + v2(0.0, -1.0);
+    sim.cores.push(at);
+    sim.steer(miner, Input { buttons: btn::USE, yaw: 0.0, pitch: -0.9, ..Input::default() });
+    sim.step();
+    assert!(sim.actors[miner].core);
+    assert_eq!(sim.actors[miner].tool, Tool::Hands);
+    aim_and(&mut sim, miner, 0);
+    sim.step();
+    aim_and(&mut sim, miner, btn::DRAW);
+    sim.step();
+    assert!(!sim.actors[miner].core);
+    assert_eq!(sim.cores.len(), 1);
+    assert_eq!(sim.actors[miner].job, Job::Draw);
+}
+
+#[test]
 fn two_operators_can_only_fill_the_last_lift_socket_once() {
     let (mut sim, _, _) = stage();
     sim.lift_cores = LIFT_CORES - 1;
@@ -127,6 +215,7 @@ fn two_operators_can_only_fill_the_last_lift_socket_once() {
         let from = at + v2(i as f32 - 0.5, 1.2);
         sim.actors[i].pos = from;
         sim.actors[i].core = true;
+        sim.actors[i].tool = Tool::Hands;
         sim.steer(i, Input { buttons: btn::USE, yaw: (at - from).yaw(), pitch: -0.36, ..Input::default() });
     }
     run(&mut sim, FEED + 0.5);

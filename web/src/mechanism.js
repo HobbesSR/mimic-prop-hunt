@@ -75,7 +75,7 @@ function patina(g, seed) {
   }
 }
 
-function housing(g, title, part, seed, controls) {
+function housing(g, title, part, seed, controls, draw) {
   g.clearRect(0, 0, WIDTH, HEIGHT);
   plate(g, 16, 18, 968, 564, 45, '#0c1011');
   plate(g, 18, 9, 964, 560, 43, wash(g, 0, 9, 0, 569, '#b6af94', '#3e494b', '#222625', '#6e6456'));
@@ -119,7 +119,7 @@ function housing(g, title, part, seed, controls) {
   type(g, 'E', 120, 523, 21, '#291b0b', 'center');
   type(g, 'Hold', 149, 523, 20, '#ffe7b6');
   type(g, controls, 236, 523, 20, '#f4f2df');
-  type(g, 'Release E to back out', 891, 523, 18, '#babcb5', 'right');
+  type(g, draw ? 'Release E to back out   ·   R  Draw spray' : 'Release E to back out', 891, 523, 18, draw ? '#ffe7b6' : '#babcb5', 'right');
 }
 
 function rail(g, points, thickness, stroke, offset = 0) {
@@ -318,7 +318,7 @@ export class Mechanism {
     }
   }
 
-  draw(work, part) {
+  draw(work, part, canDraw) {
     const { job } = work;
     const latch = job === JOB.search;
     const mine = job === JOB.mine;
@@ -327,14 +327,15 @@ export class Mechanism {
     const notch = work.track[work.stop + 1];
     let key = latch ? 'lid-' + work.id : part + '-' + notch.x;
     if (mine) key = [part, work.id, work.stop, ...work.track.slice(1).map((p) => p.x + ',' + p.z)].join('/');
+    key += canDraw ? '-draw' : '';
     if (this.key === key && this.x === work.x && this.z === work.z && this.bite === bite) return;
     if (this.key !== key) {
       const bg = this.back.getContext('2d');
       if (latch) {
-        housing(bg, 'Slide the bolt', part, work.id, 'Move mouse or arrow keys');
+        housing(bg, 'Slide the bolt', part, work.id, 'Move mouse or arrow keys', canDraw);
         keyway(bg, work.track);
       } else if (mine) {
-        housing(bg, 'Aim at the gold', part, work.id, 'Move mouse or arrow keys');
+        housing(bg, 'Aim at the gold', part, work.id, 'Move mouse or arrow keys', canDraw);
         const points = work.track.slice(1).map((p) => [px(p), py(p)]);
         seam(bg, points, work.stop, work.track[0].x * scale, grain(work.id));
       } else {

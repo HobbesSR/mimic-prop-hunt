@@ -37,6 +37,7 @@ struct Match {
 struct Pair {
     facing: u32,
     skitters: VecDeque<u32>,
+    charged_job: Option<usize>,
 }
 
 #[derive(Default)]
@@ -49,6 +50,9 @@ struct Pressure {
     slots: (usize, usize),
     working_ticks: u64,
     interrupted: [usize; 3],
+    charged: [usize; 3],
+    sprayed_free: [usize; 3],
+    tightened: [usize; 3],
     warning_hidden: usize,
     warning_roaming: usize,
     warning_heard: usize,
@@ -104,6 +108,25 @@ impl Pressure {
                 }
             }
         }
+        if e.what == What::Grapple && e.b < 100.0 {
+            if let Some(job) = pairs[pair(e.a as usize, e.b as usize)].charged_job.take() {
+                self.tightened[job] += 1;
+            }
+        }
+        if e.what == What::Freed {
+            // A broken leash also credits the victim. Only a direct jet follows with Repelled.
+            let miner = e.a as usize;
+            for hunter in miners..hunters.len() {
+                if let Some(job) = pairs[pair(miner, hunter)].charged_job.take()
+                    && e.a == e.b
+                    && sim.events.iter().rev().any(|next| {
+                        next.seq == e.seq + 1 && next.what == What::Repelled && next.a == hunter as f32 && next.b == e.a
+                    })
+                {
+                    self.sprayed_free[job] += 1;
+                }
+            }
+        }
         if e.what != What::Snare {
             return;
         }
@@ -111,9 +134,15 @@ impl Pressure {
         let job = match jobs[miner] {
             Focus::Prop(_) => 0,
             Focus::Vein(_) => 1,
-            Focus::Station(_) => 2,
-            _ => return,
+            _ => 2,
         };
+        if sim.actors[miner].charges > 0 {
+            pairs[pair(miner, hunter)].charged_job = Some(job);
+            self.charged[job] += 1;
+        }
+        if jobs[miner] == Focus::None {
+            return;
+        }
         self.interrupted[job] += 1;
         if hunters[hunter].hidden {
             self.warning_hidden += 1;
@@ -686,6 +715,15 @@ fn main() {
             println!(
                 "spells with repeated mist hits {}, most {}, end: node tools/replay.mjs {} {miners} {mimics} {tick} {hunter}",
                 sum(|s| s.returns_to_mist), worst.exposure.most_crossings, worst.seed
+            );
+        }
+    }
+    if pressure {
+        for (j, name) in ["search", "mining", "other activity"].iter().enumerate() {
+            let sum = |f: fn(&Pressure) -> [usize; 3]| all.iter().map(|m| f(&m.pressure)[j]).sum::<usize>();
+            println!(
+                "snared with spray during {name} {}, sprayed free {}, tightened {}",
+                sum(|p| p.charged), sum(|p| p.sprayed_free), sum(|p| p.tightened)
             );
         }
     }

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { launch } from '../tools/browser.mjs';
+import { TOOL } from '../web/src/core.js';
 
 let chrome;
 try { chrome = await launch({ width: 960, height: 540 }); } catch (error) { chrome = null; test('browser', { skip: error.message }); }
@@ -15,7 +16,7 @@ const ready = async (search) => {
 const me = (page) => page.evaluate(() => { const v = mh.game.view, a = v.actors.get(v.snap.slot); return { ...a, me: v.snap.me, time: v.snap.time }; });
 
 if (chrome) {
-  test('a miner can walk, look, search and spray', async () => {
+  test('a miner can walk, look, search, draw and spray', async () => {
     const page = await ready('&seed=21');
     await page.click('[data-play=miner]');
     await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view);
@@ -63,9 +64,14 @@ if (chrome) {
     await page.waitForSelector('#work canvas', { state: 'hidden' });
 
     const before = await me(page);
+    assert.equal(before.tool, TOOL.hands);
     await page.mouse.move(480, 270);
     await page.mouse.down();
+    await page.waitForFunction((t) => mh.game.view.snap.time > t + 0.15, before.time);
+    assert.equal((await me(page)).me.charges, before.me.charges);
+    await page.keyboard.press('KeyR');
     await page.waitForFunction((n) => mh.game.view.snap.me.charges < n, before.me.charges, { timeout: 5000 });
+    assert.equal((await me(page)).tool, TOOL.spray);
     await page.mouse.up();
     await page.keyboard.press('KeyF');
     await page.waitForFunction((on) => mh.game.view.snap.me.lamp !== on, before.me.lamp, { timeout: 5000 });

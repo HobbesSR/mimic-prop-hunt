@@ -113,6 +113,8 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 .row label, .bar label { color: var(--dust); display: inline-block; width: 4rem; }
 #fuel.low { --tone: var(--raw); } #blend { --tone: var(--mist); } #sonar { --tone: var(--bruise); }
 #carry { font-weight: 600; color: var(--cell); }
+#can { margin-left: 0.55rem; color: var(--amber); font-weight: 600; }
+#can.ready { color: var(--mist); }
 #shape { font-size: 1.3rem; font-weight: 600; }
 #state { color: #cfc6b1; }
 #breath { display: none; z-index: 1; left: 50%; bottom: 55%; translate: -50%; text-align: center; width: min(25rem, 86vw); padding: 0.55rem 1rem; background: linear-gradient(90deg, transparent, #0d071bee 15% 85%, transparent); }

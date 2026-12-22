@@ -1,5 +1,5 @@
 // Pressure suits. All parts face -z. The origin of each piece is its moving joint.
-import { Mesher, paint, DARK, RUBBER, STEEL, YELLOW, SUITS, powerCore, scanner, sprayer } from './models.js';
+import { Mesher, paint, DARK, RUBBER, STEEL, YELLOW, SUITS, miningPick, powerCore, scanner, sprayer } from './models.js';
 
 const seal = paint(0.024, 0.028, 0.036, { rough: 0.85, metal: 0.05 });
 const tape = paint(0.83, 0.78, 0.61, { rough: 0.33, glow: 0.055 });
@@ -124,6 +124,7 @@ export function minerParts(suit) {
     }),
     core: powerCore(),
     sprayer: sprayer(false),
+    pick: miningPick(false),
     scanner: scanner(false),
   };
   suits.set(suit, parts);

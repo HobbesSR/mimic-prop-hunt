@@ -222,7 +222,44 @@ fn steering_probe(sprayed: bool, forward: bool) {
     println!("steering sprayed {sprayed}, forward {forward}: along {:.2}m, peak sideways {peak:.2}m, final sideways {:.2}m", -offset.z, offset.x);
 }
 
+/// Count whole ticks of reaction time left after the snare in a dark passage.
+fn draw_window(hidden: bool) {
+    let mut sim = stage(false, hidden);
+    let actors = sim.actors.clone();
+    assert!(actors[HUNTER].light < DARK);
+    for act in 0..ACTS.len() {
+        for tool in [Tool::Spray, Tool::Pick] {
+            let mut latest = None;
+            for delay in 0..100 {
+                sim.actors.clone_from(&actors);
+                sim.mists.clear();
+                sim.act = act;
+                sim.clock = [CLOCK, ACT2_AT, ACT3_AT][act];
+                sim.actors[MINER].tool = tool;
+                sim.snare(HUNTER, MINER);
+                for tick in 0..100 {
+                    if tick == delay {
+                        sim.steer(MINER, Input { buttons: btn::DRAW | btn::FIRE, ..Input::default() });
+                    }
+                    sim.step();
+                    if !matches!(sim.actors[MINER].held, Held::Snared(_)) {
+                        break;
+                    }
+                }
+                if sim.actors[HUNTER].repelled <= 0.0 {
+                    break;
+                }
+                latest = Some(delay as f32 * DT);
+            }
+            let time = latest.map_or("none".into(), |t| format!("{t:.3}s"));
+            println!("snare in dark, hidden {hidden}, act {}, {tool:?}: latest response {time}", act + 1);
+        }
+    }
+}
+
 fn main() {
+    draw_window(false);
+    draw_window(true);
     sweep(false, false);
     sweep(false, true);
     sweep(true, false);

@@ -24,6 +24,7 @@ pub mod btn {
     pub const RALLY: u32 = 512;
     /// The axes move a mechanism instead of the player's feet.
     pub const HAND: u32 = 1024;
+    pub const DRAW: u32 = 2048;
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -69,6 +70,15 @@ pub enum Focus {
     Core(usize),
 }
 
+/// The right hand stays as the last action left it until the miner draws or starts new work.
+#[derive(Clone, Copy, PartialEq, Debug)]
+#[repr(u8)]
+pub enum Tool {
+    Hands,
+    Spray,
+    Pick,
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Job {
     None,
@@ -80,6 +90,7 @@ pub enum Job {
     Deposit(usize),
     CallLift(usize),
     Spray,
+    Draw,
     Sabotage(usize),
     Morph(usize),
 }
@@ -96,6 +107,7 @@ impl Job {
             Job::Deposit(_) => 6.0,
             Job::CallLift(_) => 7.0,
             Job::Spray => 8.0,
+            Job::Draw => 9.0,
             Job::Sabotage(_) => 10.0,
             Job::Morph(_) => 11.0,
         }
@@ -177,6 +189,8 @@ pub enum What {
     Scorched,
     Cooled,
     Misted,
+    Draw,
+    Ready,
 }
 
 /// Who gets to know.
@@ -224,6 +238,9 @@ pub struct Actor {
     pub fuel: f32,
     pub winded: bool,
     pub charges: i32,
+    pub tool: Tool,
+    /// A held interact key must not immediately put the freshly drawn can away.
+    wait_release: bool,
     pub flares: i32,
     pub fear: f32,
     pub ore: i32,
@@ -460,6 +477,8 @@ impl Sim {
             fuel: FUEL_MAX,
             winded: false,
             charges: ACTS[self.act].charges,
+            tool: if team == Team::Miner { Tool::Spray } else { Tool::Hands },
+            wait_release: false,
             flares: 2,
             fear: 0.0,
             ore: 0,
@@ -969,6 +988,9 @@ impl Sim {
             a.yaw = input.yaw;
             a.pitch = clamp(input.pitch, -1.5, 1.5);
             a.crouch = down(btn::CROUCH) && a.free();
+            if !down(btn::USE) {
+                a.wait_release = false;
+            }
             if hit(btn::LAMP) {
                 a.lamp = !a.lamp;
             }
@@ -1004,12 +1026,15 @@ impl Sim {
             self.flares.push(flare);
             self.emit(What::FlareThrown, To::All, i as f32, 0.0, flare.pos);
         }
-        if hit(btn::FIRE) && self.actors[i].charges > 0 && self.actors[i].job != Job::Spray {
-            // Hands full of core cannot spray. Dropping it is the reflex.
+        let a = &self.actors[i];
+        if hit(btn::DRAW) && a.tool != Tool::Spray && a.job != Job::Draw && a.charges > 0 {
             self.drop_core(i);
-            self.actors[i].charges -= 1;
-            self.start(i, Job::Spray, SPRAY_CAST);
-            self.emit(What::Spray, To::All, i as f32, 0.0, self.actors[i].pos);
+            self.actors[i].wait_release = down(btn::USE);
+            self.actors[i].tool = Tool::Hands;
+            self.start(i, Job::Draw, DRAW_SPRAY);
+            self.emit(What::Draw, To::All, i as f32, 0.0, self.actors[i].pos);
+        } else if hit(btn::FIRE) && a.tool == Tool::Spray && a.charges > 0 && a.job != Job::Spray {
+            self.fire(i);
         }
 
         let job = self.actors[i].job;
@@ -1019,11 +1044,12 @@ impl Sim {
                     if !self.actors[i].core {
                         self.cores.swap_remove(c);
                         self.actors[i].core = true;
+                        self.actors[i].tool = Tool::Hands;
                         self.emit(What::CoreTaken, To::All, i as f32, 0.0, self.actors[i].pos);
                     }
                 }
             }
-            if down(btn::USE) {
+            if down(btn::USE) && !self.actors[i].wait_release {
                 if let Some(job) = self.offer(i, self.actors[i].focus) {
                     self.begin(i, job);
                 }
@@ -1079,16 +1105,18 @@ impl Sim {
 
     fn begin(&mut self, i: usize, job: Job) {
         let len = match job {
-            Job::Search(h) if h >= DISGUISED => {
-                // The hand goes in, and the lid comes down.
-                return self.grapple(h - DISGUISED, i, true);
-            }
             Job::Search(h) => {
+                self.actors[i].tool = Tool::Hands;
+                if h >= DISGUISED {
+                    // The hand goes in, and the lid comes down.
+                    return self.grapple(h - DISGUISED, i, true);
+                }
                 self.actors[i].work = Work::latch(h, self.map.props[h].pos);
                 SEARCH
             }
             Job::Mine(v) => {
                 let vein = &self.map.veins[v];
+                self.actors[i].tool = Tool::Pick;
                 self.actors[i].work = Work::seam(v, vein.left, vein.pos);
                 MINE
             }
@@ -1107,6 +1135,12 @@ impl Sim {
         self.emit(What::Rummage, To::All, i as f32, job.code(), pos);
     }
 
+    fn fire(&mut self, i: usize) {
+        self.actors[i].charges -= 1;
+        self.start(i, Job::Spray, SPRAY_CAST);
+        self.emit(What::Spray, To::All, i as f32, 0.0, self.actors[i].pos);
+    }
+
     fn run_job(&mut self, i: usize, using: bool, scanning: bool) {
         let job = self.actors[i].job;
         let before = self.actors[i].job_t;
@@ -1121,8 +1155,19 @@ impl Sim {
         let t = self.actors[i].job_t;
         let pos = self.actors[i].pos;
         match job {
+            Job::Draw => {
+                if done {
+                    self.actors[i].tool = Tool::Spray;
+                    self.actors[i].job = Job::None;
+                    self.emit(What::Ready, To::All, i as f32, 0.0, pos);
+                    if self.actors[i].input.buttons & btn::FIRE != 0 {
+                        self.fire(i);
+                    }
+                }
+                return;
+            }
             Job::Spray => {
-                if before < 0.08 && t >= 0.08 {
+                if before < SPRAY_TRIGGER && t >= SPRAY_TRIGGER {
                     self.spray(i);
                 }
                 if done {
@@ -1361,7 +1406,9 @@ impl Sim {
         self.actors[m].cooldown = GRAB_COOLDOWN;
         if let Some(v) = v {
             self.actors[v].held = Held::No;
-            self.actors[v].job = Job::None;
+            if self.actors[v].job != Job::Draw {
+                self.actors[v].job = Job::None;
+            }
         }
         v
     }
@@ -1644,7 +1691,7 @@ impl Sim {
         a.grip = Grip::Snare { victim: v, t: 0.0, len };
         (a.set, a.setting, a.job) = (0.0, false, Job::None);
         self.actors[v].held = Held::Snared(m);
-        if self.actors[v].job != Job::Spray {
+        if !matches!(self.actors[v].job, Job::Spray | Job::Draw) {
             self.actors[v].job = Job::None;
         }
         self.cleared.retain(|c| c.0 != DISGUISED + m);

@@ -1,5 +1,5 @@
 // What the player reads: needs, prompts, warnings, the scanner's trace and the map.
-import { DISGUISED, FOCUS, GRIP, JOB, KINDS, LIFT, LIFT_STATE, LOOT, STATION } from './core.js';
+import { DISGUISED, FOCUS, GRIP, JOB, KINDS, LIFT, LIFT_STATE, LOOT, STATION, TOOL } from './core.js';
 import { HIVE, SUITS } from './gfx/models.js';
 import { SECTORS } from './gfx/renderer.js';
 import { drawMap } from './map.js';
@@ -107,7 +107,7 @@ export class Hud {
     }
     if (s.lift === LIFT_STATE.called) return ['Hold out by the shaft', 'Every mimic in the mine heard that.', this.gate];
     if (s.canCall) return ['Call the lift', 'Hold E at the yellow desk beside the gate.', this.desk];
-    if (m.core && s.cores < s.coresNeeded) return ['Load the core at the lift console', 'Look for the yellow desk. Spraying drops your core.', this.desk];
+    if (m.core && s.cores < s.coresNeeded) return ['Load the core at the lift console', 'Look for the yellow desk. Drawing spray drops the core.', this.desk];
     const nearShaft = Math.hypot(me.x - LIFT.x, me.z - LIFT.z) < 10;
     if (m.ore && (m.ore >= 4 || s.ore + m.ore >= s.quota || nearShaft)) return ['Bank richium at the lift console', 'Hold E at the yellow desk beside the gate.', this.desk];
     if (m.core) return ['The lift is powered. Spend this core', 'The manifold buys time. A node relights its sector.'];
@@ -133,7 +133,12 @@ export class Hud {
     }
     const busy = { [JOB.search]: 'Searching', [JOB.mine]: 'Mining', [JOB.resupply]: 'Refilling', [JOB.feed]: 'Loading the core', [JOB.deposit]: 'Banking', [JOB.callLift]: 'Calling the lift' }[m.job];
     if (busy) return ['E', busy, m.jobT];
-    if (m.guarding) return m.charges ? ['Left mouse', 'Spray or keep facing it', 0] : ['', 'Keep facing it', 0];
+    if (m.job === JOB.draw) return ['', 'Drawing · Hold left mouse to spray', m.jobT];
+    if (m.guarding) {
+      if (!m.charges) return ['', 'Keep facing it', 0];
+      if (me.tool !== TOOL.spray) return ['R', m.core ? 'Drop core & draw spray' : 'Draw spray · Keep facing it', 0];
+      return ['Left mouse', 'Spray or keep facing it', 0];
+    }
     if (m.focus === FOCUS.core) return m.core ? null : ['E', 'Pick up the core', 0];
     if (m.focus === FOCUS.prop) {
       const p = m.focusId >= DISGUISED ? s.disguised.find((d) => d.handle === m.focusId) : this.scenery.props[m.focusId];
@@ -168,7 +173,7 @@ export class Hud {
     const m = s.me, alive = me.alive && !me.escaped;
     const working = alive && m.work && !s.outcome;
     this.root.className = me.mimic ? 'mimic' : working ? 'miner working' : 'miner';
-    if (working) this.mechanism.draw(m.work, this.#workName(m));
+    if (working) this.mechanism.draw(m.work, this.#workName(m), m.charges > 0 && me.tool !== TOOL.spray && !m.core);
 
     this.#say('#clock', s.lift === LIFT_STATE.called ? `Lift in ${Math.ceil(s.liftT)}` : s.lift === LIFT_STATE.open ? `Leaving in ${Math.ceil(s.liftT)}` : time(s.clock));
     this.#class('#clock', 'late', s.lift === LIFT_STATE.waiting ? s.clock < 60 : s.lift === LIFT_STATE.open);
@@ -220,6 +225,7 @@ export class Hud {
       $('#fuel').style.setProperty('--v', m.fuel / 100);
       this.#class('#fuel', 'low', m.fuel < 15);
       this.#say('#charges', pips(m.charges, Math.max(m.fullCharges, m.charges)), true);
+      this.#spray(m, me);
       this.#say('#flares', String(m.flares));
       this.#say('#carry', m.core ? 'Carrying a power core' : m.ore ? `Carrying ${m.ore} richium` : '');
       this.#class('#breath', 'on', false);
@@ -268,10 +274,28 @@ export class Hud {
     $('#burn i').style.scale = `${sprayed ? m.repelled : me.heat} 1`;
   }
 
+  #spray(m, me) {
+    let state = 'Ready';
+    if (m.held === 2) state = 'Pinned';
+    else if (m.job === JOB.spray) state = 'Spraying';
+    else if (!m.charges) state = 'Empty';
+    else if (m.job === JOB.draw) state = 'Drawing…';
+    else if (me.tool !== TOOL.spray) state = `<kbd>R</kbd> ${m.core ? 'Drop & draw' : 'Draw'}`;
+    this.#say('#can', state, true);
+    this.#class('#can', 'ready', state === 'Ready');
+  }
+
   #alarm(s, me, alive) {
     const m = s.me;
     let a = null;
-    if (alive && m.held === 1) a = m.charges > 0 ? ['Spray it!', 'Left mouse, before it pulls you in', 1 - m.squeeze] : ['It has you', 'You’re out of repellent. Get clear', 1 - m.squeeze];
+    if (alive && m.held === 1) {
+      const left = 1 - m.squeeze;
+      if (m.job === JOB.spray) a = ['Spraying', 'Break free', left];
+      else if (!m.charges) a = ['It has you', 'You’re out of repellent. Get clear', left];
+      else if (m.job === JOB.draw) a = ['Drawing spray', 'Hold left mouse!', left];
+      else if (me.tool !== TOOL.spray) a = ['Draw spray!', 'R + hold left mouse', left];
+      else a = ['Spray it!', 'Left mouse, before it pulls you in', left];
+    }
     if (alive && m.held === 2) a = ['Held fast', 'Someone has to spray it off you', 1 - m.squeeze];
     if (alive && m.grip === GRIP.snare) a = ['Pulling them in', '', m.gripT];
     if (alive && m.grip === GRIP.grapple) a = ['Eating', 'Their friends will be coming', m.gripT];

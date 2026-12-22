@@ -100,6 +100,8 @@ pub const BREATH_TREMOR: f32 = 1.5;
 pub const SPRAY_RANGE: f32 = 3.5;
 /// Cosine of the spray cone's half angle.
 pub const SPRAY_CONE: f32 = 0.86;
+pub const DRAW_SPRAY: f32 = 0.28;
+pub const SPRAY_TRIGGER: f32 = 0.08;
 pub const SPRAY_CAST: f32 = 0.42;
 /// A burst hangs where the stream landed and spreads along the floor.
 pub const MIST_THROW: f32 = 2.1;

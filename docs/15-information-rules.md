@@ -11,6 +11,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - An exposed mimic is outlined through walls until its tag fades.
 - A grappled teammate is outlined and named at any distance, because rescue is the point.
 - A miner working a mechanism sees the close-up across most of the screen, with sound and some peripheral vision. Only the operator gets the layout and the clicks of locks and meters. Other players can hear rummaging and individual pick strikes.
+- Anyone close can see what a miner holds and hear the can coming out of its holster. A set hunter sees a small echo from the draw. Only the miner sees the charge counter.
 
 ## Mimics
 

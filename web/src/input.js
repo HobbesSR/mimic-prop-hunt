@@ -5,7 +5,7 @@ import { clamp } from './session.js';
 // Ctrl is deliberately unused: Ctrl+W would close the tab mid-chase.
 const KEYS = {
   ShiftLeft: BTN.sprint, ShiftRight: BTN.sprint, KeyC: BTN.crouch, KeyE: BTN.use, KeyG: BTN.flare,
-  KeyF: BTN.lamp, KeyQ: BTN.drop, Space: BTN.set, KeyT: BTN.rally,
+  KeyF: BTN.lamp, KeyQ: BTN.drop, KeyR: BTN.draw, Space: BTN.set, KeyT: BTN.rally,
 };
 
 export class Input {
