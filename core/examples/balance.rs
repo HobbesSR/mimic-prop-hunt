@@ -1,8 +1,9 @@
 //! Plays bot-only matches, several at a time, and reports how they went.
 //!
-//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale]
+//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure]
 
 use mimic_core::map::LIFT;
+use mimic_core::math::V2;
 use mimic_core::sim::*;
 use mimic_core::tuning::*;
 use std::collections::BTreeMap;
@@ -26,8 +27,59 @@ struct Match {
     counts: BTreeMap<String, usize>,
     hides: Vec<Hide>,
     finale: Option<Finale>,
+    exposure: Exposure,
     setup: f64,
     steps: f64,
+}
+
+#[derive(Default)]
+struct Exposure {
+    hidden: usize,
+    front: usize,
+    rear: usize,
+    bright: usize,
+    repels: usize,
+    returns: usize,
+    displacement: Vec<f32>,
+}
+
+#[derive(Default, Clone, Copy)]
+struct Hunter {
+    hidden: bool,
+    sprayed: Option<V2>,
+    ready: Option<u32>,
+}
+
+impl Exposure {
+    fn observe(&mut self, sim: &Sim, hunters: &mut [Hunter], e: &Event) {
+        match e.what {
+            What::Repelled => {
+                self.repels += 1;
+                let hunter = &mut hunters[e.a as usize];
+                hunter.sprayed = Some(e.pos);
+                hunter.ready = None;
+            }
+            What::Snare => {
+                let victim = &sim.actors[e.a as usize];
+                let mimic = e.b as usize;
+                let hunter = &mut hunters[mimic];
+                if hunter.hidden {
+                    self.hidden += 1;
+                } else {
+                    if V2::facing(victim.yaw).dot(e.pos - victim.pos) >= 0.0 {
+                        self.front += 1;
+                    } else {
+                        self.rear += 1;
+                    }
+                    self.bright += (sim.actors[mimic].light > BRIGHT) as usize;
+                }
+                if hunter.ready.take().is_some_and(|tick| (sim.tick - tick) as f32 * DT <= 5.0) {
+                    self.returns += 1;
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// One uninterrupted spell as a prop, including one still in progress at the end.
@@ -71,7 +123,7 @@ impl Finale {
     }
 }
 
-fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool) -> Match {
+fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool, exposure: bool) -> Match {
     let t = Instant::now();
     let mut sim = Sim::new(seed * SEED_STRIDE + FIRST_SEED, miners, mimics);
     let setup = t.elapsed().as_secs_f64();
@@ -81,8 +133,24 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool)
     let mut active = vec![None; sim.actors.len()];
     let mut last = 0;
     let mut final_stats: Option<Finale> = None;
+    let mut attacks = Exposure::default();
+    let mut hunters = vec![Hunter::default(); sim.actors.len()];
     while sim.outcome == Outcome::Playing && sim.tick < 60 * 1200 {
+        if exposure {
+            // Snaring resets the disguise. Remember which hunters started the step hidden.
+            for (hunter, actor) in hunters.iter_mut().zip(&sim.actors).skip(miners) {
+                hunter.hidden = actor.hidden();
+            }
+        }
         sim.step();
+        if exposure {
+            for (hunter, actor) in hunters.iter_mut().zip(&sim.actors).skip(miners) {
+                if actor.repelled <= 0.0 && let Some(from) = hunter.sprayed.take() {
+                    attacks.displacement.push(actor.pos.dist(from));
+                    hunter.ready = Some(sim.tick);
+                }
+            }
+        }
         if encounters {
             for (slot, a) in sim.actors.iter().enumerate().skip(miners) {
                 if !a.hidden() {
@@ -102,6 +170,9 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool)
         }
         for e in sim.events.iter().filter(|e| e.seq > last) {
             *counts.entry(format!("{:?}", e.what)).or_default() += 1;
+            if exposure {
+                attacks.observe(&sim, &mut hunters, e);
+            }
             if e.what == What::Grapple && e.b >= 100.0 {
                 *counts.entry("Grapple by ambush".into()).or_default() += 1;
             }
@@ -128,6 +199,7 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool)
         stats.left = sim.actors.iter().filter(|a| a.team == Team::Miner && a.alive && !a.escaped).count();
     }
     Match {
+        exposure: attacks,
         finale: final_stats,
         seed,
         outcome: sim.outcome,
@@ -147,17 +219,18 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool)
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let verbose = args.iter().any(|a| a == "-v");
+    let exposure = args.iter().any(|a| a == "--exposure");
     let finale = args.iter().any(|a| a == "--finale");
     let encounters = args.iter().any(|a| a == "--encounters");
     let mut values = Vec::new();
-    for arg in args.iter().filter(|a| *a != "-v" && *a != "--encounters" && *a != "--finale") {
+    for arg in args.iter().filter(|a| *a != "-v" && *a != "--encounters" && *a != "--finale" && *a != "--exposure") {
         values.push(arg.parse::<usize>().unwrap_or_else(|_| {
             eprintln!("invalid argument: {arg}");
             std::process::exit(2)
         }));
     }
     if values.len() > 4 {
-        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale]");
+        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure]");
         std::process::exit(2);
     }
     let mut params = [40, 4, 2, 0];
@@ -185,7 +258,7 @@ fn main() {
                     }
                     let t = Instant::now();
                     let seed = seed + start as u32;
-                    let m = play(seed, miners, mimics, encounters, finale);
+                    let m = play(seed, miners, mimics, encounters, finale, exposure);
                     if t.elapsed().as_secs_f32() > 3.0 {
                         println!("seed {seed} was slow: {:.1}s, setup {:.0} ms, step {:.0} us", t.elapsed().as_secs_f32(), m.setup * 1e3, m.steps * 1e6);
                     }
@@ -240,8 +313,31 @@ fn main() {
             count("Teammate saves"),
         );
     }
+    if exposure {
+        let sum = |f: &dyn Fn(&Exposure) -> usize| all.iter().map(|m| f(&m.exposure)).sum::<usize>();
+        let mut distances: Vec<_> = all.iter().flat_map(|m| m.exposure.displacement.iter().copied()).collect();
+        println!(
+            "snare starts hidden {}, exposed frontal {}, exposed rear {}, exposed bright {}",
+            sum(&|s| s.hidden), sum(&|s| s.front), sum(&|s| s.rear), sum(&|s| s.bright)
+        );
+        println!(
+            "repels {}, fully recovered {}, median displacement {}, snared within 5s of recovery {}",
+            sum(&|s| s.repels), distances.len(), median(&mut distances, "m"), sum(&|s| s.returns)
+        );
+    }
     if finale {
         report_finales(&all);
+    }
+}
+
+fn median(values: &mut [f32], unit: &str) -> String {
+    values.sort_by(f32::total_cmp);
+    if values.is_empty() {
+        "none".to_string()
+    } else {
+        let lo = values[(values.len() - 1) / 2];
+        let hi = values[values.len() / 2];
+        format!("{:.1}{unit}", (lo + hi) / 2.0)
     }
 }
 
@@ -249,14 +345,6 @@ fn report_finales(all: &[Match]) {
     let calls: Vec<_> = all.iter().filter_map(|m| m.finale.as_ref()).collect();
     let sum = |f: &dyn Fn(&Finale) -> usize| calls.iter().map(|c| f(c)).sum::<usize>();
     let mut delays: Vec<_> = calls.iter().filter_map(|c| c.near).collect();
-    delays.sort_by(f32::total_cmp);
-    let median = if delays.is_empty() {
-        "none".to_string()
-    } else {
-        let lo = delays[(delays.len() - 1) / 2];
-        let hi = delays[delays.len() / 2];
-        format!("{:.1}s", (lo + hi) / 2.0)
-    };
     // Miners cannot spawn after the call. Include a meal on the call tick itself.
     println!(
         "finale calls {}, arrivals {}, alive at call {}, escaped {}, alive left behind {}, eaten after call {}",
@@ -272,7 +360,7 @@ fn report_finales(all: &[Match]) {
         sum(&|c| (c.snares == 0 && c.ambushes == 0) as usize),
         sum(&|c| (c.saves > 0) as usize),
         delays.len(),
-        median
+        median(&mut delays, "s")
     );
     println!(
         "after call snares {}, grapples {}, meals {}, sprays {}, flares {}, saves {}",
