@@ -1,4 +1,6 @@
 // Close-ups of the hardware under a miner's hands. Only the simulation moves a part.
+import { JOB } from './core.js';
+
 const WIDTH = 1000, HEIGHT = 590;
 const amber = '#ffb340', mint = '#82ffcd';
 const px = (p) => 500 + p.x * 414;
@@ -67,7 +69,7 @@ function patina(g, seed) {
   }
 }
 
-function housing(g, title, part, seed) {
+function housing(g, title, part, seed, controls) {
   g.clearRect(0, 0, WIDTH, HEIGHT);
   plate(g, 16, 18, 968, 564, 45, '#0c1011');
   plate(g, 18, 9, 964, 560, 43, wash(g, 0, 9, 0, 569, '#b6af94', '#3e494b', '#222625', '#6e6456'));
@@ -110,7 +112,7 @@ function housing(g, title, part, seed) {
   plate(g, 104, 506, 33, 31, 4, amber);
   type(g, 'E', 120, 523, 21, '#291b0b', 'center');
   type(g, 'Hold', 149, 523, 20, '#ffe7b6');
-  type(g, 'Move mouse or arrow keys', 236, 523, 20, '#f4f2df');
+  type(g, controls, 236, 523, 20, '#f4f2df');
   type(g, 'Release E to back out', 891, 523, 18, '#babcb5', 'right');
 }
 
@@ -201,6 +203,104 @@ function drawBolt(g, work) {
   arrow(g, x - Math.cos(angle) * 8, y - 6 - Math.sin(angle) * 8, angle, 14, '#ffcf55');
 }
 
+// A moving-coil meter. The pivot sits low enough to keep the needle out of the instruction window.
+const needleAngle = (reading) => reading * 1.25 - Math.PI / 2;
+
+function dialFace(g, notch) {
+  plate(g, 122, 122, 756, 345, 22, '#b19f7d');
+  plate(g, 122, 119, 756, 345, 22, '#100f0e');
+  plate(g, 127, 124, 746, 331, 19, wash(g, 500, 124, 500, 455, '#2e3333', '#4f5554', '#77786c'));
+  plate(g, 137, 135, 726, 311, 15, wash(g, 0, 135, 0, 446, '#938163', '#fff3ca', '#e0ca9e', '#b4a781'));
+  g.save();
+  g.translate(500, 412);
+  function arc(radius, a, b, width, colour) {
+    g.beginPath();
+    g.arc(0, 0, radius, needleAngle(a), needleAngle(b));
+    g.lineWidth = width;
+    g.strokeStyle = colour;
+    g.stroke();
+  }
+  g.lineCap = 'butt';
+  arc(256, -1, 1, 6, '#37382e');
+  for (const side of [-1, 1]) arc(249, side < 0 ? -1 : 0.94, side < 0 ? -0.94 : 1, 20, '#a73e27');
+  for (let i = -40; i <= 40; i++) {
+    const value = i / 40;
+    g.save();
+    g.rotate(needleAngle(value));
+    g.fillStyle = '#383832';
+    g.fillRect(255, -1.3, i % 5 === 0 ? -24 : -10, i % 5 === 0 ? 4 : 2);
+    g.restore();
+  }
+  const lo = notch.x - notch.z, hi = notch.x + notch.z;
+  arc(225, lo, hi, 77, '#17412f');
+  arc(225, lo, hi, 69, '#329969');
+  for (let i = 1; i < 9; i++) {
+    g.save();
+    g.rotate(needleAngle(lo + (hi - lo) * i / 9));
+    g.fillStyle = '#a4edb880';
+    g.transform(1, 0.18, 0, 1, 0, -40);
+    g.fillRect(192, -2, 66, 4);
+    g.restore();
+  }
+  arc(178, lo, hi, 6, '#17412f');
+  for (const n of [-1, 0, 1]) {
+    const a = needleAngle(n);
+    type(g, n < 0 ? '−' : n > 0 ? '+' : '0', Math.cos(a) * 207, Math.sin(a) * 207, 26, '#484534', 'center');
+  }
+  g.restore();
+  for (const x of [162, 838]) screw(g, x, 160, 8);
+  plate(g, 155, 375, 207, 53, 5, '#322f29');
+  plate(g, 638, 375, 207, 53, 5, '#322f29');
+  type(g, 'CONTACT', 231, 402, 18, '#dcd5bd', 'center');
+}
+
+function drawNeedle(g, work) {
+  const notch = work.track[work.stop + 1];
+  const matched = Math.abs(work.x - notch.x) <= notch.z;
+  const angle = needleAngle(work.x);
+  g.save();
+  g.translate(500, 412);
+  g.rotate(angle);
+  g.shadowColor = '#25170b88';
+  g.shadowBlur = 5;
+  g.shadowOffsetY = 6;
+  g.beginPath();
+  g.moveTo(-18, -8);
+  g.lineTo(254, -3);
+  g.lineTo(265, 0);
+  g.lineTo(254, 3);
+  g.lineTo(-18, 8);
+  g.closePath();
+  g.fillStyle = '#b82817';
+  g.fill();
+  g.shadowColor = 'transparent';
+  g.fillStyle = '#ffab72';
+  g.fillRect(20, -3, 231, 2);
+  g.restore();
+  circle(g, 500, 416, 36, '#30221990');
+  circle(g, 500, 412, 34, '#211e19');
+  circle(g, 500, 412, 30, wash(g, 480, 392, 526, 426, '#afaa95', '#5b5d58', '#282a27'));
+  screw(g, 500, 412, 11);
+  circle(g, 319, 401, 17, '#100f0b');
+  if (matched) {
+    g.save();
+    g.shadowColor = mint;
+    g.shadowBlur = 18;
+    circle(g, 319, 401, 12, mint);
+    g.restore();
+    g.fillStyle = mint;
+    g.fillRect(645, 418, 193 * work.z, 4);
+  } else circle(g, 319, 401, 12, '#485446');
+  circle(g, 316, 397, 4, '#ffffff66');
+  if (matched) {
+    type(g, 'HOLD STILL', 742, 399, 21, mint, 'center');
+  } else {
+    const right = work.x < notch.x;
+    arrow(g, right ? 810 : 674, 401, right ? 0 : Math.PI, 10, amber);
+    type(g, right ? 'RIGHT' : 'LEFT', right ? 727 : 757, 402, 20, amber, 'center');
+  }
+}
+
 export class Mechanism {
   constructor(canvas) {
     this.canvas = canvas;
@@ -212,13 +312,21 @@ export class Mechanism {
     }
   }
 
-  draw(work, part) {
-    if (this.id === work.id && this.x === work.x && this.z === work.z) return;
-    if (this.id !== work.id) {
+  draw({ job, work }, part) {
+    const latch = job === JOB.search;
+    const notch = work.track[work.stop + 1];
+    const key = latch ? 'lid-' + work.id : part + '-' + notch.x;
+    if (this.key === key && this.x === work.x && this.z === work.z) return;
+    if (this.key !== key) {
       const bg = this.back.getContext('2d');
-      housing(bg, 'Slide the bolt', part, work.id);
-      keyway(bg, work.track);
-      this.id = work.id;
+      if (latch) {
+        housing(bg, 'Slide the bolt', part, work.id, 'Move mouse or arrow keys');
+        keyway(bg, work.track);
+      } else {
+        housing(bg, 'Steady in green', part, work.id, 'Move mouse or use  ←  →');
+        dialFace(bg, notch);
+      }
+      this.key = key;
     }
     const g = this.canvas.getContext('2d');
     this.x = work.x;
@@ -229,8 +337,11 @@ export class Mechanism {
     const spacing = 240 / steps;
     for (let i = 0; i < steps; i++) {
       const colour = i < work.stop ? mint : i === work.stop ? amber : '#343b3a';
-      plate(g, 664 + i * spacing, 51, spacing - 5, 17, 2, colour);
+      const x = 664 + i * spacing;
+      plate(g, x, 51, spacing - 5, 17, 2, colour);
+      if (!latch && i === work.stop && work.z > 0) plate(g, x, 51, (spacing - 5) * work.z, 17, 2, mint);
     }
-    drawBolt(g, work);
+    if (latch) drawBolt(g, work);
+    else drawNeedle(g, work);
   }
 }

@@ -118,6 +118,41 @@ fn a_search_needs_distinct_pulls_and_can_be_abandoned() {
 }
 
 #[test]
+fn two_operators_can_only_fill_the_last_lift_socket_once() {
+    let (mut sim, _, _) = stage();
+    sim.lift_cores = LIFT_CORES - 1;
+    let desk = sim.map.stations.iter().position(|s| s.what == Station::Lift).unwrap();
+    let at = sim.map.stations[desk].pos;
+    for i in 0..2 {
+        let from = at + v2(i as f32 - 0.5, 1.2);
+        sim.actors[i].pos = from;
+        sim.actors[i].core = true;
+        sim.steer(i, Input { buttons: btn::USE, yaw: (at - from).yaw(), pitch: -0.36, ..Input::default() });
+    }
+    run(&mut sim, FEED + 0.5);
+    for i in 0..2 {
+        assert_eq!(sim.actors[i].job, Job::Feed(desk));
+        assert!(sim.actors[i].core);
+    }
+    for _ in 0..60 {
+        for i in 0..2 {
+            let a = &sim.actors[i];
+            let notch = a.work.track[1];
+            let mx = if (a.work.hand.x - notch.x).abs() > notch.z { notch.x.signum() } else { 0.0 };
+            sim.steer(i, Input { buttons: btn::USE | btn::HAND, mx, ..a.input });
+        }
+        sim.step();
+        if sim.lift_cores == LIFT_CORES {
+            break;
+        }
+    }
+    assert_eq!(sim.lift_cores, LIFT_CORES);
+    assert_ne!(sim.actors[0].core, sim.actors[1].core);
+    assert_eq!(sim.actors[0].job, Job::None);
+    assert_eq!(sim.actors[1].job, Job::None);
+}
+
+#[test]
 fn reaching_into_a_mimic_is_an_instant_grapple() {
     let (mut sim, a, m) = stage();
     face_off(&mut sim, a, m, 1.4);

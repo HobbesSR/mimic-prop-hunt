@@ -28,7 +28,7 @@ export class Hud {
   #class(sel, name, on) { $(sel).classList.toggle(name, !!on); }
   start(scenery, names = {}) {
     this.scenery = scenery;
-    this.mechanism.id = null;
+    this.mechanism.key = null;
     this.names = names;
     this.desk = scenery.stations.find((st) => st.what === STATION.lift);
     this.refill = scenery.stations.find((st) => st.what === STATION.resupply);
@@ -153,7 +153,10 @@ export class Hud {
     const m = s.me, alive = me.alive && !me.escaped;
     const working = alive && m.work && !s.outcome;
     this.root.className = me.mimic ? 'mimic' : working ? 'miner working' : 'miner';
-    if (working) this.mechanism.draw(m.work, KINDS[this.scenery.props[m.work.id].kind].name);
+    if (working) {
+      const part = m.job === JOB.search ? KINDS[this.scenery.props[m.work.id].kind].name : this.#stationTask(m);
+      this.mechanism.draw(m, part);
+    }
 
     this.#say('#clock', s.lift === LIFT_STATE.called ? `Lift in ${Math.ceil(s.liftT)}` : s.lift === LIFT_STATE.open ? `Leaving in ${Math.ceil(s.liftT)}` : time(s.clock));
     this.#class('#clock', 'late', s.lift === LIFT_STATE.waiting ? s.clock < 60 : s.lift === LIFT_STATE.open);
@@ -213,6 +216,15 @@ export class Hud {
     }
     this.#class('#map', 'on', this.mapOn);
     if (this.mapOn) drawMap($('#map'), this.scenery, s, me, actors, (a) => this.name(a));
+  }
+
+  #stationTask(m) {
+    if (m.job === JOB.deposit) return `Bank ${m.ore} richium`;
+    if (m.job === JOB.resupply) return 'Resupply';
+    if (m.job === JOB.callLift) return 'Call lift';
+    const st = this.scenery.stations[m.work.id];
+    if (st.what === STATION.lift) return 'Load core';
+    return st.what === STATION.manifold ? 'Manifold' : 'Relight sector';
   }
 
   #alarm(s, me, alive) {

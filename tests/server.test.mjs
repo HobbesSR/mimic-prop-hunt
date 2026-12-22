@@ -66,6 +66,26 @@ test('friends share a match, each on the side they chose', async () => {
   for (const x of [a, b, c]) x.socket.close();
 });
 
+test('hand input stays rooted over the socket and movement resumes on release', async () => {
+  const [a] = await match(['miner']);
+  try {
+    const mine = () => a.snaps.at(-1).actors.find((o) => o.slot === a.start.slot);
+    const from = { ...mine() };
+    let seq = 0;
+    const sendSteps = async (buttons, count) => {
+      const target = seq + count;
+      const sending = setInterval(() => a.send({ t: 'input', i: [1, 2].map(() => [++seq, buttons, 0, 1, from.yaw, 0]) }), 33);
+      try { await a.until(() => a.snaps.at(-1).ack >= target, 'inputs to be used'); }
+      finally { clearInterval(sending); }
+    };
+    await sendSteps(BTN.hand, 30);
+    const rooted = { ...mine() };
+    assert.ok(Math.hypot(rooted.x - from.x, rooted.z - from.z) < 0.05, 'hand axes must not move the miner');
+    await sendSteps(0, 60);
+    assert.ok(Math.hypot(mine().x - rooted.x, mine().z - rooted.z) > 0.5, 'movement resumes after release');
+  } finally { a.socket.close(); }
+});
+
 test('events reach each player once and in order', async () => {
   const [a] = await match(['miner']);
   await a.until(() => a.snaps.at(-1).time > 3, 'three seconds');

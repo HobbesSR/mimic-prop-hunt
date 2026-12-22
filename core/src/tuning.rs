@@ -75,6 +75,15 @@ pub const CORE_WEIGHT: f32 = 0.10;
 pub const SEARCH: f32 = 2.2;
 /// Maximum travel across a mechanism in board units per second.
 pub const HAND_SPEED: f32 = 4.2;
+/// Station needle travel per second, and the fraction that remains inside the notch.
+pub const DIAL_SPEED: f32 = 2.8;
+pub const DIAL_DRAG: f32 = 0.36;
+pub const DIAL_MARGIN: f32 = 0.19;
+pub const DIAL_STEADY: f32 = 0.2;
+/// Bot time budgets for station work.
+pub const FEED: f32 = 0.8;
+pub const DEPOSIT: f32 = 0.6;
+pub const CALL_LIFT: f32 = 1.5;
 pub const MINE: f32 = 3.0;
 pub const RESUPPLY: f32 = 1.6;
 pub const REACH: f32 = 2.3;

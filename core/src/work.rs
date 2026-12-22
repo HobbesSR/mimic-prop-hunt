@@ -2,13 +2,14 @@
 //! Coordinates run right and up from the middle of the work surface.
 use crate::math::*;
 use crate::sim::DT;
-use crate::tuning::HAND_SPEED;
+use crate::tuning::*;
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Work {
     pub track: [V2; 6],
     pub hand: V2,
     pub stop: usize,
+    pub last: usize,
 }
 
 impl Work {
@@ -30,7 +31,7 @@ impl Work {
             v2(b * x, end * z),
             v2(0.82 * x, end * z),
         ];
-        Self { track, hand: track[0], stop: 0 }
+        Self { track, hand: track[0], stop: 0, last: track.len() - 1 }
     }
 
     /// The bolt can move only along the current slot. Each corner catches a ratchet.
@@ -50,7 +51,34 @@ impl Work {
         } else {
             self.hand += direction * distance;
         }
-        self.stop == self.track.len() - 1
+        self.stop == self.last
+    }
+
+    /// Each notch stores its centre and half-width. A second contact lies across the dial.
+    pub fn dial(cut: usize, double: bool) -> Self {
+        let side = if cut & 1 == 0 { 1.0 } else { -1.0 };
+        let mut work = Self { last: if double { 2 } else { 1 }, ..Self::default() };
+        work.track[1] = v2(side * (0.46 + 0.08 * ((cut / 2) % 4) as f32), DIAL_MARGIN);
+        work.track[2] = v2(-side * (0.50 + 0.08 * ((cut / 3) % 3) as f32), DIAL_MARGIN);
+        work
+    }
+
+    /// Turn the needle onto a contact, then let it settle without moving the control.
+    pub fn tune(&mut self, pull: f32) -> bool {
+        let notch = self.track[self.stop + 1];
+        let matched = (self.hand.x - notch.x).abs() <= notch.z;
+        if matched && pull.abs() < 0.05 {
+            self.hand.z += DT / DIAL_STEADY;
+            if self.hand.z >= 1.0 - f32::EPSILON {
+                self.stop += 1;
+                self.hand.z = 0.0;
+            }
+        } else {
+            let rate = if matched { DIAL_SPEED * DIAL_DRAG } else { DIAL_SPEED };
+            self.hand.x = clamp(self.hand.x + pull * rate * DT, -1.0, 1.0);
+            self.hand.z = 0.0;
+        }
+        self.stop == self.last
     }
 }
 
@@ -81,5 +109,41 @@ mod tests {
             }
         }
         assert_eq!(layouts.len(), 12);
+    }
+
+    #[test]
+    fn a_continuous_sweep_cannot_connect_but_a_short_reaction_delay_is_ok() {
+        for cut in 0..24 {
+            let mut swept = Work::dial(cut, true);
+            let pull = swept.track[1].x.signum();
+            for _ in 0..60 {
+                swept.tune(pull);
+            }
+            assert_eq!(swept.stop, 0);
+            assert_eq!(swept.hand.x, pull);
+            for reaction_steps in [0, 6, 12, 18] {
+                let mut dial = Work::dial(cut, true);
+                for contact in 1..=dial.last {
+                    let notch = dial.track[contact];
+                    let pull = notch.x.signum();
+                    for _ in 0..60 {
+                        if (dial.hand.x - notch.x).abs() <= notch.z {
+                            break;
+                        }
+                        dial.tune(pull);
+                    }
+                    for _ in 0..reaction_steps {
+                        dial.tune(pull);
+                    }
+                    for _ in 0..30 {
+                        if dial.stop == contact {
+                            break;
+                        }
+                        assert_eq!(dial.tune(0.0), dial.stop == dial.last);
+                    }
+                    assert_eq!(dial.stop, contact);
+                }
+            }
+        }
     }
 }

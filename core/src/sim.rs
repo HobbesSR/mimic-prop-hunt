@@ -60,11 +60,11 @@ pub enum Job {
     None,
     Search(usize),
     Mine(usize),
-    Resupply,
+    Resupply(usize),
     Scan(usize),
     Feed(usize),
-    Deposit,
-    CallLift,
+    Deposit(usize),
+    CallLift(usize),
     Spray,
     Sabotage(usize),
     Morph(usize),
@@ -76,14 +76,21 @@ impl Job {
             Job::None => 0.0,
             Job::Search(_) => 1.0,
             Job::Mine(_) => 2.0,
-            Job::Resupply => 3.0,
+            Job::Resupply(_) => 3.0,
             Job::Scan(_) => 4.0,
             Job::Feed(_) => 5.0,
-            Job::Deposit => 6.0,
-            Job::CallLift => 7.0,
+            Job::Deposit(_) => 6.0,
+            Job::CallLift(_) => 7.0,
             Job::Spray => 8.0,
             Job::Sabotage(_) => 10.0,
             Job::Morph(_) => 11.0,
+        }
+    }
+
+    pub fn station(self) -> Option<usize> {
+        match self {
+            Job::Resupply(s) | Job::Feed(s) | Job::Deposit(s) | Job::CallLift(s) => Some(s),
+            _ => None,
         }
     }
 }
@@ -854,11 +861,11 @@ impl Sim {
                 let at = &self.map.stations[s];
                 match at.what {
                     Station::Lift if a.core && self.lift_cores < LIFT_CORES => Some(Job::Feed(s)),
-                    Station::Lift if a.ore > 0 && self.lift == Lift::Waiting => Some(Job::Deposit),
-                    Station::Lift if self.can_call() => Some(Job::CallLift),
+                    Station::Lift if a.ore > 0 && self.lift == Lift::Waiting => Some(Job::Deposit(s)),
+                    Station::Lift if self.can_call() => Some(Job::CallLift(s)),
                     Station::Manifold if a.core && self.cores_spare() && self.lift == Lift::Waiting => Some(Job::Feed(s)),
                     Station::Node if a.core && self.cores_spare() && self.relit[at.sector] <= self.time => Some(Job::Feed(s)),
-                    Station::Resupply if a.fuel < FUEL_MAX - 2.0 || a.charges < self.tune().charges || a.flares < 1 => Some(Job::Resupply),
+                    Station::Resupply if a.fuel < FUEL_MAX - 2.0 || a.charges < self.tune().charges || a.flares < 1 => Some(Job::Resupply(s)),
                     _ => None,
                 }
             }
@@ -959,7 +966,7 @@ impl Sim {
         // Walking.
         let (walk, sprint) = self.speeds(i);
         let a = &mut self.actors[i];
-        let rooted = down(btn::HAND) || matches!(a.job, Job::Search(_) | Job::Mine(_) | Job::Resupply | Job::Feed(_) | Job::Deposit | Job::CallLift);
+        let rooted = down(btn::HAND) || a.job.station().is_some() || matches!(a.job, Job::Search(_) | Job::Mine(_));
         a.sprint = down(btn::SPRINT) && !a.crouch && input.mz > 0.3 && !a.winded && !rooted && a.job == Job::None && held == Held::No;
         if a.sprint && a.vel.len() > 2.0 {
             a.fuel -= SPRINT_FUEL * DT * if a.light < DARK { 1.1 } else { 1.0 };
@@ -1001,11 +1008,16 @@ impl Sim {
                 SEARCH
             }
             Job::Mine(_) => MINE,
-            Job::Resupply => RESUPPLY,
-            Job::Feed(_) => 0.8,
-            Job::Deposit => 0.6,
-            _ => 1.5,
+            Job::Resupply(_) => RESUPPLY,
+            Job::Feed(_) => FEED,
+            Job::Deposit(_) => DEPOSIT,
+            Job::CallLift(_) => CALL_LIFT,
+            _ => return,
         };
+        if let Some(s) = job.station() {
+            let setting = s + self.lift_cores as usize + self.ore as usize + job.code() as usize + self.actors[i].ore as usize;
+            self.actors[i].work = Work::dial(setting, matches!(job, Job::Resupply(_) | Job::CallLift(_)));
+        }
         self.start(i, job, len);
         let pos = self.actors[i].pos;
         self.emit(What::Rummage, To::All, i as f32, job.code(), pos);
@@ -1049,19 +1061,27 @@ impl Sim {
                 self.actors[i].job = Job::None;
                 return;
             }
-            Job::Search(h) => {
-                let a = &mut self.actors[i];
-                if self.map.props[h].used {
-                    a.job = Job::None;
-                    return;
-                }
-                let stop = a.work.stop;
-                done = a.input.buttons & btn::HAND != 0 && a.work.slide(v2(a.input.mx, a.input.mz));
-                if a.work.stop != stop {
-                    self.emit(What::Ratchet, To::One(i), i as f32, (stop + 1) as f32, pos);
-                }
-            }
             _ => {}
+        }
+        // Someone else may have opened the lid or taken the last socket since we started.
+        if let Some(s) = job.station() && self.offer(i, Focus::Station(s)) != Some(job) {
+            self.actors[i].job = Job::None;
+            return;
+        }
+        let a = &mut self.actors[i];
+        let stop = a.work.stop;
+        let pulling = a.input.buttons & btn::HAND != 0;
+        if let Job::Search(h) = job {
+            if self.map.props[h].used {
+                a.job = Job::None;
+                return;
+            }
+            done = pulling && a.work.slide(v2(a.input.mx, a.input.mz));
+        } else if job.station().is_some() {
+            done = pulling && a.work.tune(a.input.mx);
+        }
+        if a.work.stop != stop {
+            self.emit(What::Ratchet, To::One(i), i as f32, (stop + 1) as f32, pos);
         }
         // Work is loud, every so often.
         let beat = if matches!(job, Job::Mine(_)) { 0.62 } else { 0.45 };
@@ -1082,7 +1102,7 @@ impl Sim {
                     self.emit(What::Ore, To::All, i as f32, v as f32, self.map.veins[v].pos);
                 }
             }
-            Job::Resupply => {
+            Job::Resupply(_) => {
                 let full = self.tune().charges;
                 let a = &mut self.actors[i];
                 a.fuel = FUEL_MAX;
@@ -1092,14 +1112,14 @@ impl Sim {
                 self.emit(What::Resupplied, To::All, i as f32, 0.0, pos);
             }
             Job::Feed(s) => self.feed(i, s),
-            Job::Deposit => {
+            Job::Deposit(_) => {
                 let n = self.actors[i].ore;
                 self.ore += n;
                 self.actors[i].ore = 0;
                 self.actors[i].stats[1] += n as f32;
                 self.emit(What::OreBanked, To::All, i as f32, n as f32, pos);
             }
-            Job::CallLift if self.can_call() => {
+            Job::CallLift(_) if self.can_call() => {
                 self.lift = Lift::Called(LIFT_ETA);
                 self.emit(What::LiftCalled, To::All, i as f32, 0.0, LIFT);
             }

@@ -82,20 +82,37 @@ impl Sim {
             Team::Miner => self.think_miner(i, &mut b),
             Team::Mimic => self.think_mimic(i, &mut b),
         };
-        let me = &self.actors[i];
-        if matches!(me.job, Job::Search(_)) && input.buttons & btn::USE != 0 {
-            // Drive the same handle as a player, allowing time for each turn.
-            let work = &me.work;
+        if input.buttons & btn::USE != 0 {
+            Self::operate(&self.actors[i], &mut input);
+        }
+        self.actors[i].brain = b;
+        input
+    }
+
+    /// Drive the same handle as a player, allowing time to read each turn.
+    fn operate(me: &Actor, input: &mut Input) {
+        let work = &me.work;
+        if matches!(me.job, Job::Search(_)) {
             // The first step engages the lock before the mechanism is visible.
-            let due = DT + SEARCH * (work.stop + 1) as f32 / (work.track.len() - 1) as f32;
+            let due = DT + SEARCH * (work.stop + 1) as f32 / work.last as f32;
             let toward = work.track[work.stop + 1] - work.hand;
             let motion = toward * (1.0 / ((due - me.job_t).max(DT) * HAND_SPEED));
             input.mx = clamp(motion.x, -1.0, 1.0);
             input.mz = clamp(motion.z, -1.0, 1.0);
             input.buttons |= btn::HAND;
+        } else if me.job.station().is_some() {
+            input.buttons |= btn::HAND;
+            let notch = work.track[work.stop + 1];
+            let left = notch.x - work.hand.x;
+            let due = me.job_len * (work.stop + 1) as f32 / work.last as f32;
+            let travel = ((left.abs() - notch.z) / (DIAL_SPEED * DT)).ceil() as usize;
+            let settle = (DIAL_STEADY / DT).ceil() as usize;
+            // Project with the job clock's own step, including its floating point rounding.
+            let finish = (0..travel + settle).fold(me.job_t, |t, _| t + DT);
+            if travel > 0 && finish >= due {
+                input.mx = left.signum();
+            }
         }
-        self.actors[i].brain = b;
-        input
     }
 
     /// The direction to walk to reach a place, or `None` once within `stop` of it.
