@@ -1,7 +1,8 @@
 // Menus, the frame loop, and the socket.
 import { OUTCOME, KINDS, loadCore } from './core.js';
-import { LocalSession, NetSession, clamp } from './session.js';
+import { LocalSession, NetSession, clamp, wrap } from './session.js';
 import { Renderer } from './gfx/renderer.js';
+import { bitePitch } from './gfx/creatures.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Hud } from './hud.js';
@@ -38,7 +39,7 @@ const seed = () => (query.has('seed') ? Number(query.get('seed')) >>> 0 : (Math.
 
 function enter(session, mode) {
   game.session?.close();
-  Object.assign(game, { session, mode, view: null, paused: false, ended: 0 });
+  Object.assign(game, { session, mode, view: null, paused: false, ended: 0, pull: null });
   const scenery = session.game.scenery();
   renderer.load(scenery, session.game);
   input.active = mode !== 'menu';
@@ -257,6 +258,35 @@ function frame(now) {
   last = now;
   tick(dt);
 }
+
+// A bite pulls the miner round once. Turn the actual view so the lamp, spray and
+// sound agree, and the camera stays where you aimed when the grip lets go.
+function faceBite(dt, { snap, actors }) {
+  const me = actors.get(snap.slot);
+  const hunter = snap.me.held && actors.get(snap.me.heldBy);
+  if (!me?.human || !hunter || !me.alive) {
+    game.pull = null;
+    return;
+  }
+  const turn = game.pull?.by !== hunter.slot;
+  if (turn || game.pull.held !== snap.me.held) {
+    const dx = me.x - hunter.x, dz = me.z - hunter.z;
+    const yaw = turn ? wrap(Math.atan2(dx, dz) - input.yaw) : 0;
+    // The helmet drops as a grapple tightens. Lift the sight without undoing mouse input.
+    const aim = bitePitch(hunter, me, snap.me.held);
+    const pitch = aim - (turn ? input.pitch : game.pull.aim);
+    game.pull = { by: hunter.slot, held: snap.me.held, yaw, pitch, aim, t: 0 };
+  }
+  const pull = game.pull;
+  if (pull.t >= 1) return;
+  const t = renderer.reducedMotion.matches ? 1 : Math.min(1, pull.t + dt / 0.18);
+  const smooth = (x) => x * x * (3 - 2 * x);
+  const step = smooth(t) - smooth(pull.t);
+  input.yaw += pull.yaw * step;
+  input.pitch = clamp(input.pitch + pull.pitch * step, -1.45, 1.45);
+  pull.t = t;
+}
+
 function tick(dt) {
   const { session } = game;
   if (!session || (game.paused && game.mode === 'solo')) return;
@@ -265,6 +295,7 @@ function tick(dt) {
   if (game.mode === 'net' && view.snap.slot !== game.view?.snap.slot) aimAsActor(view.actors.get(view.snap.slot));
   game.view = view;
   game.time += dt;
+  faceBite(dt, view);
   const look = { yaw: input.yaw, pitch: input.pitch };
   if (game.shot) look.free = game.shot;
   else if (game.mode === 'menu') look.free = cinema(view, dt);

@@ -12,6 +12,13 @@ const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 /** Where each prop splits into jaws. */
 const SEAM = [0.69, 0.68, 1.18, 0.5, 0.75, 0.64, 0.73, 0.5, 1.12, 0.36, 0.78, 0.69, 0.68, 0.54];
 
+/** View of the eyes from a standing helmet, then from the floor as the victim is pulled in. */
+export function bitePitch(hunter, miner, held) {
+  const down = held === 2;
+  const range = down ? 0.95 : Math.hypot(miner.x - hunter.x, miner.z - hunter.z);
+  return Math.atan2(SEAM[hunter.kind] + 0.5 - (down ? 1.07 : 1.62), Math.max(0.8, range));
+}
+
 /** Stretch a one-unit limb between two points. */
 function span(mesh, a, b, thick = 1) {
   const d = span.d ??= new THREE.Vector3();
@@ -49,6 +56,7 @@ export class MimicBody {
     for (const l of this.legs) this.legRoot.add(l.upper, l.lower);
     this.eyes = Array.from({ length: 5 }, () => new THREE.Mesh(MimicBody.shapes.eye, objectMaterial()));
     this.gape = 0;
+    this.twist = 0;
     this.phase = Math.random() * 9;
     this.tilt = new THREE.Vector2();
   }
@@ -124,11 +132,18 @@ export class MimicBody {
 
     const lift = (0.34 + 0.03 * Math.sin(t * 3.1) + Math.min(speed, 3) * 0.018 * Math.sin(t * 19)) * out;
     this.root.position.set(pose.x, 0, pose.z);
-    this.root.rotation.y = pose.body;
-    const [c, s] = [Math.cos(pose.body), Math.sin(pose.body)];
+    // A settled hunter can strike in every direction. Swing the jaws round to the catch.
+    const angle = prey ? Math.atan2(prey.x - pose.x, prey.z - pose.z) - pose.body : 0;
+    this.twist = wrap(this.twist + wrap(angle - this.twist) * ease(18, dt)) * out;
+    const bearing = pose.body + this.twist;
+    this.root.rotation.y = bearing;
+    const [c, s] = [Math.cos(bearing), Math.sin(bearing)];
     const ahead = pose.vx * s + pose.vz * c, across = pose.vx * c - pose.vz * s;
-    this.tilt.lerp(new THREE.Vector2(ahead * 0.045 + (grabbing ? 0.22 : 0), across * 0.04), ease(8, dt));
-    this.shell.position.set(0, lift, grabbing ? 0.12 : 0);
+    // Brace on the back legs as the victim comes in. Leave room for their helmet.
+    const room = prey ? Math.hypot(prey.x - pose.x, prey.z - pose.z) - hz : 0;
+    const lunge = prey ? clamp((room - 0.55) / 0.48, 0, 1) : 0;
+    this.tilt.lerp(new THREE.Vector2(ahead * 0.045 + lunge * 0.22, across * 0.04), ease(8, dt));
+    this.shell.position.set(0, lift, prey ? clamp(room - 0.72, -0.36, 0.12) : 0);
     this.shell.rotation.set(this.tilt.x * out, 0, (-this.tilt.y + Math.sin(t * 9.5) * 0.012 * speed) * out);
     if (pose.stagger) this.shell.rotation.z += Math.sin(t * 45) * 0.09;
 
@@ -136,8 +151,7 @@ export class MimicBody {
 
     // Eyes crowd up into the gap, and all of them look at you.
     const look = watch ?? prey;
-    const local = look && new THREE.Vector3(look.x - pose.x, 0, look.z - pose.z);
-    if (local) { const { x, z } = local; local.set(x * c - z * s, 1.1 - lift - SEAM[this.kind], x * s + z * c); }
+    const eye = look && new THREE.Vector3(look.x, look.crouch || look.held === 2 ? 1.07 : 1.62, look.z);
     this.eyes.forEach((e, i) => {
       const open = clamp((this.gape - 0.05) * 9, 0, 1) * out;
       const blink = Math.sin(t * 1.7 + i * 2.1) > 0.985 ? 0.1 : 1;
@@ -145,13 +159,13 @@ export class MimicBody {
       e.position.set(home.x + Math.sin(t * 1.3 + i) * 0.012, SEAM[this.kind] + 0.03 + this.gape * (0.17 + 0.13 * (i % 2)), home.z + 0.03);
       e.scale.set(open, open * blink, open);
       e.visible = open > 0.02;
-      if (local) e.lookAt(e.getWorldPosition(new THREE.Vector3()).add(local.clone().applyQuaternion(this.root.quaternion)));
+      if (eye) e.lookAt(eye);
       e.material.uniforms.uGlow.value = grabbing ? 1.5 : 1;
       if (pose.repelled) e.material.uniforms.uTint.value.set(0.4, 1, 0.7); else e.material.uniforms.uTint.value.set(1, 1, 1);
     });
     for (const m of this.teeth) m.visible = this.gape > 0.02;
     this.ghost.visible = tagged;
-    this.ghostSkin.uniforms.uGlow.value = Math.min(1, pose.tag);
+    this.ghostSkin.uniforms.uGlow.value = Math.min(1, pose.tag) * (1 - cutaway);
   }
   #walk(dt, pose, out, { hx, hz, lift, c, s, speed }) {
     const world = (x, y, z) => new THREE.Vector3(pose.x + x * c + z * s, y, pose.z - x * s + z * c);
@@ -228,7 +242,9 @@ export class MinerBody {
     this.fall = 0;
   }
   /** `trouble` outlines this miner through walls. */
-  update(dt, time, pose, { trouble }) {
+  update(dt, time, pose, { trouble, cutaway = 0 }) {
+    this.material.uniforms.uCutaway.value = cutaway;
+    this.head.material.uniforms.uCutaway.value = cutaway;
     const speed = Math.hypot(pose.vx, pose.vz);
     this.stride += speed * dt * (pose.sprint ? 2.9 : 3.6);
     const pace = Math.min(speed / 2.6, 1);
@@ -255,7 +271,7 @@ export class MinerBody {
     });
     this.#work(dt, time, pose, swing * forward);
     this.ghost.visible = trouble;
-    this.ghost.material.uniforms.uGlow.value = 0.6 + 0.4 * Math.sin(time * 8);
+    this.ghost.material.uniforms.uGlow.value = (0.6 + 0.4 * Math.sin(time * 8)) * (1 - cutaway);
   }
   /** Solve two equal leg segments from hip to ankle. Keep each sole level as the knee bends. */
   #plant({ thigh, shin, boot }, forward, across, rise) {

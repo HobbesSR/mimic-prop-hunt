@@ -75,6 +75,35 @@ if (chrome) {
     await page.close();
   });
 
+  test('a bite from behind turns the view once and leaves aim under mouse control', async () => {
+    const page = await ready('&seed=7');
+    const result = await page.evaluate(() => {
+      mh.solo('miner', 7);
+      const { game, input, renderer, tick } = mh;
+      const view = game.session.frame(1 / 60, input);
+      // Keep the two poses fixed through snare, grapple and rescue.
+      const miner = view.actors.get(view.snap.slot);
+      const hunter = { ...miner, slot: 4, mimic: true, kind: 0, z: miner.z + 1.5, grip: 1, partner: miner.slot };
+      view.actors.set(hunter.slot, hunter);
+      game.session.frame = () => view;
+      input.yaw = 0;
+      Object.assign(view.snap.me, { held: 1, heldBy: hunter.slot });
+      for (let i = 0; i < 12; i++) tick(1 / 60);
+      const turned = Math.cos(renderer.camera.rotation.y);
+      input.yaw += 0.75;
+      const aim = input.yaw;
+      hunter.grip = view.snap.me.held = 2;
+      for (let i = 0; i < 12; i++) tick(1 / 60);
+      hunter.grip = view.snap.me.held = 0;
+      tick(1 / 60);
+      return { turned, moved: input.yaw - aim, camera: renderer.camera.rotation.y - aim };
+    });
+    assert.ok(result.turned < -0.97);
+    assert.equal(result.moved, 0);
+    assert.ok(Math.abs(result.camera) < 0.02);
+    await page.close();
+  });
+
   test('a mimic can set, and loses its eyes when it does', async () => {
     const page = await ready('&seed=4');
     await page.click('[data-play=mimic]');

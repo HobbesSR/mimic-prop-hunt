@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { DISGUISED, FOCUS, GRIP, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATION } from '../core.js';
 import { clamp, lerp, wrap } from '../session.js';
-import { MimicBody, MinerBody, SEAM, Tendrils } from './creatures.js';
+import { MimicBody, MinerBody, SEAM, Tendrils, bitePitch } from './creatures.js';
 import { Particles, dust } from './fx.js';
 import { doorModel, flareStick, lampModel, liftParts, powerCore, propGeometry, scanner, sprayer, stationModel, veinModel } from './models.js';
 import { Post } from './post.js';
@@ -111,6 +111,9 @@ export class Renderer {
       ...scenery.props.map((p) => ({ x: p.x, z: p.z, yaw: p.yaw, hx: KINDS[p.kind].hx, hz: KINDS[p.kind].hz, h: KINDS[p.kind].h })),
       ...scenery.doors.flatMap((d) => [-1, 1].map((k) => ({ x: d.x + (d.alongX ? 0 : k * (d.half + 0.05)), z: d.z + (d.alongX ? k * (d.half + 0.05) : 0), yaw: 0, hx: 0.32, hz: 0.32, h: 3 }))),
       ...scenery.doors.map((d) => ({ x: d.x, z: d.z, yaw: d.alongX ? Math.PI / 2 : 0, hx: d.half + 0.2, hz: 0.32, from: 2.45, h: 3 })),
+      ...[-1, 1].map((side) => ({ x: LIFT.x + side * LIFT.half, z: LIFT.z, yaw: 0, hx: 0.13, hz: LIFT.half, h: 3 })),
+      { x: LIFT.x, z: LIFT.z - LIFT.half, yaw: 0, hx: LIFT.half, hz: 0.13, h: 3 },
+      { x: LIFT.x, z: LIFT.z + LIFT.half, yaw: 0, hx: LIFT.half, hz: 0.05, h: 3, gate: true },
     ];
 
     this.lampSkins = Array.from({ length: 7 }, (_, s) => { const m = objectMaterial(); m.uniforms.uTint.value.setRGB(...LAMP_LIGHT[s], THREE.LinearSRGBColorSpace); return m; });
@@ -436,15 +439,15 @@ export class Renderer {
       c.sink = (c.sink ?? 0) + (down - (c.sink ?? 0)) * ease(7, dt);
       let shake = 0.004 * Math.max(0, snap.me.fear - 50) / 50;
       if (snap.me.held) {
-        // Whatever has hold of you turns your head for you.
+        // Human input already includes the pull. Spectated bots steer independently.
         const m = view.actors.get(snap.me.heldBy);
-        if (m) {
-          const pull = snap.me.held === 2 ? 0.75 : 0.35;
-          yaw += wrap(Math.atan2(-(m.x - me.x), -(m.z - me.z)) - yaw) * pull;
-          pitch = lerp(pitch, -0.42, pull * 0.8);
-          shake = 0.018 + 0.03 * snap.me.squeeze;
+        if (m && !me.human) {
+          yaw += wrap(Math.atan2(me.x - m.x, me.z - m.z) - yaw) * 0.85;
+          pitch = bitePitch(m, me, snap.me.held);
         }
+        shake = 0.018 + 0.03 * snap.me.squeeze;
       }
+      if (this.reducedMotion.matches) shake = 0;
       const wob = (f) => Math.sin(this.time * f) + Math.sin(this.time * f * 1.7 + 2);
       const eye = lerp(1.62, 1.05, c.crouch) - c.sink + Math.sin(c.bob * 2) * 0.028 * stride;
       const side = Math.cos(c.bob) * 0.022 * stride;
@@ -517,10 +520,11 @@ export class Renderer {
     this.camera.position.set(me.x + dx * c.dist, y + lift, me.z + dz * c.dist);
     this.camera.rotation.set(pitch - Math.min(0.12 * Math.abs(c.swing), Math.max(0, pitch + 0.23)), yaw, 0);
     const near = clamp(1.9 + Math.max(0, h - 1.1) * 0.86 - flat * c.dist, 0, 1);
-    // A tall disguise can cover the miner from the first grab prompt until the view swings clear.
-    const close = snap.me.prey >= 0 || snap.me.guarded || me.grip === GRIP.snare || (me.grip === GRIP.grapple && Math.abs(c.swing) < 0.6);
+    // Even a short prop can cover the victim once the jaw opens.
+    const biting = me.grip === GRIP.snare || (me.grip === GRIP.grapple && Math.abs(c.swing) < 0.6);
     const tall = clamp((h - 1.05) / 0.65, 0, 1);
-    c.sight += ((close ? tall : 0) - c.sight) * ease(18, dt);
+    const sight = biting ? 1 : snap.me.prey >= 0 || snap.me.guarded ? tall : 0;
+    c.sight += (sight - c.sight) * ease(18, dt);
     c.cutaway = Math.max(near * near * (3 - 2 * near), 0.27 * c.sight);
   }
 
@@ -529,6 +533,7 @@ export class Renderer {
     let clear = want;
     const others = snap.disguised.filter((p) => p.handle !== DISGUISED + snap.slot).map((p) => ({ x: p.x, z: p.z, yaw: p.yaw, hx: KINDS[p.kind].hx, hz: KINDS[p.kind].hz, h: KINDS[p.kind].h }));
     for (const b of this.boxes.concat(others)) {
+      if (b.gate && snap.lift === LIFT_STATE.open) continue;
       const [ox, oz] = [x - b.x, z - b.z];
       if (Math.hypot(ox, oz) > want + 1.2) continue;
       const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
@@ -622,6 +627,7 @@ export class Renderer {
 
   #people(dt, view, me, look) {
     const { snap, actors } = view, gone = new Set(this.bodies.keys());
+    const firstPerson = me?.alive && !me.mimic && !me.escaped && !snap.outcome && !look.free;
     let rope = 0;
     for (const a of actors.values()) {
       if (!a.alive || a.escaped || (a.mimic && a.set >= 1)) continue;
@@ -634,13 +640,16 @@ export class Renderer {
         this.bodies.set(key, body);
       }
       const partner = actors.get(a.partner);
+      // In a crowded rescue you can step inside another suit or a hunter holding a friend.
+      // Keep your own attacker's jaws solid. Set disguises never enter this pass.
+      const crowd = firstPerson && a.slot !== snap.me.heldBy ? clamp((0.63 - Math.hypot(me.x - a.x, me.z - a.z)) / 0.31, 0, 1) : 0;
       if (a.mimic) {
         body.show(true);
         const near = [...actors.values()].filter((o) => !o.mimic && o.alive).sort((p, q) => Math.hypot(p.x - a.x, p.z - a.z) - Math.hypot(q.x - a.x, q.z - a.z))[0];
         const holds = a.grip === GRIP.snare || a.grip === GRIP.grapple;
         body.update(dt, this.time, a, {
           prey: holds ? partner : null, watch: holds ? partner : near,
-          tagged: !me?.mimic && a.tag > 0, cutaway: a.slot === snap.slot ? this.cam.cutaway : 0,
+          tagged: !me?.mimic && a.tag > 0, cutaway: a.slot === snap.slot ? this.cam.cutaway : crowd,
         });
         if (holds && partner && rope < this.tendrils.length) {
           const t = this.tendrils[rope++], mine = partner.slot === snap.slot;
@@ -652,7 +661,7 @@ export class Renderer {
         }
       } else {
         body.root.visible = !!look.free || a.slot !== snap.slot;
-        body.update(dt, this.time, a, { trouble: !me?.mimic && a.held === 2 });
+        body.update(dt, this.time, a, { trouble: !me?.mimic && a.held === 2, cutaway: crowd });
       }
     }
     for (; rope < this.tendrils.length; rope++) this.tendrils[rope].mesh.visible = false;
