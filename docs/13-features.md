@@ -8,6 +8,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Reaching into a mimic is an instant grapple that only a teammate can end | Built | [14.2](14.2-mimics.md) |
 | Snare first when a mimic lunges, with time to spray it yourself | Built | [14.2](14.2-mimics.md) |
 | Proactive scanning, and repellent | Built | [14.1](14.1-miners.md) |
+| A close-up task that splits a miner's attention | Built for search. Guide the bolt around the keyway while listening for danger | [14.1](14.1-miners.md#searching) |
 | Fuel and repellent that need trips back to base | Built | [14.1](14.1-miners.md) |
 | Mimics see by sound once set, with sonar | Built | [14.2](14.2-mimics.md) |
 | Failing light as the clock, in three acts | Built | [14.3](14.3-light-and-acts.md) |

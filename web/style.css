@@ -61,6 +61,14 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 /* ---- In play ---- */
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px #000, 0 0 10px rgb(0 0 0 / 0.7); font-variant-numeric: tabular-nums; }
 #hud > * { position: absolute; }
+#work { display: none; inset: 0; place-items: center; background: radial-gradient(ellipse, #08080bee 30%, #08070b5c 79%, #0c0909ab); }
+#work canvas { width: min(95vw, 157vh); filter: drop-shadow(0 1.1rem 1rem #0009); }
+#hud.working > :not(#work) { visibility: hidden; }
+#hud.working #work { display: grid; }
+@media (prefers-reduced-motion: no-preference) {
+  #hud.working #work canvas { animation: grip 125ms ease-out; }
+  @keyframes grip { from { transform: translateY(7vh) scale(0.92); } }
+}
 #top { top: 1.4rem; left: 50%; translate: -50%; text-align: center; }
 #clock { font-size: 2.3rem; font-weight: 700; line-height: 1; }
 #clock.late { color: var(--raw); }

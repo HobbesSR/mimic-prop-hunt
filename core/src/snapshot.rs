@@ -11,6 +11,10 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     out.clear();
     let me = &sim.actors[slot];
     let hive = me.team == Team::Mimic;
+    let work = match me.job {
+        Job::Search(h) => Some(h),
+        _ => None,
+    };
     let over = sim.outcome != Outcome::Playing;
 
     let shown: Vec<usize> = (0..sim.actors.len())
@@ -68,7 +72,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         flag(sim.cores_spare()),
         flag(sim.can_call()),
         sim.event_seq as f32,
-        0.0,
+        work.map_or(0.0, |_| me.work.track.len() as f32),
     ]);
     debug_assert_eq!(out.len(), 36);
 
@@ -128,6 +132,14 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         flag(me.light > BRIGHT),
     ]);
     debug_assert_eq!(out.len(), 72);
+
+    if let Some(id) = work {
+        let w = &me.work;
+        out.extend_from_slice(&[id as f32, w.stop as f32, w.hand.x, w.hand.z]);
+        for p in w.track {
+            out.extend_from_slice(&[p.x, p.z]);
+        }
+    }
 
     for &j in &shown {
         let a = &sim.actors[j];
@@ -197,7 +209,11 @@ fn flag(b: bool) -> f32 {
 }
 
 fn progress(a: &Actor) -> f32 {
-    if a.job == Job::None { 0.0 } else { (a.job_t / a.job_len.max(0.01)).min(1.0) }
+    match a.job {
+        Job::None => 0.0,
+        Job::Search(_) => a.work.stop as f32 / (a.work.track.len() - 1) as f32,
+        _ => (a.job_t / a.job_len.max(0.01)).min(1.0),
+    }
 }
 
 fn grip_on(a: &Actor) -> (f32, f32, f32) {

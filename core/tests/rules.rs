@@ -86,6 +86,38 @@ fn a_seed_replays_exactly() {
 }
 
 #[test]
+fn a_search_needs_distinct_pulls_and_can_be_abandoned() {
+    let (mut sim, miner, hunter) = stage();
+    let h = sim.map.props.iter().position(|p| p.kind == CRATE && !p.used).unwrap();
+    let lid = &sim.map.props[h];
+    let from = lid.pos + v2(lid.yaw.sin(), lid.yaw.cos()) * 1.1;
+    let aim = Input { yaw: (lid.pos - from).yaw(), pitch: -0.74, ..Input::default() };
+    sim.actors[miner].pos = from;
+    sim.steer(miner, Input { buttons: btn::USE, ..aim });
+    run(&mut sim, SEARCH + 0.5);
+    assert_eq!(sim.actors[miner].job, Job::Search(h));
+    let latch = sim.actors[miner].work;
+    assert_eq!(latch.stop, 0);
+    let pull = Input { buttons: btn::USE | btn::HAND, mx: (latch.track[1].x - latch.hand.x).signum(), ..aim };
+    sim.steer(miner, Input { mz: 1.0, ..pull });
+    run(&mut sim, 0.5);
+    assert_eq!(sim.actors[miner].work.hand, latch.hand);
+    sim.steer(miner, pull);
+    run(&mut sim, 0.5);
+    assert_eq!(sim.actors[miner].work.stop, 1);
+    sim.steer(miner, aim);
+    sim.step();
+    assert_eq!(sim.actors[miner].job, Job::None);
+    sim.steer(miner, Input { buttons: btn::USE, ..aim });
+    sim.step();
+    assert_eq!(sim.actors[miner].work.hand, latch.hand);
+    assert_eq!(sim.actors[miner].work.track, latch.track);
+    sim.snare(hunter, miner);
+    assert_eq!(sim.actors[miner].job, Job::None);
+    assert!(!sim.map.props[h].used);
+}
+
+#[test]
 fn reaching_into_a_mimic_is_an_instant_grapple() {
     let (mut sim, a, m) = stage();
     face_off(&mut sim, a, m, 1.4);

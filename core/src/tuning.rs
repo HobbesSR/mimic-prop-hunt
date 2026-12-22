@@ -71,7 +71,10 @@ pub const ORE_CAP: i32 = 4;
 pub const ORE_WEIGHT: f32 = 0.035;
 pub const CORE_WEIGHT: f32 = 0.10;
 /// Long enough to regret.
+/// Time a practised bot budgets to slide a lock through its stops.
 pub const SEARCH: f32 = 2.2;
+/// Maximum travel across a mechanism in board units per second.
+pub const HAND_SPEED: f32 = 4.2;
 pub const MINE: f32 = 3.0;
 pub const RESUPPLY: f32 = 1.6;
 pub const REACH: f32 = 2.3;

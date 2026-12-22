@@ -1,6 +1,6 @@
 // Where a match runs. Both kinds answer `frame()` with the same view: the newest snapshot, every
 // actor's pose for this instant, and the events since the last frame.
-import { TICK, LIFT_STATE, GRIP, decode } from './core.js';
+import { BTN, TICK, LIFT_STATE, GRIP, decode } from './core.js';
 
 const TAU = Math.PI * 2;
 export const wrap = (a) => a - TAU * Math.round(a / TAU);
@@ -113,7 +113,7 @@ export class NetSession {
     const m = s.me;
     const rooted = mine.mimic
       ? m.set > 0.05 || m.setting || m.grip !== GRIP.open || m.stagger > 0 || m.job === 10
-      : m.held === 2 || (m.job >= 1 && m.job <= 7 && m.job !== 4);
+      : m.held === 2 || (input.buttons & BTN.hand) || (m.job >= 1 && m.job <= 7 && m.job !== 4);
     const sprint = !mine.mimic && input.buttons & 1 && !(input.buttons & 2) && input.mz > 0.3 && m.job === 0 && !m.held;
     let speed = sprint ? m.sprint : m.walk;
     if (input.buttons & 2) speed = mine.mimic ? m.walk * 0.55 : 1.55;

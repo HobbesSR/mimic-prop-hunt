@@ -6,6 +6,7 @@ use crate::map::*;
 use crate::math::*;
 use crate::nav::Nav;
 use crate::tuning::*;
+use crate::work::Work;
 
 pub const DT: f32 = 1.0 / 60.0;
 
@@ -21,6 +22,8 @@ pub mod btn {
     pub const DROP: u32 = 128;
     pub const SET: u32 = 256;
     pub const RALLY: u32 = 512;
+    /// The axes move a mechanism instead of the player's feet.
+    pub const HAND: u32 = 1024;
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -146,6 +149,7 @@ pub enum What {
     Hatched,
     CoreDropped,
     Bluffed,
+    Ratchet,
 }
 
 /// Who gets to know.
@@ -182,6 +186,7 @@ pub struct Actor {
     pub focus: Focus,
     pub job: Job,
     pub job_t: f32,
+    pub work: Work,
     pub job_len: f32,
     pub stride: f32,
     pub input: Input,
@@ -378,6 +383,7 @@ impl Sim {
             focus: Focus::None,
             job: Job::None,
             job_t: 0.0,
+            work: Work::default(),
             job_len: 0.0,
             stride: 0.0,
             input: Input { yaw, ..Input::default() },
@@ -953,7 +959,7 @@ impl Sim {
         // Walking.
         let (walk, sprint) = self.speeds(i);
         let a = &mut self.actors[i];
-        let rooted = matches!(a.job, Job::Search(_) | Job::Mine(_) | Job::Resupply | Job::Feed(_) | Job::Deposit | Job::CallLift);
+        let rooted = down(btn::HAND) || matches!(a.job, Job::Search(_) | Job::Mine(_) | Job::Resupply | Job::Feed(_) | Job::Deposit | Job::CallLift);
         a.sprint = down(btn::SPRINT) && !a.crouch && input.mz > 0.3 && !a.winded && !rooted && a.job == Job::None && held == Held::No;
         if a.sprint && a.vel.len() > 2.0 {
             a.fuel -= SPRINT_FUEL * DT * if a.light < DARK { 1.1 } else { 1.0 };
@@ -990,7 +996,10 @@ impl Sim {
                 // The hand goes in, and the lid comes down.
                 return self.grapple(h - DISGUISED, i, true);
             }
-            Job::Search(_) => SEARCH,
+            Job::Search(h) => {
+                self.actors[i].work = Work::latch(h, self.map.props[h].pos);
+                SEARCH
+            }
             Job::Mine(_) => MINE,
             Job::Resupply => RESUPPLY,
             Job::Feed(_) => 0.8,
@@ -1005,7 +1014,7 @@ impl Sim {
     fn run_job(&mut self, i: usize, using: bool, scanning: bool) {
         let job = self.actors[i].job;
         let before = self.actors[i].job_t;
-        let done = {
+        let mut done = {
             let a = &mut self.actors[i];
             if job == Job::None {
                 return;
@@ -1039,6 +1048,18 @@ impl Sim {
             _ if !using => {
                 self.actors[i].job = Job::None;
                 return;
+            }
+            Job::Search(h) => {
+                let a = &mut self.actors[i];
+                if self.map.props[h].used {
+                    a.job = Job::None;
+                    return;
+                }
+                let stop = a.work.stop;
+                done = a.input.buttons & btn::HAND != 0 && a.work.slide(v2(a.input.mx, a.input.mz));
+                if a.work.stop != stop {
+                    self.emit(What::Ratchet, To::One(i), i as f32, (stop + 1) as f32, pos);
+                }
             }
             _ => {}
         }

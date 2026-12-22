@@ -158,6 +158,13 @@ export class Audio {
       case 'freed': { const o = near(0.9); this.#noise(o, { dur: 0.2, from: 1800, to: 400, q: 1.5, gain: 0.7 }); if (mine || e.b === slot) chime([523, 784], 0.12); break; }
       case 'rummage': { const o = mine ? flat(0.4, 0.2) : near(0.8, 0.4); this.#noise(o, { dur: 0.08, from: 700 + r() * 900, q: 2, gain: 0.6 }); this.#noise(o, { t: 0.09, dur: 0.05, from: 1500 + r() * 1500, q: 4, gain: 0.35 }); break; }
       case 'pick': { const o = mine ? flat(0.6, 0.5) : near(1.2, 0.8); this.#voice(o, { dur: 0.28, type: 'triangle', from: 1850 + r() * 300, to: 1700, gain: 0.16 }); this.#voice(o, { dur: 0.2, from: 2900, to: 2700, gain: 0.06 }); this.#noise(o, { dur: 0.07, from: 2400, to: 700, gain: 0.7 }); break; }
+      case 'ratchet': {
+        const o = flat(0.6, 0.2);
+        this.#noise(o, { dur: 0.04, from: 2400, to: 600, gain: 0.6, q: 3 });
+        this.#voice(o, { dur: 0.07, type: 'triangle', from: 560 + e.b * 75, to: 220, gain: 0.24 });
+        this.#noise(o, { t: 0.035, dur: 0.08, type: 'lowpass', from: 520, to: 80, gain: 0.5, brown: true });
+        break;
+      }
       case 'loot': chime([[392, 330], [523, 784, 1046], [587, 740], [494, 659], [659, 880]][e.a], 0.1); break;
       case 'ore': if (mine) chime([988, 1319], 0.18, 0.06); break;
       case 'coreTaken': { const o = mine ? flat(0.8, 0.5) : near(0.6, 0.5); this.#voice(o, { dur: 0.7, from: 110, to: 440, gain: 0.25, attack: 0.05 }); break; }

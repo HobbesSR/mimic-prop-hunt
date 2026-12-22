@@ -1,19 +1,19 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 2;
+export const VERSION = 3;
 export const TICK = 1 / 60;
 export const DISGUISED = 1000;
 export const SIZE = { width: 96, depth: 80, gx: 384, gz: 320, tx: 192, ty: 8, tz: 160, layer: 0.85, peak: 1.6 };
 export const LIFT = { x: 48, z: 40, half: 2.3 };
 
 /** Input bits: `btn` in core/src/sim.rs. */
-export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, lamp: 64, drop: 128, set: 256, rally: 512 };
+export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, lamp: 64, drop: 128, set: 256, rally: 512, hand: 1024 };
 /** Events: `What` in core/src/sim.rs, in order. */
 export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanStart', 'scanClear', 'scanMimic', 'spray', 'repelled',
   'snare', 'grapple', 'eaten', 'freed', 'rummage', 'loot', 'pick', 'ore', 'coreTaken', 'coreFed', 'oreBanked', 'blackout', 'relight',
   'act', 'liftCalled', 'liftHere', 'liftGone', 'flareThrown', 'twitch', 'phantom', 'heartbeat', 'resupplied', 'sabotage', 'over',
-  'morph', 'burned', 'rally', 'hatched', 'coreDropped', 'bluffed'];
+  'morph', 'burned', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet'];
 export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, feed: 5, deposit: 6, callLift: 7, spray: 8, sabotage: 10, morph: 11 };
 export const FOCUS = { none: 0, prop: 1, vein: 2, station: 3, core: 4 };
 export const STATION = { lift: 0, manifold: 1, resupply: 2, node: 3 };
@@ -131,6 +131,11 @@ export function decode(f) {
     o += size;
     return read(row);
   });
+  if (f[35]) {
+    const [id, stop, x, z] = f.subarray(o, o + 4);
+    o += 4;
+    s.me.work = { id, stop, x, z, track: take(f[35], 2, (p) => ({ x: p[0], z: p[1] })) };
+  }
   s.actors = take(actors, ACTOR, (a) => ({
     slot: a[0], mimic: a[1] === 1, alive: a[2] === 1, human: a[3] === 1, name: a[4],
     x: a[5], z: a[6], vx: a[7], vz: a[8], yaw: a[9], pitch: a[10],

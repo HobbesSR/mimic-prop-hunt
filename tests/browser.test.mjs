@@ -45,8 +45,22 @@ if (chrome) {
     await page.keyboard.up('KeyW');
     assert.match(await page.textContent('#prompt span'), /^Search the/);
     await page.keyboard.down('KeyE');
+    await page.waitForSelector('#work canvas', { state: 'visible' });
+    const latch = (await me(page)).me.work;
+    assert.equal(latch.id, await page.evaluate(() => mh.target.i));
+    for (let stop = 1; stop < latch.track.length; stop++) {
+      const start = latch.track[stop - 1], end = latch.track[stop];
+      const key = end.x !== start.x ? (end.x > start.x ? 'ArrowRight' : 'ArrowLeft') : (end.z > start.z ? 'ArrowUp' : 'ArrowDown');
+      await page.keyboard.down(key);
+      await page.waitForFunction((n) => {
+        const s = mh.game.view.snap;
+        return s.me.work?.stop === n || s.used[mh.target.i];
+      }, stop, { timeout: 6000 });
+      await page.keyboard.up(key);
+    }
     await page.waitForFunction(() => mh.game.view.snap.used[mh.target.i] === 1, null, { timeout: 6000 });
     await page.keyboard.up('KeyE');
+    await page.waitForSelector('#work canvas', { state: 'hidden' });
 
     const before = await me(page);
     await page.mouse.move(480, 270);

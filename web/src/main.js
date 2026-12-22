@@ -42,6 +42,7 @@ function enter(session, mode) {
   const scenery = session.game.scenery();
   renderer.load(scenery, session.game);
   input.active = mode !== 'menu';
+  input.guide(null);
   if (mode === 'menu') { hud.stop(); audio.quiet(); } else hud.start(scenery, session.names);
   aimAsActor(session.now?.actors.find((a) => a.slot === session.slot));
 }
@@ -269,6 +270,7 @@ function tick(dt) {
   else if (game.mode === 'menu') look.free = cinema(view, dt);
   renderer.draw(dt, view, look);
   if (game.mode === 'menu') { if (view.snap.outcome) attract(); return; }
+  input.guide(view.snap.me.work);
   hud.update(dt, view, renderer);
   audio.update(dt, view, look, session.game);
   const hive = view.actors.get(view.snap.slot)?.mimic;

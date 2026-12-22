@@ -78,10 +78,22 @@ impl Sim {
         let mut b = std::mem::take(&mut self.actors[i].brain);
         let now = self.time;
         b.avoid.retain(|a| a.1 > now);
-        let input = match self.actors[i].team {
+        let mut input = match self.actors[i].team {
             Team::Miner => self.think_miner(i, &mut b),
             Team::Mimic => self.think_mimic(i, &mut b),
         };
+        let me = &self.actors[i];
+        if matches!(me.job, Job::Search(_)) && input.buttons & btn::USE != 0 {
+            // Drive the same handle as a player, allowing time for each turn.
+            let work = &me.work;
+            // The first step engages the lock before the mechanism is visible.
+            let due = DT + SEARCH * (work.stop + 1) as f32 / (work.track.len() - 1) as f32;
+            let toward = work.track[work.stop + 1] - work.hand;
+            let motion = toward * (1.0 / ((due - me.job_t).max(DT) * HAND_SPEED));
+            input.mx = clamp(motion.x, -1.0, 1.0);
+            input.mz = clamp(motion.z, -1.0, 1.0);
+            input.buttons |= btn::HAND;
+        }
         self.actors[i].brain = b;
         input
     }

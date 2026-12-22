@@ -3,6 +3,7 @@ import { DISGUISED, FOCUS, GRIP, JOB, KINDS, LIFT, LIFT_STATE, LOOT, STATION } f
 import { HIVE, SUITS } from './gfx/models.js';
 import { SECTORS } from './gfx/renderer.js';
 import { drawMap } from './map.js';
+import { Mechanism } from './mechanism.js';
 
 const $ = (s) => document.querySelector(s);
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
@@ -12,6 +13,7 @@ const time = (t) => `${Math.floor(Math.ceil(t) / 60)}:${String(Math.ceil(t) % 60
 export class Hud {
   constructor() {
     this.root = $('#hud');
+    this.mechanism = new Mechanism($('#work canvas'));
     this.text = new Map();
     this.marks = [];
     this.mapOn = false;
@@ -26,6 +28,7 @@ export class Hud {
   #class(sel, name, on) { $(sel).classList.toggle(name, !!on); }
   start(scenery, names = {}) {
     this.scenery = scenery;
+    this.mechanism.id = null;
     this.names = names;
     this.desk = scenery.stations.find((st) => st.what === STATION.lift);
     this.refill = scenery.stations.find((st) => st.what === STATION.resupply);
@@ -148,7 +151,9 @@ export class Hud {
     if (!me) return;
     for (const e of view.events) this.react(e, view);
     const m = s.me, alive = me.alive && !me.escaped;
-    this.root.className = me.mimic ? 'mimic' : 'miner';
+    const working = alive && m.work && !s.outcome;
+    this.root.className = me.mimic ? 'mimic' : working ? 'miner working' : 'miner';
+    if (working) this.mechanism.draw(m.work, KINDS[this.scenery.props[m.work.id].kind].name);
 
     this.#say('#clock', s.lift === LIFT_STATE.called ? `Lift in ${Math.ceil(s.liftT)}` : s.lift === LIFT_STATE.open ? `Leaving in ${Math.ceil(s.liftT)}` : time(s.clock));
     this.#class('#clock', 'late', s.lift === LIFT_STATE.waiting ? s.clock < 60 : s.lift === LIFT_STATE.open);

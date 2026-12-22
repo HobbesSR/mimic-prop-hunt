@@ -87,6 +87,7 @@ const SCENES = {
   dark: async (page) => { await until(page, (s) => s.act === 2 && s.actors.some((a) => !a.mimic && a.alive && a.lamp && a.sprint)); await ride(page, (a) => !a.mimic && a.alive && a.sprint); await settle(page, 700); },
   flare: async (page) => { await until(page, (s) => s.flares.length > 0 && s.flares[0].left > 10 && s.flares[0].left < 22); await ride(page, (a) => !a.mimic && a.alive); await page.evaluate(() => { const f = mh.game.session.now.flares[0]; mh.game.shot = { x: f.x + 3.5, y: 1.6, z: f.z + 2, yaw: Math.atan2(3.5, 2), pitch: -0.25 }; }); await settle(page, 700); },
   lit: async (page) => { await until(page, (s) => s.power[1] < 0.12 && s.act >= 1); await free(page, { x: 12, y: 1.62, z: 18, yaw: -0.9, pitch: -0.1, fov: 74, lamp: true }); await settle(page); },
+  latch: async (page) => { await until(page, (s) => s.actors.some((a) => a.job === 1)); await ride(page, (a) => a.job === 1); await settle(page, 600); },
   scan: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.job === 4 && a.jobT > 0.2)); await ride(page, (a) => !a.mimic && a.job === 4); await settle(page, 120); },
   carry: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.alive && a.core)); await ride(page, (a) => a.core); await settle(page, 700); },
   lobby: async (page) => { await page.click('[data-host]'); await settle(page, 1200); },

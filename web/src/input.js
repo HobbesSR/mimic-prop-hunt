@@ -14,6 +14,8 @@ export class Input {
     this.keys = new Set();
     this.mouse = 0;
     this.taps = 0;
+    this.work = null;
+    this.pullX = this.pullZ = 0;
     this.yaw = 0;
     this.pitch = 0;
     this.sensitivity = 1;
@@ -30,7 +32,7 @@ export class Input {
       this.onKey(e.code, true);
     });
     addEventListener('keyup', (e) => { this.keys.delete(e.code); this.onKey(e.code, false); });
-    addEventListener('blur', () => { this.keys.clear(); this.mouse = 0; });
+    addEventListener('blur', () => { this.keys.clear(); this.mouse = this.taps = 0; this.guide(null); });
     canvas.addEventListener('mousedown', (e) => {
       if (!this.active) return;
       if (!this.locked) { this.lock(); return; }
@@ -44,6 +46,13 @@ export class Input {
       if (!this.active || !this.locked) return;
       // Browsers sometimes report one enormous jump just after locking.
       if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
+      if (this.work && this.keys.has('KeyE')) {
+        // Spread a quick pull over a few simulation steps. Never bank another turn.
+        const k = this.sensitivity / 10;
+        this.pullX = clamp(this.pullX + e.movementX * k, -20, 20);
+        this.pullZ = clamp(this.pullZ - e.movementY * k, -20, 20);
+        return;
+      }
       const k = 0.0021 * this.sensitivity;
       this.yaw -= e.movementX * k;
       this.pitch = clamp(this.pitch - e.movementY * k, -1.45, 1.45);
@@ -51,6 +60,10 @@ export class Input {
     document.addEventListener('pointerlockchange', () => { if (!this.locked) this.mouse = 0; this.onLock(this.locked); });
   }
   get locked() { return document.pointerLockElement === this.canvas; }
+  guide(work) {
+    if (!work || this.work?.id !== work.id || this.work.stop !== work.stop) this.pullX = this.pullZ = 0;
+    this.work = work;
+  }
   lock() { this.canvas.requestPointerLock()?.catch?.(() => {}); }
   release() { if (this.locked) document.exitPointerLock(); }
   sample() {
@@ -58,11 +71,17 @@ export class Input {
     let buttons = this.mouse | this.taps;
     this.taps = 0;
     if (this.active) for (const [code, bit] of Object.entries(KEYS)) if (this.keys.has(code)) buttons |= bit;
-    return {
-      buttons: this.active ? buttons : 0,
-      mx: down('KeyD') + down('ArrowRight') - down('KeyA') - down('ArrowLeft'),
-      mz: down('KeyW') + down('ArrowUp') - down('KeyS') - down('ArrowDown'),
-      yaw: this.yaw, pitch: this.pitch,
-    };
+    let mx = down('KeyD') + down('ArrowRight') - down('KeyA') - down('ArrowLeft');
+    let mz = down('KeyW') + down('ArrowUp') - down('KeyS') - down('ArrowDown');
+    if (this.active && this.work && (buttons & BTN.use)) {
+      buttons |= BTN.hand;
+      const scale = Math.max(1, Math.abs(this.pullX), Math.abs(this.pullZ));
+      const x = this.pullX / scale, z = this.pullZ / scale;
+      this.pullX -= x;
+      this.pullZ -= z;
+      mx = mx || x;
+      mz = mz || z;
+    }
+    return { buttons: this.active ? buttons : 0, mx, mz, yaw: this.yaw, pitch: this.pitch };
   }
 }
