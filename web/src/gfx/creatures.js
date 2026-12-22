@@ -31,6 +31,7 @@ export class MimicBody {
     this.jaw = new THREE.Group();
     this.root.add(this.shell);
     this.skin = objectMaterial();
+    this.cutaway = { value: 0 };
     this.wardrobe = [false, true].map((hinged) => {
       const ghost = objectMaterial({ ghost: true, hinged });
       ghost.uniforms.uTint.value.set(1.0, 0.42, 0.08);
@@ -92,13 +93,18 @@ export class MimicBody {
       e.userData.home = new THREE.Vector3((i - 2) * Math.min(hx * 0.36, 0.17), 0, hz * (0.62 + 0.16 * (i % 2)));
       this.shell.add(e);
     });
-    this.shell.traverse((o) => { if (o.isMesh && o !== this.ghost) o.layers.enable(1); });
+    this.shell.traverse((o) => {
+      if (!o.isMesh || o === this.ghost) return;
+      o.layers.enable(1);
+      o.material.uniforms.uCutaway = this.cutaway;
+    });
   }
   /**
    * `pose` is the mimic's row; `prey` is where its victim stands, and `watch` whoever it eyes.
    */
-  update(dt, time, pose, { prey, watch, tagged }) {
+  update(dt, time, pose, { prey, watch, tagged, cutaway }) {
     if (pose.kind !== this.kind) this.#dress(pose.kind);
+    this.cutaway.value = cutaway;
     const { hx, hz, h } = KINDS[pose.kind];
     const out = 1 - pose.set * pose.set * (3 - 2 * pose.set);
     const speed = Math.hypot(pose.vx, pose.vz);

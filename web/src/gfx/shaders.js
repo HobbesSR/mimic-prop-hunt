@@ -368,12 +368,17 @@ uniform vec3 uTint;
 uniform vec4 uClip;
 uniform float uGlow;
 uniform float uFlash;
+uniform float uCutaway;
 uniform int uTintIndex;
 
 const vec3 TINTS[4] = vec3[4](vec3(1.0, 0.92, 0.80), vec3(0.72, 0.88, 1.0), vec3(1.0, 0.74, 0.55), vec3(0.80, 1.0, 0.82));
 
 void main() {
   if (dot(uClip.xyz, vObject) + uClip.w < 0.0) discard;
+  // All parts drop the same pixels, including the inside of an open jaw.
+  // Negative instance highlights carry the cutaway for a set mimic.
+  float cutaway = max(uCutaway, -vState.z);
+  if (cutaway > 0.0 && fract(dot(floor(gl_FragCoord.xy), vec2(0.754878, 0.56984))) < cutaway) discard;
   vec3 N = normalize(vNormal);
   if (!gl_FrontFacing) N = -N;
   // Wear, mapped in the object's own space so that a copy is scuffed exactly like the original.
@@ -406,7 +411,7 @@ void main() {
 #endif
 #ifdef INSTANCED
   float rim = pow(1.0 - max(dot(N, normalize(uEye - vWorld)), 0.0), 2.0);
-  s.glow += vec3(0.55, 0.75, 0.9) * vState.z * (0.05 + 0.6 * rim) * (0.75 + 0.25 * sin(uTime * 5.0));
+  s.glow += vec3(0.55, 0.75, 0.9) * max(0.0, vState.z) * (0.05 + 0.6 * rim) * (0.75 + 0.25 * sin(uTime * 5.0));
 #endif
   outColor = finish(s);
 }`;
@@ -434,6 +439,7 @@ const own = () => ({
   uClip: { value: new THREE.Vector4(0, 0, 0, 1) },
   uGlow: { value: 1 },
   uFlash: { value: 0 },
+  uCutaway: { value: 0 },
   uTintIndex: { value: -1 },
   uOpen: { value: 0 },
 });
