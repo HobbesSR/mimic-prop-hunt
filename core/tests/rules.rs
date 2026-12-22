@@ -432,6 +432,71 @@ fn scorching_blocks_a_rear_grab_until_cooled_but_does_not_release_a_grapple() {
 }
 
 #[test]
+fn heat_progressively_slows_a_mimic() {
+    let (mut sim, _, m) = stage();
+    let speeds = [0.0, 0.5, 1.0].map(|heat| {
+        sim.actors[m].heat = heat;
+        sim.speeds(m).0
+    });
+    assert!(speeds[0] > speeds[1]);
+    assert!(speeds[1] > speeds[2]);
+}
+
+#[test]
+fn scorching_interrupts_copying_and_blocks_shaping_until_cooled() {
+    let (mut sim, _, m) = stage();
+    sim.dark.fill(true);
+    run(&mut sim, 1.0);
+    let prop = sim.map.props.iter().find(|p| {
+        let from = p.pos + v2(0.0, 1.5);
+        sim.map.sd(from) > 0.5 && sim.light_at(from) < DARK && sim.map.sees(from, p.pos)
+    }).unwrap();
+    let from = prop.pos + v2(0.0, 1.5);
+    sim.actors[m].pos = from;
+    sim.steer(m, Input { yaw: (prop.pos - from).yaw(), ..Input::default() });
+    flare_beside(&mut sim, from);
+    run(&mut sim, SCORCH_TIME * 0.75);
+    press(&mut sim, m, btn::USE);
+    sim.step();
+    assert!(matches!(sim.actors[m].job, Job::Morph(_)));
+    assert!(sim.actors[m].job_t < DT, "a hot hunter should change more slowly");
+    press(&mut sim, m, 0);
+    run(&mut sim, SCORCH_TIME * 0.5);
+    assert!(sim.actors[m].scorched);
+    assert_eq!(sim.actors[m].job, Job::None);
+    sim.flares.clear();
+    run(&mut sim, 0.15);
+    assert!(sim.actors[m].light < DARK && sim.actors[m].scorched);
+    press(&mut sim, m, btn::USE | btn::SET);
+    sim.step();
+    assert!(!sim.actors[m].setting);
+    assert_eq!(sim.actors[m].job, Job::None);
+    press(&mut sim, m, 0);
+    run(&mut sim, COOL_TIME);
+    assert!(!sim.actors[m].scorched);
+    press(&mut sim, m, btn::USE);
+    sim.step();
+    assert!(matches!(sim.actors[m].job, Job::Morph(_)));
+}
+
+#[test]
+fn deep_shade_cools_faster_than_the_dim_fringe() {
+    let remaining = |light: f32| {
+        let (mut sim, _, m) = stage();
+        // Sample one step before the next scheduled lamp reading for slot 3.
+        sim.actors[m].light = light;
+        sim.actors[m].heat = 1.0;
+        sim.actors[m].scorched = true;
+        sim.step();
+        assert_eq!(sim.actors[m].light, light);
+        sim.actors[m].heat
+    };
+    let fringe = remaining(BRIGHT);
+    assert!(fringe < 1.0);
+    assert!(remaining(DARK) < fringe);
+}
+
+#[test]
 fn a_miners_snapshot_never_names_a_hidden_mimic() {
     let (mut sim, a, m) = stage();
     face_off(&mut sim, a, m, 3.0);
@@ -466,6 +531,9 @@ fn a_scorched_bot_breaks_off_instead_of_circling_a_miner() {
     sim.actors[hunter].human = false;
     run(&mut sim, 2.0);
     assert!(sim.actors[hunter].pos.dist(spot) > GRAB);
+    assert!(sim.actors[hunter].light <= BRIGHT);
+    assert!(sim.actors[hunter].heat < 1.0);
+    run(&mut sim, COOL_TIME);
     assert!(!sim.actors[hunter].scorched);
     assert!(sim.light_at(spot) > BRIGHT);
 }

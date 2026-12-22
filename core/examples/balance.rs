@@ -153,6 +153,10 @@ struct Exposure {
     shaft_scorched: u64,
     shaft_lamps: u64,
     shaft_flares: u64,
+    scorched_ticks: u64,
+    burns_over_eight: usize,
+    longest_burn: u32,
+    burn_replay: Option<(u32, usize)>,
     scorched_close: u64,
     lingering: usize,
     longest_linger: usize,
@@ -173,7 +177,7 @@ struct Hunter {
     sprayed: Option<(u32, V2)>,
     ready: Option<u32>,
     bright_run: u32,
-    scorched: bool,
+    burn_ticks: u32,
     last_burn: Option<(u32, V2, usize)>,
     // A run can span several miners. Keep one slot per tick of just this run.
     close_run: Vec<u8>,
@@ -186,7 +190,13 @@ impl Exposure {
         self.roaming_ticks += roaming as u64;
         self.bright_ticks += (roaming && bright) as u64;
         hunter.bright_run = if roaming && bright { hunter.bright_run + 1 } else { 0 };
-        hunter.scorched = actor.scorched;
+        hunter.burn_ticks = if actor.scorched { hunter.burn_ticks + 1 } else { 0 };
+        self.scorched_ticks += actor.scorched as u64;
+        self.burns_over_eight += (hunter.burn_ticks == (8.0 / DT).round() as u32 + 1) as usize;
+        if hunter.burn_ticks > self.longest_burn {
+            self.longest_burn = hunter.burn_ticks;
+            self.burn_replay = Some((sim.tick - hunter.burn_ticks / 2, slot));
+        }
 
         // A hunter circling a miner it cannot bite should have a reason to leave.
         if roaming && actor.scorched && let Some(miner) = sim.miner_in_sight(actor.pos, GRAB) {
@@ -236,7 +246,7 @@ impl Exposure {
             What::Repelled => {
                 self.repels += 1;
                 let hunter = &mut hunters[e.a as usize];
-                self.sprayed_hot += hunter.scorched as usize;
+                self.sprayed_hot += (hunter.burn_ticks > 0) as usize;
                 let start = hunter.sprayed.map_or(sim.tick, |(start, _)| start);
                 hunter.sprayed = Some((start, e.pos));
                 hunter.ready = None;
@@ -611,6 +621,14 @@ fn main() {
         );
         if let Some((tick, hunter)) = repeated.exposure.chain_replay {
             println!("repeat: node tools/replay.mjs {} {miners} {mimics} {tick} {hunter}", repeated.seed);
+        }
+        let worst = all.iter().max_by_key(|m| m.exposure.longest_burn).unwrap();
+        println!(
+            "scorched {:.1}s, burns over 8s {}, longest {:.2}s",
+            seconds(|s| s.scorched_ticks), sum(|s| s.burns_over_eight), worst.exposure.longest_burn as f32 * DT
+        );
+        if let Some((tick, hunter)) = worst.exposure.burn_replay {
+            println!("burn: node tools/replay.mjs {} {miners} {mimics} {tick} {hunter}", worst.seed);
         }
     }
 }

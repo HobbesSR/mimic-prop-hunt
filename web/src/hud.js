@@ -82,10 +82,10 @@ export class Hud {
     if (me.mimic) {
       if (s.me.grip !== GRIP.open || s.me.scanned) return ['', ''];
       if (s.me.repelled > 0) return ['Shaking off repellent', 'Recover faster in shade, away from miners or behind cover.'];
-      if (me.scorched) return ['Your jaws are scorched', 'Stay out of bright light until you cool.'];
+      if (me.scorched) return ['Scorched', 'Find shade to bite and change shape again. The darker, the faster.'];
       if (s.me.prey >= 0 && s.me.set < 1 && s.me.cooldown <= 0) return ['Their back is open', 'Grab before they turn around.'];
       if (s.me.guarded && s.me.prey < 0) return ['They’re facing you', 'You can’t set this close. Get behind a miner or back off.'];
-      if (s.me.bright) return ['Slip out of the light', 'Grab now or find shade before your jaws burn shut.'];
+      if (s.me.bright) return ['Slip out of the light', 'Heat slows your legs and shape changes. Grab before your jaws burn shut.'];
       if (s.lift !== LIFT_STATE.waiting) return ['The lift is coming. Don’t let them board', 'They have to stand close to the shaft and wait.'];
       if (s.me.set >= 1) {
         const tempting = KINDS[me.kind].opens && !me.used;
@@ -116,7 +116,7 @@ export class Hud {
     if (me.mimic) {
       if (m.grip === GRIP.digest) return ['', 'Digesting', m.gripT];
       if (m.grip !== GRIP.open) return null;
-      if (m.job === JOB.morph) return ['', 'Changing', m.jobT];
+      if (m.job === JOB.morph) return ['', me.heat > 0 ? 'Changing slowly' : 'Changing', m.jobT];
       if (m.job === JOB.sabotage) return ['E', 'Cutting the power', m.jobT];
       if (m.prey >= 0 && m.cooldown <= 0) return ['Left mouse', 'Grab', 0];
       if (m.guarded && m.prey < 0) return ['', 'Circle behind them', 0];
@@ -192,7 +192,8 @@ export class Hud {
       $('#sonar').style.setProperty('--v', 1 - m.sonar);
       let state = m.seen ? 'Someone is watching you' : 'Unseen. Space to set';
       if (m.tag > 0) state = `Marked for ${Math.ceil(m.tag)}s`;
-      else if (me.scorched || m.repelled > 0) state = 'Can’t grab or set';
+      else if (me.scorched) state = 'Can’t grab, copy or set';
+      else if (m.repelled > 0) state = 'Can’t grab or set';
       else if (m.grip !== GRIP.open) state = '';
       else if (m.set >= 1) state = 'Set. Space to get up';
       else if (m.bright) state = 'Too bright to set';
@@ -247,7 +248,7 @@ export class Hud {
     const sprayed = m.repelled > 0;
     gauge.hidden = !alive || !me.mimic || m.grip !== GRIP.open || (!sprayed && me.heat <= 0);
     if (gauge.hidden) return;
-    let label = 'Heat';
+    let label = 'Heat · Slowing';
     if (sprayed) {
       label = m.bright ? 'Sprayed · Find shade' : m.crowded ? 'Sprayed · Back away' : 'Repellent clearing';
     } else if (!m.bright) label = 'Cooling';

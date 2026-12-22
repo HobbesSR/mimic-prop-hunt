@@ -114,10 +114,14 @@ pub const EYE_CROUCH: f32 = 1.05;
 pub const BRIGHT: f32 = 0.95;
 /// A short crossing is safe. Once scorched, a hunter needs shade to bite again.
 pub const SCORCH_TIME: f32 = 0.9;
-pub const COOL_TIME: f32 = 0.85;
+pub const COOL_TIME: f32 = 0.60;
 /// Below this, a mimic moves faster and miners get frightened.
 pub const DARK: f32 = 0.22;
 pub const DARK_SPEED: f32 = 0.25;
+/// Cooling rate just inside the edge of the light, relative to full darkness.
+pub const SHADE_COOLING: f32 = 0.26;
+pub const HEAT_DRAG: f32 = 0.30;
+pub const HEAT_SHAPE: f32 = 0.60;
 pub const GRAB: f32 = 2.5;
 /// A roaming mimic has to go round a miner's boots.
 pub const MINER_RADIUS: f32 = 0.24;

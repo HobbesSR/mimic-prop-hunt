@@ -601,7 +601,8 @@ impl Sim {
         let act = self.tune();
         if a.team == Team::Mimic {
             let base = if a.seen { act.mimic_seen } else { act.mimic_speed };
-            let v = (base + if a.light < DARK { DARK_SPEED } else { 0.0 }) * if a.tag > 0.0 { 0.88 } else { 1.0 };
+            let v = (base + if a.light < DARK { DARK_SPEED } else { 0.0 }) * (1.0 - HEAT_DRAG * a.heat * a.heat);
+            let v = if a.tag > 0.0 { v * 0.88 } else { v };
             // A repelled mimic bolts.
             let v = if a.repelled > 0.0 { v * 1.25 } else { v };
             return (v, v);
@@ -1345,9 +1346,14 @@ impl Sim {
         if bright && a.grip == Grip::Open {
             a.heat = (a.heat + DT / SCORCH_TIME).min(1.0);
             a.scorched |= a.heat >= 1.0;
-        } else {
-            a.heat = (a.heat - DT / COOL_TIME).max(0.0);
+        } else if !bright && a.heat > 0.0 {
+            let shade = clamp((BRIGHT - a.light) / (BRIGHT - DARK), 0.0, 1.0);
+            let rate = lerp(SHADE_COOLING, 1.0, shade);
+            a.heat = (a.heat - DT * rate / COOL_TIME).max(0.0);
             a.scorched &= a.heat > 0.0;
+        }
+        if a.scorched && matches!(a.job, Job::Morph(_)) {
+            a.job = Job::None;
         }
         if !scorched && a.scorched {
             self.emit(What::Scorched, To::All, i as f32, 0.0, pos);
@@ -1405,7 +1411,8 @@ impl Sim {
         let a = &mut self.actors[i];
         let before = a.set;
         let rate = DT / act.set_time;
-        a.set = clamp(a.set + if a.setting { rate } else { -rate * 1.4 }, 0.0, 1.0);
+        let shaping = 1.0 - HEAT_SHAPE * a.heat;
+        a.set = clamp(a.set + if a.setting { rate * shaping } else { -rate * 1.4 }, 0.0, 1.0);
         let after = a.set;
         if before < 1.0 && after >= 1.0 {
             self.emit(What::SetDown, To::All, i as f32, 0.0, pos);
@@ -1446,7 +1453,7 @@ impl Sim {
         let job = self.actors[i].job;
         if job != Job::None {
             let a = &mut self.actors[i];
-            a.job_t += DT;
+            a.job_t += if matches!(job, Job::Morph(_)) { DT * shaping } else { DT };
             let done = a.job_t >= a.job_len;
             if busy || matches!(job, Job::Sabotage(_)) && !down(btn::USE) {
                 a.job = Job::None;
@@ -1515,6 +1522,9 @@ impl Sim {
                     return Focus::Station(j);
                 }
             }
+        }
+        if a.scorched {
+            return Focus::None;
         }
         let f = V2::facing(a.yaw);
         let mut best = (f32::MAX, Focus::None);
