@@ -1,7 +1,8 @@
 //! Plays bot-only matches, several at a time, and reports how they went.
 //!
-//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--encounters]
+//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale]
 
+use mimic_core::map::LIFT;
 use mimic_core::sim::*;
 use mimic_core::tuning::*;
 use std::collections::BTreeMap;
@@ -24,6 +25,7 @@ struct Match {
     out: usize,
     counts: BTreeMap<String, usize>,
     hides: Vec<Hide>,
+    finale: Option<Finale>,
     setup: f64,
     steps: f64,
 }
@@ -35,7 +37,41 @@ struct Hide {
     contact: bool,
 }
 
-fn play(seed: u32, miners: usize, mimics: usize, encounters: bool) -> Match {
+#[derive(Default)]
+struct Finale {
+    called_at: f32,
+    arrived: bool,
+    escaped: usize,
+    left: usize,
+    near: Option<f32>,
+    snares: usize,
+    grapples: usize,
+    ambushes: usize,
+    meals: usize,
+    sprays: usize,
+    flares: usize,
+    saves: usize,
+}
+
+impl Finale {
+    fn observe(&mut self, e: &Event) {
+        match e.what {
+            What::LiftHere => self.arrived = true,
+            What::Snare => self.snares += 1,
+            What::Grapple => {
+                self.grapples += 1;
+                self.ambushes += (e.b >= 100.0) as usize;
+            }
+            What::Eaten => self.meals += 1,
+            What::Spray => self.sprays += 1,
+            What::FlareThrown => self.flares += 1,
+            What::Freed if e.a != e.b => self.saves += 1,
+            _ => {}
+        }
+    }
+}
+
+fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool) -> Match {
     let t = Instant::now();
     let mut sim = Sim::new(seed * SEED_STRIDE + FIRST_SEED, miners, mimics);
     let setup = t.elapsed().as_secs_f64();
@@ -44,6 +80,7 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool) -> Match {
     let mut hides = Vec::<Hide>::new();
     let mut active = vec![None; sim.actors.len()];
     let mut last = 0;
+    let mut final_stats: Option<Finale> = None;
     while sim.outcome == Outcome::Playing && sim.tick < 60 * 1200 {
         sim.step();
         if encounters {
@@ -68,13 +105,30 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool) -> Match {
             if e.what == What::Grapple && e.b >= 100.0 {
                 *counts.entry("Grapple by ambush".into()).or_default() += 1;
             }
+            if finale && e.what == What::LiftCalled {
+                final_stats = Some(Finale { called_at: sim.time, ..Finale::default() });
+            }
+            if let Some(stats) = &mut final_stats {
+                stats.observe(e);
+            }
             if encounters && e.what == What::Freed && e.a != e.b {
                 *counts.entry("Teammate saves".into()).or_default() += 1;
             }
         }
+        if let Some(stats) = &mut final_stats
+            && stats.near.is_none()
+            && sim.actors.iter().any(|a| a.team == Team::Mimic && a.alive && a.pos.dist(LIFT) <= 10.0)
+        {
+            stats.near = Some(sim.time - stats.called_at);
+        }
         last = sim.event_seq;
     }
+    if let Some(stats) = &mut final_stats {
+        stats.escaped = sim.actors.iter().filter(|a| a.team == Team::Miner && a.escaped).count();
+        stats.left = sim.actors.iter().filter(|a| a.team == Team::Miner && a.alive && !a.escaped).count();
+    }
     Match {
+        finale: final_stats,
         seed,
         outcome: sim.outcome,
         time: sim.time,
@@ -93,16 +147,17 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool) -> Match {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let verbose = args.iter().any(|a| a == "-v");
+    let finale = args.iter().any(|a| a == "--finale");
     let encounters = args.iter().any(|a| a == "--encounters");
     let mut values = Vec::new();
-    for arg in args.iter().filter(|a| *a != "-v" && *a != "--encounters") {
+    for arg in args.iter().filter(|a| *a != "-v" && *a != "--encounters" && *a != "--finale") {
         values.push(arg.parse::<usize>().unwrap_or_else(|_| {
             eprintln!("invalid argument: {arg}");
             std::process::exit(2)
         }));
     }
     if values.len() > 4 {
-        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--encounters]");
+        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale]");
         std::process::exit(2);
     }
     let mut params = [40, 4, 2, 0];
@@ -130,7 +185,7 @@ fn main() {
                     }
                     let t = Instant::now();
                     let seed = seed + start as u32;
-                    let m = play(seed, miners, mimics, encounters);
+                    let m = play(seed, miners, mimics, encounters, finale);
                     if t.elapsed().as_secs_f32() > 3.0 {
                         println!("seed {seed} was slow: {:.1}s, setup {:.0} ms, step {:.0} us", t.elapsed().as_secs_f32(), m.setup * 1e3, m.steps * 1e6);
                     }
@@ -185,4 +240,42 @@ fn main() {
             count("Teammate saves"),
         );
     }
+    if finale {
+        report_finales(&all);
+    }
+}
+
+fn report_finales(all: &[Match]) {
+    let calls: Vec<_> = all.iter().filter_map(|m| m.finale.as_ref()).collect();
+    let sum = |f: &dyn Fn(&Finale) -> usize| calls.iter().map(|c| f(c)).sum::<usize>();
+    let mut delays: Vec<_> = calls.iter().filter_map(|c| c.near).collect();
+    delays.sort_by(f32::total_cmp);
+    let median = if delays.is_empty() {
+        "none".to_string()
+    } else {
+        let lo = delays[(delays.len() - 1) / 2];
+        let hi = delays[delays.len() / 2];
+        format!("{:.1}s", (lo + hi) / 2.0)
+    };
+    // Miners cannot spawn after the call. Include a meal on the call tick itself.
+    println!(
+        "finale calls {}, arrivals {}, alive at call {}, escaped {}, alive left behind {}, eaten after call {}",
+        calls.len(),
+        sum(&|c| c.arrived as usize),
+        sum(&|c| c.escaped + c.left + c.meals),
+        sum(&|c| c.escaped),
+        sum(&|c| c.left),
+        sum(&|c| c.meals)
+    );
+    println!(
+        "calls without snare or ambush {}, with teammate save {}, with mimic within 10 of lift {} (median first delay {})",
+        sum(&|c| (c.snares == 0 && c.ambushes == 0) as usize),
+        sum(&|c| (c.saves > 0) as usize),
+        delays.len(),
+        median
+    );
+    println!(
+        "after call snares {}, grapples {}, meals {}, sprays {}, flares {}, saves {}",
+        sum(&|c| c.snares), sum(&|c| c.grapples), sum(&|c| c.meals), sum(&|c| c.sprays), sum(&|c| c.flares), sum(&|c| c.saves)
+    );
 }
