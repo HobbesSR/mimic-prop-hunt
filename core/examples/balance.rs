@@ -1,6 +1,6 @@
 //! Plays bot-only matches, several at a time, and reports how they went.
 //!
-//!     cargo run --release --example balance -- [matches] [miners] [mimics] [-v]
+//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--encounters]
 
 use mimic_core::sim::*;
 use mimic_core::tuning::*;
@@ -8,6 +8,10 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Instant;
+
+// The original sample used a stride to spread adjacent indices across different mines.
+const SEED_STRIDE: u32 = 7919;
+const FIRST_SEED: u32 = 13;
 
 struct Match {
     seed: u32,
@@ -19,23 +23,53 @@ struct Match {
     eaten: usize,
     out: usize,
     counts: BTreeMap<String, usize>,
+    hides: Vec<Hide>,
     setup: f64,
     steps: f64,
 }
 
-fn play(seed: u32, miners: usize, mimics: usize) -> Match {
+/// One uninterrupted spell as a prop, including one still in progress at the end.
+#[derive(Default)]
+struct Hide {
+    ticks: u32,
+    contact: bool,
+}
+
+fn play(seed: u32, miners: usize, mimics: usize, encounters: bool) -> Match {
     let t = Instant::now();
-    let mut sim = Sim::new(seed * 7919 + 13, miners, mimics);
+    let mut sim = Sim::new(seed * SEED_STRIDE + FIRST_SEED, miners, mimics);
     let setup = t.elapsed().as_secs_f64();
     let t = Instant::now();
     let mut counts = BTreeMap::<String, usize>::new();
+    let mut hides = Vec::<Hide>::new();
+    let mut active = vec![None; sim.actors.len()];
     let mut last = 0;
     while sim.outcome == Outcome::Playing && sim.tick < 60 * 1200 {
         sim.step();
+        if encounters {
+            for (slot, a) in sim.actors.iter().enumerate().skip(miners) {
+                if !a.hidden() {
+                    active[slot] = None;
+                    continue;
+                }
+                let index = active[slot].get_or_insert_with(|| {
+                    hides.push(Hide::default());
+                    hides.len() - 1
+                });
+                let hide = &mut hides[*index];
+                hide.ticks += 1;
+                if !hide.contact {
+                    hide.contact = a.scanned || sim.prey(slot).is_some();
+                }
+            }
+        }
         for e in sim.events.iter().filter(|e| e.seq > last) {
             *counts.entry(format!("{:?}", e.what)).or_default() += 1;
             if e.what == What::Grapple && e.b >= 100.0 {
                 *counts.entry("Grapple by ambush".into()).or_default() += 1;
+            }
+            if encounters && e.what == What::Freed && e.a != e.b {
+                *counts.entry("Teammate saves".into()).or_default() += 1;
             }
         }
         last = sim.event_seq;
@@ -50,6 +84,7 @@ fn play(seed: u32, miners: usize, mimics: usize) -> Match {
         eaten: sim.actors.iter().filter(|a| a.team == Team::Miner && !a.alive).count(),
         out: sim.actors.iter().filter(|a| a.escaped).count(),
         counts,
+        hides,
         setup,
         steps: t.elapsed().as_secs_f64() / sim.tick as f64,
     }
@@ -58,8 +93,30 @@ fn play(seed: u32, miners: usize, mimics: usize) -> Match {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let verbose = args.iter().any(|a| a == "-v");
-    let mut args = args.iter().filter_map(|a| a.parse::<usize>().ok());
-    let (n, miners, mimics) = (args.next().unwrap_or(40), args.next().unwrap_or(4), args.next().unwrap_or(2));
+    let encounters = args.iter().any(|a| a == "--encounters");
+    let mut values = Vec::new();
+    for arg in args.iter().filter(|a| *a != "-v" && *a != "--encounters") {
+        values.push(arg.parse::<usize>().unwrap_or_else(|_| {
+            eprintln!("invalid argument: {arg}");
+            std::process::exit(2)
+        }));
+    }
+    if values.len() > 4 {
+        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--encounters]");
+        std::process::exit(2);
+    }
+    let mut params = [40, 4, 2, 0];
+    params[..values.len()].copy_from_slice(&values);
+    let [n, miners, mimics, start] = params;
+    if !(1..=8).contains(&miners) || !(1..=4).contains(&mimics) {
+        eprintln!("expected 1 to 8 miners and 1 to 4 mimics");
+        std::process::exit(2);
+    }
+    let max_seed = ((u32::MAX - FIRST_SEED) / SEED_STRIDE) as usize;
+    if n == 0 || start.checked_add(n - 1).is_none_or(|last| last > max_seed) {
+        eprintln!("match count must be positive and the seed range must end at or below {max_seed}");
+        std::process::exit(2);
+    }
     // Leave half the machine for whoever is using it.
     let threads = std::thread::available_parallelism().map_or(4, |c| (c.get() / 2).max(1));
     let (next, done) = (AtomicU32::new(0), Mutex::new(vec![]));
@@ -72,7 +129,8 @@ fn main() {
                         return;
                     }
                     let t = Instant::now();
-                    let m = play(seed, miners, mimics);
+                    let seed = seed + start as u32;
+                    let m = play(seed, miners, mimics, encounters);
                     if t.elapsed().as_secs_f32() > 3.0 {
                         println!("seed {seed} was slow: {:.1}s, setup {:.0} ms, step {:.0} us", t.elapsed().as_secs_f32(), m.setup * 1e3, m.steps * 1e6);
                     }
@@ -108,4 +166,23 @@ fn main() {
     println!("setup {:.0} ms, step {:.0} us", mean(&|m| m.setup) * 1e3, mean(&|m| m.steps) * 1e6);
     let line: Vec<String> = counts.iter().map(|(k, v)| format!("{k} {:.1}", *v as f32 / n as f32)).collect();
     println!("{}", line.join(", "));
+    if encounters {
+        let hides = all.iter().flat_map(|m| &m.hides);
+        let total = hides.clone().count();
+        let duration = |h: &Hide| h.ticks as f64 * DT as f64;
+        let hidden = hides.clone().map(duration).sum::<f64>();
+        let quiet = hides.filter(|h| !h.contact);
+        let missed = quiet.clone().count();
+        let seconds = quiet.map(duration).sum::<f64>();
+        let count = |key: &str| counts.get(key).copied().unwrap_or(0);
+        let ambushes = count("Grapple by ambush");
+        let bluffs = count("Bluffed");
+        println!("hides {total}, without contact {missed} ({seconds:.0} of {hidden:.0} mimic-seconds)");
+        println!(
+            "ambushes {ambushes} of {} opens, bluffs {bluffs} of {} completed disguise scans, teammate saves {}",
+            ambushes + count("Loot"),
+            bluffs + count("ScanMimic"),
+            count("Teammate saves"),
+        );
+    }
 }
