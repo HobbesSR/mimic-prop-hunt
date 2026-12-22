@@ -8,6 +8,11 @@ A reverse prop hunt in the browser: Rust compiled to WebAssembly, three.js, and 
 2. Find your task in [docs/00-index.md](docs/00-index.md) and read only what it names. The documents are numbered and hierarchical so that you can load little. `npm run docs -- 14.2` prints one, and `npm run docs -- 22.2#snapshot-layout` prints one section.
 3. Search the large source files for a name. Do not read them whole.
 
+## Repository and autonomous work
+
+- Use GitHub only for hosted work. The remote is `origin` at [HobbesSR/mimic-prop-hunt](https://github.com/HobbesSR/mimic-prop-hunt). Do not use Forgejo or its custom MCP.
+- For autonomous design and polish sessions, follow [32](docs/32-autonomous-playtesting.md) on branch `astra/playtest`. The user authorizes independent design decisions without human feedback for this work. Resume from Git and the [experiment journal](docs/42.3-experiments.md).
+
 ## Always true
 
 - Clients never decide outcomes, and a miner's screen never reveals a disguise ([15](docs/15-information-rules.md)).

@@ -8,4 +8,4 @@ A guide. These records keep the designer's own words, so that later work can che
 | [17.2](17.2-browser-game-direction.md) | Direction for the browser game, and choices made on the designer's behalf |
 | [17.3](17.3-playtests.md) | Questions only a person playing can answer |
 
-Quotes are evidence, not rules. A settled rule lives in its own document and links back here. If a rule and a quote disagree, ask.
+Quotes are evidence, not rules. A settled rule lives in its own document and links back here. If a rule and a quote disagree, ask unless working under [32](32-autonomous-playtesting.md). In that session, use design judgment and record the reason for the choice.

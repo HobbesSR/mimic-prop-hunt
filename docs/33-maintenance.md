@@ -17,6 +17,7 @@ State each fact once. If another document owns it, link to that.
 | Something only one function needs to know | A comment beside it, not here |
 | A dependency | [21.1](21.1-licences.md) |
 | A measurement | A child of [42](42-measurements.md), with its workload, machine and limits |
+| A completed experiment, including a rejected idea | [42.3](42.3-experiments.md), with the evidence and decision |
 | Work in progress | Nowhere here. Commit messages and pull requests hold it |
 
 When a rule changes, change its document in the same commit.
@@ -46,4 +47,4 @@ Superseded documents move to `docs/archive/<date>-<topic>/` with their wording u
 
 ## What is checked
 
-`npm run docs -- --check` runs in `npm test`. It checks links and headings, numbering, that parents and children link to each other, and size. It also checks that every file, function and constant named in code style still exists.
+`node tools/docs.mjs --check` runs in `npm test`. It checks links and headings, numbering, that parents and children link to each other, and size. It also checks that every file, function and constant named in code style still exists.

@@ -24,6 +24,7 @@ Written for agents first. A fresh session should reach the one or two documents 
 | Add an export, or a field to the snapshot | [22.2](22.2-core-boundary.md) |
 | Add a dependency, or publish a build | [21.1](21.1-licences.md) |
 | Choose what to build next | [13](13-features.md), then [17.3](17.3-playtests.md) |
+| Start or resume autonomous design and playtesting | [32](32-autonomous-playtesting.md), then [42.3](42.3-experiments.md) |
 | Decide which checks to run | [31](31-verification.md) |
 | Write something down | [33](33-maintenance.md) |
 
@@ -50,7 +51,8 @@ Like the Dewey decimal system: the first digit is the area, the second a documen
 | [21](21-stack.md) | What it is built with, and why |
 | [22](22-ownership.md) | Which code owns what (guide) |
 | [31](31-verification.md) | Checks by changed area, and the tools |
+| [32](32-autonomous-playtesting.md) | Autonomous design brief, experiment loop and checkpoints |
 | [33](33-maintenance.md) | Where a fact belongs, and how to split a document |
-| [42](42-measurements.md) | Balance and performance (guide) |
+| [42](42-measurements.md) | Balance, performance and experiments (guide) |
 
 `archive/` holds superseded documents. Never treat them as current.
