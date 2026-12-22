@@ -1,6 +1,6 @@
 //! Plays bot-only matches, several at a time, and reports how they went.
 //!
-//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure]
+//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure] [--pressure]
 
 use mimic_core::map::LIFT;
 use mimic_core::math::V2;
@@ -28,8 +28,54 @@ struct Match {
     hides: Vec<Hide>,
     finale: Option<Finale>,
     exposure: Exposure,
+    pressure: Pressure,
     setup: f64,
     steps: f64,
+}
+
+#[derive(Default)]
+struct Pressure {
+    pair_ticks: u64,
+    spells: usize,
+    long_spells: usize,
+    longest: u32,
+    working_ticks: u64,
+    interrupted: [usize; 3],
+}
+
+impl Pressure {
+    /// Sample before the step so a snare cannot erase the job it interrupted.
+    fn sample(&mut self, sim: &Sim, jobs: &mut [Focus], pairs: &mut [u32]) {
+        let (miners, hunters) = sim.actors.split_at(jobs.len());
+        for ((miner, job), row) in miners.iter().zip(jobs).zip(pairs.chunks_mut(hunters.len())) {
+            *job = miner.job.mechanism();
+            self.working_ticks += (*job != Focus::None) as u64;
+            for (hunter, ticks) in hunters.iter().zip(row) {
+                // An opportunity to stare down the hunter, independent of the current attack rule.
+                let active = miner.alive && !miner.escaped && miner.free()
+                    && hunter.alive && !hunter.hidden() && hunter.grip == Grip::Open
+                    && hunter.cooldown <= 0.0 && hunter.stagger <= 0.0 && hunter.repelled <= 0.0
+                    && miner.pos.dist(hunter.pos) < GRAB
+                    && V2::facing(miner.yaw).dot(hunter.pos - miner.pos) >= 0.0
+                    && sim.map.sees(miner.pos, hunter.pos);
+                if active {
+                    *ticks += 1;
+                    self.pair_ticks += 1;
+                } else if *ticks > 0 {
+                    self.finish(*ticks);
+                    *ticks = 0;
+                }
+            }
+        }
+    }
+
+    fn finish(&mut self, ticks: u32) {
+        if ticks > 0 {
+            self.spells += 1;
+            self.long_spells += ((ticks as f32 * DT) >= 2.0) as usize;
+            self.longest = self.longest.max(ticks);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -123,7 +169,7 @@ impl Finale {
     }
 }
 
-fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool, exposure: bool) -> Match {
+fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool, exposure: bool, pressure: bool) -> Match {
     let t = Instant::now();
     let mut sim = Sim::new(seed * SEED_STRIDE + FIRST_SEED, miners, mimics);
     let setup = t.elapsed().as_secs_f64();
@@ -135,12 +181,18 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool,
     let mut final_stats: Option<Finale> = None;
     let mut attacks = Exposure::default();
     let mut hunters = vec![Hunter::default(); sim.actors.len()];
+    let mut pressure_stats = Pressure::default();
+    let mut pairs = vec![0u32; miners * mimics];
+    let mut jobs = vec![Focus::None; miners];
     while sim.outcome == Outcome::Playing && sim.tick < 60 * 1200 {
         if exposure {
             // Snaring resets the disguise. Remember which hunters started the step hidden.
             for (hunter, actor) in hunters.iter_mut().zip(&sim.actors).skip(miners) {
                 hunter.hidden = actor.hidden();
             }
+        }
+        if pressure {
+            pressure_stats.sample(&sim, &mut jobs, &mut pairs);
         }
         sim.step();
         if exposure {
@@ -170,6 +222,14 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool,
         }
         for e in sim.events.iter().filter(|e| e.seq > last) {
             *counts.entry(format!("{:?}", e.what)).or_default() += 1;
+            if pressure && e.what == What::Snare {
+                match jobs[e.a as usize] {
+                    Focus::Prop(_) => pressure_stats.interrupted[0] += 1,
+                    Focus::Vein(_) => pressure_stats.interrupted[1] += 1,
+                    Focus::Station(_) => pressure_stats.interrupted[2] += 1,
+                    _ => {}
+                }
+            }
             if exposure {
                 attacks.observe(&sim, &mut hunters, e);
             }
@@ -198,7 +258,11 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool,
         stats.escaped = sim.actors.iter().filter(|a| a.team == Team::Miner && a.escaped).count();
         stats.left = sim.actors.iter().filter(|a| a.team == Team::Miner && a.alive && !a.escaped).count();
     }
+    for ticks in pairs {
+        pressure_stats.finish(ticks);
+    }
     Match {
+        pressure: pressure_stats,
         exposure: attacks,
         finale: final_stats,
         seed,
@@ -219,18 +283,19 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool,
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let verbose = args.iter().any(|a| a == "-v");
+    let pressure = args.iter().any(|a| a == "--pressure");
     let exposure = args.iter().any(|a| a == "--exposure");
     let finale = args.iter().any(|a| a == "--finale");
     let encounters = args.iter().any(|a| a == "--encounters");
     let mut values = Vec::new();
-    for arg in args.iter().filter(|a| *a != "-v" && *a != "--encounters" && *a != "--finale" && *a != "--exposure") {
+    for arg in args.iter().filter(|a| *a != "-v" && *a != "--encounters" && *a != "--finale" && *a != "--exposure" && *a != "--pressure") {
         values.push(arg.parse::<usize>().unwrap_or_else(|_| {
             eprintln!("invalid argument: {arg}");
             std::process::exit(2)
         }));
     }
     if values.len() > 4 {
-        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure]");
+        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure] [--pressure]");
         std::process::exit(2);
     }
     let mut params = [40, 4, 2, 0];
@@ -258,7 +323,7 @@ fn main() {
                     }
                     let t = Instant::now();
                     let seed = seed + start as u32;
-                    let m = play(seed, miners, mimics, encounters, finale, exposure);
+                    let m = play(seed, miners, mimics, encounters, finale, exposure, pressure);
                     if t.elapsed().as_secs_f32() > 3.0 {
                         println!("seed {seed} was slow: {:.1}s, setup {:.0} ms, step {:.0} us", t.elapsed().as_secs_f32(), m.setup * 1e3, m.steps * 1e6);
                     }
@@ -327,6 +392,19 @@ fn main() {
     }
     if finale {
         report_finales(&all);
+    }
+    if pressure {
+        let longest = all.iter().max_by_key(|m| m.pressure.longest).unwrap();
+        let sum = |f: fn(&Pressure) -> usize| all.iter().map(|m| f(&m.pressure)).sum::<usize>();
+        let seconds = |f: fn(&Pressure) -> u64| all.iter().map(|m| f(&m.pressure)).sum::<u64>() as f64 * DT as f64;
+        println!(
+            "face-offs {:.2} pair-seconds, {} spells, {} lasting at least 2s, longest {:.2}s at index {}",
+            seconds(|p| p.pair_ticks), sum(|p| p.spells), sum(|p| p.long_spells), longest.pressure.longest as f32 * DT, longest.seed
+        );
+        println!(
+            "work {:.2} miner-seconds, snared during search {}, mining {}, station {}",
+            seconds(|p| p.working_ticks), sum(|p| p.interrupted[0]), sum(|p| p.interrupted[1]), sum(|p| p.interrupted[2])
+        );
     }
 }
 

@@ -81,10 +81,14 @@ export class Hud {
   #task(s, me) {
     if (me.mimic) {
       if (s.me.grip !== GRIP.open || s.me.scanned) return ['', ''];
-      if (s.lift !== LIFT_STATE.waiting) return ['The lift is coming. Don’t let them board', 'They have to stand close to the shaft and wait.'];
-      if (s.me.set >= 1) return ['Wait for footsteps', 'Let a hand reach in, or grab whoever comes close.'];
       if (s.me.repelled > 0) return ['Get away', 'You can’t grab anyone until the repellent wears off.'];
-      return s.me.blend < 0.4 ? ['Find somewhere you belong', 'Copy a prop, then stand beside others like it.'] : ['Set here, or stalk someone busy', s.me.bright ? 'It’s too bright here to hold a shape.' : 'Miners stand still while they mine and search.'];
+      if (s.lift !== LIFT_STATE.waiting) return ['The lift is coming. Don’t let them board', 'They have to stand close to the shaft and wait.'];
+      if (s.me.bright) return ['Slip out of the light', 'Find a shadow to hold a disguise.'];
+      if (s.me.set >= 1) {
+        const tempting = KINDS[me.kind].opens && !me.used;
+        return ['Wait for footsteps', tempting ? 'Let a hand reach in, or grab whoever comes close.' : 'Listen for a pick or a lock. Grab when they get close.'];
+      }
+      return s.me.blend < 0.4 ? ['Find somewhere you belong', 'Copy a prop, then stand beside others like it.'] : ['Set here, or stalk someone busy', 'Miners stand still while they mine and search.'];
     }
     const m = s.me;
     if (m.held) return ['', ''];

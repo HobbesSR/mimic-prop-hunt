@@ -405,6 +405,7 @@ export class Renderer {
       this.lastSlot = snap.slot;
       c.x = me.x; c.z = me.z; c.dead = 0;
       c.swing = 0;
+      c.sight = 0;
       c.bite = undefined;
     }
     let { yaw, pitch } = look;
@@ -516,7 +517,11 @@ export class Renderer {
     this.camera.position.set(me.x + dx * c.dist, y + lift, me.z + dz * c.dist);
     this.camera.rotation.set(pitch - Math.min(0.12 * Math.abs(c.swing), Math.max(0, pitch + 0.23)), yaw, 0);
     const near = clamp(1.9 + Math.max(0, h - 1.1) * 0.86 - flat * c.dist, 0, 1);
-    c.cutaway = near * near * (3 - 2 * near);
+    // A tall disguise can cover the miner from the first grab prompt until the view swings clear.
+    const close = snap.me.prey >= 0 || me.grip === GRIP.snare || (me.grip === GRIP.grapple && Math.abs(c.swing) < 0.6);
+    const tall = clamp((h - 1.05) / 0.65, 0, 1);
+    c.sight += ((close ? tall : 0) - c.sight) * ease(18, dt);
+    c.cutaway = Math.max(near * near * (3 - 2 * near), 0.27 * c.sight);
   }
 
   /** How far a camera can back away from a mimic before furniture or a door frame gets between them. */

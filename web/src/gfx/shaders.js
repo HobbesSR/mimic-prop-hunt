@@ -369,6 +369,7 @@ uniform vec4 uClip;
 uniform float uGlow;
 uniform float uFlash;
 uniform float uCutaway;
+uniform mat4 viewMatrix;
 uniform int uTintIndex;
 
 const vec3 TINTS[4] = vec3[4](vec3(1.0, 0.92, 0.80), vec3(0.72, 0.88, 1.0), vec3(1.0, 0.74, 0.55), vec3(0.80, 1.0, 0.82));
@@ -378,7 +379,13 @@ void main() {
   // All parts drop the same pixels, including the inside of an open jaw.
   // Negative instance highlights carry the cutaway for a set mimic.
   float cutaway = max(uCutaway, -vState.z);
-  if (cutaway > 0.0 && fract(dot(floor(gl_FragCoord.xy), vec2(0.754878, 0.56984))) < cutaway) discard;
+  if (cutaway > 0.0) {
+    // Clear the line of sight first. Keep some of the shell around it for orientation.
+    vec3 ray = (viewMatrix * vec4(vWorld, 1.0)).xyz;
+    float angle = length(ray.xy * vec2(1.23, 0.87)) / max(0.001, -ray.z);
+    cutaway *= 1.0 + 3.0 * (1.0 - smoothstep(0.105, 0.28, angle));
+    if (fract(dot(floor(gl_FragCoord.xy), vec2(0.754878, 0.56984))) < cutaway) discard;
+  }
   vec3 N = normalize(vNormal);
   if (!gl_FrontFacing) N = -N;
   // Wear, mapped in the object's own space so that a copy is scuffed exactly like the original.
