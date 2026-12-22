@@ -581,6 +581,17 @@ impl Sim {
         let mut input = Input { yaw: me.yaw, ..Input::default() };
         if me.grip != Grip::Open || me.stagger > 0.0 {
             b.go(Goal::Idle, 0.0);
+            if me.stagger > BACKPEDAL {
+                b.shade = None;
+            } else if me.stagger > 0.0 {
+                if b.shade.is_none() {
+                    b.shade = self.spray_cover(&me);
+                }
+                if let Some(to) = b.shade && me.pos.dist(to) > 0.5 {
+                    input.yaw = turn(me.yaw, (me.pos - to).yaw(), 8.0);
+                    Self::walk(&mut input, (to - me.pos).norm());
+                }
+            }
             return input;
         }
         self.listen(i, b, &me);
@@ -597,7 +608,9 @@ impl Sim {
 
         if me.repelled > 0.0 {
             if !matches!(b.goal, Goal::Slink(_)) {
-                let to = self.refuge(me.pos);
+                // First get a few steps clear of the cloud. A distant shelter
+                // can put the first bend of the route back through the spray.
+                let to = self.spray_cover(&me).unwrap_or_else(|| self.refuge(me.pos));
                 b.go(Goal::Slink(to), now + 9.0);
             }
         } else if let Some(v) = self.prey(i) {
@@ -722,6 +735,20 @@ impl Sim {
             _ => {}
         }
         input
+    }
+
+    fn spray_cover(&self, me: &Actor) -> Option<V2> {
+        let from = me.pos;
+        let mist = self.mists.iter()
+            .map(|mist| mist.pos)
+            .filter(|&at| at.dist(from) < REPEL_CLEARANCE && self.map.sees(from, at))
+            .min_by(|a, b| from.dist(*a).total_cmp(&from.dist(*b)))?;
+        // When the jet landed behind us, turning to face it can put us back at the miner's boots.
+        let crew = self.actors.iter()
+            .filter(|a| a.free_miner() && a.pos.dist(from) < REPEL_CLEARANCE && self.hunter_sees(me, a))
+            .map(|a| a.pos)
+            .min_by(|a, b| from.dist(*a).total_cmp(&from.dist(*b)));
+        self.find_shade(from, crew.unwrap_or(mist))
     }
 
     /// When a flare catches us on the attack, back out facing the last sound.

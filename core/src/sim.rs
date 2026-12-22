@@ -266,7 +266,7 @@ impl Actor {
     pub fn free(&self) -> bool {
         self.held == Held::No
     }
-    fn free_miner(&self) -> bool {
+    pub(crate) fn free_miner(&self) -> bool {
         self.team == Team::Miner && self.alive && !self.escaped && self.free()
     }
     /// Spray and sustained glare both disable a new bite or disguise.
