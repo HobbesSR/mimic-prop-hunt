@@ -144,6 +144,13 @@ struct Exposure {
     rear: usize,
     bright: usize,
     repels: usize,
+    mist_hits: usize,
+    refreshed: usize,
+    flushed: usize,
+    mist_replay: Option<(u32, usize, usize)>,
+    returns_to_mist: usize,
+    most_crossings: usize,
+    mist_chain: Option<(u32, usize)>,
     returns: usize,
     displacement: Vec<f32>,
     recoil: Vec<f32>,
@@ -178,6 +185,7 @@ struct Hunter {
     hidden: bool,
     // Start of this continuous spell, position of the most recent hit.
     sprayed: Option<(u32, V2)>,
+    crossings: usize,
     shove: Option<(V2, usize)>,
     ready: Option<u32>,
     bright_run: u32,
@@ -255,9 +263,24 @@ impl Exposure {
                     }
                 }
             }
-            What::Repelled => {
+            What::Repelled | What::Misted => {
                 self.repels += 1;
                 let hunter = &mut hunters[e.a as usize];
+                if hunter.sprayed.is_none() {
+                    hunter.crossings = 0;
+                }
+                if e.what == What::Misted {
+                    hunter.crossings += 1;
+                    self.returns_to_mist += (hunter.crossings == 2) as usize;
+                    if hunter.crossings > self.most_crossings {
+                        self.most_crossings = hunter.crossings;
+                        self.mist_chain = Some((sim.tick, e.a as usize));
+                    }
+                    self.mist_hits += 1;
+                    self.refreshed += hunter.sprayed.is_some() as usize;
+                    self.flushed += hunter.hidden as usize;
+                    self.mist_replay.get_or_insert((sim.tick, e.b as usize, e.a as usize));
+                }
                 self.sprayed_hot += (hunter.burn_ticks > 0) as usize;
                 let start = hunter.sprayed.map_or(sim.tick, |(start, _)| start);
                 hunter.sprayed = Some((start, e.pos));
@@ -650,6 +673,20 @@ fn main() {
         );
         if let Some((seed, (tick, by, hunter))) = all.iter().find_map(|m| m.exposure.blocked_hit.map(|hit| (m.seed, hit))) {
             println!("short recoil: node tools/replay.mjs {seed} {miners} {mimics} {tick} {by} {hunter}");
+        }
+        println!(
+            "mist hits {}, renewed coating {}, caught fully set {}",
+            sum(|s| s.mist_hits), sum(|s| s.refreshed), sum(|s| s.flushed)
+        );
+        if let Some((seed, (tick, by, hunter))) = all.iter().find_map(|m| m.exposure.mist_replay.map(|hit| (m.seed, hit))) {
+            println!("in the cloud: node tools/replay.mjs {seed} {miners} {mimics} {tick} {by} {hunter}");
+        }
+        let worst = all.iter().max_by_key(|m| m.exposure.most_crossings).unwrap();
+        if let Some((tick, hunter)) = worst.exposure.mist_chain {
+            println!(
+                "spells with repeated mist hits {}, most {}, end: node tools/replay.mjs {} {miners} {mimics} {tick} {hunter}",
+                sum(|s| s.returns_to_mist), worst.exposure.most_crossings, worst.seed
+            );
         }
     }
 }

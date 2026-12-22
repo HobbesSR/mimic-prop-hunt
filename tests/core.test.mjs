@@ -36,10 +36,33 @@ test('a snapshot decodes to exactly its own length, whoever it is for', () => {
     assert.ok(flat.every(Number.isFinite), 'every float is a number');
     assert.ok(s.actors.every((a) => a.x > 0 && a.x < SIZE.width && a.z > 0 && a.z < SIZE.depth));
     const work = s.me.work ? 4 + s.me.work.track.length * 2 : 0;
-    const floats = 72 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.flares.length * 5 + s.cleared.length * 2 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
+    const floats = 73 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
     assert.equal(flat.length, floats);
   }
   game.free();
+});
+
+test('the plume stays put and grows in both views after its owner moves away', () => {
+  const game = core.newGame(61, 1, 1);
+  try {
+    const miner = game.join(0);
+    const hunter = game.join(1);
+    const view = (slot) => decode(game.snapshot(slot)).mists;
+    game.step(); // Let go of the previous occupant's buttons.
+    game.input(miner, { ...still.sample(), buttons: BTN.fire });
+    for (let i = 0; i < 12; i++) game.step();
+    const first = view(miner);
+    assert.equal(first.length, 1);
+    assert.deepEqual(view(hunter), first);
+    game.input(miner, { ...still.sample(), mz: -1 });
+    for (let i = 0; i < 60; i++) game.step();
+    const [later] = view(hunter);
+    assert.equal(later.x, first[0].x);
+    assert.equal(later.z, first[0].z);
+    assert.ok(later.radius > first[0].radius && later.age > first[0].age);
+  } finally {
+    game.free();
+  }
 });
 
 test('predicted glare samples the authoritative light without changing either game', async () => {

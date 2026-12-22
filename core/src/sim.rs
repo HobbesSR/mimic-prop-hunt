@@ -176,6 +176,7 @@ pub enum What {
     Ratchet,
     Scorched,
     Cooled,
+    Misted,
 }
 
 /// Who gets to know.
@@ -241,6 +242,7 @@ pub struct Actor {
     pub seen: bool,
     pub tag: f32,
     pub repelled: f32,
+    pub in_mist: bool,
     pub heat: f32,
     pub scorched: bool,
     pub stagger: f32,
@@ -283,6 +285,26 @@ impl Actor {
             Grip::Snare { victim, .. } | Grip::Grapple { victim, .. } => Some(victim),
             _ => None,
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Mist {
+    pub pos: V2,
+    pub by: usize,
+    pub age: f32,
+}
+
+impl Mist {
+    pub fn radius(&self) -> f32 {
+        let left = 1.0 - self.age / MIST_LIFE;
+        lerp(MIST_START, MIST_RADIUS, 1.0 - left * left)
+    }
+
+    fn reaches(&self, map: &Map, pos: V2, margin: f32) -> bool {
+        let delta = pos - self.pos;
+        let d = delta.len();
+        d <= self.radius() + margin && map.cast(self.pos, delta.norm(), d) >= d
     }
 }
 
@@ -341,6 +363,7 @@ pub struct Sim {
     pub cores: Vec<V2>,
     pub cores_spent: i32,
     pub flares: Vec<Flare>,
+    pub mists: Vec<Mist>,
     /// Scanned-clear marks: a prop handle and when it fades.
     pub cleared: Vec<(usize, f32)>,
     pub lift: Lift,
@@ -384,6 +407,7 @@ impl Sim {
             cores: vec![],
             cores_spent: 0,
             flares: vec![],
+            mists: vec![],
             cleared: vec![],
             lift: Lift::Waiting,
             lift_cores: 0,
@@ -451,6 +475,7 @@ impl Sim {
             seen: false,
             tag: 0.0,
             repelled: 0.0,
+            in_mist: false,
             heat: 0.0,
             scorched: false,
             stagger: 0.0,
@@ -623,6 +648,10 @@ impl Sim {
             return;
         }
         self.run_clock();
+        self.mists.retain_mut(|mist| {
+            mist.age += DT;
+            mist.age < MIST_LIFE
+        });
         for i in 0..self.actors.len() {
             if !self.actors[i].alive || self.actors[i].escaped {
                 continue;
@@ -1279,6 +1308,9 @@ impl Sim {
 
     fn spray(&mut self, i: usize) {
         let (pos, f, held) = (self.actors[i].pos, V2::facing(self.actors[i].yaw), self.actors[i].held);
+        let distance = self.map.cast(pos, f, MIST_THROW + 0.12);
+        let centre = pos + f * (distance - 0.12).max(0.0);
+        self.mists.push(Mist { pos: centre, by: i, age: 0.0 });
         for m in 0..self.actors.len() {
             let o = &self.actors[m];
             if o.team != Team::Mimic || !o.alive {
@@ -1297,6 +1329,11 @@ impl Sim {
 
     pub fn repel(&mut self, m: usize, by: usize) {
         let away = (self.actors[m].pos - self.actors[by].pos).norm();
+        self.actors[m].vel = away * 7.0;
+        self.coat(m, by, What::Repelled);
+    }
+
+    fn coat(&mut self, m: usize, by: usize, hit: What) {
         if let Some(v) = self.release(m) {
             self.emit(What::Freed, To::All, v as f32, by as f32, self.actors[v].pos);
             if v != by {
@@ -1310,11 +1347,11 @@ impl Sim {
         o.setting = false;
         o.tag = tag;
         o.repelled = REPELLED;
-        o.stagger = SPRAY_SHOVE + BACKPEDAL;
-        o.vel = away * 7.0;
+        // Only the jet has the pressure to throw a hunter. Mist restarts the backward stride.
+        o.stagger = if hit == What::Repelled { SPRAY_SHOVE + BACKPEDAL } else { BACKPEDAL };
         o.job = Job::None;
         let pos = o.pos;
-        self.emit(What::Repelled, To::All, m as f32, by as f32, pos);
+        self.emit(hit, To::All, m as f32, by as f32, pos);
     }
 
     /// Let go of whoever a mimic holds.
@@ -1337,9 +1374,17 @@ impl Sim {
     }
 
     fn exposure(&mut self, i: usize, bright: bool) {
+        // Overlapping plumes count as one crossing. A direct hit already supplied the shove.
+        let pos = self.actors[i].pos;
+        let margin = if self.actors[i].in_mist { MIST_CLEAR } else { 0.0 };
+        let mist = self.mists.iter().rev().find(|m| m.reaches(&self.map, pos, margin)).copied();
+        if let Some(m) = mist && !self.actors[i].in_mist && self.actors[i].stagger <= BACKPEDAL {
+            self.coat(i, m.by, What::Misted);
+        }
+        self.actors[i].in_mist = mist.is_some();
         let hunter = &self.actors[i];
-        let (pos, burning, scorched) = (hunter.pos, hunter.burning(), hunter.scorched);
-        let sticky = hunter.repelled > 0.0 && (bright || self.miner_in_sight(pos, REPEL_CLEARANCE).is_some());
+        let (burning, scorched) = (hunter.burning(), hunter.scorched);
+        let sticky = hunter.repelled > 0.0 && (hunter.in_mist || bright || self.miner_in_sight(pos, REPEL_CLEARANCE).is_some());
         let a = &mut self.actors[i];
         a.repelled = coating_left(a.repelled, sticky, DT);
         // Light wards off a new lunge. A grip already won still needs a rescue.

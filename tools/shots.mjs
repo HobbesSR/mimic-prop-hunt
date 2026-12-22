@@ -36,18 +36,18 @@ const ride = (page, pick) => page.evaluate((src) => {
   const turn = () => { const me = s.now.actors.find((o) => o.slot === s.slot); if (me) { input.yaw = me.yaw; input.pitch = me.pitch; } requestAnimationFrame(turn); };
   turn();
 }, pick.toString());
-/** Stand off from an actor and look at it. */
-const stare = (page, pick, { dist = 3, angle = 0.7, y = 1.5, pitch = -0.15, lamp = false } = {}) => page.evaluate(([src, o]) => {
-  const { game } = mh, a = game.session.now.actors.find(eval(src)), g = game.session.game;
+/** Stand off from an actor or effect and look at it. */
+const stare = (page, pick, { list = 'actors', dist = 3, angle = 0.7, y = 1.5, pitch = -0.15, lamp = false } = {}) => page.evaluate(([src, o]) => {
+  const { game } = mh, a = game.session.now[o.list].find(eval(src)), g = game.session.game;
   let best = null;
   for (let k = 0; k < 12; k++) {
-    const t = a.yaw + o.angle + k * 0.52, [x, z] = [a.x + Math.sin(t) * o.dist, a.z + Math.cos(t) * o.dist], open = g.reach(a.x, a.z, x, z);
+    const t = (a.yaw ?? 0) + o.angle + k * 0.52, [x, z] = [a.x + Math.sin(t) * o.dist, a.z + Math.cos(t) * o.dist], open = g.reach(a.x, a.z, x, z);
     if (!best || open > best.open + 0.02) best = { open, x, z };
   }
   const [x, z] = [a.x + (best.x - a.x) * best.open * 0.92, a.z + (best.z - a.z) * best.open * 0.92];
   game.shot = { x, y: o.y, z, yaw: Math.atan2(x - a.x, z - a.z), pitch: o.pitch, fov: 62, lamp: o.lamp };
   mh.show(null); document.querySelector('#hud').hidden = true;
-}, [pick.toString(), { dist, angle, y, pitch, lamp }]);
+}, [pick.toString(), { list, dist, angle, y, pitch, lamp }]);
 
 const room = (x, z, yaw, more = {}) => async (page) => { await skip(page, 1); await free(page, { x, y: 1.7, z, yaw, pitch: -0.08, fov: 74, ...more }); await settle(page); };
 
@@ -92,6 +92,12 @@ const SCENES = {
     await until(page, (s) => s.actors.some((a) => a.mimic && a.repelled && a.stagger));
     await ride(page, (a) => a.mimic && a.repelled && a.stagger);
     await settle(page, 650);
+  },
+  mist: async (page) => {
+    await page.evaluate(() => mh.solo('spectate', 7));
+    await until(page, (s) => s.mists.some((m) => m.age > 0.25 && m.age < 0.4));
+    await stare(page, (m) => m.age > 0.25, { list: 'mists', dist: 4.8, y: 1.8, pitch: -0.31, lamp: true });
+    await settle(page, 400);
   },
   echo: async (page) => { await until(page, (s) => s.disguised.some((a) => s.actors.some((m) => !m.mimic && m.alive && Math.hypot(m.x - a.x, m.z - a.z) < 6))); await page.evaluate(() => { const s = mh.game.session, all = s.now.actors; const d = s.now.disguised.find((p) => all.some((m) => !m.mimic && m.alive && Math.hypot(m.x - p.x, m.z - p.z) < 6)); s.slot = d.handle - 1000; s.step(mh.input.sample()); }); await ride(page, (a) => a.slot === mh.game.session.slot); await settle(page, 1500); },
   dark: async (page) => { await until(page, (s) => s.act === 2 && s.actors.some((a) => !a.mimic && a.alive && a.lamp && a.sprint)); await ride(page, (a) => !a.mimic && a.alive && a.sprint); await settle(page, 700); },

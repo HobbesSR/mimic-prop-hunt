@@ -101,6 +101,13 @@ pub const SPRAY_RANGE: f32 = 3.5;
 /// Cosine of the spray cone's half angle.
 pub const SPRAY_CONE: f32 = 0.86;
 pub const SPRAY_CAST: f32 = 0.42;
+/// A burst hangs where the stream landed and spreads along the floor.
+pub const MIST_THROW: f32 = 2.1;
+pub const MIST_LIFE: f32 = 4.4;
+pub const MIST_START: f32 = 0.9;
+pub const MIST_RADIUS: f32 = 1.95;
+/// Clear the fringe with your trailing legs before the next crossing counts.
+pub const MIST_CLEAR: f32 = 0.35;
 pub const FLARE_BURN: f32 = 24.0;
 pub const FLARE_HOT: f32 = 6.0;
 pub const FLARE_FADE: f32 = 5.0;

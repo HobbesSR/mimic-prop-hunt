@@ -340,6 +340,7 @@ export class Renderer {
         if (e.a === self) this.cam.kick = 1;
         break;
       }
+      case 'misted':
       case 'repelled': P.burst(60, { x: e.x, y: 0.7, z: e.z, spread: 2.2, vy: 0.8, color: [0.12, 0.5, 0.26], size: 0.11, life: 1.2, drag: 2, grow: 2, jitter: 0.4 }); break;
       case 'scorched': P.burst(32, { x: e.x, y: 0.7, z: e.z, spread: 1.9, vy: 1.1, color: [4, 0.65, 0.08], size: 0.028, life: 0.7, gravity: 4 }); break;
       case 'eaten': P.burst(130, { x: e.x, y: 0.9, z: e.z, spread: 2.6, vy: 1.4, color: [1.1, 0.05, 0.04], size: 0.05, life: 1.0, gravity: 8, jitter: 0.25 }); break;
@@ -392,7 +393,7 @@ export class Renderer {
     gl.setClearColor(0x000000, 1);
     gl.clear();
     gl.render(this.scene, this.camera);
-    this.post.render(this.camera);
+    this.post.render(this.camera, snap.mists);
   }
 
   #lamps(dt, snap) {
@@ -704,6 +705,16 @@ export class Renderer {
       st.mesh.material.uniforms.uGlow.value = lit + (focus ? 0.5 + 0.4 * Math.sin(this.time * 6) : 0);
     });
     this.loose.forEach((m, i) => { const c = s.loose[i]; m.position.set(c?.x ?? 0, c ? 0.02 : -9, c?.z ?? 0); });
+    for (const m of s.mists) {
+      if (s.me.set > 0.5 || m.age > 0.94 || Math.random() > dt * 28) continue;
+      const angle = Math.random() * Math.PI * 2;
+      const dx = Math.cos(angle), dz = Math.sin(angle);
+      const x = m.x + dx * m.radius * 0.88, z = m.z + dz * m.radius * 0.88;
+      if (this.game.reach(m.x, m.z, x, z) < 0.99) continue;
+      const y = 0.1 + (1 - m.age) ** 2 * Math.random() * 1.4;
+      this.particles.burst(2, { x, y, z, vx: dx * 0.44, vz: dz * 0.44, spread: 0.3, jitter: 0.04,
+        color: [0.39, 1.7, 0.48], size: 0.035, life: 0.36, gravity: 3 });
+    }
     this.sticks.forEach((m, i) => {
       const f = s.flares[i];
       m.position.set(f?.x ?? 0, f ? f.y : -9, f?.z ?? 0);

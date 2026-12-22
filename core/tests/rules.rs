@@ -270,6 +270,79 @@ fn a_teammate_can_spray_a_victim_free() {
     run(&mut sim, 0.3);
     assert_eq!(sim.actors[a].held, Held::No);
     assert_eq!(sim.actors[1].stats[2], 1.0);
+    assert!(!sim.events.iter().any(|e| e.what == What::Misted), "direct hit counts once");
+}
+
+#[test]
+fn mist_coats_on_entry_and_again_after_leaving() {
+    let (mut sim, a, m) = stage();
+    face_off(&mut sim, a, m, 4.0);
+    aim_and(&mut sim, a, btn::FIRE);
+    run(&mut sim, 0.15);
+    assert_eq!(sim.mists.len(), 1);
+    let cloud = sim.mists[0].pos;
+    let initial = sim.mists[0].radius();
+    assert!(sim.actors[m].hidden());
+    aim_and(&mut sim, a, 0);
+
+    sim.actors[m].pos = cloud;
+    sim.step();
+    assert!(sim.actors[m].in_mist);
+    assert!(sim.actors[m].tag > 0.0 && sim.actors[m].repelled > 0.0);
+    assert!(!sim.actors[m].setting);
+    let count = sim.events.iter().filter(|e| matches!(e.what, What::Misted)).count();
+    assert_eq!(count, 1);
+    run(&mut sim, 0.3);
+    assert!(sim.mists[0].radius() > initial);
+    assert_eq!(sim.events.iter().filter(|e| matches!(e.what, What::Misted)).count(), count);
+
+    // Brushing the edge with the centre of the body is still one crossing.
+    sim.actors[m].pos = cloud - v2(0.0, sim.mists[0].radius() + MIST_CLEAR * 0.5);
+    sim.step();
+    assert!(sim.actors[m].in_mist);
+    sim.actors[m].pos = cloud;
+    sim.step();
+    assert_eq!(sim.events.iter().filter(|e| e.what == What::Misted).count(), count);
+
+    sim.actors[m].pos = cloud + v2(4.0, 0.0);
+    sim.step();
+    assert!(!sim.actors[m].in_mist);
+    sim.actors[m].pos = cloud;
+    let remaining = sim.actors[m].stagger;
+    sim.step();
+    assert!(sim.actors[m].stagger > remaining);
+    assert_eq!(sim.events.iter().filter(|e| matches!(e.what, What::Misted)).count(), count + 1);
+
+    sim.actors[m].pos = cloud + v2(4.0, 0.0);
+    run(&mut sim, MIST_LIFE + 0.5);
+    assert!(sim.mists.is_empty());
+    sim.actors[m].pos = cloud;
+    sim.step();
+    assert!(!sim.actors[m].in_mist);
+}
+
+#[test]
+fn rock_stops_a_cloud_from_breaking_a_hold() {
+    let (mut sim, miner, hunter) = stage();
+    face_off(&mut sim, miner, hunter, 1.4);
+    sim.grapple(hunter, miner, false);
+    let centre = sim.actors[miner].pos;
+    sim.mists.push(Mist { pos: centre, by: 1, age: MIST_LIFE * 0.75 });
+    assert!(sim.mists[0].radius() > centre.dist(sim.actors[hunter].pos));
+
+    // Insert a thin ridge across this otherwise open stretch of floor.
+    let wall = (centre.z + sim.actors[hunter].pos.z) * 0.5;
+    let open = sim.map.sdf.clone();
+    for (i, d) in sim.map.sdf.iter_mut().enumerate() {
+        let z = (i / GX) as f32 * CELL + 0.5 * CELL;
+        *d = d.min((z - wall).abs() - CELL * 0.5);
+    }
+    sim.step();
+    assert_eq!(sim.actors[miner].held, Held::Grappled(hunter));
+    sim.map.sdf = open;
+    sim.step();
+    assert_eq!(sim.actors[miner].held, Held::No);
+    assert_eq!(sim.actors[1].stats[2], 1.0);
 }
 
 #[test]
@@ -375,8 +448,8 @@ fn no_disguise_holds_in_bright_light() {
 }
 
 #[test]
-fn spray_recovery_is_faster_clear_of_crew_and_light() {
-    let remaining = |near: bool, bright: bool| {
+fn spray_recovery_is_faster_clear_of_crew_light_and_mist() {
+    let remaining = |near: bool, bright: bool, mist: bool| {
         let (mut sim, a, m) = stage();
         face_off(&mut sim, a, m, 1.6);
         aim_and(&mut sim, a, btn::FIRE);
@@ -386,6 +459,12 @@ fn spray_recovery_is_faster_clear_of_crew_and_light() {
         // Isolate recovery from the initial kick.
         sim.actors[m].vel = V2::default();
         sim.actors[m].stagger = 0.0;
+        if mist {
+            sim.mists[0].pos = sim.actors[m].pos;
+            sim.actors[m].in_mist = true;
+        } else {
+            sim.mists.clear();
+        }
         if !near {
             sim.actors[a].pos = sim.actors[1].pos;
         }
@@ -396,9 +475,10 @@ fn spray_recovery_is_faster_clear_of_crew_and_light() {
         run(&mut sim, REPELLED + 0.2);
         sim.actors[m].repelled
     };
-    assert_eq!(remaining(false, false), 0.0);
-    assert!(remaining(true, false) > 0.0);
-    assert!(remaining(false, true) > 0.0);
+    assert_eq!(remaining(false, false, false), 0.0);
+    assert!(remaining(true, false, false) > 0.0);
+    assert!(remaining(false, true, false) > 0.0);
+    assert!(remaining(false, false, true) > 0.0);
 }
 
 #[test]

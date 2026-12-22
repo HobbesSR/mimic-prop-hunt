@@ -71,6 +71,10 @@ export class Hud {
       case 'liftHere': this.feed('The lift is here', hive ? 'bad' : 'good'); break;
       case 'rally': if (!hive && !you) this.feed(`${who} is calling you over`); break;
       case 'burned': if (you) this.feed('Too bright to hold a shape here', 'bad'); break;
+      case 'misted':
+        if (you) this.feed('Caught in the mist', 'bad');
+        else if (e.b === self) this.feed('Your cloud caught a hunter', 'good');
+        break;
       case 'bluffed': this.feed('They believed it', 'good'); break;
       case 'hatched': this.feed('Another one hatches'); break;
       case 'resupplied': if (you) this.feed('Fuel and repellent full', 'good'); break;
@@ -81,6 +85,7 @@ export class Hud {
   #task(s, me) {
     if (me.mimic) {
       if (s.me.grip !== GRIP.open || s.me.scanned) return ['', ''];
+      if (s.me.inMist) return ['Get clear of the mist', 'Turn or strafe. Crossing back in will coat you again.'];
       if (s.me.stagger > 0) return ['Running backwards', 'Turn or strafe to steer.'];
       if (s.me.repelled > 0) return ['Your legs are swerving', 'Steer for shade. Put rock or distance between you and the crew.'];
       if (me.scorched) return ['Scorched', 'Find shade to bite and change shape again. The darker, the faster.'];
@@ -251,6 +256,7 @@ export class Hud {
     if (gauge.hidden) return;
     let label = 'Heat · Slowing';
     if (m.stagger > 0) label = 'Reeling · Turn or strafe';
+    else if (m.inMist) label = 'Sprayed · Leave the cloud';
     else if (sprayed) {
       label = m.bright ? 'Sprayed · Find shade' : m.crowded ? 'Sprayed · Back away' : 'Repellent clearing';
     } else if (!m.bright) label = 'Cooling';
@@ -258,7 +264,7 @@ export class Hud {
     this.#say('#burn span', label);
     this.#class('#burn', 'sprayed', sprayed);
     this.#class('#burn', 'locked', me.scorched && !sprayed);
-    this.#class('#burn', 'cooling', !m.bright && !(sprayed && m.crowded));
+    this.#class('#burn', 'cooling', !m.bright && !(sprayed && (m.crowded || m.inMist)));
     $('#burn i').style.scale = `${sprayed ? m.repelled : me.heat} 1`;
   }
 

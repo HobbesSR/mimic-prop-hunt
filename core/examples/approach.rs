@@ -70,6 +70,7 @@ fn return_after_spray(turn_away: bool, retreat: bool) {
     let mut hit = None;
     let mut ready = None;
     let mut far = 0.0f32;
+    let mut returns = vec![];
     for tick in 0..1500 {
         if hit == Some(sim.tick) {
             let yaw = if turn_away { std::f32::consts::PI } else { 0.0 };
@@ -87,7 +88,11 @@ fn return_after_spray(turn_away: bool, retreat: bool) {
             0.0
         };
         sim.steer(HUNTER, Input { yaw: toward.yaw(), mz, buttons, ..Input::default() });
+        let before = sim.event_seq;
         sim.step();
+        if let Some(start) = hit && sim.events.iter().any(|e| e.seq > before && e.what == What::Misted) {
+            returns.push((sim.tick - start) as f32 * DT);
+        }
         if sim.actors[HUNTER].repelled > 0.0 {
             hit.get_or_insert(sim.tick);
         } else if let Some(start) = hit {
@@ -95,13 +100,13 @@ fn return_after_spray(turn_away: bool, retreat: bool) {
         }
         if !sim.actors[MINER].free() {
             let delay = (sim.tick - hit.unwrap()) as f32 * DT;
-            println!("turn away {turn_away}, retreat {retreat}: furthest {far:.1}m, ready {:.2}s, snared {delay:.2}s after spray", ready.unwrap());
+            println!("turn away {turn_away}, retreat {retreat}: furthest {far:.1}m, ready {:.2}s, snared {delay:.2}s after spray, re-entry {returns:.2?}", ready.unwrap());
             return;
         }
     }
     assert!(hit.is_some());
     let recovery = ready.map_or("still burning".to_string(), |time| format!("ready {time:.2}s"));
-    println!("turn away {turn_away}, retreat {retreat}: furthest {far:.1}m, {recovery}, no snare within 24s");
+    println!("turn away {turn_away}, retreat {retreat}: furthest {far:.1}m, {recovery}, no snare within 24s, re-entry {returns:.2?}");
 }
 
 fn flare_window() {

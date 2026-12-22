@@ -8,7 +8,7 @@ use crate::sim::*;
 use crate::tuning::*;
 
 /// Header and viewer, up to the optional close-up of a task.
-pub const FIXED_FIELDS: usize = 72;
+pub const FIXED_FIELDS: usize = 73;
 
 pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     out.clear();
@@ -76,8 +76,9 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         flag(sim.can_call()),
         sim.event_seq as f32,
         work.map_or(0.0, |_| (me.work.last + 1) as f32),
+        sim.mists.len() as f32,
     ]);
-    debug_assert_eq!(out.len(), 36);
+    debug_assert_eq!(out.len(), 37);
 
     // The viewer.
     let (focus, id) = match me.focus {
@@ -134,7 +135,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         flag(me.lamp),
         sim.tune().charges as f32,
         flag(me.light > BRIGHT) + 2.0 * flag(contact.guarded) + 4.0 * flag(sim.guarding(slot))
-            + 8.0 * flag(me.repelled > 0.0 && sim.miner_in_sight(me.pos, REPEL_CLEARANCE).is_some()),
+            + 8.0 * flag(me.repelled > 0.0 && sim.miner_in_sight(me.pos, REPEL_CLEARANCE).is_some())
+            + 16.0 * flag(me.in_mist),
     ]);
     debug_assert_eq!(out.len(), FIXED_FIELDS);
 
@@ -199,6 +201,9 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     }
     for f in &sim.flares {
         out.extend_from_slice(&[f.pos.x, f.y, f.pos.z, f.left, f.strength()]);
+    }
+    for m in &sim.mists {
+        out.extend_from_slice(&[m.pos.x, m.pos.z, m.radius(), m.age / MIST_LIFE]);
     }
     for &(h, until) in &sim.cleared {
         out.extend_from_slice(&[h as f32, until - sim.time]);

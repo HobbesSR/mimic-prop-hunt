@@ -57,6 +57,7 @@ export class Audio {
     this.breath = this.#loop(this.white, 'bandpass', 900, 1.2, 0);
     this.hiss = this.#loop(this.white, 'bandpass', 2600, 1.0, 0);
     this.flareNoise = this.#loop(this.white, 'highpass', 3000, 0.5, 0);
+    this.fizz = this.#loop(this.white, 'bandpass', 3700, 2.2, 0);
     this.siren = this.#tone(420, 'triangle', 0);
     this.beatAt = 0;
   }
@@ -137,7 +138,12 @@ export class Audio {
       }
       case 'scanMimic': { const o = mine ? flat(0.9, 0.4) : near(0.8, 0.5); for (let i = 0; i < 4; i++) this.#voice(o, { t: i * 0.11, dur: 0.09, type: 'square', from: i % 2 ? 620 : 830, gain: 0.13 }); if (hive || mine) screech(near(0.5), 0.4, 0.4); break; }
       case 'spray': { const o = mine ? flat(0.8, 0.4) : near(1.1, 0.5); this.#noise(o, { dur: 0.6, type: 'highpass', from: 1800, to: 4200, gain: 0.55, attack: 0.02 }); this.#noise(o, { dur: 0.35, from: 700, to: 1500, q: 0.8, gain: 0.3 }); break; }
+      case 'misted':
       case 'repelled': {
+        if (e.what === 'misted') {
+          const splash = near(1.1, 0.2);
+          this.#noise(splash, { dur: 0.48, from: 570, to: 4900, gain: 0.85, attack: 0.06 });
+        }
         screech(near(1.3, 0.8), 0.9, 1.1);
         if (mine) {
           const o = flat(0.95, 0.65);
@@ -258,10 +264,21 @@ export class Audio {
       return d < 12 ? Math.max(level, f.strength / (1 + d * 0.5)) : level;
     }, 0);
     to(this.flareNoise.g, 0.035 * flare * (0.7 + Math.random() * 0.6), 0.05);
+    let fizz = 0, age = 0;
+    for (const m of snap.mists) {
+      const d = Math.hypot(m.x - me.x, m.z - me.z);
+      const level = (1 - m.age ** 2) / (1 + Math.max(0, d - m.radius) ** 2 * 0.5);
+      if (d < 8 && level > fizz && game.reach(m.x, m.z, me.x, me.z) > 0.95) {
+        fizz = level;
+        age = m.age;
+      }
+    }
+    to(this.fizz.g, over ? 0 : fizz * 0.066, 0.07);
+    to(this.fizz.f, 3600 - age * 2100, 0.12);
     const called = snap.lift === LIFT_STATE.called || snap.lift === LIFT_STATE.open;
     const away = Math.hypot(LIFT.x - me.x, LIFT.z - me.z);
     to(this.siren.g, called && !over ? 0.05 / (1 + away * 0.06) : 0, 0.1);
     this.siren.f.value = 400 + 130 * Math.sin(now * 2.4);
   }
-  quiet() { if (this.ctx) for (const p of [this.breath, this.hiss, this.flareNoise, this.siren, ...this.dread, ...this.hum]) p.g.setTargetAtTime(0, this.ctx.currentTime, 0.2); }
+  quiet() { if (this.ctx) for (const p of [this.breath, this.hiss, this.flareNoise, this.fizz, this.siren, ...this.dread, ...this.hum]) p.g.setTargetAtTime(0, this.ctx.currentTime, 0.2); }
 }

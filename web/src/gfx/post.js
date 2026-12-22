@@ -42,6 +42,61 @@ void main() {
   outColor = vec4(sum, 1.0);
 }`;
 
+// Trace just the part of the plume in front of the nearest solid. Its horizontal
+// extent comes from the simulation. The hanging plume flattens as droplets settle.
+const MIST = /* glsl */ `
+precision highp float;
+precision highp sampler3D;
+${LIGHT_GLSL}
+uniform sampler2D tDepth, tWear;
+uniform mat4 uUnproject;
+uniform vec3 uEye;
+uniform vec4 uMist;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  float age = uMist.w;
+  float radius = uMist.z;
+  float fall = (1.0 - age) * (1.0 - age);
+  vec3 centre = vec3(uMist.x, 0.12 + 0.97 * fall, uMist.y);
+  vec3 scale = vec3(radius, 0.39 + 1.04 * (1.0 - age), radius);
+  float z = texture(tDepth, vUv).r;
+  vec4 h = uUnproject * vec4(vec3(vUv, z) * 2.0 - 1.0, 1.0);
+  vec3 o = (uEye - centre) / scale;
+  vec3 ray = (h.xyz / h.w - uEye) / scale;
+  vec3 d = normalize(ray);
+  float b = dot(d, o), disc = b * b + 1.0 - dot(o, o);
+  if (disc <= 0.0) discard;
+  float start = max(0.0, -b - sqrt(disc));
+  float end = min(length(ray), -b + sqrt(disc));
+  if (end <= start) discard;
+  vec3 mid = centre + (o + d * (0.5 * (start + end))) * scale;
+  float lit = rockShadow(centre.xz, mid.xz);
+  if (lit <= 0.0) discard;
+  float jitter = fract(dot(gl_FragCoord.xy, vec2(0.75487767, 0.56984029)));
+  float dt = (end - start) / 12.0;
+  float density = 0.0, fringe = 0.0;
+  for (int i = 0; i < 12; i++) {
+    vec3 p = o + d * (start + (float(i) + jitter) * dt);
+    vec2 uv = p.xz * 0.38 + p.y * vec2(0.16, -0.23) + centre.xz;
+    float curl = textureLod(tWear, uv + age * vec2(-0.16, 0.19), 1.0).a;
+    float billow = textureLod(tWear, uv * 1.28 + curl * 0.23 - age * 0.19, 1.0).a;
+    float eddy = smoothstep(0.36, 0.68, mix(curl, billow, 0.65));
+    float level = p.y + 0.70 * (0.5 - curl);
+    float r = length(p.xz);
+    float edge = 1.0 - smoothstep(0.70 + 0.19 * eddy, 1.0, r);
+    float wisp = edge * (1.0 - smoothstep(0.16, 0.46 + eddy * 0.4, abs(level)));
+    density += wisp * (0.20 + 1.45 * eddy) * dt;
+    fringe += smoothstep(0.68, 0.92, r) * edge * (0.3 + eddy) * dt;
+  }
+  float fade = smoothstep(0.0, 0.07, age) * (1.0 - smoothstep(0.56, 1.04, age));
+  float opacity = (1.0 - exp(-density)) * fade + fringe * smoothstep(0.0, 0.17, age) * 0.38;
+  opacity = min(0.85, opacity) * lit * (1.0 - smoothstep(0.95, 1.0, age));
+  vec3 color = mix(vec3(0.018, 0.38, 0.17), vec3(0.32, 0.97, 0.32), smoothstep(0.22, 1.75, density + fringe));
+  color *= 0.84 + lampLight(mid) * 0.26;
+  outColor = vec4(color, opacity);
+}`;
+
 const BLUR = /* glsl */ `
 precision highp float;
 uniform sampler2D tSource;
@@ -49,10 +104,10 @@ uniform vec2 uStep;
 in vec2 vUv;
 out vec4 outColor;
 void main() {
-  vec3 c = texture(tSource, vUv).rgb * 0.29;
-  c += (texture(tSource, vUv + uStep * 1.35).rgb + texture(tSource, vUv - uStep * 1.35).rgb) * 0.24;
-  c += (texture(tSource, vUv + uStep * 3.2).rgb + texture(tSource, vUv - uStep * 3.2).rgb) * 0.115;
-  outColor = vec4(c, 1.0);
+  vec4 c = texture(tSource, vUv) * 0.29;
+  c += (texture(tSource, vUv + uStep * 1.35) + texture(tSource, vUv - uStep * 1.35)) * 0.24;
+  c += (texture(tSource, vUv + uStep * 3.2) + texture(tSource, vUv - uStep * 3.2)) * 0.115;
+  outColor = c;
 }`;
 
 const DOWN = /* glsl */ `
@@ -110,7 +165,8 @@ void main() {
     vec3 ghost = texture(tScene, uv + offset).rgb * vec3(0.25, 1.45, 1.18);
     c = mix(c, ghost, 0.36 * uDaze);
   }
-  c += texture(tHaze, uv).rgb * (1.0 - uEcho);
+  vec4 haze = texture(tHaze, uv);
+  c = mix(c * haze.a + haze.rgb, c, uEcho);
   c += texture(tBloom, uv).rgb * mix(0.16, 0.30, uEcho);
   c *= uExposure;
   float edge = smoothstep(0.16, 0.62, r2 * (1.0 + 0.7 * uFear + 0.5 * uHurt));
@@ -132,6 +188,14 @@ export class Post {
   constructor(renderer) {
     this.renderer = renderer;
     this.haze = new Pass(HAZE, { ...shared, tDepth: { value: null }, uUnproject: { value: new THREE.Matrix4() } });
+    // The alpha channel stores the fraction of the scene still visible through the mist.
+    this.mist = new Pass(MIST, { ...this.haze.material.uniforms, uMist: { value: new THREE.Vector4() } }, {
+      transparent: true, blending: THREE.CustomBlending,
+      blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+    });
+    this.frustum = new THREE.Frustum();
+    this.plume = new THREE.Sphere();
     this.blur = new Pass(BLUR, { tSource: { value: null }, uStep: { value: new THREE.Vector2() } });
     this.down = new Pass(DOWN, { tSource: { value: null }, uTexel: { value: new THREE.Vector2() }, uFirst: { value: 0 } });
     this.up = new Pass(UP, { tSource: { value: null }, uTexel: { value: new THREE.Vector2() } }, { blending: THREE.AdditiveBlending, transparent: true });
@@ -157,23 +221,35 @@ export class Post {
     this.useHaze = haze;
     this.lens.material.uniforms.uSize.value.set(w, h);
   }
-  render(camera) {
+  render(camera, mists) {
     const { renderer: r } = this;
     const echo = shared.uEcho.value > 0.95;
-    if (this.useHaze && !echo) {
+    if (!this.useHaze || echo) {
+      r.setRenderTarget(this.fog[0]);
+      r.clear();
+    }
+    if ((this.useHaze || mists.length) && !echo) {
       const u = this.haze.material.uniforms;
       u.tDepth.value = this.scene.depthTexture;
-      u.uUnproject.value.copy(camera.projectionMatrix).multiply(camera.matrixWorldInverse).invert();
-      this.haze.render(r, this.fog[0]);
+      u.uUnproject.value.copy(camera.projectionMatrix).multiply(camera.matrixWorldInverse);
+      if (mists.length) this.frustum.setFromProjectionMatrix(u.uUnproject.value);
+      u.uUnproject.value.invert();
+      if (this.useHaze) this.haze.render(r, this.fog[0]);
+      r.autoClear = false;
+      for (const m of mists) {
+        this.plume.center.set(m.x, 1, m.z);
+        this.plume.radius = m.radius + 1;
+        if (!this.frustum.intersectsSphere(this.plume)) continue;
+        this.mist.material.uniforms.uMist.value.set(m.x, m.z, m.radius, m.age);
+        this.mist.render(r, this.fog[0]);
+      }
+      r.autoClear = true;
       const { width, height } = this.fog[0];
       for (const [i, step] of [[0, [1 / width, 0]], [1, [0, 1 / height]]]) {
         this.blur.material.uniforms.tSource.value = this.fog[i].texture;
         this.blur.material.uniforms.uStep.value.set(...step);
         this.blur.render(r, this.fog[1 - i]);
       }
-    } else {
-      r.setRenderTarget(this.fog[0]);
-      r.clear();
     }
     let source = this.scene;
     this.mips.forEach((mip, i) => {
