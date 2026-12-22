@@ -137,7 +137,15 @@ export class Audio {
       }
       case 'scanMimic': { const o = mine ? flat(0.9, 0.4) : near(0.8, 0.5); for (let i = 0; i < 4; i++) this.#voice(o, { t: i * 0.11, dur: 0.09, type: 'square', from: i % 2 ? 620 : 830, gain: 0.13 }); if (hive || mine) screech(near(0.5), 0.4, 0.4); break; }
       case 'spray': { const o = mine ? flat(0.8, 0.4) : near(1.1, 0.5); this.#noise(o, { dur: 0.6, type: 'highpass', from: 1800, to: 4200, gain: 0.55, attack: 0.02 }); this.#noise(o, { dur: 0.35, from: 700, to: 1500, q: 0.8, gain: 0.3 }); break; }
-      case 'repelled': screech(near(1.3, 0.8), 0.9, 1.1); break;
+      case 'repelled': {
+        screech(near(1.3, 0.8), 0.9, 1.1);
+        if (mine) {
+          const o = flat(0.95, 0.65);
+          // A pair of falling, detuned notes beats against the hiss.
+          for (const from of [282, 290]) this.#voice(o, { t: 0.12, dur: 2.5, from, to: 53, wobble: 18, rate: 2.6, gain: 0.14, attack: 0.15 });
+        }
+        break;
+      }
       case 'scorched': {
         const o = mine ? flat(0.7, 0.25) : near(0.9, 0.4);
         this.#noise(o, { dur: 0.48, type: 'highpass', from: 1800, to: 6500, gain: 0.32 });

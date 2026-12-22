@@ -85,7 +85,7 @@ void main() {
 const LENS = /* glsl */ `
 precision highp float;
 uniform sampler2D tScene, tHaze, tBloom;
-uniform float uTime, uFear, uHurt, uEcho, uExposure, uFlash, uGray, uBurn;
+uniform float uTime, uFear, uHurt, uEcho, uExposure, uFlash, uGray, uBurn, uDaze;
 uniform vec2 uSize;
 in vec2 vUv;
 out vec4 outColor;
@@ -97,7 +97,19 @@ void main() {
   // Fear pulls the edges in and splits their colour.
   float split = (0.0012 + 0.006 * uFear * uFear + 0.010 * uHurt) * r2 * 4.0;
   vec2 uv = vUv + q * r2 * (0.02 * uFear + 0.05 * uHurt) * sin(uTime * 6.0);
+  // The middle of the image stays in place as the periphery swims.
+  vec2 slip = vec2(0.0);
+  if (uDaze > 0.0) {
+    slip = vec2(sin(uTime * 3.4 + q.y * 4.0), cos(uTime * 2.7 + q.x * 5.0));
+    uv += slip * r2 * vec2(0.066, 0.045) * uDaze;
+    split += uDaze * r2 * 0.035;
+  }
   vec3 c = vec3(texture(tScene, uv + q * split).r, texture(tScene, uv).g, texture(tScene, uv - q * split).b);
+  if (uDaze > 0.0) {
+    vec2 offset = (slip + vec2(0.52, 0.0)) * vec2(0.044, 0.025) * uDaze;
+    vec3 ghost = texture(tScene, uv + offset).rgb * vec3(0.25, 1.45, 1.18);
+    c = mix(c, ghost, 0.36 * uDaze);
+  }
   c += texture(tHaze, uv).rgb * (1.0 - uEcho);
   c += texture(tBloom, uv).rgb * mix(0.16, 0.30, uEcho);
   c *= uExposure;
@@ -125,7 +137,8 @@ export class Post {
     this.up = new Pass(UP, { tSource: { value: null }, uTexel: { value: new THREE.Vector2() } }, { blending: THREE.AdditiveBlending, transparent: true });
     this.lens = new Pass(LENS, {
       tScene: { value: null }, tHaze: { value: null }, tBloom: { value: null }, uTime: shared.uTime, uEcho: shared.uEcho,
-      uFear: { value: 0 }, uHurt: { value: 0 }, uBurn: { value: 0 }, uExposure: { value: 1.25 }, uFlash: { value: 0 }, uGray: { value: 0 }, uSize: { value: new THREE.Vector2() },
+      uFear: { value: 0 }, uHurt: { value: 0 }, uBurn: { value: 0 }, uDaze: { value: 0 },
+      uExposure: { value: 1.25 }, uFlash: { value: 0 }, uGray: { value: 0 }, uSize: { value: new THREE.Vector2() },
     });
     this.targets = [];
   }

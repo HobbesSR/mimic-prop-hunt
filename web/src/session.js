@@ -104,22 +104,22 @@ export class NetSession {
     const was = this.self;
     let at = { x: mine.x, z: mine.z, vx: mine.vx, vz: mine.vz };
     this.pending = this.pending.filter((i) => i.seq > s.ack);
-    for (const input of this.pending) at = this.#predict(at, input, s, mine);
+    for (const [n, input] of this.pending.entries()) at = this.#predict(at, input, s, mine, n + 1);
     if (was) {
       const [dx, dz] = [was.x + this.error.x - at.x, was.z + this.error.z - at.z];
       this.error = Math.hypot(dx, dz) < 2 ? { x: dx, z: dz } : { x: 0, z: 0 };
     }
     this.self = at;
   }
-  #predict(at, input, s, mine) {
+  #predict(at, input, s, mine, ahead) {
     const m = s.me;
     const rooted = mine.mimic
-      ? m.set > 0.05 || m.setting || m.grip !== GRIP.open || m.stagger > 0 || m.job === 10
+      ? m.set > 0.05 || m.setting || m.grip !== GRIP.open || m.job === 10
       : m.held === 2 || (input.buttons & BTN.hand) || (m.job >= 1 && m.job <= 7 && m.job !== 4);
     const sprint = !mine.mimic && input.buttons & 1 && !(input.buttons & 2) && input.mz > 0.3 && m.job === 0 && !m.held;
     let speed = sprint ? m.sprint : m.walk;
     if (input.buttons & 2) speed = mine.mimic ? m.walk * 0.55 : 1.55;
-    return this.game.walk(at, input, rooted ? 0 : speed, mine.mimic);
+    return this.game.walk(at, input, rooted ? 0 : speed, mine.mimic, m, ahead);
   }
   frame(dt, input) {
     const last = this.buffer.at(-1);
@@ -133,7 +133,7 @@ export class NetSession {
       batch.push(i);
       if (mine?.alive && this.self) {
         this.pending.push(i);
-        this.self = this.#predict(this.self, i, last, mine);
+        this.self = this.#predict(this.self, i, last, mine, this.pending.length);
       }
     }
     if (batch.length && this.socket.readyState === 1) {

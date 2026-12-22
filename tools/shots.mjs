@@ -88,6 +88,11 @@ const SCENES = {
     await ride(page, (a) => a.mimic && a.scorched && !a.repelled);
     await settle(page, 350);
   },
+  sprayed: async (page) => {
+    await until(page, (s) => s.actors.some((a) => a.mimic && a.repelled && a.stagger));
+    await ride(page, (a) => a.mimic && a.repelled && a.stagger);
+    await settle(page, 650);
+  },
   echo: async (page) => { await until(page, (s) => s.disguised.some((a) => s.actors.some((m) => !m.mimic && m.alive && Math.hypot(m.x - a.x, m.z - a.z) < 6))); await page.evaluate(() => { const s = mh.game.session, all = s.now.actors; const d = s.now.disguised.find((p) => all.some((m) => !m.mimic && m.alive && Math.hypot(m.x - p.x, m.z - p.z) < 6)); s.slot = d.handle - 1000; s.step(mh.input.sample()); }); await ride(page, (a) => a.slot === mh.game.session.slot); await settle(page, 1500); },
   dark: async (page) => { await until(page, (s) => s.act === 2 && s.actors.some((a) => !a.mimic && a.alive && a.lamp && a.sprint)); await ride(page, (a) => !a.mimic && a.alive && a.sprint); await settle(page, 700); },
   flare: async (page) => { await until(page, (s) => s.flares.length > 0 && s.flares[0].left > 10 && s.flares[0].left < 22); await ride(page, (a) => !a.mimic && a.alive); await page.evaluate(() => { const f = mh.game.session.now.flares[0]; mh.game.shot = { x: f.x + 3.5, y: 1.6, z: f.z + 2, yaw: Math.atan2(3.5, 2), pitch: -0.25 }; }); await settle(page, 700); },

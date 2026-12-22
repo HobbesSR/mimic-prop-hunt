@@ -81,7 +81,7 @@ export class Hud {
   #task(s, me) {
     if (me.mimic) {
       if (s.me.grip !== GRIP.open || s.me.scanned) return ['', ''];
-      if (s.me.repelled > 0) return ['Shaking off repellent', 'Recover faster in shade, away from miners or behind cover.'];
+      if (s.me.repelled > 0) return ['Your legs are swerving', 'Steer for shade. Put rock or distance between you and the crew.'];
       if (me.scorched) return ['Scorched', 'Find shade to bite and change shape again. The darker, the faster.'];
       if (s.me.prey >= 0 && s.me.set < 1 && s.me.cooldown <= 0) return ['Their back is open', 'Grab before they turn around.'];
       if (s.me.guarded && s.me.prey < 0) return ['They’re facing you', 'You can’t set this close. Get behind a miner or back off.'];
@@ -115,7 +115,7 @@ export class Hud {
     const m = s.me;
     if (me.mimic) {
       if (m.grip === GRIP.digest) return ['', 'Digesting', m.gripT];
-      if (m.grip !== GRIP.open) return null;
+      if (m.grip !== GRIP.open || m.stagger > 0) return null;
       if (m.job === JOB.morph) return ['', me.heat > 0 ? 'Changing slowly' : 'Changing', m.jobT];
       if (m.job === JOB.sabotage) return ['E', 'Cutting the power', m.jobT];
       if (m.prey >= 0 && m.cooldown <= 0) return ['Left mouse', 'Grab', 0];

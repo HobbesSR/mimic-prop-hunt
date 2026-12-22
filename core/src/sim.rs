@@ -1341,7 +1341,7 @@ impl Sim {
         let (pos, burning, scorched) = (hunter.pos, hunter.burning(), hunter.scorched);
         let sticky = hunter.repelled > 0.0 && (bright || self.miner_in_sight(pos, REPEL_CLEARANCE).is_some());
         let a = &mut self.actors[i];
-        a.repelled = (a.repelled - DT * if sticky { REPEL_SLOW } else { 1.0 }).max(0.0);
+        a.repelled = coating_left(a.repelled, sticky, DT);
         // Light wards off a new lunge. A grip already won still needs a rescue.
         if bright && a.grip == Grip::Open {
             a.heat = (a.heat + DT / SCORCH_TIME).min(1.0);
@@ -1481,8 +1481,8 @@ impl Sim {
         let (speed, _) = self.speeds(i);
         let a = &self.actors[i];
         let rooted = a.set > 0.05 || a.setting || a.grip != Grip::Open || matches!(a.job, Job::Sabotage(_));
-        let push = wish(&input) * if rooted || a.stagger > 0.0 { 0.0 } else if a.crouch { speed * 0.55 } else { speed };
-        let accel = if a.stagger > 0.0 { 3.0 } else { 9.0 };
+        let stride = if rooted { 0.0 } else if a.crouch { speed * 0.55 } else { speed };
+        let (push, accel) = hunter_motion(&input, stride, a.repelled / REPELLED, a.stagger > 0.0);
         let solids = self.solids(i);
         let a = &mut self.actors[i];
         let from = a.pos;
@@ -1674,6 +1674,25 @@ fn wish(input: &Input) -> V2 {
     let right = v2(-f.z, f.x);
     let w = f * clamp(input.mz, -1.0, 1.0) * if input.mz < 0.0 { 0.8 } else { 1.0 } + right * clamp(input.mx, -1.0, 1.0);
     if w.len() > 1.0 { w.norm() } else { w }
+}
+
+pub(crate) fn coating_left(remaining: f32, sticky: bool, elapsed: f32) -> f32 {
+    (remaining - elapsed * if sticky { REPEL_SLOW } else { 1.0 }).max(0.0)
+}
+
+/// Repellent bends the stride, never the hunter's gaze or a released stick.
+/// Both the simulation and prediction know how much coating remains.
+pub(crate) fn hunter_motion(input: &Input, speed: f32, coating: f32, staggered: bool) -> (V2, f32) {
+    if staggered {
+        return (V2::default(), 3.0);
+    }
+    let mut push = wish(input) * speed;
+    if coating > 0.0 {
+        let phase = (1.0 - coating) * SPRAY_WEAVES * std::f32::consts::TAU;
+        let turn = SPRAY_SWAY * coating * phase.sin();
+        push = push * turn.cos() + push.perp() * turn.sin();
+    }
+    (push, 9.0)
 }
 
 /// One step of walking. The client predicts its own movement with this same function.

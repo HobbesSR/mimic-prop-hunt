@@ -92,6 +92,32 @@ test('a predicted hunter has to go around the miner until the next clear snapsho
   game.free();
 });
 
+test('spray bends the predicted stride both ways and leaves aim and idle alone', () => {
+  const game = core.newGame(42, 1, 1);
+  try {
+    game.walls(true, []);
+    const at = { x: LIFT.x, z: LIFT.z, vx: 0, vz: 0 };
+    const forward = { ...still.sample(), mz: 1 };
+    const clean = game.walk(at, forward, 3, true);
+    let left = false, right = false;
+    for (let n = 0; n <= 100; n++) {
+      const wet = { repelled: n / 100 };
+      assert.deepEqual(game.walk(at, still.sample(), 3, true, wet), at);
+      const step = game.walk(at, forward, 3, true, wet);
+      assert.ok(step.z < at.z, 'W always makes progress');
+      left ||= step.x < at.x;
+      right ||= step.x > at.x;
+    }
+    assert.ok(left && right);
+    assert.equal(forward.yaw, 0);
+    const hit = { repelled: 1, stagger: 0.25 };
+    assert.deepEqual(game.walk(at, forward, 3, true, hit), at);
+    assert.deepEqual(game.walk(at, forward, 3, true, hit, 600), clean);
+  } finally {
+    game.free();
+  }
+});
+
 test('a miner is never told that a set mimic is anything but furniture', () => {
   const game = core.newGame(5, 4, 3);
   let hidden = 0;

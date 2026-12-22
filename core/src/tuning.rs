@@ -137,6 +137,9 @@ pub const REPELLED: f32 = 3.6;
 /// A spray dries fastest outside the light and clear of the crew.
 pub const REPEL_CLEARANCE: f32 = 4.0;
 pub const REPEL_SLOW: f32 = 0.30;
+/// Maximum steering error in radians and oscillations over one coating.
+pub const SPRAY_SWAY: f32 = 0.88;
+pub const SPRAY_WEAVES: f32 = 2.20;
 pub const DIGEST: f32 = 3.5;
 pub const MORPH: f32 = 0.55;
 pub const MORPH_RANGE: f32 = 7.0;

@@ -375,6 +375,7 @@ export class Renderer {
     lens.uHurt.value += (hurt - lens.uHurt.value) * ease(7, dt);
     const burn = snap.me.repelled > 0 ? -snap.me.repelled : me?.heat ?? 0;
     lens.uBurn.value += ((hive && !look.free ? burn : 0) - lens.uBurn.value) * ease(10, dt);
+    lens.uDaze.value = hive && !look.free && !this.reducedMotion.matches ? Math.sqrt(snap.me.repelled) : 0;
     lens.uGray.value += ((me && !me.alive ? 0.75 : 0) - lens.uGray.value) * ease(2, dt);
     lens.uExposure.value = hive ? 1.55 : 1.3;
 

@@ -180,6 +180,26 @@ fn challenge(tactic: Tactic) {
     println!("{tactic:?}: stood firm for 4s, nearest {nearest:.2}m, set {ever_set}");
 }
 
+fn steering_probe(sprayed: bool, forward: bool) {
+    let mut sim = stage(false, false);
+    let origin = sim.actors[HUNTER].pos;
+    if sprayed {
+        sim.repel(HUNTER, MINER);
+        // Measure steering alone, after removing the initial shove and stagger.
+        sim.actors[HUNTER].vel = V2::default();
+        sim.actors[HUNTER].stagger = 0.0;
+    }
+    sim.actors[MINER].pos = LIFT;
+    sim.steer(HUNTER, Input { mz: if forward { 1.0 } else { 0.0 }, ..Input::default() });
+    let mut peak = 0.0f32;
+    for _ in 0..120 {
+        sim.step();
+        peak = peak.max((sim.actors[HUNTER].pos.x - origin.x).abs());
+    }
+    let offset = sim.actors[HUNTER].pos - origin;
+    println!("steering sprayed {sprayed}, forward {forward}: along {:.2}m, peak sideways {peak:.2}m, final sideways {:.2}m", -offset.z, offset.x);
+}
+
 fn main() {
     sweep(false, false);
     sweep(false, true);
@@ -188,6 +208,9 @@ fn main() {
     return_after_spray(true, false);
     return_after_spray(true, true);
     flare_window();
+    steering_probe(false, true);
+    steering_probe(true, true);
+    steering_probe(true, false);
     for tactic in [Tactic::Charge, Tactic::SetInView, Tactic::Circle, Tactic::CircleWatched] {
         challenge(tactic);
     }

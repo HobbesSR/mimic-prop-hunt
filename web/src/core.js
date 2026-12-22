@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 8;
+export const VERSION = 9;
 export const TICK = 1 / 60;
 export const DISGUISED = 1000;
 export const SIZE = { width: 96, depth: 80, gx: 384, gz: 320, tx: 192, ty: 8, tz: 160, layer: 0.85, peak: 1.6 };
@@ -85,8 +85,9 @@ export class Game {
     for (const p of disguised) this.wasm.walls_add(this.ptr, p.kind, p.x, p.z, p.yaw);
     for (const a of miners) this.wasm.walls_miner(this.ptr, a.x, a.z);
   }
-  walk(s, input, speed, mimic) {
-    this.wasm.walk(this.ptr, s.x, s.z, s.vx, s.vz, input.mx, input.mz, input.yaw, speed, mimic ? 1 : 0);
+  walk(s, input, speed, mimic, effects, ahead = 1) {
+    this.wasm.walk(this.ptr, s.x, s.z, s.vx, s.vz, input.mx, input.mz, input.yaw, speed, mimic ? 1 : 0,
+      effects?.repelled ?? 0, effects?.stagger ?? 0, effects?.crowded || effects?.bright ? 1 : 0, ahead);
     const [x, z, vx, vz] = this.#out(4);
     return { x, z, vx, vz };
   }

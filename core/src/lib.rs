@@ -20,7 +20,7 @@ use math::*;
 use sim::*;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 
 pub struct Game {
     sim: Sim,
@@ -233,10 +233,21 @@ pub unsafe extern "C" fn walls_miner(game: *mut Game, x: f32, z: f32) {
 /// # Safety
 /// See `game!`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn walk(game: *mut Game, x: f32, z: f32, vx: f32, vz: f32, mx: f32, mz: f32, yaw: f32, speed: f32, mimic: u32) {
+pub unsafe extern "C" fn walk(
+    game: *mut Game, x: f32, z: f32, vx: f32, vz: f32, mx: f32, mz: f32, yaw: f32,
+    speed: f32, mimic: u32, coating: f32, stagger: f32, sticky: u32, ahead: u32,
+) {
     let g = game!(game);
-    let wish = predict_wish(&Input { mx, mz, yaw, ..Input::default() }, speed);
-    let (accel, r) = if mimic == 1 { (9.0, 0.4) } else { (13.0, 0.34) };
+    let input = Input { mx, mz, yaw, ..Input::default() };
+    let (wish, accel, r) = if mimic == 1 {
+        // Extrapolate from the last server sample until the next correction.
+        let elapsed = ahead as f32 * DT;
+        let left = coating_left(coating * tuning::REPELLED, sticky != 0, elapsed);
+        let (push, accel) = hunter_motion(&input, speed, left / tuning::REPELLED, stagger > elapsed);
+        (push, accel, 0.4)
+    } else {
+        (predict_wish(&input, speed), 13.0, 0.34)
+    };
     let (p, v) = walk_step(&g.sim.map, &g.solids, v2(x, z), v2(vx, vz), wish, accel, r);
     g.out.clear();
     g.out.extend_from_slice(&[p.x, p.z, v.x, v.z]);

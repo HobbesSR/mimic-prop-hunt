@@ -9,6 +9,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | A roaming hunter has to get behind you. A lunge gives you time to spray it yourself | Built | [14.2](14.2-mimics.md#grabbing) |
 | Proactive scanning, and repellent | Built | [14.1](14.1-miners.md) |
 | Heat slows movement and shaping, then seals jaws. Shade clears heat and helps shake off spray | Built | [14.3](14.3-light-and-acts.md#bright-and-dark), [14.1](14.1-miners.md#repellent) |
+| Repellent knocks hunters back, blurs their vision and bends their stride | Built | [14.2](14.2-mimics.md#legs-out-or-set) |
 | A close-up task that splits a miner's attention | Built. Slide a bolt, aim a pick or steady a needle while listening for danger | [14.1](14.1-miners.md#searching), [14.4](14.4-lift-and-objectives.md#station-controls) |
 | Fuel and repellent that need trips back to base | Built | [14.1](14.1-miners.md) |
 | Mimics see by sound once set, with sonar | Built | [14.2](14.2-mimics.md) |
