@@ -59,7 +59,7 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool) -> Match {
                 let hide = &mut hides[*index];
                 hide.ticks += 1;
                 if !hide.contact {
-                    hide.contact = a.scanned || sim.prey(slot).is_some();
+                    hide.contact = sim.scan_progress(slot) > 0.0 || sim.prey(slot).is_some();
                 }
             }
         }

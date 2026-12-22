@@ -100,11 +100,19 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #carry { font-weight: 600; color: var(--cell); }
 #shape { font-size: 1.3rem; font-weight: 600; }
 #state { color: #cfc6b1; }
-#breath { left: 50%; top: 40%; translate: -50%; text-align: center; opacity: 0; font-size: 1.2rem; }
-#breath.on { opacity: 1; }
-#breath div { position: relative; width: 26rem; height: 26px; margin: 0.8rem auto 0; background: rgb(0 0 0 / 0.55); border: 1px solid rgb(255 255 255 / 0.3); border-radius: 4px; }
-#breath b { position: absolute; left: 33.3%; width: 33.3%; top: 0; bottom: 0; background: rgb(125 255 176 / 0.28); }
-#breath i { position: absolute; left: 50%; top: -5px; bottom: -5px; width: 4px; margin-left: -2px; background: #fff; }
+#breath { display: none; z-index: 1; left: 50%; bottom: 55%; translate: -50%; text-align: center; width: min(25rem, 86vw); padding: 0.55rem 1rem; background: linear-gradient(90deg, transparent, #0d071bee 15% 85%, transparent); }
+#breath.on { display: block; }
+#breath p { font-size: 1.25rem; font-weight: 600; }
+#breath div { display: flex; gap: 0.85rem; align-items: center; margin: 0.35rem 0; }
+#breath kbd { font-size: 1.25rem; background: #120c21; color: var(--dust); }
+#breath kbd.press { background: var(--amber); color: #160d09; text-shadow: none; border-color: var(--amber); box-shadow: 0 0 15px #ffae3d80; }
+#breath span { position: relative; flex: 1; height: 1.25rem; background: repeating-linear-gradient(90deg, #ffffff35 0 1px, transparent 1px calc(100% / 24)), #342447; }
+#breath span::after { content: ""; position: absolute; inset: -0.35rem 0 auto; height: 2px; background: var(--bruise); scale: var(--remaining) 1; }
+#breath b { position: absolute; inset: 0 33.333%; background: #16493e; border-inline: 2px solid var(--mist); }
+#breath i { position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; background: white; box-shadow: 0 0 8px white; }
+#breath strong { color: var(--amber); }
+#breath.steady strong { color: var(--mist); }
+#breath.steady b { background: #298965; }
 #marks { inset: 0; }
 #marks span { position: absolute; translate: -50% -100%; white-space: nowrap; font-size: 0.95rem; color: #cfc6b1; }
 #marks span.help { color: #fff; font-weight: 700; font-size: 1.15rem; background: rgb(170 25 15 / 0.85); padding: 0.1rem 0.6rem; border-radius: 3px; text-shadow: none; }

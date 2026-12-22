@@ -111,7 +111,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         me.repelled,
         me.tag,
         me.needle,
-        flag(me.scanned),
+        sim.scan_progress(slot),
         walk,
         sprint,
         held,

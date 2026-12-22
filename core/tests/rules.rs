@@ -135,21 +135,88 @@ fn a_teammate_can_spray_a_victim_free() {
 
 #[test]
 fn scans_expose_a_mimic_unless_it_holds_its_breath() {
-    for (needle, caught) in [(3.0, true), (0.0, false)] {
+    for caught in [true, false] {
         let (mut sim, a, m) = stage();
         face_off(&mut sim, a, m, 3.0);
-        for _ in 0..200 {
-            aim_and(&mut sim, a, btn::ALT);
-            sim.step();
-            (sim.actors[m].needle, sim.actors[m].needle_v) = (needle, 0.0);
-            if !sim.actors[m].scanned {
-                break;
-            }
+        aim_and(&mut sim, a, btn::ALT);
+        run(&mut sim, 0.25);
+        assert!(sim.scan_progress(m) > 0.0);
+        if !caught {
+            let mx = -sim.actors[m].needle.signum();
+            sim.steer(m, Input { mx, ..Input::default() });
+            run(&mut sim, 0.37);
+            sim.steer(m, Input::default());
         }
+        run(&mut sim, 1.5);
         assert_eq!(sim.actors[m].tag > 0.0, caught);
-        // Bluffed or honest, a clear reading marks the prop the same way.
         assert_eq!(sim.cleared.iter().any(|c| c.0 == DISGUISED + m), !caught);
+        assert_eq!(sim.scan_progress(m), 0.0);
     }
+}
+
+#[test]
+fn scan_interruptions_remove_breath_control() {
+    for spray in [true, false] {
+        let (mut sim, a, m) = stage();
+        face_off(&mut sim, a, m, 3.0);
+        aim_and(&mut sim, a, btn::ALT);
+        run(&mut sim, 0.2);
+        assert!(sim.scan_progress(m) > 0.0);
+        if spray {
+            aim_and(&mut sim, a, btn::ALT | btn::FIRE);
+            sim.step();
+        } else {
+            let other = sim.join(Team::Mimic).unwrap();
+            sim.snare(other, a);
+        }
+        assert!(sim.actors[m].hidden());
+        assert_eq!(sim.actors[a].fuel, FUEL_MAX);
+        assert_eq!(sim.scan_progress(m), 0.0);
+    }
+}
+
+#[test]
+fn overlapping_scans_preserve_breath_control() {
+    for cancel in [true, false] {
+        let (mut sim, a, m) = stage();
+        face_off(&mut sim, a, m, 3.0);
+        sim.actors[1].pos = sim.actors[a].pos;
+        aim_and(&mut sim, a, btn::ALT);
+        run(&mut sim, 0.2);
+        let mx = -sim.actors[m].needle.signum();
+        sim.steer(m, Input { mx, ..Input::default() });
+        run(&mut sim, 0.15);
+        sim.steer(m, Input::default());
+        let needle = sim.actors[m].needle;
+        aim_and(&mut sim, 1, btn::ALT);
+        sim.step();
+        assert!((sim.actors[m].needle - needle).abs() < 0.1, "late scan reset the needle");
+        assert!(matches!(sim.actors[1].job, Job::Scan(_)));
+        if cancel {
+            aim_and(&mut sim, a, 0);
+            sim.step();
+        } else {
+            let left = sim.actors[a].job_len - sim.actors[a].job_t;
+            run(&mut sim, left + 2.0 * DT);
+            assert_eq!(sim.actors[a].job, Job::None);
+        }
+        assert!(sim.scan_progress(m) > 0.0);
+        run(&mut sim, 1.5);
+        assert_eq!(sim.scan_progress(m), 0.0);
+    }
+}
+
+#[test]
+fn getting_up_hides_breath_control_but_scan_can_finish() {
+    let (mut sim, a, m) = stage();
+    face_off(&mut sim, a, m, 3.0);
+    aim_and(&mut sim, a, btn::ALT);
+    run(&mut sim, 0.2);
+    press(&mut sim, m, btn::SET);
+    run(&mut sim, 0.1);
+    assert_eq!(sim.scan_progress(m), 0.0);
+    run(&mut sim, 1.5);
+    assert!(sim.actors[m].tag > 0.0);
 }
 
 #[test]

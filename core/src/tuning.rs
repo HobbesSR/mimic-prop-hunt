@@ -64,6 +64,12 @@ pub const MINE: f32 = 3.0;
 pub const RESUPPLY: f32 = 1.6;
 pub const REACH: f32 = 2.3;
 pub const SCAN_RANGE: f32 = 6.5;
+/// Needle units from centre when the first scanner locks on. The safe band is one unit either side.
+pub const BREATH_START: f32 = 2.15;
+/// Strafe speed across the gauge. Leave time to recognise the direction and release the key.
+pub const BREATH_SPEED: f32 = 5.6;
+/// A small unsteady pull while trying to hold still.
+pub const BREATH_TREMOR: f32 = 1.5;
 pub const SPRAY_RANGE: f32 = 3.5;
 /// Cosine of the spray cone's half angle.
 pub const SPRAY_CONE: f32 = 0.86;

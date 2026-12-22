@@ -571,7 +571,7 @@ impl Sim {
                 b.ping = now + 14.0;
                 input.buttons |= btn::ALT;
             }
-            let exposed = me.tag > 0.0 && !me.scanned;
+            let exposed = me.tag > 0.0 && self.scan_progress(i) == 0.0;
             if now > b.patience && !me.seen || exposed && now > b.react {
                 input.buttons |= btn::SET;
                 b.go(Goal::Idle, 0.0);

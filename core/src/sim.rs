@@ -216,10 +216,8 @@ pub struct Actor {
     pub sonar: f32,
     pub tell: f32,
     pub blend: f32,
-    /// Holding its breath under a scan: the needle must stay inside -1..1.
+    /// Holding its breath under a scan: the needle must finish inside -1..1.
     pub needle: f32,
-    pub needle_v: f32,
-    pub scanned: bool,
 
     /// Cores fed, ore banked, rescues, mimics exposed; or miners eaten, ambushes, scans bluffed, metres stalked.
     pub stats: [f32; 4],
@@ -411,8 +409,6 @@ impl Sim {
             tell: 5.0,
             blend: 0.0,
             needle: 0.0,
-            needle_v: 0.0,
-            scanned: false,
             stats: [0.0; 4],
             brain,
         });
@@ -941,12 +937,13 @@ impl Sim {
             } else if down(btn::ALT) && self.actors[i].fuel >= act.scan_fuel {
                 if let Focus::Prop(h) = self.aim(i, SCAN_RANGE) {
                     if hit(btn::ALT) || !self.actors[i].human {
+                        if h >= DISGUISED && self.scan_progress(h - DISGUISED) == 0.0 {
+                            // Vary the side without consuming the bots' random stream.
+                            let left = (self.tick / 7 + h as u32) % 2 == 0;
+                            self.actors[h - DISGUISED].needle = if left { -BREATH_START } else { BREATH_START };
+                        }
                         self.start(i, Job::Scan(h), act.scan * if self.actors[i].light > 0.6 { 0.85 } else { 1.0 });
                         self.emit(What::ScanStart, To::All, i as f32, h as f32, self.actors[i].pos);
-                        if h >= DISGUISED {
-                            let m = &mut self.actors[h - DISGUISED];
-                            (m.needle, m.needle_v, m.scanned) = (0.0, 0.0, true);
-                        }
                     }
                 }
             }
@@ -1032,9 +1029,6 @@ impl Sim {
                 let near = self.prop(h).is_some_and(|p| p.pos.dist(pos) < SCAN_RANGE + 1.5);
                 if !scanning || !near {
                     self.actors[i].job = Job::None;
-                    if h >= DISGUISED {
-                        self.actors[h - DISGUISED].scanned = false;
-                    }
                 } else if done {
                     self.actors[i].job = Job::None;
                     self.actors[i].fuel -= self.tune().scan_fuel;
@@ -1151,6 +1145,17 @@ impl Sim {
         }
     }
 
+    /// The next reading due on this disguise. A cancelled job leaves no lingering breath prompt.
+    pub fn scan_progress(&self, m: usize) -> f32 {
+        if !self.actors[m].hidden() {
+            return 0.0;
+        }
+        self.actors.iter()
+            .filter(|a| a.job == Job::Scan(DISGUISED + m))
+            .map(|a| a.job_t / a.job_len)
+            .fold(0.0, f32::max)
+    }
+
     fn scan(&mut self, i: usize, h: usize) {
         let at = self.prop(h).map_or(self.actors[i].pos, |p| p.pos);
         if h >= DISGUISED {
@@ -1158,7 +1163,6 @@ impl Sim {
             let act = self.tune();
             let roll = self.rng.chance(act.bot_bluff);
             let o = &mut self.actors[m];
-            o.scanned = false;
             let held_breath = o.set >= 1.0 && if o.human { o.needle.abs() < 1.0 } else { roll };
             if !held_breath {
                 o.tag = act.tag;
@@ -1239,6 +1243,7 @@ impl Sim {
         let hit = |b: u32| pressed & b != 0;
         let bright = self.actors[i].light > BRIGHT;
         let pos = self.actors[i].pos;
+        let scanned = self.scan_progress(i) > 0.0;
         {
             let a = &mut self.actors[i];
             a.yaw = input.yaw;
@@ -1247,12 +1252,10 @@ impl Sim {
             for t in [&mut a.tag, &mut a.repelled, &mut a.stagger, &mut a.cooldown, &mut a.sonar] {
                 *t = (*t - DT).max(0.0);
             }
-            if a.scanned {
-                // A drifting needle, steered with strafe. It pulls harder the further it slips.
-                let gust = (self.time * 7.3 + i as f32).sin() + 0.7 * (self.time * 13.1).sin();
-                a.needle_v += (gust * 5.5 + a.needle * 5.0 + input.mx * 13.0) * DT;
-                a.needle_v *= 1.0 - 1.5 * DT;
-                a.needle += a.needle_v * DT;
+            if scanned {
+                let tremor = (self.time * 11.0 + i as f32).sin() * BREATH_TREMOR;
+                let speed = clamp(input.mx, -1.0, 1.0) * BREATH_SPEED + tremor;
+                a.needle = clamp(a.needle + speed * DT, -3.0, 3.0);
             }
         }
         let busy = self.actors[i].grip != Grip::Open || self.actors[i].stagger > 0.0;

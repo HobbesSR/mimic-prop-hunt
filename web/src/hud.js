@@ -73,7 +73,7 @@ export class Hud {
   /** One line on what to do next, and one on why. */
   #task(s, me) {
     if (me.mimic) {
-      if (s.me.grip !== GRIP.open) return ['', ''];
+      if (s.me.grip !== GRIP.open || s.me.scanned) return ['', ''];
       if (s.lift !== LIFT_STATE.waiting) return ['The lift is coming. Don’t let them board', 'They have to stand close to the shaft and wait.'];
       if (s.me.set >= 1) return ['Wait for footsteps', 'Let a hand reach in, or grab whoever comes close.'];
       if (s.me.repelled > 0) return ['Get away', 'You can’t grab anyone until the repellent wears off.'];
@@ -162,7 +162,15 @@ export class Hud {
       this.#say('#state', m.repelled > 0 ? `Burning. ${left}` : m.tag > 0 ? `They can see you for ${Math.ceil(m.tag)}` : m.set >= 1 ? 'Set. Space to get up' : m.seen ? 'Someone is watching you' : m.bright ? 'Too bright to set' : 'Unseen. Space to set');
       const hold = m.scanned && alive;
       this.#class('#breath', 'on', hold);
-      if (hold) $('#breath i').style.left = `${50 + Math.max(-3, Math.min(3, m.needle)) * 16.6}%`;
+      if (hold) {
+        const steady = Math.abs(m.needle) < 1;
+        this.#class('#breath', 'steady', steady);
+        this.#class('#breath kbd:first-child', 'press', m.needle >= 1);
+        this.#class('#breath kbd:last-child', 'press', m.needle <= -1);
+        this.#say('#breath strong', steady ? 'Let go' : m.needle > 0 ? 'Move left' : 'Move right');
+        $('#breath i').style.left = `${(m.needle + 3) / 6 * 100}%`;
+        $('#breath').style.setProperty('--remaining', 1 - m.scanT);
+      }
     } else {
       $('#fuel').style.setProperty('--v', m.fuel / 100);
       this.#class('#fuel', 'low', m.fuel < 15);

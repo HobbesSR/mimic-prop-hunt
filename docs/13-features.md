@@ -14,7 +14,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Cores for the lift, for a sector's lights, or for more time | Built | [14.4](14.4-lift-and-objectives.md) |
 | A richium quota | Built | [14.4](14.4-lift-and-objectives.md) |
 | Mimics hinder the miners' work | Partly: they can cut a sector's power | [14.2](14.2-mimics.md) |
-| A mini-game for a mimic keeping up its disguise | Partly: holding its breath under a scan | [14.2](14.2-mimics.md) |
+| A mini-game for a mimic keeping up its disguise | Built. Steer the needle and hold still through a scan | [14.2](14.2-mimics.md#holding-its-breath) |
 | Repairing sabotaged equipment as a task | Not built | |
 | A mimic working the object it is imitating | Not built | |
 | Solo play against bots, either side | Built | [22.7](22.7-bots.md) |
