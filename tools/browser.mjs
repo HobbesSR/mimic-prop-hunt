@@ -11,6 +11,18 @@ const BROWSERS = [
   '/usr/bin/google-chrome', '/usr/bin/chromium',
 ];
 
+/**
+ * Starting a match locks the mouse, and even a hidden browser may take hold of the real one. Test
+ * pages get a pretend lock, so that whoever is using the computer keeps their mouse.
+ */
+function pretendPointerLock() {
+  let held = null;
+  const set = (element) => { held = element; queueMicrotask(() => document.dispatchEvent(new Event('pointerlockchange'))); };
+  Object.defineProperty(Document.prototype, 'pointerLockElement', { configurable: true, get: () => held });
+  Element.prototype.requestPointerLock = function () { set(this); return Promise.resolve(); };
+  Document.prototype.exitPointerLock = () => set(null);
+}
+
 export async function launch({ width = 1600, height = 900 } = {}) {
   const executablePath = BROWSERS.find((p) => p && existsSync(p));
   if (!executablePath) throw new Error('No Chrome or Edge found. Set CHROME to one.');
@@ -19,6 +31,7 @@ export async function launch({ width = 1600, height = 900 } = {}) {
   const problems = [];
   const open = async (search = '') => {
     const page = await browser.newPage({ viewport: { width, height } });
+    await page.addInitScript(pretendPointerLock);
     page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text()}`); });
     page.on('pageerror', (e) => problems.push(`uncaught: ${e.stack ?? e}`));
     await page.goto(`http://localhost:${server.port}/?debug${search}`);
