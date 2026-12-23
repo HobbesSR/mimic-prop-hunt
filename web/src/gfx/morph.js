@@ -1,5 +1,5 @@
 // A shell grows out of the same mantle that takes the old one back.
-// Each plate has one holdfast. Its far corners trail behind, first in
+// Each plate grows from a joint. Its far corners trail behind, first in
 // motion and then in acquiring the surface of the copied object.
 import * as THREE from 'three';
 import { clamp, lerp } from '../session.js';
@@ -23,8 +23,8 @@ function soften({ position, depthToSeam }, { form, wake }) {
     const d = Math.min(depthToSeam.getX(i), depthToSeam.getY(i));
     const { x, y, z } = point.fromBufferAttribute(position, i);
     const lobe = Math.sin(5 * x + 8 * z + 9 * y + 0.9 * Math.sin(11 * x + 6 * y - 4 * z));
-    const roll = (1 - ease(d / 0.31)) * Math.cos(point.dot(VEIN_AXIS));
-    const soft = (1 - ease(d / 0.24)) * (0.135 + 0.071 * lobe) - 0.081 * roll;
+    const roll = (1 - ease(d / 1.4)) * Math.cos(point.dot(VEIN_AXIS));
+    const soft = (1 - ease(d / 1.08)) * (0.135 + 0.071 * lobe) - 0.081 * roll;
     pull[3 * i] -= x * soft;
     pull[3 * i + 1] += (seam - y) * soft * ease(y / 0.14);
     pull[3 * i + 2] -= z * soft;
@@ -32,7 +32,7 @@ function soften({ position, depthToSeam }, { form, wake }) {
   return pull;
 }
 
-function measure({ geometry, pivot, shift, turn, pads }, rig) {
+function measure({ geometry, pivot, shift, turn, stride, tilt, pads }, rig) {
   const height = rig.form.h;
   const rest = geometry.attributes.position;
   const pull = soften(geometry.attributes, rig);
@@ -52,7 +52,7 @@ function measure({ geometry, pivot, shift, turn, pads }, rig) {
   // clean starting surface on every frame, even when growth is over.
   const opened = rest.array.map((v, i) => v + pull[i]);
   const bounds = new THREE.Box3().setFromArray(opened).union(new THREE.Box3().setFromBufferAttribute(rest));
-  return { pivot, shift, turn, pads, delay, seat, distance, pull, far, rest: geometry.attributes, web, opened, bounds };
+  return { pivot, shift, turn, stride, tilt, pads, delay, seat, distance, pull, far, rest: geometry.attributes, web, opened, bounds };
 }
 
 const patterns = new WeakMap();
@@ -264,7 +264,7 @@ export class Molt {
     skin.uniforms.uExposure.value = exposure;
     if (copy.kind === 11) this.light = skin.uniforms.uGlow.value;
     parts.forEach((part, i) => {
-      const { joint, pivot, shift, turn, delay } = part;
+      const { joint, pivot, shift, turn, stride, tilt, delay } = part;
       unfurl(part, clamp((age - delay) / (1 - delay), 0, 1), repaint, exposure);
       if (!joint.visible) {
         part.web.mesh.visible = false;
@@ -273,12 +273,20 @@ export class Molt {
       // Seat the floor plates first. A loose lid is the last thing to stop.
       const out = 1 - ease((fold - part.seat) / 0.76);
       const heave = Math.sin(time * 3.6 - i * 0.84) * 0.048;
-      const amount = out * (0.53 + bite * 0.61 + heave + speed * 0.025);
-      joint.position.set(pivot[0] + shift[0] * amount, pivot[1] + shift[1] * amount,
-        pivot[2] + shift[2] * amount - out * (0.055 + bite * 0.14));
+      const walk = out * (1 - bite);
+      const pull = out * (bite * 1.14 + heave + speed * 0.025);
+      joint.position.set(
+        pivot[0] + stride[0] * walk + shift[0] * pull,
+        pivot[1] + stride[1] * walk + shift[1] * pull,
+        pivot[2] + stride[2] * walk + shift[2] * pull - out * (0.055 + bite * 0.14),
+      );
       joint.position.multiplyScalar(part.reach);
       joint.position.y += this.form.seam * (1 - part.reach);
-      joint.rotation.set(turn[0] * amount, turn[1] * amount, turn[2] * amount);
+      joint.rotation.set(
+        tilt.x * walk + turn[0] * pull,
+        tilt.y * walk + turn[1] * pull,
+        tilt.z * walk + turn[2] * pull,
+      );
       const bounds = part.phase === 1 ? part.bounds : undefined;
       part.compressed = this.compression.fit(part.mesh, { weight: part.reach, bounds });
       part.web.update(part, this.form, exposure, time);

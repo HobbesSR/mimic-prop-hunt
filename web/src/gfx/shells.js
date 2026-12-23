@@ -137,11 +137,13 @@ export function shellParts(geometry) {
       offset += itemSize;
     }
     const vertex = new THREE.Vector3();
+    // Count in widths of this plate's living edge. A thin spool flange
+    // and the walls of a locker need very different distances.
     const depth = new THREE.BufferAttribute(new Float32Array(triangles.length * 2).fill(10), 2);
     for (let i = 0; i < triangles.length; i++) {
       vertex.fromBufferAttribute(g.attributes.position, i);
-      depth.setX(i, -joint.faces[0].distanceToPoint(vertex));
-      if (joint.faces.length > 1) depth.setY(i, -joint.faces[1].distanceToPoint(vertex));
+      depth.setX(i, -joint.faces[0].distanceToPoint(vertex) / joint.band);
+      if (joint.faces.length > 1) depth.setY(i, -joint.faces[1].distanceToPoint(vertex) / joint.band);
     }
     g.setAttribute('depthToSeam', depth);
     parts.push({ ...joint, geometry: g });

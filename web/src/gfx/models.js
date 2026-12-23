@@ -66,7 +66,7 @@ function breakaway(branches, name) {
     const control = branches.get(path);
     if (!control) throw new Error(`${name}: missing branch ${path}`);
     branches.delete(path);
-    const { local, shift, turn, pads } = control;
+    const { local, shift, turn, pads, carry } = control;
     const point = new THREE.Vector3().setFromMatrixPosition(local);
     if (shift || turn) {
       if (path === 'A' || shift?.length !== 3 || turn?.length !== 3 || ![...shift, ...turn].every(Number.isFinite)) {
@@ -76,7 +76,11 @@ function breakaway(branches, name) {
       if (!pads.length || !pads.every(valid)) {
         throw new Error(`${name}: invalid holdfasts at ${path}`);
       }
-      return { pivot: point.toArray(), shift, turn, pads };
+      const band = carry?.scale.x;
+      if (!(band > 0) || !Number.isFinite(band)) throw new Error(`${name}: invalid walking pose at ${path}`);
+      const stride = carry.position.toArray();
+      const tilt = new THREE.Euler().setFromQuaternion(carry.quaternion);
+      return { pivot: point.toArray(), shift, turn, pads, stride, tilt, band };
     }
     const normal = new THREE.Vector3(0, 1, 0).applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(local));
     const plane = [...normal.toArray(), -normal.dot(point)];
@@ -101,7 +105,8 @@ function collect(root, prop, pose, crew) {
         const point = new THREE.Vector3().setFromMatrixPosition(matrix);
         return { point: point.toArray(), radius: matrix.getMaxScaleOnAxis() };
       });
-      branches.set(branch, { local, shift, turn, pads });
+      const carry = node.children.find(c => c.userData.carry);
+      branches.set(branch, { local, shift, turn, pads, carry });
     }
     if (anchor) {
       if (!sites.has(site)) sites.set(site, {});

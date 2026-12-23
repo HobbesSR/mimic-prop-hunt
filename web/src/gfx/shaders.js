@@ -452,14 +452,14 @@ uniform vec3 uTendons[SITES];
 // boundary stay in the surface coordinates of this particular copy.
 void cuticle(inout Surface s, vec3 n, float grain) {
   if (uExposure <= 0.0) return;
-  float depth = min(vSeam.x, vSeam.y) / 0.224;
+  float depth = min(vSeam.x, vSeam.y);
   float socket = 2.0;
   for (int i = 0; i < SITES; i++) {
     if (i >= uSockets) break;
     vec3 along = uTendons[i] - uRoots[i].xyz;
     vec3 delta = vObject - uRoots[i].xyz;
     float f = clamp(dot(delta, along) / max(0.0001, dot(along, along)), 0.0, 1.0);
-    float radius = uRoots[i].w * (2.84 - 1.47 * f);
+    float radius = uRoots[i].w * (2.54 - 1.31 * f);
     socket = min(socket, length(delta - along * f) / radius);
   }
   depth = min(depth, socket);
@@ -477,7 +477,7 @@ void cuticle(inout Surface s, vec3 n, float grain) {
   vec3 p = vObject * 10.0;
   vec3 fibre = sin(p.zyx + 1.35 * sin(p.yxz + 0.78 * sin(p * 3.21)));
   float rake = dot(fibre, vec3(0.57, 0.39, -0.28));
-  float turn = 0.83 * phase + 1.04 * rake + 0.47 * fibre.x;
+  float turn = 0.71 * phase + 1.61 * rake + 0.89 * fibre.x;
   float centre = abs(sin(turn));
   float footprint = fwidth(turn);
   float cord = 1.0 - smoothstep(0.08, 0.82, centre);
@@ -489,7 +489,7 @@ void cuticle(inout Surface s, vec3 n, float grain) {
   float wet = uExposure * (1.0 - smoothstep(0.18, 1.04, front));
   wet *= 1.0 - smoothstep(0.88, 1.38, depth);
   float seep = field.w * (0.77 + 0.38 * cord + 0.14 * vein);
-  float join = uExposure * smoothstep(0.08, 0.56, seep);
+  float join = uExposure * smoothstep(0.136, 0.69, seep);
   wet = mix(wet, 1.0, join);
   float swell = 1.0 - smoothstep(0.04, 0.97, depth + 0.17 * rake - 0.31 * cord + 1.18 * (1.0 - uExposure));
   float pulse = sin(uTime * 5.5 - depth * 7.0 + vObject.y * 3.2);
@@ -517,6 +517,9 @@ void cuticle(inout Surface s, vec3 n, float grain) {
   vec3 glow = vec3(0.018, 0.067, 0.091) * rim * rim + flow * (0.013 + vein * (0.1 + 0.37 * light));
   glow += vec3(0.09, 0.31, 0.39) * dye.g * (0.34 + 0.66 * light);
   s.glow = mix(s.glow, glow, wet);
+  // The wet rim casts a little of its colour back into the enamel.
+  vec3 bounce = mix(vec3(0.16, 0.078, 0.061), vec3(0.045, 0.115, 0.158), 0.5 + 0.5 * bed.y);
+  s.glow += uExposure * (1.0 - wet) * s.albedo * bounce * (0.54 + 0.41 * rim + 0.21 * cord);
 }
 #endif
 #ifdef LIVING
