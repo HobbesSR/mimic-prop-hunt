@@ -3,7 +3,7 @@
 // motion and then in acquiring the surface of the copied object.
 import * as THREE from 'three';
 import { clamp, lerp } from '../session.js';
-import { formOf, shellParts } from './shells.js';
+import { formOf, shellParts, sculpt } from './shells.js';
 import { bindLimbs, SITES } from './sockets.js';
 import { Webbing, webPattern } from './webbing.js';
 import { objectMaterial } from './shaders.js';
@@ -13,27 +13,26 @@ function ease(t) {
   return t * t * (3 - 2 * t);
 }
 
-// Pull the cut faces into the mantle. Duplicate vertices on adjacent
-// triangles must bend together, including the bevels around a panel.
-function soften({ position, depthToSeam }, { hx, hz, h, seam }) {
-  const pull = new Float32Array(position.count * 3);
+// Tuck the newly exposed edge under the lip.
+function soften({ position, depthToSeam }, { form, wake }) {
+  const { seam } = form;
+  const pull = sculpt(position, wake);
   for (let i = 0; i < position.count; i++) {
     const d = Math.min(depthToSeam.getX(i), depthToSeam.getY(i));
     const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
     const lobe = Math.sin(5 * x + 8 * z + 9 * y + 0.9 * Math.sin(11 * x + 6 * y - 4 * z));
-    const soft = (1 - ease(d / 0.34)) * (0.125 + 0.046 * lobe);
-    const side = (x / hx) ** 2, top = ((y - seam) / h) ** 2, end = (z / hz) ** 2;
-    pull[3 * i] = -x * (soft + 0.15 * end + 0.33 * top);
-    pull[3 * i + 1] = (seam - y) * (soft + 0.085 * (side + end)) * ease(y / 0.14);
-    pull[3 * i + 2] = -z * (soft + 0.13 * side + 0.27 * top);
+    const soft = (1 - ease(d / 0.24)) * (0.108 + 0.061 * lobe);
+    pull[3 * i] -= x * soft;
+    pull[3 * i + 1] += (seam - y) * soft * ease(y / 0.14);
+    pull[3 * i + 2] -= z * soft;
   }
   return pull;
 }
 
-function measure({ geometry, pivot, shift, turn }, form) {
-  const height = form.h;
+function measure({ geometry, pivot, shift, turn }, rig) {
+  const height = rig.form.h;
   const rest = geometry.attributes.position;
-  const pull = soften(geometry.attributes, form);
+  const pull = soften(geometry.attributes, rig);
   const distance = new Float32Array(rest.count);
   let far = 0, bottom = height;
   for (let i = 0; i < rest.count; i++) {
@@ -50,10 +49,9 @@ function measure({ geometry, pivot, shift, turn }, form) {
 }
 
 const patterns = new WeakMap();
-function pattern(kind, prop) {
+function pattern(prop) {
   if (!patterns.has(prop)) {
-    const form = formOf({ kind });
-    const parts = shellParts(kind, prop).map(p => measure(p, form));
+    const parts = shellParts(prop).map(p => measure(p, prop.userData));
     patterns.set(prop, { parts, limbs: bindLimbs(prop.userData.limbs, parts) });
   }
   return patterns.get(prop);
@@ -64,7 +62,7 @@ function pattern(kind, prop) {
 export function prepareShells(props) {
   let kind = 0;
   function prepare() {
-    pattern(kind, props[kind]);
+    pattern(props[kind]);
     if (++kind < props.length) requestIdleCallback(prepare);
   }
   globalThis.requestIdleCallback?.(prepare);
@@ -132,7 +130,8 @@ function unfurl(part, phase, repaint, exposure) {
 
 function blendForm(from, to, phase) {
   const blend = ease((phase - 0.05) / 0.88);
-  const form = { lobes: from.lobes, nextLobes: to.lobes, blend, phase };
+  const legBlend = THREE.MathUtils.smoothstep(phase, 0.16, 0.82);
+  const form = { lobes: from.lobes, nextLobes: to.lobes, blend, phase, legBlend };
   for (const key of ['seam', 'wide', 'high', 'fringe', 'hx', 'hz', 'h']) {
     form[key] = lerp(from[key], to[key], blend);
   }
@@ -179,7 +178,7 @@ export class Molt {
     skin.uniforms.uCutaway = this.cutaway;
     const group = new THREE.Group();
     group.visible = false;
-    const copy = pattern(kind, prop);
+    const copy = pattern(prop);
     const parts = copy.parts.map(p => bud(p, skin, this.tissue));
     for (const part of parts) {
       group.add(part.joint, part.web.mesh);
@@ -259,7 +258,7 @@ export class Molt {
       // Seat the floor plates first. A loose lid is the last thing to stop.
       const out = 1 - ease((fold - part.seat) / 0.76);
       const heave = Math.sin(time * 3.6 - i * 0.84) * 0.048;
-      const amount = out * (0.68 + bite * 0.46 + heave + speed * 0.025);
+      const amount = out * (0.53 + bite * 0.61 + heave + speed * 0.025);
       joint.position.set(pivot[0] + shift[0] * amount, pivot[1] + shift[1] * amount,
         pivot[2] + shift[2] * amount - out * (0.055 + bite * 0.14));
       joint.position.multiplyScalar(part.reach);

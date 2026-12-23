@@ -56,7 +56,7 @@ class Limb {
   fit({ form, baseShell, nextShell }) {
     const from = !baseShell || baseShell.limbs[this.site];
     const to = nextShell?.limbs[this.site];
-    const blend = nextShell ? smoothstep(form.phase, 0.16, 0.82) : 0;
+    const blend = form.legBlend ?? 0;
     const grown = (from ? 1 - blend : 0) + (to ? blend : 0);
     if (!grown) {
       this.active = false;

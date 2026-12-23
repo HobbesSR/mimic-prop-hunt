@@ -1,12 +1,41 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { Float32BufferAttribute } from 'three';
 import '../tools/load-models.mjs';
 import { KINDS, SIZE, loadCore } from '../web/src/core.js';
-import { model, propGeometry } from '../web/src/gfx/models.js';
+import { anatomy, model, propGeometry } from '../web/src/gfx/models.js';
+import { sculpt } from '../web/src/gfx/shells.js';
 import { SITES } from '../web/src/gfx/sockets.js';
 
 const props = propGeometry();
+
+test('a cut through a panel follows the same lattice as its fittings', () => {
+  // The game axes run across U, up W and back along V. A point beyond
+  // the cage takes the edge displacement, like a protruding bolt in Blender.
+  const grid = [1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 0, 0, 0, 0, 0, 1];
+  const offsets = Array(3 * 2 * 2 * 3).fill(0);
+  offsets.splice(3 * (1 + 3 + 6), 3, 1, 2, -3);
+  const position = new Float32BufferAttribute([0, 1, 0, -0.5, 0.5, 0.5, 0, 2, -1], 3);
+  const delta = sculpt(position, { size: [3, 2, 2], grid, offsets });
+  assert.deepEqual([...delta], [1, 2, -3, 0.125, 0.25, -0.375, 1, 2, -3]);
+});
+
+test('the living skins have usable sculpts in the exported libraries', () => {
+  for (const [kind, { name }] of KINDS.entries()) {
+    const prop = props[kind];
+    const delta = sculpt(prop.attributes.position, prop.userData.wake);
+    const arm = anatomy.arm.shapes[name];
+    for (const shape of [delta, arm, anatomy.legs[kind].xyz]) {
+      assert.ok(shape.every(Number.isFinite) && shape.some(x => x !== 0), name);
+    }
+  }
+  for (const crest of anatomy.crests) {
+    for (const [label, delta] of Object.entries(crest.shapes)) {
+      assert.ok(delta.every(Number.isFinite) && delta.some(x => x !== 0), label);
+    }
+  }
+});
 
 test('loaded props fit their game extents and have usable rig data', () => {
   for (const [kind, { name, hx, hz, h, opens }] of KINDS.entries()) {

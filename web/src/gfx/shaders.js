@@ -436,14 +436,16 @@ uniform vec3 uTendons[SITES];
 // boundary stay in the surface coordinates of this particular copy.
 void cuticle(inout Surface s, vec3 n, float grain) {
   float depth = min(vSeam.x, vSeam.y) / 0.224;
+  float socket = 2.0;
   for (int i = 0; i < SITES; i++) {
     if (i >= uSockets) break;
     vec3 along = uTendons[i] - uRoots[i].xyz;
     vec3 delta = vObject - uRoots[i].xyz;
     float f = clamp(dot(delta, along) / max(0.0001, dot(along, along)), 0.0, 1.0);
-    float radius = uRoots[i].w * (2.14 - 1.05 * f);
-    depth = min(depth, length(delta - along * f) / radius);
+    float radius = uRoots[i].w * (2.84 - 1.47 * f);
+    socket = min(socket, length(delta - along * f) / radius);
   }
+  depth = min(depth, socket);
   vec3 p = vObject * 10.0;
   vec3 fibre = sin(p.zyx + 1.35 * sin(p.yxz + 0.78 * sin(p * 3.21)));
   float fold = sin(1.94 * p.x + 2.15 * p.y - 2.51 * p.z + 2.3 * fibre.x + fibre.z);
@@ -451,9 +453,11 @@ void cuticle(inout Surface s, vec3 n, float grain) {
   float channel = abs(fold + 0.44 * rake + 0.13 * sin(p.z * 6.0));
   float thread = 1.0 - smoothstep(0.0, 0.24 + fwidth(channel), channel);
   float vein = thread * smoothstep(-0.5, 0.56, rake);
-  float edge = depth + 0.35 * rake + 0.27 * (grain - 0.46) - 0.46 * vein;
-  float wet = uExposure * (1.0 - smoothstep(0.46, 1.04, edge + 0.95 * (1.0 - uExposure)));
+  float cuff = 1.0 - smoothstep(0.29, 1.16, socket);
+  float edge = depth + 0.27 * rake + 0.21 * (grain - 0.46) - 0.53 * vein;
+  float wet = uExposure * (1.0 - smoothstep(0.34, 1.24, edge + 1.1 * (1.0 - uExposure)));
   vec3 film = mix(vec3(0.016, 0.018, 0.042), vec3(0.096, 0.031, 0.057), 0.54 + 0.38 * fold);
+  film = mix(film, vec3(0.073, 0.157, 0.196), cuff * (0.32 + 0.23 * rake));
   vec3 ridge = vec3(0.44, 0.071, 0.045);
   s.albedo = mix(s.albedo, mix(film, ridge, vein * 0.67), wet);
   s.metal *= 1.0 - wet;
@@ -462,7 +466,8 @@ void cuticle(inout Surface s, vec3 n, float grain) {
   s.normal = normalize(s.normal + 0.68 * uExposure * (bent - n) + wet * (0.1 * fibre + 0.18 * fold * vec3(1.0, 0.5, -1.0)));
   float rim = 1.0 - abs(dot(n, normalize(uEye - vWorld)));
   float light = 0.67 + 0.33 * sin(uTime * 3.6 - depth * 3.5 + p.y);
-  s.glow = mix(s.glow, vec3(0.016, 0.064, 0.093) * rim * rim + ridge * (0.015 + 0.63 * vein * light), wet);
+  vec3 pulse = mix(ridge, vec3(0.075, 0.36, 0.42), cuff * light);
+  s.glow = mix(s.glow, vec3(0.016, 0.064, 0.093) * rim * rim + pulse * (0.015 + 0.63 * vein * light), wet);
 }
 #endif
 #ifdef LIVING

@@ -3,9 +3,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KINDS } from '../core.js';
+import { bodyForm, readAnatomy } from './anatomy.js';
 
-const libraries = ['props', 'mine', 'crew', 'level'];
+const libraries = ['props', 'mine', 'crew', 'level', 'mimic'];
 let models;
+export let anatomy;
 
 async function download(name) {
   const response = await fetch('assets/' + name);
@@ -18,18 +20,25 @@ export async function loadModels(read = download) {
   const scenes = await Promise.all(libraries.map(async name => {
     const bytes = await read(name + '.glb');
     const gltf = await loader.parseAsync(bytes, '');
-    return gltf.scene;
+    return { name, scene: gltf.scene };
   }));
   const loaded = new Map();
-  for (const scene of scenes) {
+  let tissue;
+  for (const { name, scene } of scenes) {
     scene.updateMatrixWorld();
+    if (name === 'mimic') {
+      tissue = readAnatomy(scene);
+      continue;
+    }
     for (const root of scene.children) {
       const key = root.userData.asset;
       if (!key || loaded.has(key)) throw new Error(`Invalid or duplicate model origin: ${root.name}`);
-      loaded.set(key, collect(root));
+      const prop = name === 'props' ? KINDS.find(kind => kind.name === key) : null;
+      loaded.set(key, collect(root, prop));
     }
   }
   models = loaded;
+  anatomy = tissue;
 }
 
 // Each leg is controlled by four points in the same frame as the prop.
@@ -44,13 +53,42 @@ function sockets(sites, name) {
   });
 }
 
-function collect(root) {
+// A circle splits one branch. Its local +Z in Blender becomes +Y in glTF
+// and points at the positive half. The leaves are plate pivots.
+function breakaway(branches, name) {
+  if (branches.size > 5) throw new Error(`${name}: the mantle holds up to three plates`);
+  function read(path) {
+    const control = branches.get(path);
+    if (!control) throw new Error(`${name}: missing branch ${path}`);
+    branches.delete(path);
+    const { local, shift, turn } = control;
+    const point = new THREE.Vector3().setFromMatrixPosition(local);
+    if (shift || turn) {
+      if (path === 'A' || shift?.length !== 3 || turn?.length !== 3 || ![...shift, ...turn].every(Number.isFinite)) {
+        throw new Error(`${name}: invalid pivot ${path}`);
+      }
+      return { pivot: point.toArray(), shift, turn };
+    }
+    const normal = new THREE.Vector3(0, 1, 0).applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(local));
+    const plane = [...normal.toArray(), -normal.dot(point)];
+    return { plane, below: read(path + '-'), above: read(path + '+') };
+  }
+  const split = read('A');
+  if (branches.size) throw new Error(`${name}: disconnected branches`);
+  return split;
+}
+
+function collect(root, prop) {
   const inverse = root.matrixWorld.clone().invert();
-  const sites = new Map(), pieces = [];
+  const sites = new Map(), branches = new Map(), pieces = [];
   let count = 0, hinged = false;
   function visit(node, hinge) {
-    const { anchor, site, girth } = node.userData;
+    const { anchor, site, girth, branch, shift, turn } = node.userData;
     const local = new THREE.Matrix4().multiplyMatrices(inverse, node.matrixWorld);
+    if (branch) {
+      if (branches.has(branch)) throw new Error(`${node.name}: duplicate branch ${branch}`);
+      branches.set(branch, { local, shift, turn });
+    }
     if (anchor) {
       if (!sites.has(site)) sites.set(site, {});
       const limb = sites.get(site);
@@ -106,6 +144,11 @@ function collect(root) {
   }
   g.userData.cloth = cloth;
   g.userData.limbs = sockets(sites, root.name);
+  if (prop) {
+    g.userData.form = bodyForm(root, prop);
+    g.userData.split = breakaway(branches, root.name);
+    g.userData.wake = root.userData.wake;
+  }
   g.computeBoundingSphere();
   return g;
 }

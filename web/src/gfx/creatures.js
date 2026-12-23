@@ -73,8 +73,7 @@ export class MimicBody {
     const listen = watch ? Math.atan2(watch.x - pose.x, watch.z - pose.z) - bearing : 0;
     this.sense += (Math.sin(listen) * 0.21 - this.sense) * ease(6, dt);
     const tilt = watch ? clamp((watch.held === 2 || watch.crouch ? 1.02 : 1.62) - seam - lift, -0.19, 0.26) : 0.06;
-    const crest = this.molt.crest;
-    this.colony.update(t, { hz, form, joints, limbs: this.steps.limbs, crest, strain: pose.strain, lift, fold: this.fold, extension,
+    this.colony.update(t, { molt: this.molt, joints, limbs: this.steps.limbs, lift, fold: this.fold, extension,
       ahead, across, lean: this.shell.rotation, bite: this.bite, sense: this.sense, tilt, sprayed: pose.repelled, burnt: pose.scorched });
     this.pore.set(0, seam + tilt * hz * extension, hz * 0.72 * extension);
     if (prey) this.shell.localToWorld(this.pore);
