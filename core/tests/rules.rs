@@ -86,11 +86,16 @@ fn aim_and(sim: &mut Sim, miner: usize, buttons: u32) {
 
 #[test]
 fn everything_in_the_mine_can_be_reached() {
-    for seed in 0..60 {
+    // In two layouts a whole plant was cut off. The local search fell back to
+    // its input, which is close to the target but still unreachable.
+    for seed in (0..60).chain([2725, 3458].map(|i| i * 7919 + 13)) {
         let map = Map::new(&mut Rng::new(seed));
         let nav = Nav::new(&map);
-        let near = |p: V2, r: f32| nav.nearest(p).dist(p) < r;
-        assert_eq!(map.veins.len(), 9, "seed {seed}");
+        let near = |p: V2, r: f32| {
+            let stand = nav.nearest(p);
+            nav.is_free(stand) && stand.dist(p) < r
+        };
+        assert_eq!(map.veins.len(), VEINS, "seed {seed}");
         for s in &map.stations {
             assert!(near(s.pos, 1.3), "seed {seed}: {:?} is walled in", s.what);
         }

@@ -1,11 +1,14 @@
-//! The mine. The layout is authored below as shapes carved out of rock; everything else (the distance
-//! field, prop clusters, veins, loot) follows from it and the match seed.
+//! The mine. Carve a layout from the match seed, then derive its walls, light, props and loot.
 //!
 //! Walls are a signed distance field rather than segments. Collision, line of sight, the light bake,
 //! the wall mesh and the renderer's soft shadows all read the same field, so they cannot disagree.
 
 use crate::math::*;
+use crate::nav::Nav;
 use crate::tuning::*;
+
+mod layout;
+use layout::{Layout, Room};
 
 pub const WIDTH: f32 = 96.0;
 pub const DEPTH: f32 = 80.0;
@@ -45,98 +48,8 @@ impl Shape {
     }
 }
 
-/// Carved space: shape, sector, ceiling height, and 1 for raw rock or 0 for built rooms.
-const OPEN: &[(Shape, u8, f32, f32)] = &[
-    // The shaft, where the lift comes down.
-    (Disc(48.0, 40.0, 9.5), 0, 6.2, 0.0),
-    // Processing, north-west.
-    (Rect(10.0, 8.0, 34.0, 24.0), 1, 4.6, 0.0),
-    (Rect(34.0, 15.0, 42.0, 19.0), 1, 3.0, 0.0),
-    (Rect(40.0, 14.0, 48.0, 22.0), 1, 3.6, 0.0),
-    (Rect(10.0, 26.0, 20.0, 32.0), 1, 3.2, 0.0),
-    (Rect(13.0, 23.5, 16.0, 26.5), 1, 2.8, 0.0),
-    (Rect(11.0, 31.5, 14.0, 38.5), 3, 2.8, 0.0),
-    (Bore(41.0, 33.0, 31.0, 22.5, 1.8), 1, 2.7, 1.0),
-    // Refinery, north-east.
-    (Rect(62.0, 8.0, 86.0, 22.0), 2, 5.4, 0.0),
-    (Rect(48.0, 14.0, 56.0, 22.0), 2, 3.6, 0.0),
-    (Rect(56.0, 15.0, 62.0, 19.0), 2, 3.0, 0.0),
-    (Rect(74.0, 24.0, 88.0, 32.0), 2, 3.4, 0.0),
-    (Rect(79.0, 21.5, 82.0, 24.5), 2, 2.8, 0.0),
-    (Rect(80.0, 31.5, 83.0, 37.5), 4, 2.8, 0.0),
-    // The spokes from the shaft.
-    (Rect(46.0, 21.5, 50.0, 32.0), 0, 3.0, 0.0),
-    (Rect(27.5, 38.0, 40.0, 42.0), 3, 3.0, 0.0),
-    (Rect(56.0, 38.0, 68.5, 42.0), 4, 3.0, 0.0),
-    (Rect(46.0, 48.0, 50.0, 59.0), 5, 3.0, 0.4),
-    (Bore(54.0, 46.0, 62.0, 56.0, 1.8), 5, 2.7, 1.0),
-    (Bore(62.0, 56.0, 60.0, 65.0, 1.9), 5, 2.7, 1.0),
-    // Maintenance, west.
-    (Rect(8.0, 38.0, 28.0, 45.0), 3, 3.4, 0.0),
-    (Rect(8.0, 47.0, 17.0, 54.0), 3, 3.0, 0.0),
-    (Rect(19.0, 47.0, 30.0, 55.0), 3, 3.4, 0.0),
-    (Rect(11.0, 44.5, 13.5, 47.5), 3, 2.6, 0.0),
-    (Rect(23.0, 44.5, 25.5, 47.5), 3, 2.6, 0.0),
-    (Bore(12.0, 53.0, 15.0, 64.0, 1.8), 5, 2.7, 1.0),
-    (Bore(25.0, 54.0, 29.0, 63.0, 1.8), 5, 2.7, 1.0),
-    // Quarters, east.
-    (Rect(68.0, 37.0, 90.0, 43.0), 4, 3.1, 0.0),
-    (Rect(68.0, 45.0, 76.0, 52.0), 4, 3.0, 0.0),
-    (Rect(78.0, 45.0, 88.0, 52.0), 4, 3.0, 0.0),
-    (Rect(71.0, 42.5, 73.5, 45.5), 4, 2.6, 0.0),
-    (Rect(82.0, 42.5, 84.5, 45.5), 4, 2.6, 0.0),
-    (Rect(75.5, 47.5, 78.5, 50.0), 4, 2.6, 0.0),
-    (Bore(83.0, 51.0, 77.0, 63.0, 1.8), 5, 2.7, 1.0),
-    (Bore(71.0, 51.0, 67.0, 62.0, 1.8), 5, 2.7, 1.0),
-    // The excavation, all along the south: the richium, and the hive.
-    (Disc(16.0, 66.0, 5.0), 5, 2.8, 1.0),
-    (Disc(22.0, 68.0, 5.5), 5, 2.8, 1.0),
-    (Disc(30.0, 66.0, 7.0), 5, 2.9, 1.0),
-    (Disc(38.0, 69.5, 6.5), 5, 2.8, 1.0),
-    (Disc(48.0, 66.0, 8.5), 5, 3.0, 1.0),
-    (Disc(58.0, 68.5, 7.5), 5, 2.8, 1.0),
-    (Disc(68.0, 66.0, 7.0), 5, 2.9, 1.0),
-    (Disc(76.5, 66.0, 5.5), 5, 2.8, 1.0),
-];
-
-/// What was left standing inside the carved space: machinery, tanks and rock pillars.
-const SOLID: &[Shape] = &[
-    Rect(15.0, 12.5, 24.0, 14.5),
-    Rect(15.0, 18.0, 21.0, 20.0),
-    Rect(27.0, 12.0, 29.0, 19.0),
-    Disc(68.0, 14.5, 2.0),
-    Disc(74.0, 15.5, 2.0),
-    Disc(80.0, 14.5, 2.0),
-    Rect(80.0, 27.0, 82.0, 29.0),
-    Rect(17.0, 41.0, 19.0, 45.5),
-    Rect(23.5, 50.0, 26.0, 52.0),
-    Disc(43.0, 68.0, 1.7),
-    Disc(52.5, 69.5, 1.8),
-    Disc(62.5, 64.0, 1.5),
-    Disc(34.0, 65.0, 1.4),
-    Disc(47.0, 63.0, 1.2),
-    Disc(25.0, 66.0, 1.2),
-    Disc(71.5, 67.5, 1.5),
-];
-
-/// Doorways: x, z, half width, and whether you walk through along x. Frames and emergency lamps only.
-pub const DOORS: &[(f32, f32, f32, bool)] = &[
-    (34.0, 17.0, 2.0, true),
-    (62.0, 17.0, 2.0, true),
-    (48.0, 30.9, 2.0, false),
-    (38.9, 40.0, 2.0, true),
-    (57.1, 40.0, 2.0, true),
-    (48.0, 49.1, 2.0, false),
-    (12.25, 46.0, 1.25, false),
-    (24.25, 46.0, 1.25, false),
-    (72.25, 44.0, 1.25, false),
-    (83.25, 44.0, 1.25, false),
-    (77.0, 48.75, 1.25, true),
-    (14.5, 25.0, 1.5, false),
-    (80.5, 23.0, 1.5, false),
-    (12.5, 37.2, 1.5, false),
-    (81.5, 36.2, 1.5, false),
-];
+/// Frame centre, half width and whether people pass through along x.
+pub type Door = (f32, f32, f32, bool);
 
 pub const LIFT: V2 = v2(48.0, 40.0);
 /// Half the lift cage's inside width.
@@ -217,6 +130,14 @@ pub struct Prop {
 }
 
 impl Prop {
+    pub fn tempting(&self) -> bool {
+        !self.used && (KINDS[self.kind as usize].container || self.kind == CRADLE)
+    }
+
+    pub fn front(&self, clearance: f32) -> V2 {
+        self.pos + v2(self.yaw.sin(), self.yaw.cos()) * (KINDS[self.kind as usize].hz + clearance)
+    }
+
     pub fn solid(&self) -> Obb {
         let k = &KINDS[self.kind as usize];
         Obb::new(self.pos, k.hx, k.hz, self.yaw, k.h)
@@ -321,6 +242,7 @@ pub struct Map {
     pub stations: Vec<Fixture>,
     pub veins: Vec<Vein>,
     pub lamps: Vec<Lamp>,
+    pub doors: Vec<Door>,
     /// The lift cage's walls, and its gate last.
     pub cage: Vec<Obb>,
     /// Prop indices by 4 m square, so collision and aiming only look nearby.
@@ -333,8 +255,38 @@ const BZ: usize = 20;
 
 impl Map {
     pub fn new(rng: &mut Rng) -> Map {
+        Self::with_nav(rng).0
+    }
+
+    pub(crate) fn with_nav(rng: &mut Rng) -> (Map, Nav) {
+        let mut map = Self::carve(rng);
+        // A pair of innocent-looking stacks can close the only detour.
+        // Repack this floor before baking the light or assigning any seats.
+        for _ in 0..8 {
+            let nav = map.stock(rng);
+            if map.accessible(&nav) {
+                return (map, nav);
+            }
+            map.props.clear();
+            map.veins.clear();
+            map.buckets.iter_mut().for_each(Vec::clear);
+        }
+        // Bound setup time even if a future layout leaves an impossible gap.
+        Self::reserve()
+    }
+
+    fn reserve() -> (Map, Nav) {
+        let mut reserve = Rng::new(7);
+        let mut map = Self::carve(&mut reserve);
+        let nav = map.stock(&mut reserve);
+        (map, nav)
+    }
+
+    fn carve(rng: &mut Rng) -> Map {
+        let layout = Layout::carve(rng);
         let mut map = Map {
-            sdf: distance_field(),
+            sdf: distance_field(&layout),
+            doors: layout.doors,
             sector: vec![255; TX * TZ],
             rock: vec![0.0; TX * TZ],
             ceiling: vec![3.0; TX * TZ],
@@ -345,13 +297,30 @@ impl Map {
             cage: vec![],
             buckets: vec![vec![]; BX * BZ],
         };
-        map.paint_tiles();
+        map.paint_tiles(&layout.rooms);
         map.place_fixtures();
-        map.place_lamps();
-        map.place_veins(rng);
-        map.place_props(rng);
-        map.hide_loot(rng);
+        map.place_lamps(&layout.rooms);
         map
+    }
+
+    fn stock(&mut self, rng: &mut Rng) -> Nav {
+        self.place_veins(rng);
+        self.place_props(rng);
+        self.hide_loot(rng);
+        Nav::new(self)
+    }
+
+    fn accessible(&self, nav: &Nav) -> bool {
+        let in_reach = |approach, target, radius| {
+            let stand = nav.nearest(approach);
+            nav.is_free(stand) && stand.dist(approach) < radius && self.sees(stand, target)
+        };
+        self.veins.len() == VEINS
+            && self.props.iter().filter(|p| p.loot == Loot::Core).count() == CORES_ON_MAP
+            && self.stations.iter().all(|s| in_reach(s.pos, s.pos, 1.3))
+            && self.veins.iter().all(|v| in_reach(v.pos, v.pos, 1.3))
+            && self.props.iter().filter(|p| p.tempting()).all(|p| in_reach(p.front(0.6), p.pos, 0.8))
+            && nav.has_detour()
     }
 
     /// Distance to the nearest wall: positive in the open, negative in rock.
@@ -484,11 +453,11 @@ impl Map {
         p
     }
 
-    fn paint_tiles(&mut self) {
+    fn paint_tiles(&mut self, rooms: &[Room]) {
         for z in 0..TZ {
             for x in 0..TX {
                 let p = v2((x as f32 + 0.5) * TILE, (z as f32 + 0.5) * TILE);
-                for &(shape, sector, height, rock) in OPEN {
+                for &(shape, sector, height, rock) in rooms {
                     if shape.contains(p) {
                         let i = z * TX + x;
                         // Where shapes overlap, the taller room wins its ceiling and the first its sector.
@@ -562,13 +531,13 @@ impl Map {
         ];
     }
 
-    fn place_lamps(&mut self) {
+    fn place_lamps(&mut self, rooms: &[Room]) {
         let mut spots: Vec<(V2, usize, f32)> = vec![];
         for a in 0..5 {
             let t = a as f32 / 5.0 * std::f32::consts::TAU + 0.3;
             spots.push((LIFT + v2(t.sin(), t.cos()) * 6.0, BASE, 1.15));
         }
-        for &(shape, sector, _, rock) in &OPEN[1..] {
+        for &(shape, sector, _, rock) in &rooms[1..] {
             let power = if rock > 0.5 { 1.35 } else { 1.0 };
             match shape {
                 Rect(x0, z0, x1, z1) => {
@@ -587,7 +556,12 @@ impl Map {
                     }
                 }
                 Disc(x, z, r) => spots.push((v2(x, z - r * 0.25), sector as usize, power)),
-                Bore(ax, az, bx, bz, _) => spots.push((v2((ax + bx) / 2.0, (az + bz) / 2.0), sector as usize, 0.8)),
+                Bore(ax, az, bx, bz, _) => {
+                    let (a, b) = (v2(ax, az), v2(bx, bz));
+                    if a.dist(b) >= BORE_LAMP_MIN {
+                        spots.push(((a + b) * 0.5, sector as usize, 0.8));
+                    }
+                }
             }
         }
         for (mut p, sector, power) in spots {
@@ -605,7 +579,7 @@ impl Map {
             self.lamps.push(Lamp { pos: p, y, sector, power });
         }
         // The emergency circuit never fails: a red lamp by every door and every node.
-        for &(x, z, half, along_x) in DOORS {
+        for &(x, z, half, along_x) in &self.doors {
             let side = if along_x { v2(-0.6, half - 0.35) } else { v2(half - 0.35, -0.6) };
             self.lamps.push(Lamp { pos: v2(x, z) + side, y: 2.25, sector: 6, power: 0.34 });
         }
@@ -635,7 +609,7 @@ impl Map {
 
     fn place_veins(&mut self, rng: &mut Rng) {
         let mut tries = 0;
-        while self.veins.len() < 9 && tries < 4000 {
+        while self.veins.len() < VEINS && tries < 4000 {
             tries += 1;
             let p = v2(rng.range(8.0, 88.0), rng.range(20.0, 76.0));
             let d = self.sd(p);
@@ -643,7 +617,8 @@ impl Map {
                 continue;
             }
             let (pos, yaw) = self.against_wall(p, 0.1);
-            if self.rock_at(pos) < 0.8
+            let approach = pos + v2(yaw.sin(), yaw.cos());
+            if self.rock_at(pos) < 0.8 || self.sd(approach) < 0.6 || !self.sees(approach, pos)
                 || self.veins.iter().any(|v| v.pos.dist(pos) < 6.5)
                 || self.stations.iter().any(|s| s.pos.dist(pos) < 3.0)
             {
@@ -669,11 +644,11 @@ impl Map {
             || (in_front && me.push(LIFT).0 < CREW_START + CLEAR_RUN + WALK_RADIUS)
             || self.stations.iter().any(|s| s.pos.dist(prop.pos) < r + 1.25)
             || self.veins.iter().any(|v| v.pos.dist(prop.pos) < r + 0.95)
-            || DOORS.iter().any(|d| v2(d.0, d.1).dist(prop.pos) < d.2 + r + 0.5)
+            || self.doors.iter().any(|d| v2(d.0, d.1).dist(prop.pos) < d.2 + r + 0.5)
         {
             return false;
         }
-        let lane = prop.pos + n * (k.hz + 0.72);
+        let lane = prop.front(0.72);
         if self.sd(lane) < 0.68 {
             return false;
         }
@@ -693,8 +668,7 @@ impl Map {
     }
 
     fn add_prop(&mut self, prop: Prop, lanes: &mut Vec<V2>) {
-        let k = &KINDS[prop.kind as usize];
-        lanes.push(prop.pos + v2(prop.yaw.sin(), prop.yaw.cos()) * (k.hz + 0.72));
+        lanes.push(prop.front(0.72));
         let (x, z) = Self::bucket(prop.pos);
         self.buckets[z * BX + x].push(self.props.len() as u16);
         self.props.push(prop);
@@ -806,6 +780,12 @@ impl Map {
     }
 }
 
+#[test]
+fn reserve_mine_is_accessible_on_its_first_packing() {
+    let (map, nav) = Map::reserve();
+    assert!(map.accessible(&nav));
+}
+
 /// Fill unknown tiles from their known neighbours, outward.
 fn spread(grid: &mut [f32], known: &[bool]) {
     let mut known = known.to_vec();
@@ -845,11 +825,11 @@ fn blur(grid: &mut [f32], w: usize, h: usize) {
     }
 }
 
-fn distance_field() -> Vec<f32> {
+fn distance_field(layout: &Layout) -> Vec<f32> {
     let open: Vec<bool> = (0..GX * GZ)
         .map(|i| {
             let p = v2(((i % GX) as f32 + 0.5) * CELL, ((i / GX) as f32 + 0.5) * CELL);
-            OPEN.iter().any(|o| o.0.contains(p)) && !SOLID.iter().any(|s| s.contains(p))
+            layout.rooms.iter().any(|o| o.0.contains(p)) && !layout.solids.iter().any(|s| s.contains(p))
         })
         .collect();
     let to_rock = transform(&open, false);

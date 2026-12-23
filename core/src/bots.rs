@@ -462,7 +462,7 @@ impl Sim {
         let now = self.time;
         let (target, y, stop) = match b.goal {
             Goal::Search(h) => match self.prop(h) {
-                Some(p) => (p.pos + v2(p.yaw.sin(), p.yaw.cos()) * (KINDS[p.kind as usize].hz + 0.6), KINDS[p.kind as usize].h * 0.6, 0.45),
+                Some(p) => (p.front(0.6), KINDS[p.kind as usize].h * 0.6, 0.45),
                 None => return,
             },
             Goal::Mine(v) => (self.map.veins[v].pos, 1.0, 1.35),

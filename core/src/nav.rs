@@ -65,7 +65,7 @@ impl Nav {
         self.free[Map::tile(p)]
     }
 
-    /// The nearest walkable point to one that may be inside a prop or a wall.
+    /// The nearest walkable point, or the input if the local search finds none.
     pub fn nearest(&self, p: V2) -> V2 {
         if self.is_free(p) {
             return p;
@@ -155,10 +155,21 @@ impl Nav {
 
     /// Every tile reachable on foot from a point.
     pub fn flood(&self, from: V2) -> Vec<bool> {
+        self.flood_where(from, |_| true)
+    }
+
+    /// The outer ends of the four spokes must be connected even if a hunter
+    /// makes the entire Shaft unsafe to cross.
+    pub(crate) fn has_detour(&self) -> bool {
+        let outside = self.flood_where(LIFT + v2(0.0, 12.0), |p| p.dist(LIFT) > 10.0);
+        [v2(0.0, -12.0), v2(-12.0, 0.0), v2(12.0, 0.0)].iter().all(|&d| outside[Map::tile(self.nearest(LIFT + d))])
+    }
+
+    fn flood_where(&self, from: V2, enter: impl Fn(V2) -> bool) -> Vec<bool> {
         let mut seen = vec![false; TX * TZ];
         let mut stack = vec![Map::tile(self.nearest(from))];
         while let Some(i) = stack.pop() {
-            if seen[i] || !self.free[i] {
+            if seen[i] || !self.free[i] || !enter(centre(i)) {
                 continue;
             }
             seen[i] = true;

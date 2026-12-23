@@ -127,7 +127,7 @@ pub unsafe extern "C" fn game_table(game: *mut Game, which: u32) -> usize {
         3 => snapshot::stations(map),
         4 => snapshot::veins(map),
         5 => snapshot::lamps(map),
-        6 => snapshot::doors(),
+        6 => snapshot::doors(map),
         7 => map.sector.iter().map(|&s| s as f32).collect(),
         _ => vec![],
     };

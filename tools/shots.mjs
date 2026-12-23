@@ -1,4 +1,4 @@
-// Screenshots of set scenes, for looking at a change:  node tools/shots.mjs [scene ...]
+// Screenshots of set scenes: node tools/shots.mjs [--seed=7] [scene ...]
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { launch } from './browser.mjs';
@@ -176,9 +176,9 @@ const SCENES = {
   shaft: room(48, 50, 0),
   processing: room(12, 18, -0.9),
   refinery: room(84, 18, 0.9),
-  maintenance: room(10, 46, -0.8),
-  quarters: room(88, 46, 0.8),
-  excavation: room(40, 72, -1.2),
+  maintenance: room(10, 42.5, -1.36),
+  quarters: room(87.8, 41, 1.41),
+  excavation: room(48.5, 72.5, 0.04),
   above: async (page) => { await skip(page, 1); await free(page, { x: 48, y: 62, z: 40.1, yaw: 0, pitch: -Math.PI / 2, fov: 70 }); await settle(page); },
   grapple: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 2)); await stare(page, (a) => a.held === 2, { dist: 3.4 }); await settle(page, 500); },
   held: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 2)); await ride(page, (a) => a.held === 2); await settle(page, 900); },
@@ -222,7 +222,13 @@ const SCENES = {
     s.frame = (dt, input) => { const v = read(dt, input); return { ...v, snap: { ...v.snap, disguised: row.map(([k, i, u]) => make(k, i, u)) } }; };
     game.shot = { x: 48, y: 2.7, z: 50.6, yaw: 0, pitch: -0.42, fov: 74, lamp: true }; mh.show(null);
   }); await settle(page); },
-  map: async (page) => { await until(page, (s) => s.time > 90); await ride(page, (a) => !a.mimic && a.alive); await page.evaluate(() => { mh.hud.mapOn = true; }); await settle(page); },
+  map: async (page) => {
+    await page.evaluate(() => mh.solo('miner'));
+    await settle(page);
+    await page.keyboard.down('Tab');
+    await page.waitForSelector('#map.on');
+    await settle(page);
+  },
   dead: async (page) => { await page.evaluate(() => {
     const south = { buttons: 0, mx: 0, mz: 1, yaw: Math.PI, pitch: 0 };
     for (let seed = 1; seed < 40; seed++) {
@@ -241,12 +247,15 @@ const SCENES = {
   mimic: async (page) => { await page.evaluate(() => mh.solo('mimic')); await settle(page, 1500); },
 };
 
-const wanted = process.argv.slice(2).filter((a) => !a.startsWith('-'));
+const args = process.argv.slice(2);
+const seed = args.find((a) => a.startsWith('--seed='))?.slice(7) ?? '7';
+if (!/^\d+$/.test(seed) || Number(seed) > 0xffffffff) throw new Error('Expected --seed= followed by a 32-bit unsigned integer');
+const wanted = args.filter((a) => !a.startsWith('-'));
 const names = wanted.length ? wanted : Object.keys(SCENES);
 const { open, problems, close } = await launch();
 try {
   await Promise.all(names.map(async (name) => {
-    const page = await open('&seed=7');
+    const page = await open(`&seed=${seed}`);
     try {
       await page.waitForFunction(() => globalThis.mh?.game.view, null, { timeout: 20000 });
       await SCENES[name](page);

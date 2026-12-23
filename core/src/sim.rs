@@ -406,13 +406,12 @@ pub struct Sim {
 impl Sim {
     pub fn new(seed: u32, miners: usize, mimics: usize) -> Sim {
         let mut rng = Rng::new(seed);
-        let mut map = Map::new(&mut rng);
+        let (mut map, nav) = Map::with_nav(&mut rng);
         // A bigger crew owes more, and finds more to dig.
         let quota = (miners as i32 * QUOTA_PER_MINER).clamp(8, 40);
         let veins = map.veins.len() as i32;
         map.veins.iter_mut().for_each(|v| v.left = (quota + 6 + veins - 1) / veins);
         let light = Light::bake(&map);
-        let nav = Nav::new(&map);
         let mut sim = Sim {
             seed,
             map,
@@ -637,7 +636,7 @@ impl Sim {
 
     /// Whether a prop looks like something worth opening.
     pub fn tempting(prop: &Prop) -> bool {
-        !prop.used && (KINDS[prop.kind as usize].container || prop.kind == CRADLE)
+        prop.tempting()
     }
 
     pub fn cores_spare(&self) -> bool {

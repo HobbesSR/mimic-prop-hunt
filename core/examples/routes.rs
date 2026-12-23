@@ -57,12 +57,13 @@ fn main() -> std::process::ExitCode {
     let mut examples = Vec::new();
     let mut totals = [0usize; 6];
     let mut core_distances = Vec::new();
+    let mut actionable = [0usize; 3];
     let mut lost = [0usize; 3];
     let mut detours = Vec::new();
     let mut lost_examples = Vec::new();
     let (mut clear, mut copies, mut room) = (0, 0, 0);
     for index in start..start + count {
-        let sim = Sim::new(index as u32 * 7919 + 13, 4, 3);
+        let mut sim = Sim::new(index as u32 * 7919 + 13, 4, 3);
         let map = &sim.map;
         let nav = &sim.nav;
         masks.insert((0..TX * TZ).map(|i| map.sd(centre(i)) > 0.0).collect::<Vec<_>>());
@@ -132,15 +133,38 @@ fn main() -> std::process::ExitCode {
                 }
             }
         }
-        let targets = map
+        let targets: Vec<_> = map
             .stations
             .iter()
-            .map(|s| (0, "station", s.pos))
-            .chain(map.veins.iter().map(|v| (1, "vein", v.pos)))
-            .chain(map.props.iter().filter(|p| p.loot == Loot::Core || p.kind == CRADLE).map(|p| (2, "core", p.pos)));
-        for (kind, label, p) in targets {
+            .enumerate()
+            .map(|(i, s)| (0, "station", s.pos, Focus::Station(i), 1.15))
+            .chain(map.veins.iter().enumerate().map(|(i, v)| (1, "vein", v.pos, Focus::Vein(i), 1.0)))
+            .chain(
+                map.props
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| p.loot == Loot::Core || p.kind == CRADLE)
+                    .map(|(i, p)| (2, "core", p.pos, Focus::Prop(i), p.solid().h * 0.5)),
+            )
+            .collect();
+        for (kind, label, p, expected, height) in targets {
             totals[kind * 2 + 1] += 1;
-            let approaches: Vec<_> = (0..TX * TZ).filter(|&i| free[i] && centre(i).dist(p) < REACH && map.sees(centre(i), p)).collect();
+            let approaches: Vec<_> = (0..TX * TZ).filter(|&i| free[i] && centre(i).dist(p) < REACH && sim.map.sees(centre(i), p)).collect();
+            // The fresh miner's hands are free. After the opening survey, walk
+            // their eye through the candidate tiles and use the real focus test.
+            let aimed = approaches.iter().any(|&i| {
+                let actor = &mut sim.actors[0];
+                actor.pos = centre(i);
+                let delta = p - actor.pos;
+                actor.yaw = delta.yaw();
+                actor.pitch = (height - actor.eye()).atan2(delta.len());
+                sim.aim(0, REACH) == expected
+            });
+            if aimed {
+                actionable[kind] += 1;
+            } else {
+                record_failure(format!("index {index} {label} {expected:?} has no aim at ({:.1}, {:.1})", p.x, p.z));
+            }
             let nearest = approaches.iter().map(|&i| dist[i]).filter(|&d| d != usize::MAX).min();
             if let Some(base) = nearest {
                 for (exit, field) in detour_fields.iter().enumerate() {
@@ -174,6 +198,7 @@ fn main() -> std::process::ExitCode {
     }
     println!("rock sight rays <4 / 4-8 / 8-16 / 16-24m: {sight:?}");
     println!("reachable stations {}/{}, veins {}/{}, core containers {}/{}", totals[0], totals[1], totals[2], totals[3], totals[4], totals[5]);
+    println!("actionable stations {}/{}, veins {}/{}, core containers {}/{}", actionable[0], totals[1], actionable[1], totals[3], actionable[2], totals[5]);
     if !core_distances.is_empty() {
         core_distances.sort_by(f32::total_cmp);
         let mean = core_distances.iter().sum::<f32>() / core_distances.len() as f32;

@@ -187,6 +187,32 @@ test('the same seed builds the same mine and plays the same match', () => {
   assert.deepEqual(run(), run());
 });
 
+test('mine layout varies by seed and is independent of the roster', () => {
+  const layout = (seed, miners, mimics) => {
+    const game = core.newGame(seed, miners, mimics);
+    try {
+      const sdf = game.table(1), floor = [];
+      // Sample every two metres across the mine, away from cell boundaries.
+      for (let z = 4; z < SIZE.gz; z += 8) {
+        for (let x = 4; x < SIZE.gx; x += 8) floor.push(sdf[z * SIZE.gx + x] > 0);
+      }
+      return { floor, frames: Array.from(game.table(6)), sectors: Array.from(game.table(7)) };
+    } finally {
+      game.free();
+    }
+  };
+  const layouts = [1, 2, 3, 4].map((seed) => {
+    const mine = layout(seed, 4, 3), otherRoster = layout(seed, 6, 4);
+    assert.deepEqual(otherRoster, mine, `seed ${seed} changes with the roster`);
+    return mine;
+  });
+  const floorDifferences = layouts.slice(1).map((mine) =>
+    mine.floor.filter((open, i) => open !== layouts[0].floor[i]).length);
+  assert.ok(Math.max(...floorDifferences) >= 10, 'seeds change the broad floor mask');
+  assert.ok(layouts.slice(1).some((mine) =>
+    JSON.stringify(mine.frames) !== JSON.stringify(layouts[0].frames)), 'seeds change doorway frames');
+});
+
 test('a solo session joins either side, and a dead player can come back as a miner or a mimic', () => {
   for (const [team, mimic] of [['miner', false], ['mimic', true]]) {
     const s = new LocalSession(core, { seed: 3, miners: 4, mimics: 2, team });

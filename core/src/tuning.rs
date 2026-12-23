@@ -39,6 +39,15 @@ pub const NODE_SECONDS: f32 = 110.0;
 pub const SABOTAGE_SECONDS: f32 = 14.0;
 pub const SABOTAGE_COOLDOWN: f32 = 32.0;
 
+// The mine. Each side rolls for its own shortcuts.
+/// Chance of a direct bore from the Shaft to Processing or the eastern caves.
+pub const SHAFT_BYPASS: f32 = 0.55;
+/// Chance of both routes around a rock formation or down from a workshop.
+pub const FORKED_BORE: f32 = 0.35;
+/// Short connectors borrow light from their chambers at either end.
+pub const BORE_LAMP_MIN: f32 = 11.5;
+pub const VEINS: usize = 9;
+
 // The way out.
 pub const LIFT_CORES: i32 = 6;
 pub const CORES_ON_MAP: usize = 10;
