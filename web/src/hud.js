@@ -75,7 +75,7 @@ export class Hud {
       case 'scanMimic': if (!you) this.feed(hive ? (e.b === self ? 'A scan found you' : 'A scan found one of us') : `${who} scanned a mimic`, 'bad'); else this.trace = { t: 0, result: 'mimic' }; break;
       case 'scanClear': this.trace = { t: 0, result: 'clear', shiver: e.b === 1 }; break;
       case 'scanStart': if (you) this.trace = { t: 0, result: null }; break;
-      case 'blackout': this.feed(`${SECTORS[e.a]} has lost its lights`, hive ? 'good' : 'bad'); break;
+      case 'blackout': this.feed(e.b ? `The lift has drained ${SECTORS[e.a].replace('The', 'the')}` : `${SECTORS[e.a]} has lost its lights`, hive ? 'good' : 'bad'); break;
       case 'sabotage': this.feed(`${SECTORS[e.a]}: power cut`, hive ? 'good' : 'bad'); break;
       case 'relight': this.feed(`${SECTORS[e.a]} is lit again`, hive ? 'bad' : 'good'); break;
       case 'rally': if (!hive && !you) this.feed(`${who} is calling you over`); break;
@@ -121,7 +121,7 @@ export class Hud {
       if (s.actors.some((a) => a.mimic && holding(a) && Math.hypot(a.x - me.x, a.z - me.z) < 12)) {
         return ['Cover the catch', 'Watch for a rescue from another angle. One spray can catch you both.'];
       }
-      if (s.lift !== LIFT_STATE.waiting) return ['The lift is coming. Don’t let them board', 'They have to stand close to the shaft and wait.'];
+      if (s.lift !== LIFT_STATE.waiting) return ['The lift is coming. Don’t let them board', 'It’s draining the lights. They have to wait by the shaft in the dark.'];
       if (me.native) return ['Choose your first shell', 'Face a prop and tap E to copy it. A closed lid makes good bait.'];
       if (s.me.setting) {
         const tempting = KINDS[me.kind].opens && !me.used;
@@ -135,8 +135,8 @@ export class Hud {
       if (aboard(me)) return ['You’re aboard', 'Cover the gate. Keep your crew free.'];
       return ['Get in the lift', 'It leaves with whoever is aboard.', this.gate];
     }
-    if (s.lift === LIFT_STATE.called) return ['Hold out by the shaft', 'Every mimic in the mine heard that.', this.gate];
-    if (s.canCall) return ['Call the lift', 'Hold E at the yellow desk beside the gate.', this.desk];
+    if (s.lift === LIFT_STATE.called) return ['Hold out by the shaft', s.power[0] > 0.02 ? 'The winch is draining every light down here. Refill while the cabinet works.' : 'Only the red lamp is left. Backs together, and watch the dark.', this.gate];
+    if (s.canCall) return ['Call the lift', 'It takes every light in the mine, and the cabinet with them. Refill first, then use the yellow desk.', this.desk];
     if (m.core && s.cores < s.coresNeeded) return ['Load the core at the lift console', 'Look for the yellow desk. Drawing spray drops the core.', this.desk];
     const nearShaft = Math.hypot(me.x - LIFT.x, me.z - LIFT.z) < 10;
     if (m.ore && (m.ore >= 4 || s.ore + m.ore >= s.quota || nearShaft)) return ['Bank richium at the lift console', 'Hold E at the yellow desk beside the gate.', this.desk];
@@ -194,7 +194,7 @@ export class Hud {
     if (m.focus === FOCUS.vein) return m.offer ? ['E', 'Hold to mine', 0] : ['', m.core ? 'Your hands are full' : 'You can’t carry more', 0];
     if (m.focus === FOCUS.station) {
       const st = this.scenery.stations[m.focusId];
-      if (m.offer) return ['E', { [JOB.feed]: ['Load the core into the lift', 'Feed the core to the manifold', '', `Relight ${SECTORS[st.sector]}`][st.what], [JOB.deposit]: `Bank ${m.ore} richium`, [JOB.callLift]: 'Hold to call the lift', [JOB.resupply]: m.charges < m.fullCharges ? s.stock ? `Hold to refill. ${shelf(s.stock)}` : 'Hold to refill fuel. Bank richium for spray' : 'Hold to refill fuel' }[m.offer], 0];
+      if (m.offer) return ['E', { [JOB.feed]: ['Load the core into the lift', 'Feed the core to the manifold', '', `Relight ${SECTORS[st.sector]}`][st.what], [JOB.deposit]: `Bank ${m.ore} richium`, [JOB.callLift]: 'Hold to call the lift. The lights will go', [JOB.resupply]: m.charges < m.fullCharges ? s.stock ? `Hold to refill. ${shelf(s.stock)}` : 'Hold to refill fuel. Bank richium for spray' : 'Hold to refill fuel' }[m.offer], 0];
       if (st.what === STATION.lift) {
         if (s.lift === LIFT_STATE.open) return ['', 'Gate open', 0];
         if (s.lift === LIFT_STATE.called) return ['', 'On its way', 0];
@@ -204,7 +204,8 @@ export class Hud {
         if (ore > 0) needs.push(`${ore} more richium`);
         return needs.length ? ['', `Needs ${needs.join(', ')}`, 0] : null;
       }
-      if (st.what === STATION.resupply) return ['', m.charges < m.fullCharges ? 'No spray left. Bank richium for more' : 'You’re fully stocked', 0];
+      if (s.lift && st.what !== STATION.resupply) return ['', 'The lift has taken its power', 0];
+      if (st.what === STATION.resupply) return ['', s.lift && s.power[0] < 0.02 ? 'No power. The lift has it' : m.charges < m.fullCharges ? 'No spray left. Bank richium for more' : 'You’re fully stocked', 0];
       return ['', m.core && !s.spare ? 'The lift needs this core' : st.what === STATION.manifold ? 'Takes a core. Buys time' : 'Takes a core. Relights this sector', 0];
     }
     return null;
@@ -249,6 +250,9 @@ export class Hud {
     if (me.mimic) {
       this.#say('#shape', me.native ? STRAINS[me.strain] : cap(KINDS[me.kind].name) + (me.used ? ', opened' : ''));
       $('#blend').hidden = $('#sonar').hidden = me.native;
+      // The darker it is, the faster it goes.
+      $('#dark').hidden = m.set >= 1 || !alive;
+      $('#dark').style.setProperty('--v', 1 - me.exposure);
       $('#blend').style.setProperty('--v', m.blend);
       $('#sonar').style.setProperty('--v', 1 - m.sonar);
       const ringing = m.ringing > 0 && !m.repelled && m.grip === GRIP.open;
@@ -280,7 +284,7 @@ export class Hud {
       this.#class('#fuel', 'low', m.fuel < 15);
       this.#say('#charges', pips(m.charges, Math.max(m.fullCharges, m.charges)), true);
       this.#spray(m, me);
-      this.#say('#stock', s.stock ? sprays(s.stock) : 'None');
+      this.#say('#stock', s.lift && s.power[0] < 0.02 ? 'No power' : s.stock ? sprays(s.stock) : 'None');
       this.#say('#flares', String(m.flares));
       this.#say('#carry', m.core ? 'Carrying a power core' : m.ore ? `Carrying ${m.ore} richium` : '');
       this.#class('#breath', 'on', false);

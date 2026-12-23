@@ -936,6 +936,68 @@ fn light_weakens_a_hold_without_forbidding_one() {
 }
 
 #[test]
+fn the_lamps_fall_steadily_to_almost_nothing() {
+    let (mut sim, _, _) = stage();
+    let mut last = 1.0;
+    for quarter in (0..4).rev() {
+        sim.clock = CLOCK * quarter as f32 / 4.0 + 0.5;
+        sim.ambient = sim.ambient.min(last);
+        while (sim.ambient - (DUSK + (1.0 - DUSK) * sim.clock / CLOCK)).abs() > 0.02 {
+            sim.clock += DT;
+            sim.step();
+        }
+        assert!(sim.ambient < last - 0.15, "{} after {last}", sim.ambient);
+        last = sim.ambient;
+    }
+    assert!(last < 0.1);
+}
+
+#[test]
+fn raising_the_lift_takes_every_light_farthest_first() {
+    let (mut sim, a, m) = stage();
+    sim.actors[a].pos = LIFT + v2(0.0, LIFT_HALF + 2.0);
+    sim.actors[m].pos = v2(8.0, 8.0);
+    (sim.stock, sim.actors[a].charges) = (4.0, 0);
+    sim.relit[1] = sim.time + NODE_SECONDS;
+    sim.lift = Lift::Called(LIFT_ETA);
+    let node = |sim: &Sim, s: usize| sim.map.stations.iter().find(|t| t.what == Station::Node && t.sector == s).map_or(0.0, |t| t.pos.dist(LIFT));
+    let cabinet = sim.map.stations.iter().position(|s| s.what == Station::Resupply).unwrap();
+    let mut order = vec![];
+    while matches!(sim.lift, Lift::Called(t) if t > LIFT_ETA - LIFT_DRAIN - 2.0) {
+        assert_eq!(sim.offer(a, Focus::Station(cabinet)).is_some(), !sim.dark[0]);
+        sim.step();
+        for s in (0..SECTORS).filter(|&s| sim.dark[s]) {
+            if !order.contains(&s) { order.push(s); }
+        }
+    }
+    assert_eq!((order.len(), order[SECTORS - 1]), (SECTORS, 0), "the Shaft goes last");
+    assert!(order[..SECTORS - 1].windows(2).all(|w| node(&sim, w[0]) >= node(&sim, w[1])));
+    run(&mut sim, 1.0);
+    assert!(sim.power[..SECTORS].iter().all(|&p| p == 0.0));
+    // One lamp is left at the lift, too weak to hold a hunter off.
+    sim.actors[a].lamp = false;
+    let gate = LIFT + v2(0.0, LIFT_HALF + 1.5);
+    assert!(sim.light_at(gate) > sim.light_at(v2(12.0, 18.0)) && sim.glare_at(gate) < SOOTHE, "{}", sim.glare_at(gate));
+}
+
+#[test]
+fn darkness_quickens_a_mimic_by_degrees() {
+    let (mut sim, miner, m) = stage();
+    for act in 0..ACTS.len() {
+        sim.act = act;
+        let pace: Vec<_> = (0..=20).map(|k| {
+            sim.actors[m].exposure = 1.0 - k as f32 / 20.0;
+            sim.speeds(m).0
+        }).collect();
+        let gains: Vec<_> = pace.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(gains.windows(2).all(|g| g[0] > 0.0 && g[1] > g[0]), "every step counts, the darkest most: {gains:?}");
+        assert!(gains.iter().all(|&g| g < 0.25), "no edge to step over: {gains:?}");
+        let (walk, sprint) = sim.speeds(miner);
+        assert!(pace[20] > walk * 1.25 && pace[20] < sprint * 0.98, "act {act}: {} beside {walk} and {sprint}", pace[20]);
+    }
+}
+
+#[test]
 fn exposure_slows_a_mimic_step_by_step() {
     let (mut sim, _, m) = stage();
     let speeds = [0.0, 0.1, 0.4, 0.7, 1.0].map(|exposure| {

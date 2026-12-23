@@ -22,14 +22,18 @@ pub struct Act {
 }
 
 pub const ACTS: [Act; 3] = [
-    Act { miner_speed: 1.00, charges: 2, tag: 12.0, scan: 0.9, scan_fuel: 6.0, snare: 1.1, eat: 7.5, mimic_speed: 3.1, set_time: 0.60, sonar_cooldown: 6.0, bot_bluff: 0.06 },
-    Act { miner_speed: 0.98, charges: 2, tag: 10.0, scan: 1.0, scan_fuel: 8.0, snare: 0.9, eat: 6.2, mimic_speed: 3.4, set_time: 0.50, sonar_cooldown: 5.0, bot_bluff: 0.18 },
-    Act { miner_speed: 0.96, charges: 2, tag: 8.0, scan: 1.1, scan_fuel: 10.0, snare: 0.75, eat: 5.0, mimic_speed: 3.7, set_time: 0.38, sonar_cooldown: 4.0, bot_bluff: 0.32 },
+    Act { miner_speed: 1.00, charges: 2, tag: 12.0, scan: 0.9, scan_fuel: 6.0, snare: 1.2, eat: 8.5, mimic_speed: 3.1, set_time: 0.60, sonar_cooldown: 6.0, bot_bluff: 0.06 },
+    Act { miner_speed: 0.98, charges: 2, tag: 10.0, scan: 1.0, scan_fuel: 8.0, snare: 1.0, eat: 7.2, mimic_speed: 3.25, set_time: 0.50, sonar_cooldown: 5.0, bot_bluff: 0.18 },
+    Act { miner_speed: 0.96, charges: 2, tag: 8.0, scan: 1.1, scan_fuel: 10.0, snare: 0.85, eat: 5.8, mimic_speed: 3.4, set_time: 0.38, sonar_cooldown: 4.0, bot_bluff: 0.32 },
 ];
 
 // The clock. The lights are the clock: these also pace the dimming.
 pub const CLOCK: f32 = 420.0;
 pub const CLOCK_CAP: f32 = 480.0;
+/// Lamp power left as the clock runs out. It falls steadily to this from full.
+pub const DUSK: f32 = 0.05;
+/// The emergency lamps hold until the last act, then weaken to this.
+pub const EMERGENCY_LOW: f32 = 0.4;
 pub const ACT2_AT: f32 = 290.0;
 pub const ACT3_AT: f32 = 140.0;
 /// What a core buys when it feeds the manifold, and how long one relights a sector.
@@ -61,6 +65,13 @@ pub const SPRAYS_PER_ORE: f32 = 0.5;
 /// Sprays in the cabinet before anyone has banked anything.
 pub const SPRAY_STOCK: f32 = 0.0;
 pub const LIFT_ETA: f32 = 50.0;
+/// The winch runs on every region's cells. Seconds from the call until it has drained the last of them.
+pub const LIFT_DRAIN: f32 = 24.0;
+/// What that leaves: one red lamp at the lift, and a glimmer in the emergency lamps everywhere else.
+pub const LIFT_EMERGENCY: f32 = 0.34;
+pub const LAST_CHARGE: f32 = 0.08;
+/// The light the lift brings down with it.
+pub const LIFT_LIGHT: f32 = 0.55;
 pub const LIFT_HOLD: f32 = 24.0;
 // The hive's response to the lift call.
 /// When the lift is this close, a waiting hunter breaks cover and makes for the gate.
@@ -145,8 +156,9 @@ pub const EYE_CROUCH: f32 = 1.05;
 // Mimics.
 /// Below this, miners get frightened and burn fuel faster.
 pub const DARK: f32 = 0.22;
-/// Extra pace for a mimic with no light on it at all.
-pub const DARK_SPEED: f32 = 0.30;
+/// Share of its pace a mimic gains with no light on it at all. It fades in all the way from full light.
+/// An unladen miner at a run must stay ahead of it: `darkness_quickens_a_mimic_by_degrees` checks.
+pub const DARK_PACE: f32 = 0.30;
 /// How quickly brightness fills the 0 to 1 scale of light on a body. A lamp overhead reads about 0.9.
 pub const GLARE: f32 = 1.1;
 /// Strength of a flare and of a headlamp on that scale, beside the ceiling lamps.

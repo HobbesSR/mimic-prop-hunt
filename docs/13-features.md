@@ -18,7 +18,9 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Searches holster the spray, mining equips a pick and R draws the can | Built. Drawing takes time and can start during work or a snare | [14.1](14.1-miners.md#repellent) |
 | Fuel and repellent that need trips back to base | Built | [14.1](14.1-miners.md) |
 | Mimics see by sound once set | Built. Range blurs echoes, sonar sharpens them and spray leaves phantoms | [14.2](14.2-mimics.md#sonar) |
-| Failing light as the clock, in three acts | Built | [14.3](14.3-light-and-acts.md) |
+| Failing light as the clock, in three acts, down to near darkness | Built | [14.3](14.3-light-and-acts.md) |
+| Mimics are faster the darker it is, and see threads on the rock where light is missing | Built | [14.3](14.3-light-and-acts.md#bright-and-dark), [22.4.3](22.4.3-mimic-sight.md) |
+| Raising the lift drains every region, so the crew waits in the dark | Built | [14.4](14.4-lift-and-objectives.md#leaving) |
 | Cores for the lift, for a sector's lights, or for more time | Built | [14.4](14.4-lift-and-objectives.md) |
 | A way in and a way out: the ride down, and an ending for each outcome | Built. Each side sees its own | [22.3.1](22.3.1-stages.md) |
 | A report that replays the shift and shows every hiding place | Built. Titles, a map to scrub, and what caught you | [22.3.2](22.3.2-the-report.md) |

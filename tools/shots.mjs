@@ -223,6 +223,11 @@ const SCENES = {
     await ride(page, (a) => a.mimic && a.seared && !a.repelled);
     await settle(page, 350);
   },
+  night: async (page) => {
+    await until(page, (s) => s.time > 20 && s.actors.some((a) => a.mimic && a.alive && a.exposure < 0.08 && !a.set && !a.repelled && !a.grip && Math.hypot(a.vx, a.vz) > 2));
+    await ride(page, (a) => a.mimic && a.alive && a.exposure < 0.08 && !a.set && !a.repelled && !a.grip);
+    await settle(page, 1200);
+  },
   sprayed: async (page) => {
     await until(page, (s) => s.actors.some((a) => a.mimic && a.reeling));
     await ride(page, (a) => a.mimic && a.reeling);
@@ -236,6 +241,11 @@ const SCENES = {
     await settle(page, 400);
   },
   echo: listening(false),
+  wait: async (page) => {
+    await until(page, (s) => s.lift === 1 && s.liftT < 20 && s.actors.some((a) => !a.mimic && a.alive && !a.held));
+    await ride(page, (a) => !a.mimic && a.alive && !a.held);
+    await settle(page, 700);
+  },
   dark: async (page) => { await until(page, (s) => s.act === 2 && s.actors.some((a) => !a.mimic && a.alive && a.lamp && a.sprint)); await ride(page, (a) => !a.mimic && a.alive && a.sprint); await settle(page, 700); },
   flare: async (page) => { await until(page, (s) => s.flares.length > 0 && s.flares[0].left > 10 && s.flares[0].left < 22); await ride(page, (a) => !a.mimic && a.alive); await page.evaluate(() => { const f = mh.game.session.now.flares[0]; mh.game.shot = { x: f.x + 3.5, y: 1.6, z: f.z + 2, yaw: Math.atan2(3.5, 2), pitch: -0.25 }; }); await settle(page, 700); },
   lit: async (page) => {

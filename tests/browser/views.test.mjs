@@ -113,3 +113,24 @@ test('every shader is built with the mine, so nothing stalls the first time it i
   assert.deepEqual(late.late, []);
   await page.close();
 });
+
+test('the dark opens a roaming hunter\'s eyes by degrees, and never a miner\'s', async () => {
+  const page = await ready('&seed=7');
+  const seen = await page.evaluate(() => {
+    const { uNight, uEcho } = mh.renderer.post.lens.material.uniforms;
+    const settle = (side, change = {}, own = {}) => {
+      mh.solo(side, 7);
+      const view = mh.game.session.frame(1 / 60, mh.input), me = view.actors.get(view.snap.slot);
+      Object.assign(me, change); Object.assign(view.snap.me, change, own); view.events = [];
+      mh.game.session.frame = () => view;
+      for (let i = 0; i < 150; i++) mh.tick(1 / 60);
+      return [uNight.value, uEcho.value, document.querySelector('#dark').hidden];
+    };
+    const hunter = (exposure, more) => settle('mimic', { exposure, set: 0, ...more });
+    return { dark: hunter(0), dim: hunter(0.35), lit: hunter(1), set: hunter(0, { set: 1 }), miner: settle('miner', { exposure: 0 }) };
+  });
+  const { dark, dim, lit, set, miner } = seen;
+  assert.ok(dark[0] > 0.95 && dim[0] > 0.3 && dim[0] < 0.7 && lit[0] < 0.02, JSON.stringify(seen));
+  assert.deepEqual([dark[2], set[1], set[2]], [false, 1, true], 'folded away, it hears instead');
+  assert.equal(miner[0], 0);
+});

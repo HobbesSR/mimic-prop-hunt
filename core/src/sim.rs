@@ -750,8 +750,9 @@ impl Sim {
         let a = &self.actors[i];
         let act = self.tune();
         if a.team == Team::Mimic {
-            let dark = (1.0 - a.exposure * 4.0).max(0.0);
-            let v = (act.mimic_speed + DARK_SPEED * dark) * (1.0 - LIGHT_DRAG * a.exposure) * (1.0 - SPRAY_DRAG * daze(a.repelled));
+            // Every step down in light is worth something, and the last steps are worth the most.
+            let dark = 1.0 - a.exposure;
+            let v = act.mimic_speed * (1.0 + DARK_PACE * dark * dark) * (1.0 - LIGHT_DRAG * a.exposure) * (1.0 - SPRAY_DRAG * daze(a.repelled));
             let v = if a.tag > 0.0 { v * 0.88 } else { v };
             return (v, v);
         }
@@ -838,15 +839,17 @@ impl Sim {
         }
         let dark = self.dark.iter().filter(|&&d| d).count();
         let limit = [0, 2, 4][self.act];
-        if dark < limit && self.clock <= self.next_blackout {
+        if !called && dark < limit && self.clock <= self.next_blackout {
             self.next_blackout = self.clock - if self.act == 1 { 80.0 } else { 45.0 };
             let lit: Vec<usize> = (1..SECTORS).filter(|&s| !self.dark[s]).collect();
             let s = lit[self.rng.below(lit.len())];
             self.dark[s] = true;
             self.emit(What::Blackout, To::All, s as f32, 0.0, self.node(s));
         }
-        let t = self.clock / CLOCK;
-        let target = if called { 0.55 } else { clamp(0.38 + 0.72 * t, 0.4, 1.0) };
+        self.drain();
+        // Every lamp still burning sags as the winch pulls on the grid.
+        let sag = if let Lift::Called(left) = self.lift { 1.0 - 0.65 * ((LIFT_ETA - left) / LIFT_DRAIN).min(1.0) } else { 1.0 };
+        let target = clamp(DUSK + (1.0 - DUSK) * self.clock / CLOCK, DUSK, 1.0) * sag;
         self.ambient += clamp(target - self.ambient, -DT * 0.1, DT * 0.1);
         for s in 0..SECTORS {
             let on = (!self.dark[s] || self.relit[s] > self.time) && self.cut[s] <= self.time;
@@ -856,12 +859,15 @@ impl Sim {
             let rate = if want < self.power[s] { 1.6 } else { 0.9 };
             self.power[s] += clamp(want - self.power[s], -rate * DT, rate * DT);
         }
-        self.power[EMERGENCY] = 1.0;
-        self.power[SHAFT] = match self.lift {
-            Lift::Waiting => 0.25 + 0.12 * self.lift_cores as f32,
-            Lift::Called(_) => 0.9,
-            _ => 1.3,
+        let (emergency, shaft) = match self.lift {
+            Lift::Waiting => (EMERGENCY_LOW + (1.0 - EMERGENCY_LOW) * (self.clock / ACT3_AT).min(1.0), 0.25 + 0.12 * self.lift_cores as f32),
+            Lift::Called(_) if !self.dark[0] => (1.0, 0.9 * sag),
+            Lift::Called(_) => (LAST_CHARGE, LIFT_EMERGENCY),
+            _ => (LAST_CHARGE, LIFT_LIGHT),
         };
+        for (channel, want) in [(EMERGENCY, emergency), (SHAFT, shaft)] {
+            self.power[channel] += clamp(want - self.power[channel], -1.2 * DT, 1.2 * DT);
+        }
         self.sabotage = (self.sabotage - DT).max(0.0);
 
         match self.lift {
@@ -881,6 +887,25 @@ impl Sim {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Raising the lift takes the cells of every region, the farthest first and the Shaft's own last,
+    /// so the dark closes in on whoever is waiting. Nothing relights them.
+    fn drain(&mut self) {
+        let spent = match self.lift {
+            Lift::Waiting => return,
+            Lift::Called(left) => (LIFT_ETA - left) / LIFT_DRAIN,
+            _ => 1.0,
+        };
+        let mut order: Vec<usize> = (1..SECTORS).collect();
+        order.sort_by(|&a, &b| self.node(b).dist(LIFT).total_cmp(&self.node(a).dist(LIFT)));
+        order.push(0);
+        for &s in order.iter().take((spent * SECTORS as f32) as usize) {
+            if !self.dark[s] || self.relit[s] > self.time {
+                self.emit(What::Blackout, To::All, s as f32, 1.0, self.node(s));
+            }
+            (self.dark[s], self.relit[s]) = (true, 0.0);
         }
     }
 
@@ -1082,7 +1107,9 @@ impl Sim {
                     Station::Lift if a.ore > 0 && self.lift == Lift::Waiting => Some(Job::Deposit(s)),
                     Station::Lift if self.can_call() => Some(Job::CallLift(s)),
                     Station::Manifold if a.core && self.cores_spare() && self.lift == Lift::Waiting => Some(Job::Feed(s)),
-                    Station::Node if a.core && self.cores_spare() && self.relit[at.sector] <= self.time => Some(Job::Feed(s)),
+                    Station::Node if a.core && self.cores_spare() && self.relit[at.sector] <= self.time && self.lift == Lift::Waiting => Some(Job::Feed(s)),
+                    // The cabinet runs off the Shaft's cells, and dies with its lamps.
+                    Station::Resupply if self.dark[0] => None,
                     Station::Resupply if a.fuel < FUEL_MAX - 2.0 || a.charges < self.tune().charges && self.stock >= 1.0 || a.flares < 1 => Some(Job::Resupply(s)),
                     _ => None,
                 }

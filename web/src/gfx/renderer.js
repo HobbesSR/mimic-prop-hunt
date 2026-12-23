@@ -55,6 +55,7 @@ export class Renderer {
     this.shapes = propGeometry();
     prepareShells(this.shapes);
     bakeTextures(this.gl, surfaces);
+    this.alarm = 0;
     LAMP_LIGHT.forEach((c, i) => shared.uLampColor.value[i].setRGB(...c, THREE.LinearSRGBColorSpace));
     this.setQuality(quality);
   }
@@ -473,6 +474,7 @@ export class Renderer {
     this.#fixtures(dt, snap, view.stage);
     this.#lights(view, me, hive, look);
     this.#echo(dt, me, snap, hive, view.stage);
+    this.#night(dt, me, snap, hive, view.stage, look);
     this.particles.update(dt);
 
     const c = this.cam;
@@ -512,6 +514,10 @@ export class Renderer {
   }
 
   #lamps(dt, snap) {
+    // Once the winch has the Shaft's cells, the lamp at the lift is an emergency one, until the lift brings its own.
+    const alarm = snap.lift === LIFT_STATE.called ? clamp(1 - snap.power[0] / 0.25, 0, 1) : 0;
+    this.alarm += (alarm - this.alarm) * ease(5, dt);
+    LAMP_LIGHT[7].forEach((c, i) => { shared.uLampColor.value[7]['rgb'[i]] = lerp(c, LAMP_LIGHT[6][i], this.alarm); });
     for (let s = 0; s < 8; s++) {
       const p = snap.power[s];
       // Failing lamps stutter: always on the way down, and now and then once the grid is weak.
@@ -520,7 +526,7 @@ export class Renderer {
       const weak = snap.act >= 1 && Math.sin(this.time * 0.37 + s * 2.4) > 0.93;
       const want = s < 6 && ((dying && n > -0.4) || (weak && n > 1.1)) ? 0.25 : 1;
       this.flicker[s] += (want - this.flicker[s]) * ease(38, dt);
-      shared.uPower.value[s] = p * this.flicker[s] * (s === 6 ? 0.8 + 0.2 * Math.sin(this.time * 2.2) : 1);
+      shared.uPower.value[s] = p * this.flicker[s] * (s === 6 ? 0.8 + 0.2 * Math.sin(this.time * 2.2) : s === 7 ? 1 - 0.3 * this.alarm * (0.5 + 0.5 * Math.sin(this.time * 2.6)) : 1);
       if (s < 7) this.lampSkins[s].uniforms.uGlow.value = 0.04 + shared.uPower.value[s];
     }
   }
@@ -530,7 +536,7 @@ export class Renderer {
     if (!me) return;
     if (this.lastSlot !== snap.slot) {
       this.lastSlot = snap.slot;
-      shared.uEcho.value = 0;
+      shared.uEcho.value = shared.uNight.value = 0;
       c.x = me.x; c.z = me.z; c.dead = 0;
       c.swing = 0;
       c.sight = 0;
@@ -557,7 +563,8 @@ export class Renderer {
       cam.lookAt(me.x, 0.4, me.z);
     } else if (me.mimic) {
       this.#chase(dt, view, me, yaw, pitch);
-      fov = this.fov + 6;
+      // Pace in the dark is worth feeling.
+      fov = this.fov + 6 + 7 * shared.uNight.value * clamp(speed / 4, 0, 1) * (1 - me.set);
     } else {
       c.crouch += ((me.crouch ? 1 : 0) - c.crouch) * ease(11, dt);
       const stride = clamp(speed / 4.7, 0, 1);
@@ -972,6 +979,14 @@ export class Renderer {
       shared.uPingColor.value[i].set(...p.color, p.tail);
     });
     shared.uPings.value = this.pings.length;
+  }
+
+  /** Eyes for the dark open slowly as light leaves the body, and shut fast when it lands. */
+  #night(dt, me, snap, hive, stage, look) {
+    const on = hive && me.alive && !stage && !look.free && snap.outcome === 0;
+    const want = on ? (1 - me.exposure) ** 1.4 * (1 - 0.65 * snap.me.daze) : 0;
+    shared.uNight.value += (want - shared.uNight.value) * ease(want > shared.uNight.value ? 2.5 : 9, dt);
+    if (!on) shared.uNight.value = 0;
   }
 
   /** Where a point in the mine falls on screen, in CSS pixels. `null` when it is behind you. */

@@ -2,6 +2,7 @@
 //   - lamps come from volumes baked by the core, one channel per sector, so a blackout is a number;
 //   - loose lights (headlamps, flares, cores) are shadowed by walking the core's distance field;
 //   - your own headlamp also has a real shadow map, because that is the shadow you stare at;
+//   - a mimic on its legs sees threads grow over whatever the light leaves dark;
 //   - and a set mimic sees none of that, only surfaces that sound has touched.
 import * as THREE from 'three';
 import { SIZE } from '../core.js';
@@ -28,7 +29,7 @@ export const shared = {
   uSpotPos: { value: vec(MAX_SPOTS, () => new THREE.Vector4()) }, uSpotDir: { value: vec(MAX_SPOTS, () => new THREE.Vector3()) }, uSpots: { value: 0 },
   uPointPos: { value: vec(MAX_POINTS, () => new THREE.Vector4()) }, uPointColor: { value: vec(MAX_POINTS, () => new THREE.Vector3()) }, uPoints: { value: 0 },
   uBlob: { value: vec(MAX_BLOBS, () => new THREE.Vector4()) }, uBlobs: { value: 0 },
-  uEcho: { value: 0 },
+  uEcho: { value: 0 }, uNight: { value: 0 },
   uPing: { value: vec(MAX_PINGS, () => new THREE.Vector4()) }, uPingColor: { value: vec(MAX_PINGS, () => new THREE.Vector4()) }, uPings: { value: 0 },
   uSelf: { value: new THREE.Vector3() },
   uSweep: { value: new THREE.Vector4() },
@@ -131,7 +132,7 @@ uniform vec3 uPointColor[${MAX_POINTS}];
 uniform int uPoints;
 uniform vec4 uBlob[${MAX_BLOBS}];
 uniform int uBlobs;
-uniform float uEcho;
+uniform float uEcho, uNight;
 uniform vec4 uPing[${MAX_PINGS}];
 uniform vec4 uPingColor[${MAX_PINGS}];
 uniform int uPings;
@@ -153,6 +154,9 @@ vec3 lit(Surface s, vec3 V, vec3 L, vec3 light) {
   return light * nl * (s.albedo * (1.0 - s.metal * 0.85) + spec * fresnel);
 }
 
+// How much light reaches this very point, whatever its colour does with it, and how much of it stings.
+float fallen = 0.0, harsh = 0.0;
+
 vec3 shade(Surface s) {
   vec3 V = normalize(uEye - vWorld);
   // The lamps: a colour from the volumes, and one direction to give surfaces their shape.
@@ -161,6 +165,7 @@ vec3 shade(Surface s) {
   vec3 dir = texture(tVolDir, at / VOLUME).xyz * 2.0 - 1.0;
   float focus = clamp(length(dir), 0.0, 1.0);
   dir /= max(focus, 1e-3);
+  harsh = max(lamp.r, max(lamp.g, lamp.b));
   float wrap = mix(0.9, max(dot(s.normal, dir) * 0.75 + 0.25, 0.0) * 1.35, focus);
   vec3 c = s.albedo * (1.0 - s.metal * 0.6) * lamp * wrap * s.ao;
   c += lit(s, V, dir, lamp * focus * s.ao) * 0.55;
@@ -174,14 +179,21 @@ vec3 shade(Surface s) {
   }
   for (int i = 0; i < uSpots; i++) {
     float b = beam(uSpotPos[i].xyz, uSpotDir[i], vWorld) * uSpotPos[i].w;
-    if (b > 0.004) c += lit(s, V, normalize(uSpotPos[i].xyz - vWorld), vec3(0.92, 0.96, 1.0) * 2.8 * b * rockShadow(uSpotPos[i].xz, vWorld.xz)) * s.ao;
+    if (b > 0.004) {
+      b *= rockShadow(uSpotPos[i].xz, vWorld.xz);
+      harsh += 1.6 * b;
+      c += lit(s, V, normalize(uSpotPos[i].xyz - vWorld), vec3(0.92, 0.96, 1.0) * 2.8 * b) * s.ao;
+    }
   }
   for (int i = 0; i < uPoints; i++) {
     vec3 d = uPointPos[i].xyz - vWorld;
     float r = uPointPos[i].w, q = dot(d, d) / (r * r);
     if (q < 1.0) {
-      float fall = (1.0 - q) * (1.0 - q) / (1.0 + dot(d, d) * 0.6);
-      c += lit(s, V, normalize(d), uPointColor[i] * fall * rockShadow(uPointPos[i].xz, vWorld.xz)) * s.ao;
+      vec3 glow = uPointColor[i] * (1.0 - q) * (1.0 - q) / (1.0 + dot(d, d) * 0.6) * rockShadow(uPointPos[i].xz, vWorld.xz);
+      // A flare stings. Cores and the hive's own light only fill the dark.
+      fallen += max(glow.r, max(glow.g, glow.b));
+      harsh += max(glow.r - glow.b, 0.0);
+      c += lit(s, V, normalize(d), glow) * s.ao;
     }
   }
   return c + s.glow;
@@ -214,8 +226,43 @@ vec3 echo(vec3 n) {
   return c + vec3(0.16, 0.10, 0.24) * form * near;
 }
 
-vec4 finish(Surface s) {
+// The rock's own cracks, wrapped round a shape: a branching net that thins out with distance.
+float web(vec3 p, vec3 n) {
+  vec3 w = pow(abs(n), vec3(4.0));
+  w /= w.x + w.y + w.z;
+  float h = texture(tRock, p.zy).z * w.x + texture(tRock, p.xz).z * w.y + texture(tRock, p.xy).z * w.z;
+  return 1.0 - smoothstep(0.21, 0.40, h);
+}
+
+// What a mimic on its legs makes of the dark. Threads grow wherever light is missing, by as much as
+// it is missing, and reach further the less there is on the mimic itself. They run from its own
+// teal to the violet of its hearing, and sounds travel along them, so folding only straightens
+// into a grid what was already there.
+vec3 night(vec3 c, Surface s, vec3 at, vec3 n) {
+  float dark = exp(-3.4 * (fallen + harsh)), away = distance(vWorld, uSelf);
+  // Eyes this wide take lamplight badly.
+  c *= 1.0 + 0.7 * uNight * (1.0 - exp(-3.4 * harsh));
+  float reach = exp(-pow(away / mix(3.5, 17.0, uNight), 2.0));
+  float power = uNight * dark * reach;
+  if (power < 0.004) return c;
+  // Thick strands, and finer ones branching between them close by.
+  float net = max(web(at, n), 0.55 * web(at * 2.7 + 0.4, n) * exp(-away * 0.22)), rim = pow(1.0 - abs(dot(n, normalize(uEye - vWorld))), 3.0);
+  float flow = 0.62 + 0.38 * sin(away * 1.5 - uTime * 1.7 + net * 2.0);
+  vec3 hue = mix(vec3(0.05, 0.52, 0.50), vec3(0.46, 0.25, 1.05), smoothstep(0.3, 0.9, dark * uNight) * smoothstep(2.0, 11.0, away));
+  float tone = dot(s.albedo, vec3(0.3, 0.6, 0.1));
+  float form = (0.05 + 0.34 * tone) * (0.55 + 0.45 * n.y) * s.ao + 0.10 * rim;
+  vec3 sight = hue * (form + 0.62 * net * net * flow);
+  for (int i = 0; i < uPings; i++) {
+    float behind = uPing[i].z - distance(vWorld, vec3(uPing[i].x, 0.6, uPing[i].y));
+    float front = smoothstep(-0.35, 0.0, behind) * (1.0 - smoothstep(0.0, 1.1, behind));
+    sight += uPingColor[i].rgb * uPing[i].w * front * (0.03 + 0.55 * net);
+  }
+  return c + sight * power;
+}
+
+vec4 finish(Surface s, vec3 at, vec3 n) {
   vec3 c = uEcho < 0.999 ? shade(s) : vec3(0.0);
+  if (uNight > 0.004 && uEcho < 0.999) c = night(c, s, at, n);
   if (uEcho > 0.001) c = mix(c, echo(s.normal), uEcho);
   return vec4(c, 1.0);
 }
@@ -306,7 +353,7 @@ void main() {
       s.ao *= 1.0 - uBlob[i].w * (1.0 - smoothstep(0.35, 1.0, d));
     }
   }
-  outColor = finish(s);
+  outColor = finish(s, vWorld * 0.17, N);
 }`;
 
 // ---- Props, people, fixtures and the hive ----
@@ -571,7 +618,8 @@ void main() {
   float rim = pow(1.0 - max(dot(N, normalize(uEye - vWorld)), 0.0), 2.0);
   s.glow += vec3(0.55, 0.75, 0.9) * max(0.0, vState.z) * (0.05 + 0.6 * rim) * (0.75 + 0.25 * sin(uTime * 5.0));
 #endif
-  outColor = finish(s);
+  // In its own space, so the threads move with whatever they grow on.
+  outColor = finish(s, vObject * 0.31 + 0.13, normalize(vObjectNormal));
 }`;
 
 // RG records whole silhouettes. BA records just the parts visible
