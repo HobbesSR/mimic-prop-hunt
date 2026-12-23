@@ -21,6 +21,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Cores for the lift, for a sector's lights, or for more time | Built | [14.4](14.4-lift-and-objectives.md) |
 | A way in and a way out: the ride down, and an ending for each outcome | Built. Each side sees its own | [22.3.1](22.3.1-stages.md) |
 | A report that replays the shift and shows every hiding place | Built. Titles, a map to scrub, and what caught you | [22.3.2](22.3.2-the-report.md) |
+| Music around the shift, and a voice on the radio | Built. No music between the ride and the lift call | [22.3.3](22.3.3-score-and-radio.md) |
 | A richium quota | Built | [14.4](14.4-lift-and-objectives.md) |
 | Procedural mine layouts | Built. New passages, machinery and cave routes each shift | [14.4](14.4-lift-and-objectives.md#finding-a-route), [22.6](22.6-mine-and-light.md#the-mine) |
 | Editable art for characters, tools, props and the mine | Built. The game loads the exported assets | [22.4.2](22.4.2-assets.md) |

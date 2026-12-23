@@ -2,6 +2,7 @@
 import { DISGUISED, FOCUS, GRIP, HELD, JOB, KINDS, LIFT, LIFT_STATE, STATION, STRAINS, TOOL } from './core.js';
 import { HIVE, SUITS } from './gfx/models.js';
 import { fateLine } from './honours.js';
+import { dispatchLine, welcome } from './dispatch.js';
 import { SECTORS, clockText } from './gfx/renderer.js';
 import { drawMap } from './map.js';
 import { Mechanism } from './mechanism.js';
@@ -36,6 +37,8 @@ export class Hud {
     this.gate = { x: LIFT.x, z: LIFT.z + LIFT.half };
     this.trace = { t: 9, result: null };
     $('#feed').replaceChildren();
+    this.radio = { lines: [], t: 0, hello: true };
+    $('#dispatch').classList.remove('on');
     this.root.hidden = false;
   }
   stop() { this.root.hidden = true; }
@@ -55,13 +58,15 @@ export class Hud {
   react(e, view) {
     const { snap, actors } = view, self = snap.slot, hive = actors.get(self)?.mimic;
     const who = this.name(actors.get(e.a)), you = e.a === self;
+    const line = dispatchLine(e, view, (slot) => this.name(actors.get(slot)));
+    if (line) this.radio.lines.push(line);
     switch (e.what) {
       case 'coreTaken': this.feed(you ? 'You have a power core' : hive ? `${who} is carrying a core` : `${who} found a power core`, 'cell'); break;
-      case 'coreFed': this.feed(['The lift took a core', 'The manifold took a core. More time on the clock', '', 'A sector is relit'][e.b], 'cell'); break;
+      case 'coreFed': if (e.b) this.feed(['The lift took a core', 'The manifold took a core. More time on the clock', '', 'A sector is relit'][e.b], 'cell'); break;
       case 'oreBanked': this.feed(`${you ? 'You' : who} banked ${e.b} richium`); break;
       case 'loot': this.feed(['Nothing in here', 'A power core', 'Repellent, 2 sprays', 'A fuel cell', 'A flare'][e.a], e.a ? 'good' : ''); break;
       case 'grapple': if (!you) this.feed(hive ? `${this.name(actors.get(e.b % 100))} has ${who}` : `${who} is caught. Spray it off them`, hive ? 'good' : 'bad'); break;
-      case 'eaten': this.feed(`${you ? 'You were' : `${who} was`} eaten`, hive ? 'good' : 'bad'); break;
+      case 'eaten': if (hive || !line) this.feed(`${you ? 'You were' : `${who} was`} eaten`, hive ? 'good' : 'bad'); break;
       case 'freed': if (e.a !== e.b) this.feed(`${e.b === self ? 'You' : this.name(actors.get(e.b))} freed ${you ? 'you' : who}`, hive ? 'bad' : 'good'); break;
       case 'scanMimic': if (!you) this.feed(hive ? (e.b === self ? 'A scan found you' : 'A scan found one of us') : `${who} scanned a mimic`, 'bad'); else this.trace = { t: 0, result: 'mimic' }; break;
       case 'scanClear': this.trace = { t: 0, result: 'clear', shiver: e.b === 1 }; break;
@@ -69,9 +74,6 @@ export class Hud {
       case 'blackout': this.feed(`${SECTORS[e.a]} has lost its lights`, hive ? 'good' : 'bad'); break;
       case 'sabotage': this.feed(`${SECTORS[e.a]}: power cut`, hive ? 'good' : 'bad'); break;
       case 'relight': this.feed(`${SECTORS[e.a]} is lit again`, hive ? 'bad' : 'good'); break;
-      case 'act': this.feed(e.a === 1 ? 'The grid is failing' : 'The grid is almost gone', hive ? 'good' : 'bad'); break;
-      case 'liftCalled': this.feed('The lift is coming', hive ? 'bad' : 'good'); break;
-      case 'liftHere': this.feed('The lift is here', hive ? 'bad' : 'good'); break;
       case 'rally': if (!hive && !you) this.feed(`${who} is calling you over`); break;
       case 'burned': if (you) this.feed('Too bright to hold a shape here', 'bad'); break;
       case 'misted':
@@ -82,6 +84,23 @@ export class Hud {
       case 'hatched': this.feed('Another one hatches'); break;
       case 'resupplied': if (you) this.feed('Fuel and repellent full', 'good'); break;
     }
+  }
+
+  /** One line at a time, long enough to read. If they pile up, the older ones no longer matter. */
+  #dispatch(dt, view) {
+    const r = this.radio;
+    r.t -= dt;
+    if (r.hello) { r.hello = false; if (view.snap.time < 5) r.lines.push(welcome(view)); }
+    if (r.lines.length > 2) r.lines.splice(0, r.lines.length - 2);
+    // Nobody listens to the radio with something wrapped round them. The news waits.
+    const held = view.actors.get(view.snap.slot).held > 0;
+    if (!held && r.lines.length && r.t < (r.lines.length > 1 ? 1.6 : 0.4)) {
+      const hive = view.actors.get(view.snap.slot).mimic, line = r.lines.shift();
+      $('#dispatch').textContent = line;
+      r.t = 2.4 + line.length * 0.045;
+      view.events.push({ what: hive ? 'murmur' : 'radio', a: -1, b: 0, x: 0, z: 0 });
+    }
+    this.#class('#dispatch', 'on', r.t > 0 && !held);
   }
 
   /** The next action, its explanation and an optional destination. */
@@ -191,6 +210,7 @@ export class Hud {
     const { snap: s, actors } = view, me = actors.get(s.slot);
     if (!me) return;
     for (const e of view.events) this.react(e, view);
+    this.#dispatch(dt, view);
     const m = s.me, alive = me.alive && !me.escaped;
     const working = alive && m.work && !s.outcome;
     this.root.className = me.mimic ? 'mimic' : !me.alive ? 'miner dead' : working ? 'miner working' : 'miner';

@@ -2,9 +2,10 @@
 // 3D and muffled by however much rock the core says is in the way.
 import { clamp } from './session.js';
 import { KINDS, LIFT, LIFT_STATE } from './core.js';
+import { Score } from './score.js';
 
 export class Audio {
-  constructor() { this.volume = 0.8; }
+  constructor() { Object.assign(this, { volume: 0.8, music: 0.7 }); }
 
   /** Browsers only allow sound after a click, so this is called from one. */
   start() {
@@ -30,7 +31,10 @@ export class Audio {
     const wet = ctx.createGain(); wet.gain.value = 0.55;
     this.room.connect(wet).connect(this.master);
     this.#beds();
+    this.score = new Score(ctx, this.master, this.room, this.white);
+    this.setMusic(this.music);
   }
+  setMusic(v) { this.music = v; this.score?.setVolume(v); }
   setVolume(v) { this.volume = v; if (this.master) this.master.gain.value = v * v * 1.4; }
 
   // ---- Parts ----
@@ -267,6 +271,14 @@ export class Audio {
       case 'heartbeat': { const o = near(0.9, 0.2); for (const t of [0, 0.16]) this.#voice(o, { t, dur: 0.14, from: 70, to: 38, gain: 0.7 }); break; }
       case 'burned': if (e.b || mine) { const o = near(1); this.#noise(o, { dur: 0.8, type: 'highpass', from: 5200, to: 1400, gain: 0.4 }); screech(o, 0.35, 0.5); } else chime([196, 165], 0.12); break;
       case 'rally': { const o = mine ? flat(0.6, 0.6) : near(1.4, 0.8); this.#voice(o, { dur: 0.12, type: 'square', from: 1180, gain: 0.1 }); this.#voice(o, { t: 0.16, dur: 0.26, type: 'square', from: 1570, gain: 0.1 }); break; }
+      case 'radio': {
+        const o = flat(2.2, 0.1);
+        this.#noise(o, { dur: 0.09, from: 2600, to: 1900, q: 1.4, gain: 0.16, attack: 0.01 });
+        this.#voice(o, { t: 0.05, dur: 0.07, type: 'square', from: 1240, gain: 0.03 });
+        this.#noise(o, { t: 0.1, dur: 0.3, from: 1500, to: 1700, q: 3, gain: 0.05, attack: 0.03 });
+        break;
+      }
+      case 'murmur': { const o = flat(0.8, 0.9); for (const f of [98, 104, 147]) this.#voice(o, { dur: 0.7, type: 'triangle', from: f, to: f * 0.8, gain: 0.07, wobble: 5, rate: 9, attack: 0.15 }); break; }
       case 'bluffed': chime([311, 370], 0.12); break;
     }
   }

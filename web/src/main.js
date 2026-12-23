@@ -1,5 +1,5 @@
 // Menus, the frame loop, and the socket.
-import { OUTCOME, KINDS, RIDE, STRAINS, isReport, loadCore, readReport } from './core.js';
+import { LIFT_STATE, OUTCOME, KINDS, RIDE, STRAINS, isReport, loadCore, readReport } from './core.js';
 import { LocalSession, NetSession, clamp, wrap } from './session.js';
 import { Renderer } from './gfx/renderer.js';
 import { loadModels } from './gfx/models.js';
@@ -10,12 +10,13 @@ import { Audio } from './audio.js';
 import { Hud } from './hud.js';
 import { Record, mineName } from './record.js';
 import { Report } from './report.js';
+import { endingScene } from './score.js';
 import { RideDown, ending } from './stage.js';
 
 const $ = (s) => document.querySelector(s);
 const query = new URLSearchParams(location.search);
 
-const settings = { sensitivity: 1, volume: 0.8, quality: 'medium', crew: 4, hive: 3, name: '', ride: !matchMedia('(prefers-reduced-motion: reduce)').matches };
+const settings = { sensitivity: 1, volume: 0.8, music: 0.7, quality: 'medium', crew: 4, hive: 3, name: '', ride: !matchMedia('(prefers-reduced-motion: reduce)').matches };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('mimic-hunt') ?? '{}')); } catch { /* Private browsing: play with the defaults. */ }
 const remember = () => { try { localStorage.setItem('mimic-hunt', JSON.stringify(settings)); } catch { /* As above. */ } };
 
@@ -220,6 +221,7 @@ const bind = (id, key, apply = () => {}) => {
 };
 bind('#sensitivity', 'sensitivity', (v) => { input.sensitivity = v; });
 bind('#volume', 'volume', (v) => audio.setVolume(v));
+bind('#music', 'music', (v) => audio.setMusic(v));
 bind('#quality', 'quality', (v) => renderer?.setQuality(v));
 $('#ride').value = settings.ride ? 'on' : 'off';
 $('#ride').addEventListener('input', () => { settings.ride = $('#ride').value === 'on'; remember(); });
@@ -320,6 +322,7 @@ function frame(now) {
   const dt = clamp((now - last) / 1000, 0, 0.1);
   last = now;
   tick(dt);
+  score();
 }
 
 // A bite pulls the miner round once. Turn the actual view so the lamp, spray and
@@ -372,6 +375,28 @@ function falseEchoes(dt, view) {
     }
   }
   view.echoes = echoes;
+}
+
+/** Which music fits what is on screen. Inside a shift there is none until the lift is called. */
+function score() {
+  const s = audio.score;
+  if (!s) return;
+  const snap = game.view?.snap, hive = snap && game.view.actors.get(snap.slot)?.mimic;
+  let scene = null, fade = 1.6;
+  if (game.mode === 'menu') scene = 'menu';
+  else if (game.stage?.opening) scene = hive ? 'rideHive' : 'ride';
+  else if (snap?.outcome) {
+    const up = [...game.view.actors.values()].some((a) => !a.mimic && a.escaped);
+    scene = !$('#over').hidden ? (up !== !!hive ? 'won' : 'lost') : game.stage ? endingScene(snap.outcome) : null;
+    // What was in the lift with them does not wait for the end of the bar.
+    if (game.stage?.twist && game.stage.t > 3.1 && scene === 'escaped') [scene, fade] = [null, 0.12];
+  } else if (snap && (snap.lift === LIFT_STATE.called || snap.lift === LIFT_STATE.open)) {
+    scene = 'siege';
+    s.tension = snap.lift === LIFT_STATE.open ? 1 : clamp(1 - snap.liftT / 50, 0, 1) * 0.6;
+  }
+  if (game.paused && game.mode === 'solo') scene = null;
+  s.play(scene, fade);
+  s.update();
 }
 
 // ---- The parts nobody plays ----
