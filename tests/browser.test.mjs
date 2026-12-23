@@ -110,6 +110,43 @@ if (chrome) {
     await page.close();
   });
 
+  test('a tag on an open disguise disappears on expiry, including when a rescue still needs an outline', async () => {
+    const page = await ready('&seed=7');
+    const result = await page.evaluate(() => {
+      mh.solo('miner', 7);
+      const { game, input, renderer } = mh;
+      const view = game.session.frame(1 / 60, input);
+      const prop = { handle: 1004, kind: 12, used: true, tint: 2, x: 48, z: 46.4, yaw: 0.42, tag: 0 };
+      view.snap.disguised = [prop];
+      view.events = [];
+      view.actors.delete(4);
+      const crew = view.actors.get(1);
+      Object.assign(crew, { x: 49.1, z: 46, held: 2, lamp: false });
+      const look = { free: { x: 48, y: 1.56, z: 50.2, yaw: 0, pitch: -0.146, fov: 51 } };
+      const gl = renderer.gl.getContext();
+      const capture = () => {
+        renderer.draw(0, view, look);
+        const pixels = new Uint8Array(260 * 240 * 4);
+        gl.readPixels(gl.drawingBufferWidth / 2 - 130, gl.drawingBufferHeight / 2 - 120, 260, 240,
+          gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        return pixels;
+      };
+      for (let i = 0; i < 12; i++) renderer.draw(1 / 60, view, look);
+      const clear = capture();
+      const changes = () => capture().reduce((n, value, i) => n + (Math.abs(value - clear[i]) > 40), 0);
+      prop.tag = 2;
+      const tagged = changes();
+      prop.tag = 0;
+      const expired = changes();
+      crew.held = 0;
+      return { tagged, expired, freed: changes() };
+    });
+    assert.ok(result.tagged > 100);
+    assert.equal(result.expired, 0);
+    assert.ok(result.freed > 100);
+    await page.close();
+  });
+
   test('a hatchling can copy its first shell, set and lose its eyes', async () => {
     const page = await ready('&seed=4');
     await page.click('[data-play=mimic]');

@@ -9,8 +9,8 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - The hunter alone sees which prop it is lining up. Once a copy starts, anyone who can see the hunter can watch its old shape give way to the new one, even on its first shell. They can hear the shell click into place if the copy succeeds.
 - The reminder to keep facing a hunter appears only on a close, visible, fully unfolded threat in front of a free miner with idle hands.
 - They hear skittering, setting down and sonar, placed in space and muffled by rock.
-- An exposed mimic is outlined through walls until its tag fades.
-- A grappled teammate is outlined and named at any distance, because rescue is the point.
+- An exposed mimic has an amber outline through walls until its tag fades. The outline follows the shell even if the hunter changes shape or sets during the tag.
+- A grappled teammate is outlined in red and named at any distance, because rescue is the point. A miner can see both outlines when the two overlap.
 - A miner working a mechanism sees the close-up across most of the screen, with sound and some peripheral vision. Only the operator gets the layout and the clicks of locks and meters. Other players can hear rummaging and individual pick strikes.
 - Anyone close can see what a miner holds and hear the can coming out of its holster. A set hunter sees a small echo from the draw. Only the miner sees the charge counter.
 

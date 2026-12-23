@@ -124,6 +124,37 @@ const echoRange = (pulse) => (page) => page.evaluate((pulse) => {
   for (let i = 0; i < 9; i++) draw();
 }, pulse);
 
+// Freeze a real approach from the rescuer's shoulder before the spray lands.
+const rescue = page => page.evaluate(() => {
+  const { game, input, renderer } = mh;
+  mh.solo('spectate', 7);
+  const s = game.session;
+  while (!s.now.outcome) {
+    s.events.length = 0;
+    s.step(input.sample());
+    const victim = s.now.actors.find(a => !a.mimic && a.held === 2);
+    if (!victim) continue;
+    const helper = s.now.actors.find(a => {
+      if (a.mimic || !a.alive || a.held || a.escaped) return false;
+      const x = a.x - victim.x, z = a.z - victim.z;
+      return Math.hypot(x, z) < 5 && Math.cos(Math.atan2(x, z) - a.yaw) > 0.95 &&
+        s.game.reach(a.x, a.z, victim.x, victim.z) > 0.95;
+    });
+    if (!helper) continue;
+    s.slot = helper.slot;
+    s.step(input.sample());
+    s.events.length = 0;
+    input.yaw = helper.yaw;
+    input.pitch = helper.pitch;
+    const view = s.frame(0, input);
+    for (let i = 0; i < 14; i++) renderer.draw(1 / 60, view, input);
+    mh.tick(0);
+    game.paused = true;
+    return;
+  }
+  throw new Error('No teammate approached a grapple');
+});
+
 // Freeze a genuine footfall while the hunter is still set. A fixed wait can
 // run past the footstep and show the ensuing lunge instead.
 const listening = (phantom) => (page) => page.evaluate((phantom) => {
@@ -184,6 +215,7 @@ const SCENES = {
   excavation: room(48.5, 72.5, 0.04),
   above: async (page) => { await skip(page, 1); await free(page, { x: 48, y: 62, z: 40.1, yaw: 0, pitch: -Math.PI / 2, fov: 70 }); await settle(page); },
   grapple: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 2)); await stare(page, (a) => a.held === 2, { dist: 3.4 }); await settle(page, 500); },
+  rescue,
   held: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 2)); await ride(page, (a) => a.held === 2); await settle(page, 900); },
   snared: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 1)); await ride(page, (a) => a.held === 1); await settle(page, 300); },
   glare: async (page) => {

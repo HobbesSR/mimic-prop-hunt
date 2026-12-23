@@ -157,6 +157,8 @@ precision highp float;
 ${ECHO_GLSL}
 uniform sampler2D tScene, tHaze, tBloom;
 uniform sampler2D tReturns, tDepth;
+uniform sampler2D tMarks;
+uniform bool uMarked;
 uniform mat4 uUnproject;
 uniform float uTime, uFear, uHurt, uEcho, uExposure, uFlash, uGray, uBurn, uDaze;
 uniform vec2 uSize;
@@ -186,6 +188,23 @@ vec3 listen(vec3 sharp, vec2 uv) {
   field += textureLod(tReturns, uv + vec2(d.x, -d.y), level).rgb;
   field += textureLod(tReturns, uv + vec2(-d.x, d.y), level).rgb;
   return mix(sharp, field * 0.25, uEcho * smoothstep(0.0, 0.25, loss));
+}
+// Put a dark keyline outside the silhouette for bright rooms. Where a
+// wall hides the body a faint striped fill carries the signal through it.
+vec3 outline(vec3 c, vec2 uv) {
+  vec2 d = max(1.0, 0.00195 * uSize.y) / uSize;
+  vec2 crossD = vec2(d.x, -d.y);
+  vec4 centre = texture(tMarks, uv);
+  vec2 nw = texture(tMarks, uv + d).rg, se = texture(tMarks, uv - d).rg;
+  vec2 sw = texture(tMarks, uv + crossD).rg, ne = texture(tMarks, uv - crossD).rg;
+  vec2 outside = max(max(nw, se), max(sw, ne)) - centre.rg;
+  vec2 inside = centre.rg - min(min(nw, se), min(sw, ne));
+  vec2 hidden = centre.rg - centre.ba;
+  float scan = 0.26 + 0.085 * cos(gl_FragCoord.y * 1.5 - uTime * 6.0);
+  vec2 ink = max(inside, hidden * scan);
+  c = mix(c, vec3(0.09, 0.036, 0.053), 0.78 * max(0.0, max(outside.x, outside.y)));
+  c = mix(c, vec3(1.0, 0.58, 0.09), ink.x);
+  return mix(c, vec3(1.0, 0.13, 0.28), ink.y);
 }
 void main() {
   vec2 q = vUv - 0.5;
@@ -222,6 +241,8 @@ void main() {
   c += burn * abs(uBurn) * smoothstep(0.12, 0.5, r2) * 0.54;
   c += uFlash;
   c = pow(c, vec3(1.0 / 2.2));
+  // The depth sliver occupied by your own tools stays in front.
+  if (uMarked && texture(tDepth, uv).r > 0.014) c = outline(c, uv);
   c += (hash(gl_FragCoord.xy) - 0.5) * mix(0.028, 0.06, uFear);
   outColor = vec4(c, 1.0);
 }`;
@@ -248,6 +269,7 @@ export class Post {
     this.receive = new Pass(RETURNS, signals);
     this.lens = new Pass(LENS, {
       ...signals, tReturns: { value: null }, tHaze: { value: null }, tBloom: { value: null }, uTime: shared.uTime, uEcho: shared.uEcho,
+      tMarks: { value: null }, uMarked: { value: false },
       uFear: { value: 0 }, uHurt: { value: 0 }, uBurn: { value: 0 }, uDaze: { value: 0 },
       uExposure: { value: 1.25 }, uFlash: { value: 0 }, uGray: { value: 0 }, uSize: { value: new THREE.Vector2() },
     });
@@ -263,14 +285,22 @@ export class Post {
     this.targets = [];
     const depthTexture = new THREE.DepthTexture(w, h, THREE.FloatType);
     this.scene = make(w, h, { depthBuffer: true, samples, depthTexture });
+    this.marks = make(w, h, { type: THREE.UnsignedByteType, samples: Math.min(2, samples) });
     this.returns = make(w / 2, h / 2, { minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true });
     this.fog = [make(w / 2, h / 2), make(w / 2, h / 2)];
     this.mips = Array.from({ length: 6 }, (_, i) => make(w / 2 ** (i + 1), h / 2 ** (i + 1)));
     this.useHaze = haze;
     this.lens.material.uniforms.uSize.value.set(w, h);
   }
-  render(camera, mists) {
+  render(camera, mists, marks) {
     const { renderer: r } = this;
+    this.haze.material.uniforms.tDepth.value = this.scene.depthTexture;
+    if (marks) {
+      r.setRenderTarget(this.marks);
+      r.setClearColor(0, 0);
+      r.render(marks, camera);
+      r.setClearColor(0, 1);
+    }
     const echo = shared.uEcho.value > 0.95;
     if (!this.useHaze || echo) {
       r.setRenderTarget(this.fog[0]);
@@ -279,7 +309,6 @@ export class Post {
     const haze = (this.useHaze || mists.length) && !echo;
     if (haze || shared.uEcho.value > 0) {
       const u = this.haze.material.uniforms;
-      u.tDepth.value = this.scene.depthTexture;
       u.uUnproject.value.copy(camera.projectionMatrix).multiply(camera.matrixWorldInverse);
       if (mists.length) this.frustum.setFromProjectionMatrix(u.uUnproject.value);
       u.uUnproject.value.invert();
@@ -322,6 +351,8 @@ export class Post {
     }
     r.autoClear = true;
     const u = this.lens.material.uniforms;
+    u.uMarked.value = !!marks;
+    u.tMarks.value = marks ? this.marks.texture : null;
     u.tReturns.value = this.returns.texture;
     u.tHaze.value = this.fog[0].texture;
     u.tBloom.value = this.mips[0].texture;

@@ -7,6 +7,7 @@ import { formOf } from './shells.js';
 import { Particles, dust } from './fx.js';
 import { doorModel, flareStick, lampModel, liftParts, miningPick, powerCore, propGeometry, scanner, sprayer, stationModel, veinModel } from './models.js';
 import { Post } from './post.js';
+import { Outlines } from './outlines.js';
 import { MAX_BLOBS, MAX_PINGS, MAX_POINTS, MAX_SPOTS, bakeTextures, objectMaterial, shared, worldMaterial } from './shaders.js';
 
 export const SECTORS = ['The Shaft', 'Processing', 'Refinery', 'Maintenance', 'Quarters', 'Excavation'];
@@ -35,6 +36,7 @@ export class Renderer {
     this.lampCamera.layers.set(1);
     this.depthOnly = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
     this.post = new Post(this.gl);
+    this.outlines = new Outlines();
     this.shapes = propGeometry();
     bakeTextures(this.gl);
     LAMP_LIGHT.forEach((c, i) => shared.uLampColor.value[i].setRGB(...c, THREE.LinearSRGBColorSpace));
@@ -140,13 +142,6 @@ export class Renderer {
     this.loose = Array.from({ length: 10 }, () => add(this.coreShape ??= powerCore(), 0, -9, 0));
     this.sticks = Array.from({ length: 10 }, () => add(this.stickShape ??= flareStick(), 0, -9, 0, 0, objectMaterial()));
     this.ticks = Array.from({ length: 24 }, () => this.#tick());
-    this.ghostSkins = [false, true].map((hinged) => Array.from({ length: 4 }, () => { const m = objectMaterial({ ghost: true, hinged }); m.uniforms.uTint.value.set(1.0, 0.42, 0.08); return m; }));
-    this.ghosts = Array.from({ length: 4 }, () => {
-      const m = new THREE.Mesh(this.shapes[0], this.ghostSkins[0][0]);
-      m.visible = false;
-      this.scene.add(m);
-      return m;
-    });
 
     this.hands = new THREE.Group();
     const inHand = objectMaterial({ inHand: true });
@@ -410,7 +405,8 @@ export class Renderer {
     gl.setClearColor(0x000000, 1);
     gl.clear();
     gl.render(this.scene, this.camera);
-    this.post.render(this.camera, snap.mists);
+    const marks = hive ? null : this.outlines.collect(view, this.bodies, this.shapes, this.post.scene.depthTexture);
+    this.post.render(this.camera, snap.mists, marks);
   }
 
   #lamps(dt, snap) {
@@ -661,17 +657,6 @@ export class Renderer {
       for (const p of snap.disguised) this.#contact(this.aoNow, p);
       shared.tFloorAo.value.needsUpdate = true;
     }
-    this.ghosts.forEach((g, i) => {
-      const p = me?.mimic ? null : snap.disguised.filter((d) => d.tag > 0)[i];
-      g.visible = !!p;
-      if (!p) return;
-      g.geometry = this.shapes[p.kind];
-      g.material = this.ghostSkins[g.geometry.attributes.hinge ? 1 : 0][i];
-      g.material.uniforms.uOpen.value = p.used ? 1 : 0;
-      g.position.set(p.x, 0, p.z);
-      g.rotation.y = p.yaw;
-      g.material.uniforms.uGlow.value = Math.min(1, p.tag);
-    });
     this.ticks.forEach((t, i) => {
       const c = me?.mimic ? null : snap.cleared[i];
       const p = c && (c.handle >= DISGUISED ? snap.disguised.find((d) => d.handle === c.handle) : this.scenery.props[c.handle]);
@@ -704,7 +689,7 @@ export class Renderer {
         const holds = a.grip === GRIP.snare || a.grip === GRIP.grapple;
         body.update(dt, this.time, a, {
           prey: holds ? partner : null, watch: holds ? partner : near,
-          tagged: !me?.mimic && a.tag > 0, cutaway: a.slot === snap.slot ? this.cam.cutaway : crowd,
+          cutaway: a.slot === snap.slot ? this.cam.cutaway : crowd,
         });
         if ((a.repelled || a.scorched) && Math.random() < dt * 20) {
           const y = body.molt.form.seam + 0.32;
@@ -720,7 +705,7 @@ export class Renderer {
         }
       } else {
         body.root.visible = !!look.free || a.slot !== snap.slot;
-        body.update(dt, this.time, a, { trouble: !me?.mimic && a.held === 2, cutaway: crowd });
+        body.update(dt, this.time, a, { cutaway: crowd });
       }
     }
     for (; rope < this.tendrils.length; rope++) this.tendrils[rope].mesh.visible = false;
@@ -746,7 +731,7 @@ export class Renderer {
       body.root.visible = true;
       const life = Math.min(echo.age * 9, (1.35 - echo.age) * 3, snap.me.ringing * 3, 1);
       const pose = { ...echo, name: 0, pitch: 0, job: JOB.none, tool: TOOL.hands, crouch: false, lamp: false };
-      body.update(dt, this.time, pose, { trouble: false, cutaway: 1 - life });
+      body.update(dt, this.time, pose, { cutaway: 1 - life });
     }
     for (; count < this.echoBodies.length; count++) this.echoBodies[count].root.visible = false;
   }

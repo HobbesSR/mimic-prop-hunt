@@ -30,17 +30,12 @@ export class MimicBody {
     this.colony.mesh.material.uniforms.uCutaway = this.cutaway;
     this.molt = new Molt(props, this.cutaway);
     this.shell.add(this.molt.group);
-    this.tag = objectMaterial({ ghost: true });
-    this.tag.uniforms.uTint.value.set(1, 0.42, 0.08);
-    this.ghost = new THREE.Mesh(this.colony.mesh.geometry, this.tag);
-    this.ghost.renderOrder = 5;
-    this.shell.add(this.ghost);
     this.twist = this.bite = this.sense = 0;
     this.tilt = new THREE.Vector2();
     this.pore = new THREE.Vector3();
   }
 
-  update(dt, time, pose, { prey, watch, tagged, cutaway }) {
+  update(dt, time, pose, { prey, watch, cutaway }) {
     this.cutaway.value = cutaway;
     const form = this.molt.sample(dt, pose);
     const { hx, hz, seam } = form;
@@ -75,10 +70,6 @@ export class MimicBody {
       sense: this.sense, tilt, sprayed: pose.repelled, burnt: pose.scorched });
     this.pore.set(0, seam + tilt * hz, hz * 0.72);
     if (prey) this.shell.localToWorld(this.pore);
-    this.ghost.visible = tagged;
-    this.ghost.position.copy(this.colony.mesh.position);
-    this.ghost.scale.copy(this.colony.mesh.scale);
-    this.tag.uniforms.uGlow.value = Math.min(1, pose.tag) * (1 - cutaway);
   }
 
   addTo(scene) { scene.add(this.root); }
@@ -91,7 +82,6 @@ export class MimicBody {
     this.molt.dispose();
     this.colony.mesh.geometry.dispose();
     this.colony.mesh.material.dispose();
-    this.tag.dispose();
   }
 }
 
@@ -130,15 +120,11 @@ export class MinerBody {
     this.pick = mesh(parts.pick, this.arms[1].lower, 0, -0.338, -0.086);
     this.scan = mesh(parts.scanner, this.arms[0].lower, 0, -0.355, -0.079);
     this.spray.rotation.x = this.scan.rotation.x = -Math.PI / 2;
-    this.ghost = new THREE.Mesh(parts.torso, objectMaterial({ ghost: true }));
-    this.ghost.material.uniforms.uTint.value.set(1, 0.12, 0.08);
-    this.torso.add(this.ghost);
     this.stride = 0;
     this.crouch = 0;
     this.fall = 0;
   }
-  /** `trouble` outlines this miner through walls. */
-  update(dt, time, pose, { trouble, cutaway = 0 }) {
+  update(dt, time, pose, { cutaway = 0 }) {
     this.material.uniforms.uCutaway.value = cutaway;
     this.head.material.uniforms.uCutaway.value = cutaway;
     const speed = Math.hypot(pose.vx, pose.vz);
@@ -166,8 +152,6 @@ export class MinerBody {
       this.#plant(leg, ahead, across, rise);
     });
     this.#work(dt, time, pose, swing * forward);
-    this.ghost.visible = trouble;
-    this.ghost.material.uniforms.uGlow.value = (0.6 + 0.4 * Math.sin(time * 8)) * (1 - cutaway);
   }
   /** Solve two equal leg segments from hip to ankle. Keep each sole level as the knee bends. */
   #plant({ thigh, shin, boot }, forward, across, rise) {

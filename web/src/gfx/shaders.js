@@ -513,19 +513,34 @@ void main() {
   outColor = finish(s);
 }`;
 
-// Shape alone, through walls: a tagged mimic, or a teammate in trouble.
-const GHOST_FRAGMENT = /* glsl */ `
+// RG records whole silhouettes. BA records just the parts visible
+// against the original scene. The maximum over all surfaces wins.
+const OUTLINE_FRAGMENT = /* glsl */ `
 precision highp float;
-uniform vec3 uEye, uTint;
-uniform float uTime, uGlow;
-in vec3 vWorld;
-in vec3 vNormal;
+uniform highp sampler2D tDepth;
+uniform vec2 uMark;
 out vec4 outColor;
 void main() {
-  float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(uEye - vWorld))), 1.6);
-  float scan = 0.7 + 0.3 * sin(vWorld.y * 40.0 - uTime * 9.0);
-  outColor = vec4(uTint * (0.08 + rim) * scan * uGlow, 1.0);
+  float front = texelFetch(tDepth, ivec2(gl_FragCoord.xy), 0).r;
+  float gap = (gl_FragCoord.z - front) / max(0.0001, 1.0 - front);
+  float seen = 1.0 - smoothstep(0.003, 0.012, gap);
+  outColor = vec4(uMark, uMark * seen);
 }`;
+
+export function outlineMaterial(depth) {
+  const material = new THREE.RawShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    defines: { HINGED: '' },
+    vertexShader: OBJECT_VERTEX,
+    fragmentShader: OUTLINE_FRAGMENT,
+    uniforms: { tDepth: depth, uOpen: { value: 0 }, uMark: { value: new THREE.Vector2() } },
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.MaxEquation,
+    depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+  });
+  material.defaultAttributeValues.hinge = [0, 0, 0, 0];
+  return material;
+}
 
 const own = () => ({
   uTint: { value: new THREE.Color(1, 1, 1) },
@@ -541,7 +556,7 @@ export function worldMaterial() {
   return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: WORLD_VERTEX, fragmentShader: WORLD_FRAGMENT, uniforms: { ...shared } });
 }
 
-export function objectMaterial({ hinged = false, instanced = false, inHand = false, ghost = false, twoSided = false, living = false, shell = false } = {}) {
+export function objectMaterial({ hinged = false, instanced = false, inHand = false, twoSided = false, living = false, shell = false } = {}) {
   const defines = {};
   if (hinged) defines.HINGED = '';
   if (instanced) defines.INSTANCED = '';
@@ -552,10 +567,9 @@ export function objectMaterial({ hinged = false, instanced = false, inHand = fal
     glslVersion: THREE.GLSL3,
     defines,
     vertexShader: OBJECT_VERTEX,
-    fragmentShader: ghost ? GHOST_FRAGMENT : OBJECT_FRAGMENT,
+    fragmentShader: OBJECT_FRAGMENT,
     uniforms: { ...shared, ...own() },
     side: twoSided ? THREE.DoubleSide : THREE.FrontSide,
-    ...(ghost && { transparent: true, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false }),
   });
 }
 

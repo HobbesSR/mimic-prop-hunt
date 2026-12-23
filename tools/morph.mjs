@@ -9,13 +9,13 @@ const interrupt = process.argv.includes('--interrupt');
 const finish = interrupt ? 24 : 33;
 const changes = [], completions = [];
 let nonfinite = 0, floor = Infinity, updates = 0, updateMs = 0;
-const options = { prey: null, watch: null, tagged: false, cutaway: 0 };
+const options = { prey: null, watch: null, cutaway: 0 };
 
 function bounds(body) {
   const box = new Box3();
   body.root.updateMatrixWorld(true);
   body.root.traverseVisible(mesh => {
-    if (!mesh.isMesh || mesh === body.ghost) return;
+    if (!mesh.isMesh) return;
     const geometry = mesh.geometry, position = geometry.attributes.position;
     const index = geometry.index, start = geometry.drawRange.start;
     const end = Math.min(index ? index.count : position.count, start + geometry.drawRange.count);
