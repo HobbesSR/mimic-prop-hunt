@@ -85,6 +85,7 @@ export class NetSession {
     this.buffer = [];
     this.events = [];
     this.pending = [];
+    this.setKey = false;
     this.self = null;
     this.error = { x: 0, z: 0 };
     this.offset = null;
@@ -107,6 +108,7 @@ export class NetSession {
       this.slot = s.slot;
       this.self = null;
       this.pending = [];
+      this.setKey = false;
       this.error = { x: 0, z: 0 };
     }
     this.#reconcile(s);
@@ -131,8 +133,26 @@ export class NetSession {
   }
   #predict(at, input, s, mine, ahead) {
     const m = s.me;
+    // A folding hunter follows the short slide chosen by the server.
+    // Once seated it stays on the same patch until the disguise breaks.
+    if (mine.mimic && m.setting) {
+      if (m.set >= 1) return at;
+      const prev = this.buffer.at(-2);
+      if (prev?.slot !== s.slot || prev.me.set >= m.set) return at;
+      // If packets stall, stop at the estimated end of this fold.
+      const elapsed = prev.me.setting ? s.tick - prev.tick : 1;
+      const remaining = (1 - m.set) * elapsed / (m.set - prev.me.set);
+      const step = TICK * clamp(remaining - (ahead - 1), 0, 1);
+      return { ...at, x: at.x + at.vx * step, z: at.z + at.vz * step };
+    }
+    // Brake on a fresh press while it is in flight. Reconciliation
+    // starts with the actual velocity and replays only unacknowledged keys.
+    if ((input.trySet || at.braking) && mine.mimic && !mine.native &&
+        m.grip === GRIP.open && !m.seized && !m.noRoom && !m.guarded) {
+      return { x: at.x, z: at.z, vx: 0, vz: 0, braking: true };
+    }
     const rooted = mine.mimic
-      ? m.set > 0.05 || m.setting || m.grip !== GRIP.open || m.job === JOB.sabotage
+      ? m.set > 0.05 || m.grip !== GRIP.open || m.job === JOB.sabotage
       : m.held === HELD.grappled || (input.buttons & BTN.hand) || !!m.work;
     const sprint = !mine.mimic && (input.buttons & BTN.sprint) && !(input.buttons & BTN.crouch)
       && input.mz > 0.3 && m.job === JOB.none && m.held === HELD.no;
@@ -149,6 +169,9 @@ export class NetSession {
     while (this.owed >= TICK) {
       this.owed -= TICK;
       const i = { ...input.sample(), seq: ++this.seq };
+      const set = !!(i.buttons & BTN.set);
+      i.trySet = set && !this.setKey;
+      this.setKey = set;
       batch.push(i);
       if (mine?.alive && this.self) {
         this.pending.push(i);

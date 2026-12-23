@@ -118,6 +118,7 @@ export class Hud {
       if (s.me.prey >= 0 && s.me.set < 1 && s.me.cooldown <= 0) return ['Their back is open', 'Grab before they turn around.'];
       if (s.me.guarded && s.me.prey < 0) return ['They’re facing you', 'You can’t set this close. Get behind a miner or back off.'];
       if (me.morph) return ['Keep moving', 'Let the shell click into place before you hide.'];
+      if (s.me.noRoom) return ['Give your shell room', 'Take a step clear, or turn the narrow end towards cover.'];
       if (me.exposure > SEARING && !s.me.setting) return ['The light is searing you', me.native ? 'It slows you and loosens your grip. Get into the dark.' : 'It slows you and loosens your grip. Get into the dark, or fold into your shell.'];
       if (s.me.setting && s.me.tag > 0) return ['They can see your outline', 'Press Space to get away, or grab before they spray.'];
       if (s.me.set >= 1 && s.me.ringing > 0) return ['Listen twice', 'A green second step is false. Trust the Grab prompt.'];
@@ -270,6 +271,7 @@ export class Hud {
       else if (m.grip !== GRIP.open) state = '';
       else if (m.set >= 1) state = m.light > DIM ? 'Set. Your shell keeps the light out' : 'Set. Space to get up';
       else if (m.guarded) state = 'Too close to set';
+      else if (m.noRoom) state = 'No room to set';
       else if (m.setting) state = 'Space to cancel';
       else if (m.set > 0) state = 'Space to fold again';
       else if (me.native && !m.seen) state = 'No shell. Grab from behind';

@@ -171,6 +171,24 @@ impl Obb {
     fn world(&self, d: V2) -> V2 {
         v2(d.x * self.cos + d.z * self.sin, -d.x * self.sin + d.z * self.cos)
     }
+    /// Shortest slide out of another footprint. Test both pairs of axes.
+    fn slide_off(&mut self, other: &Self) -> bool {
+        let axis = self.local(v2(other.cos, -other.sin));
+        let (cos, sin) = (axis.x.abs(), axis.z.abs());
+        let across = |a: &Self, b: &Self| {
+            let d = a.local(self.c - other.c);
+            let x = a.hx + b.hx * cos + b.hz * sin - d.x.abs();
+            let z = a.hz + b.hz * cos + b.hx * sin - d.z.abs();
+            if x < z { (x, a.world(v2(d.x.signum(), 0.0))) } else { (z, a.world(v2(0.0, d.z.signum()))) }
+        };
+        let a = across(self, other);
+        let b = across(other, self);
+        let (depth, axis) = if a.0 < b.0 { a } else { b };
+        if depth > 0.0 {
+            self.c += axis * (depth + 0.001);
+        }
+        depth > 0.0
+    }
     /// The distance from a point to the box, and the way out.
     pub fn push(&self, p: V2) -> (f32, V2) {
         let l = self.local(p - self.c);
@@ -457,8 +475,8 @@ impl Map {
             }
             for s in &self.stations {
                 let d = fix.dist(s.pos);
-                if d < r + 0.32 && d > 1e-4 {
-                    fix += (fix - s.pos) * ((r + 0.32 - d) / d);
+                if d < r + FIXTURE_RADIUS && d > 1e-4 {
+                    fix += (fix - s.pos) * ((r + FIXTURE_RADIUS - d) / d);
                 }
             }
             if fix.dist(p) < 1e-4 {
@@ -467,6 +485,56 @@ impl Map {
             p = fix;
         }
         p
+    }
+
+    /// Sliding out of one obstacle can put a boot back in the other.
+    /// A fixed number of pushes cannot always solve a tight corner.
+    pub fn can_stand(&self, p: V2, r: f32, extra: &[Obb]) -> bool {
+        if self.sd(p) < r || extra.iter().any(|b| b.push(p).0 < r) || self.stations.iter().any(|s| p.dist(s.pos) < r + FIXTURE_RADIUS) {
+            return false;
+        }
+        let mut clear = true;
+        self.near(p, r + 1.2, |_, prop| clear &= prop.solid().push(p).0 >= r);
+        clear
+    }
+
+    /// A folding hunter can tuck in alongside a real prop. Give up if
+    /// the walls leave no room to fit the whole footprint.
+    pub fn fit_shell(&self, mut shell: Obb, extra: &[Obb], limit: f32) -> Option<V2> {
+        let start = shell.c;
+        let x = shell.world(v2(shell.hx, 0.0));
+        let z = shell.world(v2(0.0, shell.hz));
+        for _ in 0..6 {
+            // Opposing pushes can cancel out. Only a pass with no
+            // contacts proves that a hide is clear on every side.
+            let mut moved = false;
+            self.near(shell.c, 2.2, |_, p| moved |= shell.slide_off(&p.solid()));
+            for b in extra {
+                moved |= shell.slide_off(b);
+            }
+            for s in &self.stations {
+                let (d, n) = shell.push(s.pos);
+                if d < FIXTURE_RADIUS {
+                    shell.c += n * (d - FIXTURE_RADIUS - 0.001);
+                    moved = true;
+                }
+            }
+            for offset in [x + z, x - z, -x + z, -x - z, x, -x, z, -z] {
+                let point = shell.c + offset;
+                let d = self.sd(point);
+                if d < 0.0 {
+                    shell.c += self.normal(point) * (0.001 - d);
+                    moved = true;
+                }
+            }
+            if start.dist(shell.c) > limit {
+                return None;
+            }
+            if !moved {
+                return Some(shell.c);
+            }
+        }
+        None
     }
 
     fn paint_tiles(&mut self, rooms: &[Room]) {

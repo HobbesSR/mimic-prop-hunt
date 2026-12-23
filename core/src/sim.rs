@@ -1164,8 +1164,13 @@ impl Sim {
             let pos = self.actors[i].pos;
             let toward = self.actors[m].pos - pos;
             if toward.len() > HAUL_GAP {
-                let next = pos + toward.norm() * (HAUL_SPEED * DT);
-                self.actors[i].pos = self.map.resolve(next, WALK_RADIUS, &self.solids(i).walls);
+                let step = HAUL_SPEED * DT;
+                let walls = self.solids(i).walls;
+                let next = self.map.resolve(pos + toward.norm() * step, WALK_RADIUS, &walls);
+                // Stop at the last sound footing if the path pinches shut.
+                if next.dist(pos) <= step + 1e-4 && self.map.can_stand(next, WALK_RADIUS - 1e-4, &walls) {
+                    self.actors[i].pos = next;
+                }
             }
             let a = &mut self.actors[i];
             a.vel = V2::default();
@@ -1683,9 +1688,14 @@ impl Sim {
                 a.job = Job::None;
             }
         }
-        // A miner who catches the transformation in reach can stop it by facing the hunter.
-        if self.actors[i].setting && !self.actors[i].hidden() && self.contact(i).guarded {
-            self.actors[i].setting = false;
+        // A miner can catch the transformation in reach by facing the hunter.
+        let mut destination = pos;
+        if self.actors[i].setting && !self.actors[i].hidden() {
+            if let Some(at) = self.fold_site(i).filter(|_| !self.contact(i).guarded) {
+                destination = at;
+            } else {
+                self.actors[i].setting = false;
+            }
         }
         let a = &mut self.actors[i];
         let before = a.set;
@@ -1694,6 +1704,11 @@ impl Sim {
         let rate = shaping * DT / act.set_time;
         a.set = clamp(a.set + if a.setting { rate } else { -rate * 1.4 }, 0.0, 1.0);
         let after = a.set;
+        if a.setting && before < 1.0 {
+            a.pos += (destination - pos) * ((after - before) / (1.0 - before));
+            a.vel = (a.pos - pos) * (1.0 / DT);
+        }
+        let pos = a.pos;
         if before < 1.0 && after >= 1.0 {
             self.emit(What::SetDown, To::All, i as f32, 0.0, pos);
         } else if before >= 1.0 && after < 1.0 {
@@ -1762,9 +1777,17 @@ impl Sim {
             }
         }
 
+        // A seated disguise is scenery. Neither momentum nor a neighbour
+        // settling beside it can slide it along the floor.
+        if self.actors[i].setting {
+            if self.actors[i].hidden() {
+                self.actors[i].vel = V2::default();
+            }
+            return;
+        }
         let (speed, _) = self.speeds(i);
         let a = &self.actors[i];
-        let rooted = a.set > 0.05 || a.setting || a.grip != Grip::Open || matches!(a.job, Job::Sabotage(_));
+        let rooted = a.set > 0.05 || a.grip != Grip::Open || matches!(a.job, Job::Sabotage(_));
         let stride = if rooted { 0.0 } else if a.crouch { speed * 0.55 } else { speed };
         let (push, accel) = hunter_motion(&input, stride, a.repelled, a.stagger);
         let solids = self.solids(i);
@@ -1841,6 +1864,28 @@ impl Sim {
             let to = hunter.pos - miner.pos;
             to.len() < GRAB && V2::facing(miner.yaw).dot(to.norm()) > 0.8 && self.miner_sees(i, m) && self.clear_grab(m, miner.pos, 0.0)
         })
+    }
+
+    /// A shell fits the furniture. Leave the miner and a teammate's
+    /// catch where they are, even if the struggle started mid-fold.
+    pub fn fold_site(&self, m: usize) -> Option<V2> {
+        let hunter = &self.actors[m];
+        let mut shell = hunter.disguise().solid();
+        shell.c = self.map.fit_shell(shell, &self.solids(m).walls, SET_SHIFT * (1.0 - hunter.set))?;
+        for other in &self.actors {
+            if !other.alive || other.escaped {
+                continue;
+            }
+            let radius = match other.team {
+                Team::Miner => WALK_RADIUS,
+                Team::Mimic if other.victim().is_some() => HUNTER_RADIUS,
+                _ => continue,
+            };
+            if shell.push(other.pos).0 < radius {
+                return None;
+            }
+        }
+        Some(shell.c)
     }
 
     pub fn contact(&self, m: usize) -> Contact {

@@ -691,7 +691,7 @@ impl Sim {
             let watcher = self.actors.iter().filter(|a| a.team == Team::Miner && a.alive).map(|a| a.pos.dist(me.pos)).fold(99.0, f32::min);
             let nerve = if matches!(b.goal, Goal::Hunt(_)) { 3.6 } else { 7.0 };
             // Under a light it takes longer to fold, so it has to start from further off.
-            if watcher > nerve * (1.0 + 0.5 * me.glare) && me.set <= 0.0 && self.tick % 2 == 0 {
+            if watcher > nerve * (1.0 + 0.5 * me.glare) && me.set <= 0.0 && self.tick % 2 == 0 && self.fold_site(i).is_some() {
                 input.buttons |= btn::SET;
                 b.patience = now + self.rng.range(3.0, 7.0);
                 return input;
@@ -726,6 +726,11 @@ impl Sim {
                     } else if me.job == Job::None {
                         input.yaw = turn(me.yaw, yaw - PI, 9.0);
                         if wrap_angle(me.body - yaw).abs() < 0.08 && self.tick % 2 == 0 {
+                            // If someone else took this spot, leave the crowd and try again.
+                            if self.fold_site(i).is_none() {
+                                b.go(Goal::Slink(self.refuge(me.pos)), now + 3.0);
+                                return input;
+                            }
                             input.buttons |= btn::SET;
                             // Rooms nobody has searched yet are worth a long wait, while the lights still allow one.
                             b.patience = now + self.rng.range(20.0, 45.0) * [1.0, 0.75, 0.5][self.act];
@@ -894,7 +899,7 @@ impl Sim {
             input.yaw = turn(me.yaw, (gate - me.pos).yaw(), 8.0);
             return;
         }
-        if can_wait && (!me.seen || burned) && !me.seized() {
+        if can_wait && (!me.seen || burned) && !me.seized() && self.fold_site(i).is_some() {
             if self.tick % 2 == 0 {
                 input.buttons |= btn::SET;
             }

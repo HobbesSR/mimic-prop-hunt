@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { BTN, DISGUISED, GRIP, HELD, JOB, KINDS, LIFT, SIZE, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
+import { BTN, DISGUISED, GRIP, HELD, JOB, KINDS, LIFT, SIZE, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
 import { LocalSession, NetSession } from '../web/src/session.js';
 
 const read = (p) => readFile(new URL(`../${p}`, import.meta.url));
@@ -165,6 +165,40 @@ test('predicted hunters and rescuers have to go around each other until the next
       assert.ok(at.z > LIFT.z);
     }
   } finally {
+    game.free();
+  }
+});
+
+test('a fold brakes on Space and prediction stops with the shell if packets stall', () => {
+  const seed = 86;
+  const game = core.newGame(seed, 4, 3);
+  const slot = game.join(1);
+  const net = new NetSession(core, { readyState: 0 }, { seed, miners: 4, mimics: 3, slot });
+  try {
+    net.receive(game.snapshot(slot));
+    const hunter = snap => snap.actors.find(a => a.slot === slot);
+    const yaw = hunter(net.now).yaw;
+    let start;
+    for (let seq = 1; seq <= 270; seq++) {
+      // Copy the cart, walk up to it, then fold alongside it.
+      const buttons = seq === 7 ? BTN.use : seq === 138 ? BTN.set : 0;
+      const mz = seq > 48 && seq < 138 ? 1 : 0;
+      const input = { seq, yaw, pitch: -0.17, mx: 0, mz, buttons };
+      net.frame(TICK, { sample: () => input });
+      if (seq === 138) {
+        start = hunter(net.now);
+        assert.ok(Math.hypot(start.x - net.self.x, start.z - net.self.z) < 0.001);
+      }
+      game.input(slot, input);
+      game.step();
+      if (seq <= 158) net.receive(game.snapshot(slot));
+    }
+    const landed = hunter(decode(game.snapshot(slot)));
+    assert.ok(net.now.me.set > 0 && net.now.me.set < 1 && landed.set === 1);
+    assert.ok(Math.hypot(start.x - landed.x, start.z - landed.z) > 0.3);
+    assert.ok(Math.hypot(net.self.x - landed.x, net.self.z - landed.z) < 0.03);
+  } finally {
+    net.close();
     game.free();
   }
 });

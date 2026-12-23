@@ -92,6 +92,7 @@ pub const CREW_START: f32 = 5.35;
 pub const CLEAR_RUN: f32 = 1.65;
 /// Clearance against walls and furniture. A hunter can get closer to a miner's boots.
 pub const WALK_RADIUS: f32 = 0.34;
+pub const FIXTURE_RADIUS: f32 = 0.32;
 pub const WALK: f32 = 3.1;
 pub const SPRINT: f32 = 4.75;
 pub const CROUCH: f32 = 1.55;
@@ -178,6 +179,8 @@ pub const SEAR: f32 = 0.60;
 pub const SOOTHE: f32 = 0.30;
 pub const GRAB: f32 = 2.5;
 pub const HUNTER_RADIUS: f32 = 0.4;
+/// How far a folding shell can edge aside to fit, in metres.
+pub const SET_SHIFT: f32 = 0.45;
 /// A roaming mimic has to go round a miner's boots.
 pub const MINER_RADIUS: f32 = 0.24;
 /// How close a rescuer can run to the centre of a hunter braced over a catch.

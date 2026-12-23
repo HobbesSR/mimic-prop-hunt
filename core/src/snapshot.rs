@@ -108,6 +108,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     let (held, by, squeeze) = held_by(sim, me);
     let (grip, squeeze_own, _) = grip_on(me);
     let contact = if hive { sim.contact(slot) } else { Contact::default() };
+    let no_room = hive && !me.native && !me.setting && me.grip == Grip::Open && !me.seized() && sim.fold_site(slot).is_none();
     let breakaway = if miner && me.free() {
         me.breakaway(sim.tick)
     } else if hive && me.grip == Grip::Open && me.cooldown <= 0.0 && contact.prey.is_none() {
@@ -151,7 +152,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         scan,
         flag(me.lamp),
         sim.tune().charges as f32,
-        flag(me.reeling()) + 2.0 * flag(contact.guarded) + 4.0 * flag(sim.guarding(slot)) + 8.0 * flag(me.seized()) + 16.0 * flag(me.in_mist),
+        flag(me.reeling()) + 2.0 * flag(contact.guarded) + 4.0 * flag(sim.guarding(slot))
+            + 8.0 * flag(me.seized()) + 16.0 * flag(me.in_mist) + 32.0 * flag(no_room),
         me.ringing,
         breakaway,
         daze(me.repelled),

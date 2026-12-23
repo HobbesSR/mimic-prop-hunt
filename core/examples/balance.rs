@@ -363,6 +363,8 @@ impl Exposure {
 #[derive(Default)]
 struct Hide {
     act: usize,
+    origin: V2,
+    drift: f32,
     ticks: u32,
     contact: bool,
 }
@@ -457,11 +459,12 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
                     continue;
                 }
                 let index = active[slot].get_or_insert_with(|| {
-                    hides.push(Hide { act: sim.act, ..Default::default() });
+                    hides.push(Hide { act: sim.act, origin: a.pos, ..Default::default() });
                     hides.len() - 1
                 });
                 let hide = &mut hides[*index];
                 hide.ticks += 1;
+                hide.drift = hide.drift.max(hide.origin.dist(a.pos));
                 if !hide.contact {
                     hide.contact = sim.scan_progress(slot) > 0.0 || sim.prey(slot).is_some();
                 }
@@ -626,6 +629,8 @@ fn main() {
         let total = hides.clone().count();
         let duration = |h: &Hide| h.ticks as f64 * DT as f64;
         let hidden = hides.clone().map(duration).sum::<f64>();
+        let moved = hides.clone().filter(|h| h.drift > 0.001).count();
+        let worst = hides.clone().map(|h| h.drift).fold(0.0, f32::max);
         let quiet = hides.filter(|h| !h.contact);
         let missed = quiet.clone().count();
         let seconds = quiet.map(duration).sum::<f64>();
@@ -633,6 +638,7 @@ fn main() {
         let ambushes = count("Grapple by ambush");
         let bluffs = count("Bluffed");
         println!("hides {total}, without contact {missed} ({seconds:.0} of {hidden:.0} mimic-seconds)");
+        println!("disguise drift: {moved} moved over 1 mm, furthest {:.1} mm", worst * 1000.0);
         println!(
             "ambushes {ambushes} of {} opens, bluffs {bluffs} of {} completed disguise scans, teammate saves {}",
             ambushes + count("Loot"),

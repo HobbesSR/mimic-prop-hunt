@@ -578,6 +578,70 @@ fn rounding_a_locker_cuts_a_snare_even_if_another_hunter_is_wearing_it() {
 }
 
 #[test]
+fn a_second_hunter_cannot_set_over_a_pinned_miner() {
+    let mut sim = pincer();
+    sim.grapple(2, 0, false);
+    let miner = sim.actors[0].pos;
+    let other = &mut sim.actors[3];
+    other.pos = miner + v2(0.0, 0.64);
+    other.body = 0.0;
+    other.set = 0.0;
+    other.setting = false;
+    assert!(!sim.contact(3).guarded && sim.fold_site(3).is_none());
+    let mut snapshot = vec![];
+    for slot in 0..4 {
+        mimic_core::snapshot::write(&sim, slot, 0, &mut snapshot);
+        let flags = snapshot[mimic_core::snapshot::FIXED_FIELDS - FATE - 4] as u32;
+        assert_eq!(flags & 32 != 0, slot == 3);
+    }
+    press(&mut sim, 3, btn::SET);
+    sim.step();
+    assert!(!sim.actors[3].setting);
+    assert_eq!(sim.actors[0].held, Held::Grappled(2));
+    assert!(sim.actors[0].pos.dist(miner) <= HAUL_SPEED * DT + 1e-4);
+    press(&mut sim, 3, 0);
+    run(&mut sim, 0.5);
+    // The first hunter has now hauled the miner clear of the same spot.
+    assert!(sim.fold_site(3).is_some());
+    press(&mut sim, 3, btn::SET);
+    run(&mut sim, 2.0);
+    assert!(sim.actors[3].hidden());
+}
+
+#[test]
+fn tucking_in_beside_a_disguise_never_moves_it() {
+    let mut sim = pincer();
+    sim.actors[0].pos = sim.actors[1].pos;
+    let start = sim.actors[2].pos;
+    sim.actors[2].body = 0.0;
+    let other = &mut sim.actors[3];
+    other.pos = start + v2(0.0, 0.85);
+    other.body = 0.0;
+    other.set = 0.0;
+    other.setting = false;
+    let from = other.pos;
+    let to = sim.fold_site(3).expect("space along the crate");
+    assert!(to.z > from.z && to.dist(from) <= SET_SHIFT);
+    press(&mut sim, 3, btn::SET);
+    sim.step();
+    assert!(sim.actors[3].pos.z > from.z && sim.actors[3].pos.z < to.z);
+    run(&mut sim, 2.0);
+    assert!(sim.actors[3].hidden());
+    assert_eq!(sim.actors[2].pos, start);
+    assert!(sim.actors[3].pos.dist(to) < 0.001);
+    let settled = sim.actors[3].pos;
+    run(&mut sim, 1.0);
+    assert_eq!(sim.actors[3].pos, settled);
+
+    // A crate jammed between two opposing faces can end a pass in
+    // exactly the same place, even when it still intersects the first.
+    let shell = sim.actors[3].disguise().solid();
+    let mut wall = shell;
+    wall.c.z = shell.c.z + 0.98;
+    assert!(sim.map.fit_shell(shell, &[sim.actors[2].disguise().solid(), wall], SET_SHIFT).is_none());
+}
+
+#[test]
 fn arms_reach_over_a_cart_but_the_pinned_miner_stops_at_its_near_face() {
     let mut sim = across_disguise(CART);
     let cart = sim.actors[3].disguise().solid();
