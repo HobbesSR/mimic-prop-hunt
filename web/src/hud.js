@@ -71,7 +71,10 @@ export class Hud {
       case 'loot': this.feed(['Nothing in here', 'A power core', 'Repellent, 1 spray', 'A fuel cell', 'A flare'][e.a], e.a ? 'good' : ''); break;
       case 'grapple': if (!you) this.feed(hive ? `${this.name(actors.get(e.b % 100))} has ${who}` : `${who} is caught. Spray it off them`, hive ? 'good' : 'bad'); break;
       case 'eaten': if (hive || !line) this.feed(`${you ? 'You were' : `${who} was`} eaten`, hive ? 'good' : 'bad'); break;
-      case 'freed': if (e.a !== e.b) this.feed(`${e.b === self ? 'You' : this.name(actors.get(e.b))} freed ${you ? 'you' : who}`, hive ? 'bad' : 'good'); break;
+      case 'freed':
+        if (e.a !== e.b) this.feed(`${e.b === self ? 'You' : this.name(actors.get(e.b))} freed ${you ? 'you' : who}`, hive ? 'bad' : 'good');
+        else if (you && !snap.me.breakaway) this.feed('You slipped free', 'good');
+        break;
       case 'scanMimic': if (!you) this.feed(hive ? (e.b === self ? 'A scan found you' : 'A scan found one of us') : `${who} scanned a mimic`, 'bad'); else this.trace = { t: 0, result: 'mimic' }; break;
       case 'scanClear': this.trace = { t: 0, result: 'clear', shiver: e.b === 1 }; break;
       case 'scanStart': if (you) this.trace = { t: 0, result: null }; break;
@@ -161,7 +164,10 @@ export class Hud {
         return ['', `Growing ${me.morph.used ? 'open ' : ''}${name}${slowed}`, m.jobT];
       }
       if (m.job === JOB.sabotage) return ['E', 'Cutting the power', m.jobT];
-      if (m.prey >= 0 && m.cooldown <= 0) return ['Left mouse', 'Grab', 0];
+      if (m.prey >= 0) {
+        if (m.cooldown > 0) return ['', `Grab in ${(Math.ceil(m.cooldown * 10) / 10).toFixed(1)} s`, 0];
+        return ['Left mouse', 'Grab', 0];
+      }
       if (m.breakaway > 0) return ['', 'Wait to grab', m.breakaway];
       if (m.guarded && m.prey < 0) return ['', 'Circle behind them', 0];
       if (m.set > 0 && m.set < 1) return m.setting ? ['', `Folding away${slowed}`, m.set] : ['', `Unfolding${slowed}`, 1 - m.set];
@@ -349,7 +355,7 @@ export class Hud {
     if (alive && m.held === HELD.snared) {
       const left = 1 - m.squeeze;
       if (m.job === JOB.spray) a = ['Spraying', 'Break free', left];
-      else if (!m.charges) a = ['It has you', 'You’re out of repellent. Get clear', left];
+      else if (!m.charges) a = ['No spray!', 'Get behind rock or a locker', left];
       else if (m.job === JOB.draw) a = ['Drawing spray', 'Hold left mouse!', left];
       else if (me.tool !== TOOL.spray) a = ['Draw spray!', 'R + hold left mouse', left];
       else a = ['Spray it!', 'Left mouse, before it pulls you in', left];

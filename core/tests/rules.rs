@@ -490,6 +490,48 @@ fn pincer() -> Sim {
     sim
 }
 
+/// Put a second disguise between a hunter and its prey.
+fn across_disguise(kind: u8) -> Sim {
+    let mut sim = pincer();
+    let midway = sim.actors[2].pos + v2(0.0, 1.1);
+    sim.actors[0].pos = midway + v2(0.0, 1.1);
+    sim.actors[3].kind = kind;
+    sim.actors[3].pos = midway;
+    sim.actors[3].body = 0.0;
+    sim
+}
+
+#[test]
+fn rounding_a_locker_cuts_a_snare_even_if_another_hunter_is_wearing_it() {
+    let mut sim = across_disguise(LOCKER);
+    sim.actors[3].pos.x += 0.35;
+    assert_eq!(sim.prey(2), None);
+    sim.actors[0].pos.x -= 0.5;
+    assert_eq!(sim.prey(2), Some(0));
+    sim.snare(2, 0);
+    sim.step();
+    assert_eq!(sim.actors[0].held, Held::Snared(2));
+    sim.steer(0, Input { mx: 1.0, ..Input::default() });
+    run(&mut sim, 0.6);
+    assert!(sim.actors[3].hidden());
+    assert_eq!(sim.actors[0].held, Held::No);
+    assert_eq!(sim.actors[0].breakaway(sim.tick), 0.0);
+}
+
+#[test]
+fn arms_reach_over_a_cart_but_the_pinned_miner_stops_at_its_near_face() {
+    let mut sim = across_disguise(CART);
+    let cart = sim.actors[3].disguise().solid();
+    assert_eq!(sim.prey(2), Some(0));
+    sim.grapple(2, 0, false);
+    for _ in 0..90 {
+        sim.step();
+        assert_eq!(sim.actors[0].held, Held::Grappled(2));
+        assert!(sim.actors[0].pos.z >= cart.c.z + cart.hz + WALK_RADIUS - 0.001);
+    }
+    assert!((cart.push(sim.actors[0].pos).0 - WALK_RADIUS).abs() < 0.001);
+}
+
 #[test]
 fn a_spray_breaks_the_pincer_for_one_step_but_the_rescuer_is_fair_game() {
     let mut sim = pincer();

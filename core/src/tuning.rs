@@ -172,6 +172,9 @@ pub const GLARE_COST: f32 = 1.6;
 pub const STALK_AHEAD: f32 = 2.5;
 pub const SNARE_LEASH: f32 = 4.2;
 pub const SNARE_DRAG: f32 = 0.35;
+/// How close and how fast the arms draw in a pinned miner.
+pub const HAUL_GAP: f32 = 0.95;
+pub const HAUL_SPEED: f32 = 2.5;
 pub const GRAB_COOLDOWN: f32 = 3.0;
 /// Time to take a step after spray breaks a grip, before another lunge can land.
 pub const BREAKAWAY: f32 = 0.50;

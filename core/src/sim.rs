@@ -733,6 +733,19 @@ impl Sim {
         self.cage_walls().iter().any(|panel| panel.ray(from, 1.0, to - from, 0.0, 0.0).is_some_and(|t| t <= 1.0))
     }
 
+    /// Tendrils can reach over a cart. A locker cuts the line, even when
+    /// a second hunter is wearing it. Only a loose snare can still break.
+    fn clear_grab(&self, hunter: usize, to: V2, rock_margin: f32) -> bool {
+        let from = self.actors[hunter].pos;
+        let ray = to - from;
+        let dir = ray.norm();
+        let len = ray.len();
+        !self.through_bars(from, to)
+            && self.map.cast(from, dir, len) >= len - rock_margin
+            && !self.map.screened(from, dir, len)
+            && !self.actors.iter().enumerate().any(|(i, a)| i != hunter && a.hidden() && a.disguise().screens(from, dir, len))
+    }
+
     /// Everything that blocks walking and is not part of the map's props.
     pub fn solids(&self, except: usize) -> Solids {
         let mut walls = self.cage_walls().to_vec();
@@ -1119,13 +1132,14 @@ impl Sim {
 
         // Held fast. Only a teammate's spray gets anyone out of this.
         if let Held::Grappled(m) = held {
+            let pos = self.actors[i].pos;
+            let toward = self.actors[m].pos - pos;
+            if toward.len() > HAUL_GAP {
+                let next = pos + toward.norm() * (HAUL_SPEED * DT);
+                self.actors[i].pos = self.map.resolve(next, WALK_RADIUS, &self.solids(i).walls);
+            }
             let a = &mut self.actors[i];
             a.vel = V2::default();
-            let toward = self.actors[m].pos - self.actors[i].pos;
-            let a = &mut self.actors[i];
-            if toward.len() > 0.95 {
-                a.pos += toward.norm() * (2.5 * DT);
-            }
             a.job = Job::None;
             return;
         }
@@ -1799,7 +1813,7 @@ impl Sim {
                 return false;
             }
             let to = hunter.pos - miner.pos;
-            to.len() < GRAB && V2::facing(miner.yaw).dot(to.norm()) > 0.8 && self.miner_sees(i, m) && !self.through_bars(miner.pos, hunter.pos)
+            to.len() < GRAB && V2::facing(miner.yaw).dot(to.norm()) > 0.8 && self.miner_sees(i, m) && self.clear_grab(m, miner.pos, 0.0)
         })
     }
 
@@ -1813,7 +1827,7 @@ impl Sim {
         for (j, miner) in self.actors.iter().enumerate().filter(|(_, a)| a.free_miner()) {
             let to = miner.pos - hunter.pos;
             let distance = to.len();
-            if distance >= GRAB || self.through_bars(hunter.pos, miner.pos) || !self.map.sees(hunter.pos, miner.pos) {
+            if distance >= GRAB || !self.clear_grab(m, miner.pos, 0.0) {
                 continue;
             }
             if !hunter.hidden() {
@@ -1878,8 +1892,7 @@ impl Sim {
             Grip::Open => {}
             Grip::Snare { victim, t, len } => {
                 let (a, v) = (&self.actors[m], &self.actors[victim]);
-                let to = v.pos - a.pos;
-                if !v.alive || to.len() > SNARE_LEASH || self.through_bars(a.pos, v.pos) || self.map.cast(a.pos, to.norm(), to.len()) < to.len() - 0.3 {
+                if !v.alive || v.pos.dist(a.pos) > SNARE_LEASH || !self.clear_grab(m, v.pos, 0.3) {
                     self.release(m);
                     self.emit(What::Freed, To::All, victim as f32, victim as f32, self.actors[victim].pos);
                 } else if t + pull >= len {

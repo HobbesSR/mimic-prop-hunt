@@ -1,6 +1,7 @@
 //! Follow a grab from the hunter's choice of approach through rescue or a meal.
 use super::{Hunter, Match};
 use mimic_core::sim::*;
+use mimic_core::tuning::WALK_RADIUS;
 
 #[derive(Default)]
 pub(super) struct Hive {
@@ -39,6 +40,9 @@ struct Grab {
     eaten: bool,
     freed: Option<u32>,
     follow_up: Option<u32>,
+    samples: u32,
+    clearance: Option<(f32, u32)>,
+    separation: Option<(f32, u32)>,
 }
 
 fn ready(actor: &Actor) -> bool {
@@ -46,6 +50,30 @@ fn ready(actor: &Actor) -> bool {
 }
 
 impl Hive {
+    pub(super) fn sample_pins(&mut self, sim: &Sim) {
+        for (miner, actor) in sim.actors.iter().enumerate() {
+            let Held::Grappled(hunter) = actor.held else { continue };
+            let mut clearance = sim.map.sd(actor.pos);
+            sim.map.near(actor.pos, 1.6, |_, prop| {
+                clearance = clearance.min(prop.solid().push(actor.pos).0);
+            });
+            for other in sim.actors.iter().filter(|a| a.hidden()) {
+                clearance = clearance.min(other.disguise().solid().push(actor.pos).0);
+            }
+            let grab = self.latest(miner);
+            grab.samples += 1;
+            if grab.clearance.is_none_or(|(best, _)| clearance < best) {
+                grab.clearance = Some((clearance, sim.tick));
+            }
+            if grab.samples > 90 {
+                let distance = actor.pos.dist(sim.actors[hunter].pos);
+                if grab.separation.is_none_or(|(best, _)| distance > best) {
+                    grab.separation = Some((distance, sim.tick));
+                }
+            }
+        }
+    }
+
     pub(super) fn sample(&mut self, act: usize, hunter: &Actor) {
         if hunter.alive {
             let time = &mut self.acts[act];
@@ -140,12 +168,31 @@ pub(super) fn report(all: &[Match], miners: usize, mimics: usize) {
     let follow = grabs.clone().filter(|g| g.follow_up.is_some_and(|gap| gap as f32 * DT <= 2.0));
     let fast = follow.clone().filter_map(|g| g.follow_up).filter(|&gap| gap as f32 * DT <= 0.5).count();
     let hits: usize = all.iter().map(|m| m.hive.multi_hits).sum();
-    let freed = grabs.filter(|g| g.freed.is_some()).count();
+    let freed = grabs.clone().filter(|g| g.freed.is_some()).count();
     println!("jets hitting multiple hunters {hits}, releases {freed}, new hunter within 2s: {}, within 0.5s {fast}", outcomes(follow));
     let handoffs = all.iter().flat_map(|m| {
         m.hive.grabs.iter().filter_map(|g| Some((g.follow_up?, m.seed, g)))
     });
     if let Some((gap, seed, g)) = handoffs.min_by_key(|(gap, _, _)| *gap) {
         println!("fastest handoff {gap} ticks: node tools/replay.mjs {seed} {miners} {mimics} {} {} {}", g.tick, g.miner, g.hunter);
+    }
+    let sampled = grabs.clone().filter_map(|g| g.clearance.map(|(d, _)| d));
+    let count = sampled.clone().count();
+    let short = sampled.clone().filter(|&d| d < WALK_RADIUS - 0.001).count();
+    let inside = sampled.filter(|&d| d < 0.0).count();
+    let pins = all.iter().flat_map(|m| m.hive.grabs.iter().map(move |g| (m.seed, g)));
+    let worst = pins.clone().filter_map(|(seed, g)| {
+        g.clearance.map(|(d, tick)| (d, tick, seed, g))
+    }).min_by(|a, b| a.0.total_cmp(&b.0));
+    let shortfall = worst.map_or(0.0, |(d, _, _, _)| (WALK_RADIUS - d).max(0.0) * 1000.0);
+    println!("pinned clearance: {count} sampled grapples, {short} short by >1 mm, {inside} centre inside, biggest shortfall {shortfall:.1} mm");
+    if let Some((d, tick, seed, g)) = worst.filter(|(d, _, _, _)| *d < WALK_RADIUS - 0.001) {
+        println!("worst clearance {d:.3} m: node tools/replay.mjs {seed} {miners} {mimics} {tick} {} {}", g.miner, g.hunter);
+    }
+    let longest = pins.filter_map(|(seed, g)| {
+        g.separation.map(|(d, tick)| (d, tick, seed, g))
+    }).max_by(|a, b| a.0.total_cmp(&b.0));
+    if let Some((d, tick, seed, g)) = longest {
+        println!("largest separation after 90 pinned ticks {d:.3} m: node tools/replay.mjs {seed} {miners} {mimics} {tick} {} {}", g.miner, g.hunter);
     }
 }

@@ -491,6 +491,9 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
                 *counts.entry("Teammate saves".into()).or_default() += 1;
             }
         }
+        if hive {
+            hive_stats.sample_pins(&sim);
+        }
         if let Some(stats) = &mut final_stats
             && stats.near.is_none()
             && sim.actors.iter().any(|a| a.team == Team::Mimic && a.alive && a.pos.dist(LIFT) <= 10.0)

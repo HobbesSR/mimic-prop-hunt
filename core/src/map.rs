@@ -144,6 +144,10 @@ impl Prop {
         let k = &KINDS[self.kind as usize];
         Obb::new(self.pos, k.hx, k.hz, self.yaw, k.h)
     }
+
+    pub(crate) fn screens(&self, from: V2, dir: V2, range: f32) -> bool {
+        KINDS[self.kind as usize].h > 1.5 && self.solid().ray(from, 1.4, dir, 0.0, 0.0).is_some_and(|t| t > 0.05 && t < range)
+    }
 }
 
 /// An upright box standing on the floor.
@@ -382,16 +386,18 @@ impl Map {
             return true;
         }
         let dir = d * (1.0 / len);
-        if self.cast(a, dir, len) < len {
+        self.cast(a, dir, len) >= len && !self.screened(a, dir, len - 0.5)
+    }
+
+    pub(crate) fn screened(&self, from: V2, dir: V2, range: f32) -> bool {
+        if range <= 0.05 {
             return false;
         }
         let mut hit = false;
-        self.near_segment(a, b, |prop| {
-            if !hit && KINDS[prop.kind as usize].h > 1.5 {
-                hit = prop.solid().ray(a, 1.4, dir, 0.0, 0.0).is_some_and(|t| t > 0.05 && t < len - 0.5);
-            }
+        self.near_segment(from, from + dir * range, |prop| {
+            hit = hit || prop.screens(from, dir, range);
         });
-        !hit
+        hit
     }
 
     fn bucket(p: V2) -> (usize, usize) {
