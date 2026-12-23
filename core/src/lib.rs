@@ -208,7 +208,7 @@ pub unsafe extern "C" fn walls_reset(game: *mut Game, gate_open: u32) {
     let g = game!(game);
     g.solids.miners.clear();
     g.solids.walls.clear();
-    g.solids.walls.extend_from_slice(&g.sim.map.cage[..4 - (gate_open == 1) as usize]);
+    g.solids.walls.extend_from_slice(g.sim.map.cage_walls(gate_open == 1));
 }
 
 /// # Safety

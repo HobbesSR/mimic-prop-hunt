@@ -651,10 +651,19 @@ impl Sim {
         (p.x - LIFT.x).abs() < LIFT_HALF && (p.z - LIFT.z).abs() < LIFT_HALF
     }
 
+    fn cage_walls(&self) -> &[Obb] {
+        self.map.cage_walls(matches!(self.lift, Lift::Open(_)))
+    }
+
+    /// Sight and spray pass through the mesh. Hands and tendrils must go
+    /// through the gate. The unnormalised ray reaches the other actor at t=1.
+    fn through_bars(&self, from: V2, to: V2) -> bool {
+        self.cage_walls().iter().any(|panel| panel.ray(from, 1.0, to - from, 0.0, 0.0).is_some_and(|t| t <= 1.0))
+    }
+
     /// Everything that blocks walking and is not part of the map's props.
     pub fn solids(&self, except: usize) -> Solids {
-        let gate = matches!(self.lift, Lift::Open(_)) as usize;
-        let mut walls = self.map.cage[..4 - gate].to_vec();
+        let mut walls = self.cage_walls().to_vec();
         walls.extend(self.actors.iter().enumerate().filter(|(j, a)| *j != except && a.hidden()).map(|(_, a)| a.disguise().solid()));
         let mut miners = Vec::new();
         let me = &self.actors[except];
@@ -981,7 +990,10 @@ impl Sim {
     pub fn offer(&self, i: usize, focus: Focus) -> Option<Job> {
         let a = &self.actors[i];
         match focus {
-            Focus::Prop(h) => self.prop(h).filter(Self::tempting).filter(|p| p.kind != CRADLE || !a.core).map(|_| Job::Search(h)),
+            Focus::Prop(h) => self.prop(h)
+                .filter(Self::tempting)
+                .filter(|p| (p.kind != CRADLE || !a.core) && !self.through_bars(a.pos, p.pos))
+                .map(|_| Job::Search(h)),
             Focus::Vein(v) => (a.ore < ORE_CAP && !a.core && self.map.veins[v].left > 0).then_some(Job::Mine(v)),
             Focus::Core(_) => None,
             Focus::Station(s) => {
@@ -1714,7 +1726,7 @@ impl Sim {
                 return false;
             }
             let to = hunter.pos - miner.pos;
-            to.len() < GRAB && V2::facing(miner.yaw).dot(to.norm()) > 0.8 && self.miner_sees(i, m)
+            to.len() < GRAB && V2::facing(miner.yaw).dot(to.norm()) > 0.8 && self.miner_sees(i, m) && !self.through_bars(miner.pos, hunter.pos)
         })
     }
 
@@ -1728,7 +1740,7 @@ impl Sim {
         for (j, miner) in self.actors.iter().enumerate().filter(|(_, a)| a.free_miner()) {
             let to = miner.pos - hunter.pos;
             let distance = to.len();
-            if distance >= GRAB || !self.map.sees(hunter.pos, miner.pos) {
+            if distance >= GRAB || self.through_bars(hunter.pos, miner.pos) || !self.map.sees(hunter.pos, miner.pos) {
                 continue;
             }
             if !hunter.hidden() {
@@ -1786,7 +1798,7 @@ impl Sim {
             Grip::Snare { victim, t, len } => {
                 let (a, v) = (&self.actors[m], &self.actors[victim]);
                 let to = v.pos - a.pos;
-                if !v.alive || to.len() > SNARE_LEASH || self.map.cast(a.pos, to.norm(), to.len()) < to.len() - 0.3 {
+                if !v.alive || to.len() > SNARE_LEASH || self.through_bars(a.pos, v.pos) || self.map.cast(a.pos, to.norm(), to.len()) < to.len() - 0.3 {
                     self.release(m);
                     self.emit(What::Freed, To::All, victim as f32, victim as f32, self.actors[victim].pos);
                 } else if t + DT >= len {

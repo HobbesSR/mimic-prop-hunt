@@ -383,6 +383,54 @@ fn a_watcher_does_not_protect_another_miners_back() {
     assert_eq!(contact.prey, Some(1));
 }
 
+/// Put a hunter just outside a panel, behind the only miner in reach.
+fn either_side_of_panel(outward: V2) -> (Sim, usize, usize) {
+    let (mut sim, miner, hunter) = stage();
+    for other in &mut sim.actors[1..hunter] {
+        other.pos = LIFT + v2(0.0, -6.0);
+    }
+    sim.actors[miner].pos = LIFT + outward * (LIFT_HALF - 0.8);
+    sim.actors[hunter].pos = LIFT + outward * (LIFT_HALF + 0.8);
+    let inward = (outward * -1.0).yaw();
+    sim.actors[miner].yaw = inward;
+    sim.actors[hunter].yaw = inward;
+    sim.actors[hunter].native = false;
+    sim.actors[hunter].kind = CRATE;
+    (sim, miner, hunter)
+}
+
+#[test]
+fn cage_mesh_blocks_grabs_guarding_and_reaching_into_a_disguise() {
+    let west = v2(-1.0, 0.0);
+    let (mut sim, miner, hunter) = either_side_of_panel(west);
+    sim.lift = Lift::Open(LIFT_HOLD);
+    assert_eq!(sim.prey(hunter), None);
+    sim.actors[miner].yaw = west.yaw();
+    sim.actors[miner].lamp = true;
+    assert!(sim.miner_sees(miner, hunter));
+    assert!(!sim.contact(hunter).guarded);
+    assert!(!sim.guarding(miner));
+    sim.actors[hunter].set = 1.0;
+    assert_eq!(sim.prey(hunter), None);
+    assert_eq!(sim.offer(miner, Focus::Prop(DISGUISED + hunter)), None);
+}
+
+#[test]
+fn cage_gate_allows_a_snare_until_the_miner_rounds_the_post() {
+    let (mut sim, miner, hunter) = either_side_of_panel(v2(0.0, 1.0));
+    assert_eq!(sim.prey(hunter), None);
+    sim.lift = Lift::Open(LIFT_HOLD);
+    assert_eq!(sim.prey(hunter), Some(miner));
+    sim.snare(hunter, miner);
+    run(&mut sim, 0.1);
+    assert_eq!(sim.actors[miner].held, Held::Snared(hunter));
+
+    sim.actors[miner].pos = LIFT + v2(-1.8, 1.4);
+    sim.actors[hunter].pos = LIFT + v2(-2.9, 2.8);
+    run(&mut sim, 0.1);
+    assert_eq!(sim.actors[miner].held, Held::No);
+}
+
 #[test]
 fn a_snared_miner_can_spray_free_but_a_grappled_one_cannot() {
     let (mut sim, a, m) = stage();

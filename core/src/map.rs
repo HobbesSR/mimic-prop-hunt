@@ -323,6 +323,11 @@ impl Map {
             && nav.has_detour()
     }
 
+    /// The south gate is always the final panel.
+    pub(crate) fn cage_walls(&self, gate_open: bool) -> &[Obb] {
+        &self.cage[..self.cage.len() - usize::from(gate_open)]
+    }
+
     /// Distance to the nearest wall: positive in the open, negative in rock.
     pub fn sd(&self, p: V2) -> f32 {
         let (fx, fz) = (p.x / CELL - 0.5, p.z / CELL - 0.5);
