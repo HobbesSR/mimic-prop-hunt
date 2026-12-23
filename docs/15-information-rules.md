@@ -26,6 +26,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - A hunter gets a grab prompt for a valid target in reach. A separate guard flag explains why it cannot set or grab a nearby miner facing it. A different miner can still leave their back open. The private “No room to set” message covers an obstructed fold. It gives no name or direction.
 - A violet bar on a hive name shows the progress of its snare or meal. The green [breakaway](14.2-mimics.md#hunting-together) timer shows only for the freed miner and hunters whose lunge would otherwise connect. If there is an eligible target in reach, Grab takes priority. The miner’s timer is independent of any other hunter, including a hidden one.
 - The recovery click after a spray is private. Seared skin is audible in the mine and visible on a bare body. A set mimic never shows or sounds it, whatever light it sits in.
+- Everyone sees which regions still have their cell, whose key is found and which machines have run. The lights and the noise give most of it away. No screen says which cradle is real.
 - Miners see how many sprays the [cabinet](14.4-lift-and-objectives.md#the-cabinet) holds. The sign on its door tells anyone who can read it, but a mimic gets no gauge.
 
 ## Everyone, afterwards

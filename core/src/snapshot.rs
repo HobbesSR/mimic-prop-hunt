@@ -10,7 +10,7 @@ use crate::sim::*;
 use crate::tuning::*;
 
 /// Header and viewer, up to the optional close-up of a task.
-pub const FIXED_FIELDS: usize = 86;
+pub const FIXED_FIELDS: usize = 92;
 
 pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     out.clear();
@@ -81,14 +81,16 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         events.len() as f32,
         sim.map.props.len() as f32,
         sim.map.veins.len() as f32,
-        flag(sim.cores_spare()),
+        sim.eta(),
         flag(sim.can_call()),
         sim.event_seq as f32,
         work.map_or(0.0, |_| (me.work.last + 1) as f32),
         sim.mists.len() as f32,
         sim.stock.floor(),
     ]);
-    debug_assert_eq!(out.len(), 38);
+    // What everyone knows about each region: cell in its cradle, key found, machine spent.
+    out.extend((0..SECTORS).map(|s| flag(!sim.dark[s]) + 2.0 * flag(sim.keys[s]) + 4.0 * flag(sim.ran[s])));
+    debug_assert_eq!(out.len(), 44);
 
     // The viewer.
     let (focus, id) = match me.focus {
@@ -262,7 +264,7 @@ fn flag(b: bool) -> f32 {
 fn progress(a: &Actor) -> f32 {
     match a.job {
         Job::None => 0.0,
-        Job::Search(_) => a.work.stop as f32 / a.work.last as f32,
+        Job::Search(_) | Job::Seat(_) => a.work.stop as f32 / a.work.last as f32,
         Job::Mine(_) => (a.work.stop as f32 + a.work.bite / PICK_BITE) / a.work.last as f32,
         job if matches!(job.mechanism(), Focus::Station(_)) => (a.work.stop as f32 + a.work.hand.z) / a.work.last as f32,
         _ => (a.job_t / a.job_len.max(0.01)).min(1.0),

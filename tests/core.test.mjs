@@ -27,7 +27,8 @@ test('fresh mimic snapshots identify the native form', () => {
 });
 
 test('a visible copy stays tied to the chosen prop when the hunter looks elsewhere', () => {
-  const game = core.newGame(10, 4, 3);
+  // A mine where the hunter hatches in view of the crew.
+  const game = core.newGame(64, 4, 3);
   try {
     const hunter = game.join(1), miner = game.join(0);
     const view = () => decode(game.snapshot(hunter));
@@ -103,7 +104,7 @@ test('a snapshot decodes to exactly its own length, whoever it is for', () => {
     assert.ok(flat.every(Number.isFinite), 'every float is a number');
     assert.ok(s.actors.every((a) => a.x > 0 && a.x < SIZE.width && a.z > 0 && a.z < SIZE.depth));
     const work = s.me.work ? 4 + s.me.work.track.length * 2 : 0;
-    const floats = 86 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
+    const floats = 92 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
     assert.equal(flat.length, floats);
   }
   game.free();
@@ -145,7 +146,8 @@ test('a hunter is told how much light is on it, and a miner how bright the room 
     }
     // Standing still, the skin has caught up with the light.
     assert.ok(seen < 0.6);
-    assert.equal(decode(game.snapshot(slot)).stock, 0);
+    // The cabinet starts with one spray for each miner.
+    assert.equal(decode(game.snapshot(slot)).stock, 1);
   } finally {
     game.free();
   }
@@ -170,7 +172,7 @@ test('predicted hunters and rescuers have to go around each other until the next
 });
 
 test('a fold brakes on Space and prediction stops with the shell if packets stall', () => {
-  const seed = 86;
+  const seed = 110;
   const game = core.newGame(seed, 4, 3);
   const slot = game.join(1);
   const net = new NetSession(core, { readyState: 0 }, { seed, miners: 4, mimics: 3, slot });
@@ -372,11 +374,12 @@ test('memory does not grow without end as matches come and go', () => {
 });
 
 test('local and buffered views draw a disguise exactly once through setting and rising', () => {
-  const setup = { seed: 10, miners: 4, mimics: 3 };
+  // A mine where the hunter hatches close enough for the crew to see it.
+  const setup = { seed: 64, miners: 4, mimics: 3 };
   for (const hive of [false, true]) {
     const local = new LocalSession(core, { ...setup, team: 'spectate' });
     const hunter = local.game.join(1);
-    const yaw = local.now.actors.find(a => a.slot === hunter).yaw;
+    const yaw = decode(local.game.snapshot(hunter)).actors.find(a => a.slot === hunter).yaw;
     local.slot = hive ? hunter + 1 : 0;
     const net = new NetSession(core, { readyState: 0 }, { ...setup, slot: local.slot });
     let settled = false, revealed = false;

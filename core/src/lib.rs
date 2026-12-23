@@ -21,7 +21,7 @@ use math::*;
 use sim::*;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 20;
+pub const VERSION: u32 = 21;
 
 pub struct Game {
     sim: Sim,
@@ -144,6 +144,8 @@ pub unsafe extern "C" fn game_table(game: *mut Game, which: u32) -> usize {
         6 => snapshot::doors(map),
         7 => map.sector.iter().map(|&s| s as f32).collect(),
         8 => map.machinery.map(|index| index as f32).to_vec(),
+        // The region each one hangs from, then the two that a cross-cut joins, or -1.
+        9 => map.parent.iter().map(|&s| s as f32).chain(map.cross.map_or([-1.0; 2], |c| [c.0 as f32, c.1 as f32])).collect(),
         _ => vec![],
     };
     g.out.len()

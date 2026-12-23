@@ -22,57 +22,68 @@ pub struct Act {
 }
 
 pub const ACTS: [Act; 3] = [
-    Act { miner_speed: 1.00, charges: 2, tag: 12.0, scan: 0.9, scan_fuel: 6.0, snare: 1.2, eat: 8.5, mimic_speed: 3.1, set_time: 0.60, sonar_cooldown: 6.0, bot_bluff: 0.06 },
-    Act { miner_speed: 0.98, charges: 2, tag: 10.0, scan: 1.0, scan_fuel: 8.0, snare: 1.0, eat: 7.2, mimic_speed: 3.25, set_time: 0.50, sonar_cooldown: 5.0, bot_bluff: 0.18 },
-    Act { miner_speed: 0.96, charges: 2, tag: 8.0, scan: 1.1, scan_fuel: 10.0, snare: 0.85, eat: 5.8, mimic_speed: 3.4, set_time: 0.38, sonar_cooldown: 4.0, bot_bluff: 0.32 },
+    Act { miner_speed: 1.00, charges: 2, tag: 12.0, scan: 0.9, scan_fuel: 6.0, snare: 1.7, eat: 12.0, mimic_speed: 2.8, set_time: 0.60, sonar_cooldown: 6.0, bot_bluff: 0.06 },
+    Act { miner_speed: 0.98, charges: 2, tag: 10.0, scan: 1.0, scan_fuel: 8.0, snare: 1.5, eat: 10.0, mimic_speed: 2.9, set_time: 0.50, sonar_cooldown: 5.0, bot_bluff: 0.18 },
+    Act { miner_speed: 0.96, charges: 2, tag: 8.0, scan: 1.1, scan_fuel: 10.0, snare: 1.3, eat: 8.0, mimic_speed: 3.0, set_time: 0.38, sonar_cooldown: 4.0, bot_bluff: 0.32 },
 ];
 
 // The clock. The lights are the clock: these also pace the dimming.
-pub const CLOCK: f32 = 420.0;
-pub const CLOCK_CAP: f32 = 480.0;
+pub const CLOCK: f32 = 450.0;
+pub const CLOCK_CAP: f32 = 510.0;
 /// Lamp power left as the clock runs out. It falls steadily to this from full.
 pub const DUSK: f32 = 0.05;
 /// The emergency lamps hold until the last act, then weaken to this.
 pub const EMERGENCY_LOW: f32 = 0.4;
-pub const ACT2_AT: f32 = 290.0;
+pub const ACT2_AT: f32 = 310.0;
 pub const ACT3_AT: f32 = 140.0;
-/// What a core buys when it feeds the manifold, and how long one relights a sector.
-pub const MANIFOLD_SECONDS: f32 = 50.0;
-pub const NODE_SECONDS: f32 = 110.0;
 pub const SABOTAGE_SECONDS: f32 = 14.0;
 pub const SABOTAGE_COOLDOWN: f32 = 32.0;
 
-// The mine. Each side rolls for its own shortcuts.
-/// Chance of a direct bore from the Shaft to Processing or the eastern caves.
-pub const SHAFT_BYPASS: f32 = 0.55;
-/// Chance of both routes around a rock formation or down from a workshop.
+// The mine branches from the lift.
+/// Chance of one connection across from branch to branch.
+pub const CROSS_LINK: f32 = 0.65;
+/// Lamp power by how many regions lie between a room and the lift. The ends of the branches start dim.
+pub const DEPTH_LIGHT: [f32; 4] = [1.0, 0.9, 0.46, 0.32];
+/// Chance of another gallery between two neighbouring caves.
 pub const FORKED_BORE: f32 = 0.35;
 /// Short connectors borrow light from their chambers at either end.
 pub const BORE_LAMP_MIN: f32 = 11.5;
 pub const VEINS: usize = 9;
 
 // The way out.
-pub const LIFT_CORES: i32 = 6;
-pub const CORES_ON_MAP: usize = 10;
-pub const CRADLES: usize = 2;
-/// How many containers the last shift already emptied.
-pub const LOOTED: f32 = 0.5;
-pub const QUOTA_PER_MINER: i32 = 5;
+/// One cell from every region outside the Shaft.
+pub const LIFT_CORES: i32 = 5;
+/// Cells a crew has to fetch, by its size. The last shift had already loaded the rest.
+pub const CELLS_BY_CREW: [usize; 9] = [3, 3, 3, 3, 4, 4, 5, 5, 5];
+/// No cradle stands closer to the lift than this.
+pub const CELL_FAR: f32 = 22.0;
+/// Containers still shut in each region. The last shift emptied the rest. One hides the region's key.
+pub const LIDS: usize = 3;
+pub const QUOTA_PER_MINER: i32 = 3;
 /// Richium left in the rock beyond the quota, for each miner. Digging it is how a crew buys more spray.
 pub const SPARE_PER_MINER: i32 = 4;
 /// Sprays the resupply cabinet gains for each richium banked. The whole crew draws on them.
 pub const SPRAYS_PER_ORE: f32 = 0.5;
-/// Sprays in the cabinet before anyone has banked anything.
-pub const SPRAY_STOCK: f32 = 0.0;
-pub const LIFT_ETA: f32 = 50.0;
-/// The winch runs on every region's cells. Seconds from the call until it has drained the last of them.
-pub const LIFT_DRAIN: f32 = 24.0;
+/// Sprays in the cabinet for each miner before anyone has banked anything.
+pub const SPRAY_STOCK: f32 = 1.0;
+pub const LIFT_ETA: f32 = 75.0;
+/// By then every region has given up its cell. Seconds from the call until the winch has drained the Shaft's too.
+pub const LIFT_DRAIN: f32 = 12.0;
 /// What that leaves: one red lamp at the lift, and a glimmer in the emergency lamps everywhere else.
 pub const LIFT_EMERGENCY: f32 = 0.34;
 pub const LAST_CHARGE: f32 = 0.08;
 /// The light the lift brings down with it.
 pub const LIFT_LIGHT: f32 = 0.55;
 pub const LIFT_HOLD: f32 = 24.0;
+// What each region's machine does, once, while its lamps still burn.
+/// Processing: richium pressed from the last shift's hopper and sent to the lift.
+pub const PRESS_ORE: i32 = 5;
+/// Refinery: sprays added to the shared cabinet.
+pub const STILL_SPRAYS: f32 = 5.0;
+/// Maintenance: seconds off the wait for the lift.
+pub const WINCH_SECONDS: f32 = 15.0;
+/// Quarters: seconds put back on the clock.
+pub const BATTERY_SECONDS: f32 = 60.0;
 // The hive's response to the lift call.
 /// When the lift is this close, a waiting hunter breaks cover and makes for the gate.
 pub const LAST_RUSH: f32 = 9.0;
@@ -116,6 +127,19 @@ pub const PICK_RADIUS: f32 = 0.12;
 pub const PICK_BITE: f32 = 0.3;
 /// Bot time budgets for station work and mining.
 pub const FEED: f32 = 0.8;
+pub const OPERATE: f32 = 2.0;
+/// Extra metres a bot allows for each region it has to cross.
+pub const REGION_WALK: f32 = 9.0;
+/// How much a bot would rather finish the end of a branch before the region it hangs from.
+pub const ENDS_FIRST: f32 = 34.0;
+/// How much a bot will go out of its way to work near someone else, and what counts as near.
+pub const COMPANY: f32 = 26.0;
+pub const COMPANY_RANGE: f32 = 18.0;
+pub const CROWD: f32 = 16.0;
+/// How badly a bot wants to walk a cell home beside whoever carries it.
+pub const ESCORT: f32 = 58.0;
+/// How far off a bot will answer a scream.
+pub const RESCUE_RANGE: f32 = 34.0;
 pub const DEPOSIT: f32 = 0.6;
 pub const CALL_LIFT: f32 = 1.5;
 pub const MINE: f32 = 3.0;
@@ -161,7 +185,7 @@ pub const EYE_CROUCH: f32 = 1.05;
 pub const DARK: f32 = 0.22;
 /// Share of its pace a mimic gains with no light on it at all. It fades in all the way from full light.
 /// An unladen miner at a run must stay ahead of it: `darkness_quickens_a_mimic_by_degrees` checks.
-pub const DARK_PACE: f32 = 0.30;
+pub const DARK_PACE: f32 = 0.40;
 /// How quickly brightness fills the 0 to 1 scale of light on a body. A lamp overhead reads about 0.9.
 pub const GLARE: f32 = 1.1;
 /// Strength of a flare and of a headlamp on that scale, beside the ceiling lamps.

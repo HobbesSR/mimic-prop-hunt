@@ -8,12 +8,12 @@ import { prepareShells } from './morph.js';
 import { formOf } from './shells.js';
 import { FootShadows, Particles, dust } from './fx.js';
 import { Jets } from './jet.js';
-import { model, propGeometry } from './models.js';
+import { model, propGeometry, stationGeometry } from './models.js';
+import { SECTORS, beyond } from '../regions.js';
 import { Post } from './post.js';
 import { Outlines } from './outlines.js';
 import { MAX_BLOBS, MAX_PINGS, MAX_POINTS, MAX_SPOTS, bakeTextures, objectMaterial, shared, worldMaterial } from './shaders.js';
 
-export const SECTORS = ['The Shaft', 'Processing', 'Refinery', 'Maintenance', 'Quarters', 'Excavation'];
 /** Paint, for wall bands, signs and the map. */
 export const SECTOR_PAINT = ['#d8d3c4', '#e0912a', '#3fae86', '#4f8fd0', '#c9627e', '#c8542a'];
 
@@ -152,7 +152,7 @@ export class Renderer {
     add(model('services'), 0, 0, 0);
     add(model(`press.${presses}`), 0, 0, 0);
     add(model(`tank.${tanks}`), 0, 0, 0);
-    this.stations = scenery.stations.map((s) => ({ ...s, mesh: add(model(`station.${s.what}`), s.x, 0, s.z, s.yaw, objectMaterial()) }));
+    this.stations = scenery.stations.map((s) => ({ ...s, mesh: add(stationGeometry(s), s.x, 0, s.z, s.yaw, objectMaterial()) }));
     this.#consoleSign(this.stations.find((s) => s.what === STATION.lift));
     this.#cabinetSign(this.stations.find((s) => s.what === STATION.resupply));
     this.veins = scenery.veins.map((v, i) => ({ ...v, mesh: add(model(`vein.${i}`), v.x, 0, v.z, v.yaw, objectMaterial()) }));
@@ -284,6 +284,9 @@ export class Renderer {
       g.font = '600 46px "Bahnschrift", "DIN Alternate", "Arial Narrow", sans-serif';
       g.textBaseline = 'middle';
       g.fillText(SECTORS[to], 34, 39);
+      // A branching mine needs to say what lies further on, and which way is out.
+      const on = beyond(this.scenery.links, to === far ? near : far, to), after = 34 + g.measureText(SECTORS[to]).width;
+      if (on) { g.fillStyle = '#b9b2a2'; g.font = g.font.replace('46px', '28px'); g.fillText(`→ ${on}`, after + 14, 41, c.width - after - 22); }
       const m = this.#panel(texture, 1.7, 0.24, 0.55);
       m.position.set(d.x + across[0] * side * 0.315, 2.72, d.z + across[1] * side * 0.315);
       m.rotation.y = d.alongX ? side * Math.PI / 2 : side > 0 ? 0 : Math.PI;
@@ -358,7 +361,7 @@ export class Renderer {
       g.fillStyle = '#ffb347'; font(92); g.fillText(main, 34, 128);
       g.fillStyle = '#c9c2b0'; font(44, 400); g.fillText(note, 36, 206);
     } else {
-      g.fillStyle = '#c9c2b0'; font(34, 400); g.fillText('Power cores', 34, 52); g.fillText('Richium', 34, 168);
+      g.fillStyle = '#c9c2b0'; font(34, 400); g.fillText('Power cells', 34, 52); g.fillText('Richium', 34, 168);
       for (let i = 0; i < s.coresNeeded; i++) { g.fillStyle = i < s.cores ? '#4fb8ff' : '#1b2730'; g.fillRect(34 + i * 74, 68, 62, 40); }
       g.fillStyle = '#2a2114'; g.fillRect(34, 184, 430, 40);
       g.fillStyle = '#ffae3d'; g.fillRect(34, 184, 430 * Math.min(1, s.ore / s.quota), 40);
@@ -619,7 +622,7 @@ export class Renderer {
     h.position.copy(cam.position);
     h.quaternion.copy(cam.quaternion);
     const poses = this.poses ??= { spray: me.tool === TOOL.spray ? 0 : -1, pick: 0, scan: 0, core: 0 };
-    const busy = [JOB.search, JOB.mine, JOB.feed, JOB.deposit, JOB.callLift, JOB.resupply].includes(s.job);
+    const busy = !!s.work;
     poses.core += ((s.core ? 1 : 0) - poses.core) * ease(9, dt);
     if (s.job === JOB.draw) {
       // Track the actual draw. At the click the barrel has to be up even on a slow frame.
@@ -796,7 +799,8 @@ export class Renderer {
     });
     this.stations.forEach((st, i) => {
       const focus = s.me.focus === FOCUS.station && s.me.focusId === i && (s.me.offer || s.me.job === JOB.sabotage);
-      const lit = st.what === STATION.node ? 0.15 + 0.9 * s.power[st.sector] : 0.85;
+      // A machine that has run, or lost its region's cell, goes out.
+      const lit = st.what !== STATION.machine ? 0.85 : s.regions[st.sector].ran ? 0.08 : 0.08 + 0.8 * Math.min(1, s.power[st.sector] * 4);
       st.mesh.material.uniforms.uGlow.value = lit + (focus ? 0.5 + 0.4 * Math.sin(this.time * 6) : 0);
     });
     this.loose.forEach((m, i) => { const c = s.loose[i]; m.position.set(c?.x ?? 0, c ? 0.02 : -9, c?.z ?? 0); });

@@ -120,7 +120,7 @@ impl Sim {
         let work = &me.work;
         let due = me.job_len * (work.stop + 1) as f32 / work.last as f32;
         let target = work.track[work.stop + 1];
-        if matches!(me.job, Job::Search(_)) {
+        if matches!(me.job, Job::Search(_) | Job::Seat(_)) {
             // The first step engages the lock before the mechanism is visible.
             let motion = (target - work.hand) * (1.0 / ((DT + due - me.job_t).max(DT) * HAND_SPEED));
             input.mx = clamp(motion.x, -1.0, 1.0);
@@ -307,7 +307,7 @@ impl Sim {
             let caught = (0..self.actors.len())
                 .filter(|&j| j != i && self.actors[j].alive && matches!(self.actors[j].held, Held::Grappled(_)))
                 .map(|j| (me.pos.dist(self.actors[j].pos), j))
-                .filter(|(d, _)| *d < 24.0)
+                .filter(|(d, _)| *d < RESCUE_RANGE)
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((_, j)) = caught {
                 let helpers = self.actors.iter().filter(|a| a.alive && !a.human && a.brain.goal == Goal::Rescue(j)).count();
@@ -350,8 +350,8 @@ impl Sim {
         let Some(target) = self.prop(now).map(|p| p.pos.dist(me.pos)) else { return };
         let ahead = |p: V2| p.dist(me.pos) < 8.0 && p.dist(me.pos) < target - 0.8 && V2::facing(me.yaw).dot((p - me.pos).norm()) > 0.0;
         let claimed = |h: usize| self.actors.iter().enumerate().any(|(j, a)| j != i && a.alive && a.brain.goal == Goal::Search(h));
-        let real = self.map.props.iter().enumerate().filter(|(_, p)| Self::tempting(p)).map(|(h, p)| (h, p.pos));
-        let fake = self.actors.iter().enumerate().filter(|(_, o)| o.hidden() && o.tag <= 0.0 && Self::tempting(&o.disguise())).map(|(m, o)| (DISGUISED + m, o.pos));
+        let real = self.map.props.iter().enumerate().filter(|(_, p)| self.wanted(p)).map(|(h, p)| (h, p.pos));
+        let fake = self.actors.iter().enumerate().filter(|(_, o)| o.hidden() && o.tag <= 0.0 && self.wanted(&o.disguise())).map(|(m, o)| (DISGUISED + m, o.pos));
         let next = real
             .chain(fake)
             .filter(|&(h, p)| h != now && ahead(p) && !b.shuns(p, 4.5) && !claimed(h) && self.map.sees(me.pos, p))
@@ -363,16 +363,34 @@ impl Sim {
         }
     }
 
+    /// Worth reaching into for the crew's sake: a lid where the key is still missing, or a cell they can pull.
+    /// Everyone knows which keys have turned up, so the hive can reason the same way.
+    fn wanted(&self, p: &Prop) -> bool {
+        let s = self.map.sector_at(p.pos);
+        Self::tempting(p) && s != BASE && !self.dark[s] && self.keys[s] == (p.kind == CRADLE)
+    }
+
+    /// Where a miner's present job will take them.
+    fn errand(&self, a: &Actor) -> V2 {
+        match a.brain.goal {
+            Goal::Search(h) => self.prop(h).map_or(a.pos, |p| p.pos),
+            Goal::Mine(v) => self.map.veins[v].pos,
+            Goal::Visit(s) => self.map.stations[s].pos,
+            Goal::Take(p) => p,
+            _ => a.pos,
+        }
+    }
+
     fn still_wants(&self, i: usize, goal: Goal) -> bool {
         let a = &self.actors[i];
         match goal {
-            Goal::Search(h) => self.prop(h).is_some_and(|p| Self::tempting(&p)) && !a.core && (h < DISGUISED || self.actors[h - DISGUISED].hidden()),
+            Goal::Search(h) => self.prop(h).is_some_and(|p| self.wanted(&p) || a.charges < 2 && p.kind != CRADLE && Self::tempting(&p)) && !a.core && (h < DISGUISED || self.actors[h - DISGUISED].hidden()),
             Goal::Mine(v) => self.map.veins[v].left > 0 && a.ore < ORE_CAP,
             Goal::Take(p) => !a.core && self.cores.iter().any(|c| c.dist(p) < 0.5),
             Goal::Visit(s) => self.offer(i, Focus::Station(s)).is_some(),
             Goal::Rescue(j) => a.charges > 0 && self.actors[j].alive && matches!(self.actors[j].held, Held::Grappled(_)),
             Goal::Flee(p) => a.pos.dist(p) > 1.0,
-            Goal::Follow(j) => self.actors[j].alive,
+            Goal::Follow(j) => self.actors[j].free_miner() && (self.actors[j].human || self.map.sector_at(self.actors[j].pos) != BASE),
             Goal::Board => self.lift != Lift::Waiting,
             _ => false,
         }
@@ -390,15 +408,7 @@ impl Sim {
         }
         let lift = self.station(Station::Lift);
         if me.core {
-            // Mostly the lift. A core to spare might go to keeping the lights on.
-            let carried = self.actors.iter().filter(|a| a.core).count() as i32;
-            if self.cores_spare() && (self.lift_cores + carried > LIFT_CORES || self.clock < 170.0 && self.rng.chance(0.3)) {
-                return Goal::Visit(self.station(Station::Manifold));
-            }
-            if self.lift_cores < LIFT_CORES {
-                return Goal::Visit(lift);
-            }
-            return if self.cores_spare() { Goal::Visit(self.station(Station::Manifold)) } else { Goal::Idle };
+            return Goal::Visit(lift);
         }
         if self.can_call() {
             return Goal::Visit(lift);
@@ -408,13 +418,20 @@ impl Sim {
         // Past the quota, ore still buys spray. Someone short of it goes digging for the cabinet.
         let full = self.tune().charges;
         let short = me.charges < full - 1 && self.stock + carried_ore as f32 * SPRAYS_PER_ORE < 1.0;
-        let need_ore = (self.quota - self.ore - carried_ore).max(if short { 2 } else { 0 });
+        // Whoever is already at a seam will bring back a full load.
+        let coming: i32 = self.actors.iter().enumerate().filter(|(j, a)| *j != i && a.free_miner() && matches!(a.brain.goal, Goal::Mine(_))).map(|(_, a)| ORE_CAP - a.ore).sum();
+        let need_ore = (self.quota - self.ore - carried_ore - coming).max(if short { 2 } else { 0 });
         let need_cores = LIFT_CORES - self.lift_cores - carried_cores;
+        let here = self.map.sector_at(me.pos);
         if me.ore >= ORE_CAP || me.ore > 0 && need_ore <= 0 || me.ore > 1 && me.pos.dist(LIFT) < 14.0 {
             return Goal::Visit(lift);
         }
         let home = self.station(Station::Resupply);
         let stocked = self.stock >= 1.0;
+        // It is a long walk back for fuel, so nobody sets out without it.
+        if here == BASE && !self.dark[BASE] && (me.fuel < 70.0 || me.charges < full && stocked) {
+            return Goal::Visit(home);
+        }
         if me.charges == 0 && stocked || me.fuel < 14.0 || me.fuel < 45.0 && me.charges < 2 && stocked {
             return Goal::Visit(home);
         }
@@ -427,29 +444,62 @@ impl Sim {
                 best = (score, goal);
             }
         };
-        let far = |p: V2| me.pos.dist(p) * 1.15 + if b.shuns(p, 4.5) { 30.0 } else { 0.0 };
+        // Rooms that share a wall can still be a long walk apart.
+        // A branch is a long way from help, so go where somebody else is going. Two is company.
+        let crew: Vec<V2> = self.actors.iter().enumerate().filter(|(j, a)| *j != i && a.free_miner()).map(|(_, a)| self.errand(a)).collect();
+        let far = |p: V2| {
+            let near = crew.iter().map(|c| c.dist(p)).fold(COMPANY_RANGE, f32::min);
+            let crowd = crew.iter().filter(|c| c.dist(p) < COMPANY_RANGE).count().saturating_sub(1) as f32;
+            me.pos.dist(p) * 1.15 + self.map.hops(here, self.map.sector_at(p)) as f32 * REGION_WALK - COMPANY * (1.0 - near / COMPANY_RANGE)
+                + crowd * CROWD
+                + if b.shuns(p, 4.5) { 30.0 } else { 0.0 }
+        };
+        // Clear the ends of the branches first, and leave the way home lit until they are done.
+        let order = |s: usize| {
+            let beyond = (1..SECTORS).any(|t| self.map.parent[t] == s && !self.dark[t]);
+            self.map.depth(s) as f32 * 4.0 - if beyond { ENDS_FIRST } else { 0.0 }
+        };
+        let value = |p: &Prop| {
+            let s = self.map.sector_at(p.pos);
+            match (self.wanted(p), p.kind == CRADLE) {
+                (true, true) => Some(56.0 + order(s)),
+                (true, false) => Some(36.0 + order(s)),
+                (false, false) if me.charges < 2 && Self::tempting(p) => Some(6.0),
+                _ => None,
+            }
+        };
         let mut rng = self.rng.clone();
         if need_cores > 0 {
             for &c in &self.cores {
                 consider(62.0 - far(c), Goal::Take(c), claimed.contains(&Goal::Take(c)), &mut rng);
             }
         }
-        for (h, p) in self.map.props.iter().enumerate().filter(|(_, p)| Self::tempting(p)) {
-            let base = match (p.kind == CRADLE, need_cores > 0) {
-                (true, true) => 52.0,
-                (false, true) => 30.0,
-                (false, false) if me.charges < 2 => 6.0,
-                _ => continue,
-            };
+        for (h, p) in self.map.props.iter().enumerate() {
+            let Some(base) = value(p) else { continue };
             let lit = self.light.at(p.pos, &self.power).min(1.0) * 6.0;
             consider(base + lit - far(p.pos), Goal::Search(h), claimed.contains(&Goal::Search(h)), &mut rng);
         }
         // A disguise a miner can see is just another prop.
         for (m, o) in self.actors.iter().enumerate().filter(|(_, o)| o.hidden() && o.tag <= 0.0) {
             let look = o.disguise();
-            if need_cores > 0 && Self::tempting(&look) && o.pos.dist(me.pos) < 24.0 && self.map.sees(me.pos, o.pos) {
-                let base = if look.kind == CRADLE { 52.0 } else { 30.0 };
+            if o.pos.dist(me.pos) < 24.0 && self.wanted(&look) && self.map.sees(me.pos, o.pos) {
+                let Some(base) = value(&look) else { continue };
                 consider(base + o.light.min(1.0) * 6.0 - far(o.pos), Goal::Search(DISGUISED + m), false, &mut rng);
+            }
+        }
+        // Nobody should carry a cell home alone.
+        for (j, a) in self.actors.iter().enumerate().filter(|(j, a)| *j != i && a.core && a.free_miner()) {
+            let escorted = self.actors.iter().enumerate().any(|(k, o)| k != i && k != j && o.free_miner() && o.pos.dist(a.pos) < 9.0);
+            if !escorted && me.charges > 0 && self.map.sector_at(a.pos) != BASE {
+                consider(ESCORT - me.pos.dist(a.pos) * 1.15, Goal::Follow(j), claimed.contains(&Goal::Follow(j)), &mut rng);
+            }
+        }
+        // Machines stop for good once their region's cell is pulled.
+        for (s, at) in self.map.stations.iter().enumerate().filter(|(_, at)| at.what == Station::Machine) {
+            let hurry = if at.sector == QUARTERS { 0.0 } else { (150.0 - self.clock).max(0.0) * 0.3 };
+            if self.offer(i, Focus::Station(s)).is_some() {
+                let base = if self.keys[at.sector] { 60.0 + order(at.sector) } else { 40.0 };
+                consider(base - hurry - far(at.pos), Goal::Visit(s), claimed.contains(&Goal::Visit(s)), &mut rng);
             }
         }
         if need_ore > 0 {
@@ -1044,7 +1094,7 @@ impl Sim {
             miners = people;
         }
         let mut best = (f32::MIN, Goal::Idle);
-        let bait: Vec<V2> = self.map.props.iter().filter(|p| Self::tempting(p)).map(|p| p.pos).collect();
+        let bait: Vec<V2> = self.map.props.iter().filter(|p| self.wanted(p)).map(|p| p.pos).collect();
         for _ in 0..120 {
             let like = self.rng.below(self.map.props.len());
             let p = self.map.props[like].clone();
@@ -1063,7 +1113,10 @@ impl Sim {
             let mut score = if Self::tempting(&p) { 13.0 } else { 0.0 };
             // A room still worth searching is a room someone will come to.
             score += bait.iter().filter(|q| q.dist(spot) < 7.0).count().min(6) as f32 * 1.8;
-            score += if p.kind == CRADLE && !p.used { 6.0 } else { 0.0 };
+            score += if p.kind == CRADLE && self.wanted(&p) { 6.0 } else { 0.0 };
+            for m in self.map.stations.iter().filter(|m| m.what == Station::Machine && !self.ran[m.sector] && !self.dark[m.sector]) {
+                score += (3.5 - m.pos.dist(spot)).max(0.0) * 2.0;
+            }
             for v in self.map.veins.iter().filter(|v| v.left > 0) {
                 score += (3.5 - v.pos.dist(spot)).max(0.0) * 2.0;
             }

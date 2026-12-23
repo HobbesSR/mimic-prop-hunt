@@ -2,7 +2,7 @@
 // once: the mine, imitations, outlines and hand tools all use the same data.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { KINDS } from '../core.js';
+import { KINDS, STATION } from '../core.js';
 import { bodyForm, readAnatomy } from './anatomy.js';
 import { fitVisor } from './siphon.js';
 
@@ -201,6 +201,10 @@ export function model(key) {
 
 export function propGeometry() {
   return KINDS.map(({ name }) => model(name));
+}
+
+export function stationGeometry({ what, sector }) {
+  return model(what === STATION.machine ? `machine.${sector}` : `station.${what}`);
 }
 
 export const SUITS = [

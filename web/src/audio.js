@@ -247,7 +247,7 @@ export class Audio {
         this.#noise(o, { t: 0.035, dur: 0.08, type: 'lowpass', from: 520, to: 80, gain: 0.5, brown: true });
         break;
       }
-      case 'loot': chime([[392, 330], [523, 784, 1046], [587, 740], [494, 659], [659, 880]][e.a], 0.1); break;
+      case 'loot': chime([[392, 330], [523, 784, 1046], [587, 740], [494, 659], [659, 880], [659, 988, 1319]][e.a], 0.1); break;
       case 'ore': if (mine) chime([988, 1319], 0.18, 0.06); break;
       case 'coreTaken': { const o = mine ? flat(0.8, 0.5) : near(0.6, 0.5); this.#voice(o, { dur: 0.7, from: 110, to: 440, gain: 0.25, attack: 0.05 }); break; }
       case 'coreDropped': { const o = near(1); this.#noise(o, { dur: 0.15, type: 'lowpass', from: 700, to: 90, gain: 1, brown: true }); break; }
@@ -256,6 +256,8 @@ export class Audio {
       case 'resupplied': { const o = near(0.9); this.#noise(o, { dur: 0.5, type: 'highpass', from: 5000, to: 1200, gain: 0.25 }); if (mine) chime([440, 554, 659], 0.1, 0.06); break; }
       case 'blackout': case 'sabotage': { const o = flat(1, 1); this.#noise(o, { dur: 0.5, type: 'lowpass', from: 300, to: 40, gain: 1.6, brown: true }); this.#voice(o, { dur: 1.9, type: 'sawtooth', from: 118, to: 24, gain: 0.22 }); break; }
       case 'relight': { const o = flat(0.8, 0.8); this.#voice(o, { dur: 1.2, type: 'triangle', from: 50, to: 100, gain: 0.35, attack: 0.3 }); for (let i = 0; i < 5; i++) this.#noise(o, { t: 0.2 + r() * 0.7, dur: 0.03, from: 3000, q: 4, gain: 0.3 }); break; }
+      case 'keyFound': if (!mine) chime([659, 988], 0.07, 0.08); break;
+      case 'operated': { const o = near(1.6, 1); this.#noise(o, { dur: 1.1, type: 'lowpass', from: 160, to: 900, gain: 1.1, attack: 0.5, brown: true }); this.#voice(o, { dur: 1.6, type: 'sawtooth', from: 38, to: 92, gain: 0.3, attack: 0.6 }); this.#noise(o, { t: 1.05, dur: 0.3, type: 'lowpass', from: 900, to: 60, gain: 1.4, brown: true }); break; }
       case 'act': { const o = flat(1, 1.4); this.#voice(o, { dur: 3.6, type: 'sawtooth', from: 55, to: 41, gain: 0.3, attack: 0.5 }); this.#voice(o, { dur: 3.6, type: 'sawtooth', from: 58.5, to: 43.5, gain: 0.3, attack: 0.5 }); break; }
       case 'liftCalled': chime([330, 247, 330, 247], 0.2, 0.4, 'square'); break;
       case 'liftHere': { const o = this.#out(LIFT, 2, 1); this.#noise(o, { dur: 0.4, type: 'lowpass', from: 400, to: 50, gain: 1.6, brown: true }); chime([523, 659, 784], 0.16, 0.14); break; }

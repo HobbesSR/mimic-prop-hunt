@@ -1,13 +1,13 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 20;
+export const VERSION = 21;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
 export const DISGUISED = 1000;
 export const SIZE = { width: 96, depth: 80, gx: 384, gz: 320, tx: 192, ty: 8, tz: 160, layer: 0.85, peak: 1.6 };
-export const LIFT = { x: 48, z: 40, half: 2.3 };
+export const LIFT = { x: 48, z: 60, half: 2.3 };
 
 /** Input bits: `btn` in core/src/sim.rs. */
 export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, lamp: 64, drop: 128, set: 256, rally: 512, hand: 1024, draw: 2048 };
@@ -15,11 +15,11 @@ export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, 
 export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanStart', 'scanClear', 'scanMimic', 'spray', 'repelled',
   'snare', 'grapple', 'eaten', 'freed', 'rummage', 'loot', 'pick', 'ore', 'coreTaken', 'coreFed', 'oreBanked', 'blackout', 'relight',
   'act', 'liftCalled', 'liftHere', 'liftGone', 'flareThrown', 'twitch', 'phantom', 'heartbeat', 'resupplied', 'sabotage', 'over',
-  'morph', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'seared', 'recovered', 'misted', 'draw', 'ready', 'mirage'];
-export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, feed: 5, deposit: 6, callLift: 7, spray: 8, draw: 9, sabotage: 10, morph: 11 };
+  'morph', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'seared', 'recovered', 'misted', 'draw', 'ready', 'mirage', 'keyFound', 'operated'];
+export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, feed: 5, deposit: 6, callLift: 7, spray: 8, draw: 9, sabotage: 10, morph: 11, seat: 12, operate: 13 };
 export const TOOL = { hands: 0, spray: 1, pick: 2 };
 export const FOCUS = { none: 0, prop: 1, vein: 2, station: 3, core: 4 };
-export const STATION = { lift: 0, manifold: 1, resupply: 2, node: 3 };
+export const STATION = { lift: 0, resupply: 1, machine: 2 };
 export const GRIP = { open: 0, snare: 1, grapple: 2, digest: 3 };
 export const HELD = { no: 0, snared: 1, grappled: 2 };
 export const LIFT_STATE = { waiting: 0, called: 1, open: 2, gone: 3 };
@@ -42,7 +42,7 @@ export const KINDS = [
   { name: 'vending machine', hx: 0.5, hz: 0.42, h: 2.0 },
   { name: 'boulder', hx: 0.58, hz: 0.5, h: 0.8 },
   { name: 'crate stack', hx: 0.55, hz: 0.52, h: 1.6 },
-  { name: 'core cradle', hx: 0.34, hz: 0.34, h: 1.15, opens: true },
+  { name: 'cell cradle', hx: 0.34, hz: 0.34, h: 1.15, opens: true },
   { name: 'desk', hx: 0.8, hz: 0.42, h: 0.92, opens: true },
   { name: 'cable drum', hx: 0.52, hz: 0.4, h: 1.04 },
 ];
@@ -114,12 +114,13 @@ export class Game {
       doors: rows(6, ['x', 'z', 'half', 'alongX']),
       sectors: this.table(7),
       machinery: this.table(8),
+      links: Array.from(this.table(9)),
       light: [this.volume(0), this.volume(1), this.volume(2)],
     };
   }
 }
 
-const HEAD = 38;
+const HEAD = 44;
 const SELF = 48;
 const ACTOR = 30;
 
@@ -134,7 +135,8 @@ export function decode(f) {
     cores: f[6], coresNeeded: f[7], ore: f[8], quota: f[9], lift: f[10], liftT: f[11],
     slot: f[12], ack: f[13], sabotage: f[14], stowaway: f[15] === 1,
     power: Array.from(f.subarray(16, 24)),
-    spare: f[32] === 1, canCall: f[33] === 1, eventSeq: f[34], stock: f[37],
+    regions: Array.from(f.subarray(38, 44), (b) => ({ cell: !!(b & 1), key: !!(b & 2), ran: !!(b & 4) })),
+    eta: f[32], canCall: f[33] === 1, eventSeq: f[34], stock: f[37],
   };
   const [actors, disguised, loose, flares, cleared, events, props, veins] = f.subarray(24, 32);
   const m = f.subarray(HEAD, HEAD + SELF);

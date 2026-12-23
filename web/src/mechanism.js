@@ -132,7 +132,7 @@ function rail(g, points, thickness, stroke, offset = 0) {
   g.stroke();
 }
 
-function keyway(g, track) {
+function keyway(g, track, returning) {
   rail(g, track, 73, '#e5d0a572', 3);
   rail(g, track, 71, '#1a1814');
   rail(g, track, 66, wash(g, 60, 120, 212, 420, '#e0cfad', '#84765e', '#b5a485', '#645640'));
@@ -150,6 +150,20 @@ function keyway(g, track) {
   circle(g, x, y, 37, '#566c5d');
   circle(g, x, y, 33, '#112520');
   g.strokeStyle = mint;
+  if (returning) {
+    g.fillStyle = mint;
+    g.beginPath();
+    g.moveTo(x + 3, y - 23);
+    g.lineTo(x - 15, y + 3);
+    g.lineTo(x - 2, y + 3);
+    g.lineTo(x - 6, y + 22);
+    g.lineTo(x + 15, y - 5);
+    g.lineTo(x + 1, y - 5);
+    g.closePath();
+    g.fill();
+    type(g, 'POWER', x, y + (end.z > 0 ? 61 : -60), 17, '#e3fcea', 'center');
+    return;
+  }
   g.lineWidth = 5;
   g.beginPath();
   g.moveTo(x - 10, y + 2);
@@ -320,20 +334,21 @@ export class Mechanism {
 
   draw(work, part, canDraw) {
     const { job } = work;
-    const latch = job === JOB.search;
+    const returning = job === JOB.seat;
+    const latch = job === JOB.search || returning;
     const mine = job === JOB.mine;
     const steps = work.track.length - 1;
     const bite = mine ? work.track[0].z : 0;
     const notch = work.track[work.stop + 1];
-    let key = latch ? 'lid-' + work.id : part + '-' + notch.x;
+    let key = latch ? `lid-${job}-${work.id}` : part + '-' + notch.x;
     if (mine) key = [part, work.id, work.stop, ...work.track.slice(1).map((p) => p.x + ',' + p.z)].join('/');
     key += canDraw ? '-draw' : '';
     if (this.key === key && this.x === work.x && this.z === work.z && this.bite === bite) return;
     if (this.key !== key) {
       const bg = this.back.getContext('2d');
       if (latch) {
-        housing(bg, 'Slide the bolt', part, work.id, 'Move mouse or arrow keys', canDraw);
-        keyway(bg, work.track);
+        housing(bg, returning ? 'Slide the cell back' : 'Slide the bolt', part, work.id, 'Move mouse or arrow keys', canDraw);
+        keyway(bg, work.track, returning);
       } else if (mine) {
         housing(bg, 'Aim at the gold', part, work.id, 'Move mouse or arrow keys', canDraw);
         const points = work.track.slice(1).map((p) => [px(p), py(p)]);

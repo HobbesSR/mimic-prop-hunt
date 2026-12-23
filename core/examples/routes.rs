@@ -3,7 +3,7 @@ use mimic_core::map::*;
 use mimic_core::math::*;
 use mimic_core::sim::{Focus, Sim, Team};
 use mimic_core::tuning::*;
-use std::collections::{HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 
 fn centre(i: usize) -> V2 {
     v2((i % TX) as f32 * TILE + TILE / 2.0, (i / TX) as f32 * TILE + TILE / 2.0)
@@ -59,6 +59,7 @@ fn main() -> std::process::ExitCode {
     let mut detours = Vec::new();
     let mut lost_examples = Vec::new();
     let (mut clear, mut copies, mut room) = (0, 0, 0);
+    let (mut shapes, mut lids) = (BTreeMap::new(), [(usize::MAX, 0usize, 0usize); SECTORS]);
     for index in start..start + count {
         let mut sim = Sim::new(index as u32 * 7919 + 13, 4, 3);
         let map = &sim.map;
@@ -74,6 +75,24 @@ fn main() -> std::process::ExitCode {
                 examples.push(message);
             }
         };
+        // Walk every open border between regions. The mine may only join where its plan says so.
+        let joined: BTreeSet<(usize, usize)> = (0..TX * TZ)
+            .filter(|&i| free[i])
+            .flat_map(|i| [i + 1, i + TX].into_iter().filter(|&j| free[j]).map(move |j| (i, j)))
+            .map(|(i, j)| (map.sector_at(centre(i)), map.sector_at(centre(j))))
+            .filter(|(a, b)| a != b)
+            .map(|(a, b)| (a.min(b), a.max(b)))
+            .collect();
+        let planned: BTreeSet<(usize, usize)> =
+            (1..SECTORS).map(|s| (s, map.parent[s])).chain(map.cross).map(|(a, b)| (a.min(b), a.max(b))).collect();
+        if joined != planned {
+            record_failure(format!("index {index} joins {joined:?}, planned {planned:?}"));
+        }
+        *shapes.entry((map.parent[EXCAVATION], map.cross)).or_insert(0usize) += 1;
+        for (s, lid) in lids.iter_mut().enumerate() {
+            let n = map.props.iter().filter(|p| p.kind != CRADLE && p.tempting() && map.sector_at(p.pos) == s).count();
+            *lid = (lid.0.min(n), lid.1 + n, lid.2.max(n));
+        }
         for (slot, actor) in sim.actors.iter().enumerate() {
             let ahead = V2::facing(actor.yaw);
             if actor.team == Team::Miner {
@@ -140,7 +159,7 @@ fn main() -> std::process::ExitCode {
                 map.props
                     .iter()
                     .enumerate()
-                    .filter(|(_, p)| p.loot == Loot::Core || p.kind == CRADLE)
+                    .filter(|(_, p)| p.loot == Loot::Key || p.kind == CRADLE)
                     .map(|(i, p)| (2, "core", p.pos, Focus::Prop(i), p.solid().h * 0.5)),
             )
             .collect();
@@ -196,6 +215,13 @@ fn main() -> std::process::ExitCode {
         } else {
             println!("sector {sector} has no reachable tiles in any seed");
         }
+    }
+    println!("caves hang from, link across the branches: seeds");
+    for ((parent, cross), n) in &shapes {
+        println!("  {parent} {cross:?}: {n}");
+    }
+    for (s, (least, sum, most)) in lids.iter().enumerate() {
+        println!("sector {s} closed containers {least}-{most}, mean {:.1}", *sum as f32 / count as f32);
     }
     println!("rock sight rays <4 / 4-8 / 8-16 / 16-24m: {sight:?}");
     println!("reachable stations {}/{}, veins {}/{}, core containers {}/{}", totals[0], totals[1], totals[2], totals[3], totals[4], totals[5]);

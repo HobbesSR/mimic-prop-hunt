@@ -1,14 +1,15 @@
-// The Tab map uses only public fixtures, depleted veins, loose cores and the viewer's own team.
+// The Tab map uses only public fixtures, depleted veins, loose cells and the viewer's own team.
+// A cradle is a prop, and one of them may be lying, so none of them is ever marked.
 import { LIFT, LIFT_STATE, SIZE, STATION } from './core.js';
-import { SECTORS, SECTOR_PAINT } from './gfx/renderer.js';
+import { SECTOR_PAINT } from './gfx/renderer.js';
+import { MACHINES, SECTORS } from './regions.js';
 
 const artCache = new WeakMap();
-const sectorLabels = [[48, 33], [22, 6.6], [74, 6.6], [18, 36.2], [79, 35.4], [48, 78.4]];
+const sectorLabels = [[48, 53.6], [22, 6.6], [74, 6.6], [19, 68.4], [77, 67.4], [48, 37.9]];
 // Keep lettering outside the busy lift approaches. The leader ends at the actual station.
 const fixtures = {
-  [STATION.lift]: ['Lift console', '#ffc05a', 59.7, 46.5],
-  [STATION.resupply]: ['Resupply', '#7dffb0', 36.5, 51],
-  [STATION.manifold]: ['Manifold', '#d3a4ff', 59, 29.5],
+  [STATION.lift]: ['Lift console', '#ffc05a', 59.5, 71.5],
+  [STATION.resupply]: ['Resupply', '#7dffb0', 36.5, 73.5],
 };
 
 export function floorPlan(scenery) {
@@ -67,8 +68,10 @@ export function drawMap(canvas, scenery, s, me, actors, name) {
     g.beginPath(); g.moveTo(left, top + side); g.lineTo(left + side, top + side); g.stroke(); g.setLineDash([]);
   }
   for (const st of scenery.stations) {
-    if (st.what === STATION.node) {
-      node(st.x, st.z, SECTOR_PAINT[st.sector]);
+    if (st.what === STATION.machine) {
+      const { cell, ran } = s.regions[st.sector];
+      node(st.x, st.z, cell && !ran ? SECTOR_PAINT[st.sector] : '#5b574e');
+      label(MACHINES[st.sector].name, st.x + (st.x < 48 ? 6 : -6), st.z + 0.7, cell && !ran ? '#e9dfc7' : '#8f897b', 15);
       continue;
     }
     const [text, color, x, z] = fixtures[st.what];
@@ -78,8 +81,8 @@ export function drawMap(canvas, scenery, s, me, actors, name) {
     label(st.what === STATION.resupply && !me.mimic ? `${text} · ${s.stock}` : text, x, z, color);
   }
   sectorLabels.forEach(([x, z], i) => {
-    const dark = i && s.power[i] < 0.1;
-    label(SECTORS[i] + (dark ? ', dark' : ''), x, z, dark ? '#ff7157' : '#e9dfc7', 19);
+    const at = s.regions[i], dark = i && !at.cell;
+    label(SECTORS[i] + (dark ? ', dark' : i && at.key ? ', unlocked' : ''), x, z, dark ? '#ff7157' : '#e9dfc7', 19);
   });
   scenery.veins.forEach((v, i) => { if (s.veins[i] > 0) dot(v.x, v.z, 6, '#ffae3d'); });
   for (const core of s.loose) dot(core.x, core.z, 7, '#4fb8ff');
@@ -98,6 +101,6 @@ export function drawMap(canvas, scenery, s, me, actors, name) {
 
   g.fillStyle = '#393733'; g.fillRect(38, 807, canvas.width - 76, 1);
   dot(24, 83.1, 6, '#ffae3d'); label('Richium', 29, 83.7, '#e9dfc7');
-  dot(41, 83.1, 7, '#4fb8ff'); label('Loose core', 47.2, 83.7, '#e9dfc7');
-  node(61, 83.1, '#d8d3c4'); label('Power node', 68, 83.7, '#e9dfc7');
+  dot(41, 83.1, 7, '#4fb8ff'); label('Loose cell', 47.2, 83.7, '#e9dfc7');
+  node(61, 83.1, '#d8d3c4'); label('Machine', 67, 83.7, '#e9dfc7');
 }

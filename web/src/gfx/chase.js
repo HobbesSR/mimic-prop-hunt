@@ -3,7 +3,7 @@
 import { MathUtils } from 'three';
 import { DISGUISED, GRIP, KINDS, LIFT, LIFT_STATE } from '../core.js';
 import { clamp, lerp, wrap } from '../session.js';
-import { model } from './models.js';
+import { model, stationGeometry } from './models.js';
 import { cameraRoom } from './surfaces.js';
 
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -14,8 +14,7 @@ function propBox({ kind, x, z, yaw }) {
 }
 
 // The pivot of a station or outcrop can lie well behind its front face.
-function fittedBox({ x, z, yaw }, name) {
-  const g = model(name);
+function fittedBox({ x, z, yaw }, g) {
   if (!g.boundingBox) g.computeBoundingBox();
   const { min, max } = g.boundingBox;
   const cx = (min.x + max.x) / 2, cz = (min.z + max.z) / 2;
@@ -60,8 +59,8 @@ export class Chase {
     this.sdf = scenery.sdf;
     this.boxes = [
       ...scenery.props.map(propBox),
-      ...scenery.veins.map((v, i) => fittedBox(v, `vein.${i}`)),
-      ...scenery.stations.map(s => fittedBox(s, `station.${s.what}`)),
+      ...scenery.veins.map((v, i) => fittedBox(v, model(`vein.${i}`))),
+      ...scenery.stations.map(s => fittedBox(s, stationGeometry(s))),
       ...scenery.doors.flatMap((d) => [-1, 1].map((k) => ({ x: d.x + (d.alongX ? 0 : k * (d.half + 0.05)), z: d.z + (d.alongX ? k * (d.half + 0.05) : 0), yaw: 0, hx: 0.32, hz: 0.32, h: 3 }))),
       ...scenery.doors.map((d) => ({ x: d.x, z: d.z, yaw: d.alongX ? Math.PI / 2 : 0, hx: d.half + 0.2, hz: 0.32, from: 2.45, h: 3 })),
       ...[-1, 1].map((side) => ({ x: LIFT.x + side * LIFT.half, z: LIFT.z, yaw: 0, hx: 0.13, hz: LIFT.half, h: 3 })),

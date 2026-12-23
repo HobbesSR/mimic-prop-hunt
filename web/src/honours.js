@@ -78,7 +78,7 @@ export function honours(report, actors, name, mine = new Set()) {
   give('Walked right past', miners, (x) => met(x.slot, () => true), 2, (n) => `Missed a hunter ${times(n)}.`);
   give('Good neighbour', miners, (x) => x.stats[2], 1, (n) => `Pulled ${n === 1 ? 'someone' : `${n} people`} loose.`);
   give('Not today', miners, (x) => (x.escaped && !grabbed.has(x.slot) ? 1 + x.stats[1] : 0), 1, () => 'Got out without being touched.');
-  give('Power hungry', miners, (x) => x.stats[0], 2, (n) => `Brought in ${n} cores.`);
+  give('Power hungry', miners, (x) => x.stats[0], 2, (n) => `Brought in ${n} cells.`);
   give('Pack mule', miners, (x) => x.stats[1], 6, (n) => `Banked ${n} richium.`);
   give('Pest control', miners, (x) => x.stats[3], 2, (n) => `Drove off ${n} hunters.`);
   give('First to go', miners, (x) => (deaths[0]?.a === x.slot ? 1 : 0), 1, () => `Eaten at ${clock(deaths[0].time)}.`);
@@ -92,7 +92,7 @@ export function honours(report, actors, name, mine = new Set()) {
 /** The moments worth stopping at, in words. */
 export function moments(report, name) {
   const say = {
-    coreFed: (b) => (b.b === 0 ? `${name(b.a)} loads a core into the lift` : b.b === 1 ? `${name(b.a)} buys the grid more time` : `${name(b.a)} relights a sector`),
+    coreFed: (b) => `${name(b.a)} loads a cell into the lift`,
     eaten: (b) => { const f = report.fates[b.a]; return `${name(b.b)} eats ${name(b.a)}${f && !f.native ? `, ${f.waited >= 3 ? `after ${clock(f.waited)} as` : 'from inside'} ${shape(f)}` : ''}`; },
     freed: (b) => (b.a === b.b ? `${name(b.a)} gets loose` : `${name(b.b)} sprays ${name(b.a)} free`),
     bluffed: (b) => `${name(b.a)} scans ${name(b.b)} and reads it as clear`,
