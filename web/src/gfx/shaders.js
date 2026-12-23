@@ -386,7 +386,6 @@ in vec3 vColor;
 in vec4 vMat;
 in vec4 vState;
 uniform vec3 uTint;
-uniform vec4 uClip;
 uniform float uGlow;
 uniform float uFlash;
 uniform float uCutaway;
@@ -396,8 +395,7 @@ uniform int uTintIndex;
 const vec3 TINTS[4] = vec3[4](vec3(1.0, 0.92, 0.80), vec3(0.72, 0.88, 1.0), vec3(1.0, 0.74, 0.55), vec3(0.80, 1.0, 0.82));
 
 void main() {
-  if (dot(uClip.xyz, vObject) + uClip.w < 0.0) discard;
-  // All parts drop the same pixels, including the inside of an open jaw.
+  // All parts drop the same pixels, including the inner folds.
   // Negative instance highlights carry the cutaway for a set mimic.
   float cutaway = max(uCutaway, -vState.z);
   if (cutaway > 0.0) {
@@ -434,8 +432,19 @@ void main() {
   glow *= 1.0 - vState.y;
 #endif
   s.glow = vColor * vMat.z * glow;
+#ifdef LIVING
+  // Cold highlights follow the wet folds. Warm specks race inwards along
+  // the ridges as pressure builds, anchored to the skin as it bends.
+  float film = pow(1.0 - abs(dot(N, normalize(uEye - vWorld))), 2.4);
+  float pulse = sin(39.0 * vMat.w + 5.5 * uTime + wear.w * 1.5);
+  float veinLight = smoothstep(0.28, 0.86, vMat.z);
+  s.albedo *= 0.76 + 0.18 * wear.x;
+  s.glow *= 0.4 + veinLight * (0.69 + 0.37 * pulse);
+  s.glow += vec3(0.033, 0.111, 0.145) * film * (0.31 + 0.69 * wear.z) * glow;
+  s.glow += vec3(0.9, 0.28, 0.088) * smoothstep(0.88, 1.0, pulse) * veinLight * glow;
+#endif
   if (uFlash > 0.0) {
-    // The chemical burn catches the ridges of chitin and travels down the legs.
+    // The chemical burn catches the gills and travels down the arms.
     float rim = 1.0 - abs(dot(N, normalize(uEye - vWorld)));
     float vein = sin(vObject.y * 16.0 + 6.0 * uTime + wear.w * 9.0);
     s.glow += uTint * uFlash * (0.1 + rim * rim + 0.65 * smoothstep(0.1, 1.0, vein));
@@ -455,14 +464,10 @@ const GHOST_FRAGMENT = /* glsl */ `
 precision highp float;
 uniform vec3 uEye, uTint;
 uniform float uTime, uGlow;
-uniform vec4 uClip;
 in vec3 vWorld;
 in vec3 vNormal;
-in vec3 vObject;
-in vec4 vState;
 out vec4 outColor;
 void main() {
-  if (dot(uClip.xyz, vObject) + uClip.w < 0.0) discard;
   float rim = pow(1.0 - abs(dot(normalize(vNormal), normalize(uEye - vWorld))), 1.6);
   float scan = 0.7 + 0.3 * sin(vWorld.y * 40.0 - uTime * 9.0);
   outColor = vec4(uTint * (0.08 + rim) * scan * uGlow, 1.0);
@@ -470,7 +475,6 @@ void main() {
 
 const own = () => ({
   uTint: { value: new THREE.Color(1, 1, 1) },
-  uClip: { value: new THREE.Vector4(0, 0, 0, 1) },
   uGlow: { value: 1 },
   uFlash: { value: 0 },
   uCutaway: { value: 0 },
@@ -482,11 +486,12 @@ export function worldMaterial() {
   return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: WORLD_VERTEX, fragmentShader: WORLD_FRAGMENT, uniforms: { ...shared } });
 }
 
-export function objectMaterial({ hinged = false, instanced = false, inHand = false, ghost = false, twoSided = false } = {}) {
+export function objectMaterial({ hinged = false, instanced = false, inHand = false, ghost = false, twoSided = false, living = false } = {}) {
   const defines = {};
   if (hinged) defines.HINGED = '';
   if (instanced) defines.INSTANCED = '';
   if (inHand) defines.IN_HAND = '';
+  if (living) defines.LIVING = '';
   return new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3,
     defines,

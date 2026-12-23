@@ -1,7 +1,6 @@
 // The mine and its props, built from chamfered boxes, lathes and rocks. Props match the sizes in
 // KINDS (core.js), because the core collides with, aims at and hides mimics inside those boxes.
 import * as THREE from 'three';
-import { KINDS } from '../core.js';
 
 /** Collects shapes into one geometry with per-vertex colour and material. */
 export class Mesher {
@@ -504,33 +503,4 @@ export function liftParts(half) {
       for (const s of [-1, 1]) m.box(s * 1.98, 1.0, 0, 0.05, 0.06, 3.7, YELLOW, 0.015);
     }),
   };
-}
-
-// ---- The hive's own flesh ----
-
-export const FLESH = paint(0.30, 0.055, 0.10, { metal: 0, rough: 0.28 });
-export const CHITIN = paint(0.055, 0.035, 0.065, { metal: 0.25, rough: 0.3 });
-
-/** A limb segment one unit long along +y, thick at the base. */
-export function limb(r0, r1, s = CHITIN) {
-  const m = new Mesher();
-  m.lathe(0, 0, 0, [[r0 * 0.6, 0], [r0, 0.08], [r0 * 0.75, 0.5], [r1, 0.94], [0, 1]], s, 8);
-  return m.build();
-}
-export function tooth() {
-  const m = new Mesher();
-  m.lathe(0, 0, 0, [[0.026, 0], [0.022, 0.05], [0, 0.16]], paint(0.75, 0.70, 0.55, { metal: 0, rough: 0.25 }), 6);
-  return m.build();
-}
-export function eyeball() {
-  const m = new Mesher();
-  m.ball(0, 0, 0, 0.055, paint(1.0, 0.72, 0.12, { glow: 2.6, rough: 0.1 }), 1, 12);
-  m.at(0, 0, 0.034, (q) => q.ball(0, 0, 0, 0.026, paint(0.01, 0.005, 0.01, { rough: 0.05 }), 1.6, 8));
-  return m.build();
-}
-export function gum(kind) {
-  const { hx, hz } = KINDS[kind];
-  const m = new Mesher();
-  m.box(0, -0.03, 0, hx * 1.84, 0.06, hz * 1.84, FLESH, 0.025);
-  return m.build();
 }

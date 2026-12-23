@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { DISGUISED, FOCUS, GRIP, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, lerp, wrap } from '../session.js';
-import { MimicBody, MinerBody, SEAM, Tendrils, bitePitch } from './creatures.js';
+import { MimicBody, MinerBody, Tendrils, bitePitch } from './creatures.js';
+import { FORMS } from './shells.js';
 import { Particles, dust } from './fx.js';
 import { doorModel, flareStick, lampModel, liftParts, miningPick, powerCore, propGeometry, scanner, sprayer, stationModel, veinModel } from './models.js';
 import { Post } from './post.js';
@@ -512,7 +513,7 @@ export class Renderer {
       return Math.min(wall, this.#boom([me.x, py, me.z], [dx, dy, dz], want, snap));
     };
 
-    // A straight view over the raised lid hides the whole grapple. Pick a side once,
+    // A straight view over the shell hides the whole grapple. Pick a side once,
     // then let the player keep looking around for rescuers.
     const prey = me.grip === GRIP.grapple && !this.reducedMotion.matches && actors.get(me.partner);
     if (prey && c.bite === undefined) {
@@ -540,7 +541,7 @@ export class Renderer {
     this.camera.position.set(me.x + dx * c.dist, y + lift, me.z + dz * c.dist);
     this.camera.rotation.set(pitch - Math.min(0.12 * Math.abs(c.swing), Math.max(0, pitch + 0.23)), yaw, 0);
     const near = clamp(1.9 + Math.max(0, h - 1.1) * 0.86 - flat * c.dist, 0, 1);
-    // Even a short prop can cover the victim once the jaw opens.
+    // Even a short prop can cover the victim once the plates spread.
     const biting = me.grip === GRIP.snare || (me.grip === GRIP.grapple && Math.abs(c.swing) < 0.6);
     const tall = clamp((h - 1.05) / 0.65, 0, 1);
     const sight = biting ? 1 : snap.me.prey >= 0 || snap.me.guarded ? tall : 0;
@@ -672,7 +673,7 @@ export class Renderer {
       }
       const partner = actors.get(a.partner);
       // In a crowded rescue you can step inside another suit or a hunter holding a friend.
-      // Keep your own attacker's jaws solid. Set disguises never enter this pass.
+      // Keep your own attacker's siphon solid. Set disguises never enter this pass.
       const crowd = firstPerson && a.slot !== snap.me.heldBy ? clamp((0.63 - Math.hypot(me.x - a.x, me.z - a.z)) / 0.31, 0, 1) : 0;
       if (a.mimic) {
         body.show(true);
@@ -683,16 +684,15 @@ export class Renderer {
           tagged: !me?.mimic && a.tag > 0, cutaway: a.slot === snap.slot ? this.cam.cutaway : crowd,
         });
         if ((a.repelled || a.scorched) && Math.random() < dt * 20) {
-          const y = SEAM[a.kind] + 0.32;
+          const y = FORMS[a.kind].seam + 0.32;
           if (a.repelled) this.particles.burst(2, { x: a.x, y, z: a.z, spread: 1.5, color: [0.16, 1.6, 0.89], size: 0.045, life: 0.55, gravity: 6 });
           else this.particles.burst(1, { x: a.x, y, z: a.z, spread: 1, vy: 0.9, color: [2.4, 0.4, 0.04], size: 0.033, life: 0.75, jitter: 0.3 });
         }
         if (holds && partner && rope < this.tendrils.length) {
           const t = this.tendrils[rope++], mine = partner.slot === snap.slot;
-          const from = new THREE.Vector3(a.x, SEAM[a.kind] + 0.4, a.z);
           const to = new THREE.Vector3(partner.x, mine ? 1.02 - (this.cam.sink ?? 0) : 1.0 - (a.grip === GRIP.grapple ? 0.4 : 0), partner.z);
           const grapple = a.grip === GRIP.grapple;
-          t.update(this.time, from, to, grapple ? 1 : clamp(a.gripT * 3.5, 0, 1), grapple ? 1 : clamp(a.gripT * 1.5 - 0.4, 0, 1));
+          t.update(this.time, body.pore, to, grapple ? 1 : clamp(a.gripT * 3.5, 0, 1), grapple ? 1 : clamp(a.gripT * 1.5 - 0.4, 0, 1));
           t.mesh.visible = true;
         }
       } else {

@@ -2,208 +2,120 @@
 import * as THREE from 'three';
 import { GRIP, JOB, KINDS, TOOL } from '../core.js';
 import { clamp, lerp, wrap } from '../session.js';
-import { SUITS, eyeball, gum, limb, tooth, CHITIN, FLESH } from './models.js';
+import { SUITS } from './models.js';
+import { FORMS, shellParts } from './shells.js';
+import { Colony } from './colony.js';
 import { minerParts } from './crew.js';
 import { objectMaterial } from './shaders.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
-/** Where each prop splits into jaws. */
-const SEAM = [0.69, 0.68, 1.18, 0.5, 0.75, 0.64, 0.73, 0.5, 1.12, 0.36, 0.78, 0.69, 0.68, 0.54];
-
-/** View of the eyes from a standing helmet, then from the floor as the victim is pulled in. */
+/** Keep the opening in view from a standing helmet and from the floor. */
 export function bitePitch(hunter, miner, held) {
   const down = held === 2;
   const range = down ? 0.95 : Math.hypot(miner.x - hunter.x, miner.z - hunter.z);
-  return Math.atan2(SEAM[hunter.kind] + 0.5 - (down ? 1.07 : 1.62), Math.max(0.8, range));
-}
-
-/** Stretch a one-unit limb between two points. */
-function span(mesh, a, b, thick = 1) {
-  const d = span.d ??= new THREE.Vector3();
-  d.copy(b).sub(a);
-  const len = Math.max(d.length(), 1e-4);
-  mesh.position.copy(a);
-  mesh.quaternion.setFromUnitVectors(UP, d.multiplyScalar(1 / len));
-  mesh.scale.set(thick, len, thick);
+  return Math.atan2(FORMS[hunter.kind].seam + 0.43 - (down ? 1.07 : 1.62), Math.max(0.8, range));
 }
 
 export class MimicBody {
-  static shapes = null;
   constructor(props) {
-    MimicBody.shapes ??= { upper: limb(0.055, 0.032), lower: limb(0.036, 0.01), tooth: tooth(), eye: eyeball() };
     this.props = props;
     this.root = new THREE.Group();
     this.shell = new THREE.Group();
-    this.jaw = new THREE.Group();
+    this.colony = new Colony();
     this.root.add(this.shell);
-    this.skin = objectMaterial();
+    this.shell.add(this.colony.mesh);
     this.cutaway = { value: 0 };
+    this.colony.mesh.material.uniforms.uCutaway = this.cutaway;
     this.wardrobe = [false, true].map((hinged) => {
-      const ghost = objectMaterial({ ghost: true, hinged });
-      ghost.uniforms.uTint.value.set(1.0, 0.42, 0.08);
-      return { skins: [objectMaterial({ twoSided: true, hinged }), objectMaterial({ twoSided: true, hinged })], ghost };
+      const skin = objectMaterial({ twoSided: true, hinged });
+      skin.uniforms.uCutaway = this.cutaway;
+      return skin;
     });
-    this.kind = -1;
-    this.legs = Array.from({ length: 6 }, (_, i) => {
-      const [upper, lower] = [new THREE.Mesh(MimicBody.shapes.upper, this.skin), new THREE.Mesh(MimicBody.shapes.lower, this.skin)];
-      upper.layers.enable(1); lower.layers.enable(1);
-      const side = i % 2 ? 1 : -1, row = Math.floor(i / 2) - 1;
-      return { upper, lower, side, row, foot: new THREE.Vector3(), from: new THREE.Vector3(), to: new THREE.Vector3(), t: 1, planted: false };
-    });
-    this.legRoot = new THREE.Group();
-    for (const l of this.legs) this.legRoot.add(l.upper, l.lower);
-    this.eyes = Array.from({ length: 5 }, () => new THREE.Mesh(MimicBody.shapes.eye, objectMaterial()));
-    this.gape = 0;
-    this.twist = 0;
-    this.phase = Math.random() * 9;
+    this.tag = objectMaterial({ ghost: true });
+    this.tag.uniforms.uTint.value.set(1, 0.42, 0.08);
+    this.ghost = new THREE.Mesh(this.colony.mesh.geometry, this.tag);
+    this.ghost.renderOrder = 5;
+    this.shell.add(this.ghost);
+    this.plates = new THREE.Group();
+    this.shell.add(this.plates);
+    this.twist = this.bite = this.sense = 0;
     this.tilt = new THREE.Vector2();
+    this.pore = new THREE.Vector3();
   }
+
   #dress(kind) {
     this.kind = kind;
-    const { hx, hz } = KINDS[kind], seam = SEAM[kind], g = this.props[kind];
-    ({ skins: this.skins, ghost: this.ghostSkin } = this.wardrobe[g.attributes.hinge ? 1 : 0]);
-    this.shell.clear();
-    this.jaw.clear();
-    const lower = new THREE.Mesh(g, this.skins[0]), upper = new THREE.Mesh(g, this.skins[1]);
-    this.skins[0].uniforms.uClip.value.set(0, -1, 0, seam);
-    this.skins[1].uniforms.uClip.value.set(0, 1, 0, -seam);
-    // The jaw hinges at the back edge of the seam.
-    this.jaw.position.set(0, seam, -hz);
-    upper.position.set(0, -seam, hz);
-    const meat = [new THREE.Mesh(gum(kind), this.skin), new THREE.Mesh(gum(kind), this.skin)];
-    meat[0].position.y = seam - 0.01;
-    meat[1].position.set(0, 0.03, hz);
-    this.jaw.add(upper, meat[1]);
-    this.ghost = new THREE.Mesh(g, this.ghostSkin);
-    this.ghost.renderOrder = 5;
-    this.shell.add(lower, meat[0], this.jaw, this.ghost);
-    // Teeth all the way round, except where the hinge is.
-    const step = 0.105;
-    const rim = [];
-    for (let x = -hx * 0.86; x <= hx * 0.86; x += step) rim.push([x, hz * 0.88]);
-    for (let z = -hz * 0.5; z < hz * 0.84; z += step) rim.push([-hx * 0.88, z], [hx * 0.88, z]);
-    const teeth = (down, parent, y, back) => {
-      const mesh = new THREE.InstancedMesh(MimicBody.shapes.tooth, objectMaterial({ instanced: true }), rim.length);
-      mesh.geometry = mesh.geometry.clone();
-      mesh.geometry.setAttribute('state', new THREE.InstancedBufferAttribute(new Float32Array(rim.length * 4), 4));
-      rim.forEach(([x, z], i) => {
-        const big = 0.7 + ((i * 7) % 5) * 0.16;
-        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler((down ? Math.PI : 0) + Math.sin(i * 3.1) * 0.12, 0, Math.sin(i * 5.7) * 0.16));
-        mesh.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(x + (down ? step / 2 : 0), y, z + back), q, new THREE.Vector3(1, big, 1)));
-      });
-      mesh.frustumCulled = false;
-      parent.add(mesh);
-      return mesh;
-    };
-    this.teeth = [teeth(false, this.shell, seam, 0), teeth(true, this.jaw, 0.01, hz)];
-    this.eyes.forEach((e, i) => {
-      e.userData.home = new THREE.Vector3((i - 2) * Math.min(hx * 0.36, 0.17), 0, hz * (0.62 + 0.16 * (i % 2)));
-      this.shell.add(e);
-    });
-    this.shell.traverse((o) => {
-      if (!o.isMesh || o === this.ghost) return;
-      o.layers.enable(1);
-      o.material.uniforms.uCutaway = this.cutaway;
+    const g = this.props[kind];
+    this.skin = this.wardrobe[g.attributes.hinge ? 1 : 0];
+    this.plates.clear();
+    this.joints = shellParts(kind, g).map(({ geometry, shift, turn, pivot }) => {
+      const joint = new THREE.Group();
+      const plate = new THREE.Mesh(geometry, this.skin);
+      plate.layers.enable(1);
+      plate.position.fromArray(pivot).negate();
+      joint.add(plate);
+      this.plates.add(joint);
+      return { joint, pivot, shift, turn };
     });
   }
-  /**
-   * `pose` is the mimic's row; `prey` is where its victim stands, and `watch` whoever it eyes.
-   */
+
   update(dt, time, pose, { prey, watch, tagged, cutaway }) {
     if (pose.kind !== this.kind) this.#dress(pose.kind);
     this.cutaway.value = cutaway;
-    const { hx, hz, h } = KINDS[pose.kind];
+    const { hx, hz } = KINDS[pose.kind], form = FORMS[pose.kind];
+    const { seam } = form;
     const out = 1 - pose.set * pose.set * (3 - 2 * pose.set);
     const speed = Math.hypot(pose.vx, pose.vz);
-    const t = time * 1.0 + this.phase;
-    for (const s of this.skins) { s.uniforms.uTintIndex.value = pose.tint; s.uniforms.uGlow.value = pose.used ? 0 : 1; s.uniforms.uOpen.value = pose.used ? 1 - out : 0; }
+    const t = time + pose.name * 1.78;
+    const skin = this.skin.uniforms;
+    skin.uTintIndex.value = pose.tint;
+    skin.uGlow.value = pose.used ? 0 : 1;
+    skin.uOpen.value = pose.used ? 1 - out : 0;
 
     const grabbing = pose.grip === GRIP.snare || pose.grip === GRIP.grapple;
-    const chewing = pose.grip === GRIP.digest;
-    let gape = 0.10 + 0.05 * Math.sin(t * 2.3) + Math.min(speed * 0.035, 0.1) * (0.6 + 0.4 * Math.sin(t * 17));
-    if (grabbing) gape = 0.95 + 0.1 * Math.sin(t * 23);
-    if (chewing) gape = 0.18 + 0.3 * Math.abs(Math.sin(t * 6.5));
-    if (pose.scorched) gape = 0.03;
-    if (pose.repelled) gape = 0.44 + 0.19 * Math.sin(t * 22);
-    const skin = this.skin.uniforms;
-    if (pose.repelled) skin.uTint.value.setRGB(0.08, 1, 0.62);
-    else if (pose.scorched) skin.uTint.value.setRGB(1, 0.16, 0.035);
-    else skin.uTint.value.setScalar(1);
-    skin.uFlash.value = pose.repelled || pose.scorched ? 0.23 + 0.06 * Math.sin(t * 10) : 0;
-    this.gape += (gape * out - this.gape) * ease(grabbing ? 22 : 11, dt);
-    // Upright things have further to swing.
-    this.jaw.rotation.x = -this.gape * (h > 1.5 ? 0.8 : 1);
-
-    const lift = (0.34 + 0.03 * Math.sin(t * 3.1) + Math.min(speed, 3) * 0.018 * Math.sin(t * 19)) * out;
+    const digest = pose.grip === GRIP.digest ? 0.56 * Math.abs(Math.sin(t * 7)) : 0;
+    this.bite += ((grabbing ? 1 : digest) - this.bite) * ease(grabbing ? 23 : 10, dt);
+    const lift = (0.34 + 0.025 * Math.sin(t * 3.1) + Math.min(speed, 3) * 0.014 * Math.sin(t * 19)) * out;
     this.root.position.set(pose.x, 0, pose.z);
-    // A settled hunter can strike in every direction. Swing the jaws round to the catch.
+    // A settled hunter can strike in every direction. Turn into the pull.
     const angle = prey ? Math.atan2(prey.x - pose.x, prey.z - pose.z) - pose.body : 0;
     this.twist = wrap(this.twist + wrap(angle - this.twist) * ease(18, dt)) * out;
     const bearing = pose.body + this.twist;
     this.root.rotation.y = bearing;
-    const [c, s] = [Math.cos(bearing), Math.sin(bearing)];
+    const c = Math.cos(bearing), s = Math.sin(bearing);
     const ahead = pose.vx * s + pose.vz * c, across = pose.vx * c - pose.vz * s;
-    // Brace on the back legs as the victim comes in. Leave room for their helmet.
     const room = prey ? Math.hypot(prey.x - pose.x, prey.z - pose.z) - hz : 0;
     const lunge = prey ? clamp((room - 0.55) / 0.48, 0, 1) : 0;
-    this.tilt.lerp(new THREE.Vector2(ahead * 0.045 + lunge * 0.22, across * 0.04), ease(8, dt));
-    this.shell.position.set(0, lift, prey ? clamp(room - 0.72, -0.36, 0.12) : 0);
-    this.shell.rotation.set(this.tilt.x * out, 0, (-this.tilt.y + Math.sin(t * 9.5) * 0.012 * speed) * out);
+    this.tilt.lerp(new THREE.Vector2(ahead * 0.03 + lunge * 0.1, across * 0.032), ease(8, dt));
+    this.shell.position.set(0, lift, prey ? clamp(room - 0.78, -0.42, 0.04) : 0);
+    this.shell.rotation.set(this.tilt.x * out, 0, -this.tilt.y * out);
     if (pose.stagger) this.shell.rotation.z += Math.sin(t * 45) * 0.09;
 
-    this.#walk(dt, pose, out, { hx, hz, lift, c, s, speed });
+    this.joints.forEach(({ joint, pivot, shift, turn }, i) => {
+      const heave = Math.sin(t * 3.6 - i * 0.84) * 0.048;
+      const amount = out * (0.82 + this.bite * 0.37 + heave + speed * 0.025);
+      joint.position.set(pivot[0] + shift[0] * amount, pivot[1] + shift[1] * amount,
+        pivot[2] + shift[2] * amount - out * (0.055 + this.bite * 0.14));
+      joint.rotation.set(turn[0] * amount, turn[1] * amount, turn[2] * amount);
+    });
 
-    // Eyes crowd up into the gap, and all of them look at you.
-    const look = watch ?? prey;
-    const eye = look && new THREE.Vector3(look.x, look.crouch || look.held === 2 ? 1.07 : 1.62, look.z);
-    this.eyes.forEach((e, i) => {
-      const open = clamp((this.gape - 0.05) * 9, 0, 1) * out;
-      const blink = Math.sin(t * 1.7 + i * 2.1) > 0.985 ? 0.1 : 1;
-      const home = e.userData.home;
-      e.position.set(home.x + Math.sin(t * 1.3 + i) * 0.012, SEAM[this.kind] + 0.03 + this.gape * (0.17 + 0.13 * (i % 2)), home.z + 0.03);
-      e.scale.set(open, open * blink, open);
-      e.visible = open > 0.02;
-      if (eye) e.lookAt(eye);
-      e.material.uniforms.uGlow.value = pose.repelled ? 0.18 : grabbing ? 1.5 : 1;
-      e.material.uniforms.uTint.value.copy(skin.uTint.value);
-    });
-    for (const m of this.teeth) m.visible = this.gape > 0.02;
+    const listen = watch ? Math.atan2(watch.x - pose.x, watch.z - pose.z) - bearing : 0;
+    this.sense += (Math.sin(listen) * 0.21 - this.sense) * ease(6, dt);
+    const tilt = watch ? clamp((watch.held === 2 || watch.crouch ? 1.02 : 1.62) - seam - lift, -0.19, 0.26) : 0.06;
+    this.colony.update(dt, t, { hx, hz, form, joints: this.joints, lift, out, ahead, across, lean: this.shell.rotation, bite: this.bite,
+      sense: this.sense, tilt, sprayed: pose.repelled, burnt: pose.scorched });
+    this.pore.set(0, seam + tilt * hz, hz * 0.72);
+    if (prey) this.shell.localToWorld(this.pore);
     this.ghost.visible = tagged;
-    this.ghostSkin.uniforms.uGlow.value = Math.min(1, pose.tag) * (1 - cutaway);
+    this.ghost.position.copy(this.colony.mesh.position);
+    this.ghost.scale.copy(this.colony.mesh.scale);
+    this.tag.uniforms.uGlow.value = Math.min(1, pose.tag) * (1 - cutaway);
   }
-  #walk(dt, pose, out, { hx, hz, lift, c, s, speed }) {
-    const world = (x, y, z) => new THREE.Vector3(pose.x + x * c + z * s, y, pose.z - x * s + z * c);
-    this.legRoot.visible = out > 0.03;
-    this.legs.forEach((l, i) => {
-      const hip = world(l.side * hx * 0.72, lift + 0.1, l.row * hz * 0.7);
-      const reach = 0.42 + 0.06 * Math.sin(i * 2.4);
-      const home = world(l.side * (hx + reach), 0, l.row * (hz * 0.8 + 0.34));
-      home.x += pose.vx * 0.13; home.z += pose.vz * 0.13;
-      if (!l.planted || l.foot.distanceTo(home) > 1.6) { l.foot.copy(home); l.planted = true; l.t = 1; }
-      const others = this.legs.filter((o) => (o.side * (o.row % 2 ? -1 : 1)) !== (l.side * (l.row % 2 ? -1 : 1)));
-      if (l.t >= 1 && l.foot.distanceTo(home) > (speed > 0.3 ? 0.34 : 0.14) && others.every((o) => o.t >= 1 || o.t > 0.75)) {
-        l.from.copy(l.foot);
-        l.t = 0;
-      }
-      if (l.t < 1) {
-        l.t = Math.min(1, l.t + dt * (7 + speed * 2.4));
-        l.foot.lerpVectors(l.from, home, l.t);
-        l.foot.y = Math.sin(l.t * Math.PI) * 0.17;
-      }
-      const foot = l.foot.clone().lerp(hip, 1 - out);
-      const mid = hip.clone().add(foot).multiplyScalar(0.5);
-      const outward = home.clone().sub(hip).setY(0).normalize();
-      const bend = Math.sqrt(Math.max(0.02, 0.24 - hip.distanceToSquared(foot) * 0.22)) * out;
-      const knee = mid.addScaledVector(outward, 0.16 * out).add(new THREE.Vector3(0, bend + 0.14 * out, 0));
-      span(l.upper, hip, knee, 0.35 + 0.65 * out);
-      span(l.lower, knee, foot, 0.35 + 0.65 * out);
-    });
-  }
-  addTo(scene) { scene.add(this.root, this.legRoot); }
-  removeFrom(scene) { scene.remove(this.root, this.legRoot); }
-  show(on) { this.root.visible = on; if (!on) this.legRoot.visible = false; }
+
+  addTo(scene) { scene.add(this.root); }
+  show(on) { this.root.visible = on; }
 }
 
 export class MinerBody {
@@ -335,11 +247,11 @@ export class MinerBody {
   }
 }
 
-/** Ropes of flesh from a mimic's mouth to whoever it has. */
+/** Contractile cords stream from the siphon and coil around a captive. */
 export class Tendrils {
   static ROPES = 5;
-  static RINGS = 16;
-  static SIDES = 6;
+  static RINGS = 32;
+  static SIDES = 8;
   constructor() {
     const { ROPES, RINGS, SIDES } = Tendrils;
     const count = ROPES * RINGS * SIDES;
@@ -347,15 +259,24 @@ export class Tendrils {
     const fill = (size, value) => { const a = new Float32Array(count * size); for (let i = 0; i < count; i++) a.set(value, i * size); return new THREE.BufferAttribute(a, size); };
     g.setAttribute('position', fill(3, [0, 0, 0]));
     g.setAttribute('normal', fill(3, [0, 1, 0]));
-    g.setAttribute('color', fill(3, FLESH.color.map((c, i) => lerp(c, CHITIN.color[i], 0.35))));
+    g.setAttribute('color', fill(3, [0.048, 0.029, 0.089]));
     g.setAttribute('mat', fill(4, [0, 0.22, 0, 0]));
+    // A thin line of light on the underside shows the winding direction.
+    for (let i = 0; i < count; i++) {
+      const u = Math.floor(i / SIDES) % RINGS / (RINGS - 1);
+      g.attributes.mat.setW(i, u);
+      if (i % (SIDES / 2) === 0) {
+        g.attributes.color.setXYZ(i, 0.68, 0.14, 0.06);
+        g.attributes.mat.setZ(i, 0.64);
+      }
+    }
     const index = [];
     for (let r = 0; r < ROPES; r++) for (let k = 0; k < RINGS - 1; k++) for (let i = 0; i < SIDES; i++) {
       const at = (kk, ii) => (r * RINGS + kk) * SIDES + (ii % SIDES);
       index.push(at(k, i), at(k, i + 1), at(k + 1, i + 1), at(k, i), at(k + 1, i + 1), at(k + 1, i));
     }
     g.setIndex(index);
-    this.mesh = new THREE.Mesh(g, objectMaterial({ twoSided: true }));
+    this.mesh = new THREE.Mesh(g, objectMaterial({ twoSided: true, living: true }));
     this.mesh.frustumCulled = false;
     this.mesh.layers.enable(1);
   }
@@ -366,9 +287,10 @@ export class Tendrils {
     const dir = to.clone().sub(from), side = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
     const point = (r, u) => {
       const v = Math.min(u * reach, 1), p = from.clone().lerp(to, v), arch = Math.sin(v * Math.PI);
-      const wob = Math.sin(time * (5 + r) + u * 7 + r * 1.9) * 0.13 * arch * (1.2 - coil * 0.5);
-      p.addScaledVector(side, (r - 2) * 0.11 * arch + wob);
-      p.y += arch * (0.16 + 0.1 * Math.sin(r * 2.2)) + Math.cos(time * 6 + r * 2 + u * 5) * 0.05 * arch;
+      const angle = r * 1.257 + 0.14 * Math.sin(time * 4 + r) + v * 1.2;
+      const radius = 0.12 * (1 - v) + arch * (0.23 + 0.055 * Math.sin(time * (5 + r) + v * 7 + r * 1.9));
+      p.addScaledVector(side, Math.cos(angle) * radius);
+      p.y += Math.sin(angle) * radius + arch * 0.04;
       // The last stretch winds round the body.
       const wind = Math.max(0, (u - 0.6) / 0.4) * coil;
       const a = wind * 7 + r * 1.26 + time * 0.8;
@@ -379,10 +301,10 @@ export class Tendrils {
     const [t, b, n] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     for (let r = 0; r < ROPES; r++) for (let k = 0; k < RINGS; k++) {
       const u = k / (RINGS - 1), p = point(r, u);
-      t.copy(point(r, Math.min(1, u + 0.03))).sub(point(r, Math.max(0, u - 0.03))).normalize();
+      t.copy(point(r, Math.min(1, u + 0.015))).sub(point(r, Math.max(0, u - 0.015))).normalize();
       b.crossVectors(t, UP).normalize();
       n.crossVectors(b, t);
-      const thick = lerp(0.05, 0.014, u) * (1 + 0.25 * Math.sin(u * 30 - time * 12));
+      const thick = lerp(0.035, 0.012, u) * (1 + 0.17 * Math.sin(u * 30 - time * 12));
       for (let i = 0; i < SIDES; i++) {
         const a = (i / SIDES) * Math.PI * 2, [ca, sa] = [Math.cos(a), Math.sin(a)], j = (r * RINGS + k) * SIDES + i;
         const [nx, ny, nz] = [b.x * ca + n.x * sa, b.y * ca + n.y * sa, b.z * ca + n.z * sa];
@@ -393,4 +315,3 @@ export class Tendrils {
     pos.needsUpdate = nor.needsUpdate = true;
   }
 }
-export { SEAM, wrap };

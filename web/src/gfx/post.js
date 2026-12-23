@@ -175,7 +175,7 @@ void main() {
   float l = dot(c, vec3(0.3, 0.6, 0.1));
   c = mix(c, vec3(l), 0.35 * uFear * uFear + uGray);
   c = mix(c, vec3(l * 1.3, l * 0.12, l * 0.10), uHurt * (0.25 + 0.75 * edge));
-  // Repellent coats the edges in green. Scorched jaws burn orange.
+  // Repellent coats the edges in green. A scorched hunter sees orange.
   vec3 burn = uBurn < 0.0 ? vec3(0.03, 0.83, 0.51) : vec3(1.0, 0.17, 0.03);
   c += burn * abs(uBurn) * smoothstep(0.12, 0.5, r2) * 0.54;
   c += uFlash;

@@ -91,7 +91,7 @@ export class Hud {
       if (me.scorched) return ['Scorched', 'Find shade to bite and change shape again. The darker, the faster.'];
       if (s.me.prey >= 0 && s.me.set < 1 && s.me.cooldown <= 0) return ['Their back is open', 'Grab before they turn around.'];
       if (s.me.guarded && s.me.prey < 0) return ['They’re facing you', 'You can’t set this close. Get behind a miner or back off.'];
-      if (s.me.bright) return ['Slip out of the light', 'Heat slows your legs and shape changes. Grab before your jaws burn shut.'];
+      if (s.me.bright) return ['Slip out of the light', 'Heat slows your legs and shape changes. Grab before your tendrils seize.'];
       if (s.me.set >= 1 && s.me.ringing > 0) return ['Listen twice', 'A green second step is false. Trust the Grab prompt.'];
       if (s.lift !== LIFT_STATE.waiting) return ['The lift is coming. Don’t let them board', 'They have to stand close to the shaft and wait.'];
       if (s.me.set >= 1) {

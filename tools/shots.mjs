@@ -70,6 +70,29 @@ const lineup = (poses) => async (page) => {
   await settle(page);
 };
 
+const mimicLineup = (kinds) => async (page) => {
+  await page.evaluate((kinds) => {
+    const { game } = mh;
+    game.mode = 'solo'; game.paused = false;
+    const read = game.session.frame.bind(game.session);
+    game.session.frame = (dt, input) => {
+      const view = read(dt, input);
+      const actors = new Map();
+      actors.set(view.snap.slot, { ...view.actors.get(view.snap.slot), alive: false });
+      kinds.forEach((kind, slot) => {
+        const a = view.actors.get(slot);
+        actors.set(slot + 100, { ...a, slot: slot + 100, x: 48 + (slot - (kinds.length - 1) / 2) * 2.5,
+          z: 46.4, yaw: slot % 2 ? 0.6 : 0, body: slot % 2 ? 0.6 : 0, pitch: 0, vx: 0, vz: 0,
+          alive: true, escaped: false, mimic: true, set: 0, kind, name: slot,
+          lamp: false, job: 0, held: 0, grip: 0, used: false, scorched: false, repelled: false });
+      });
+      return { ...view, actors };
+    };
+  }, kinds);
+  await free(page, { x: 48, y: 1.5, z: 51, yaw: 0, pitch: -0.08, fov: 70, lamp: true });
+  await settle(page, 700);
+};
+
 const SCENES = {
   menu: async (page) => { await settle(page, 2500); },
   start: async (page) => { await page.evaluate(() => mh.solo('miner')); await settle(page, 1200); },
@@ -80,6 +103,11 @@ const SCENES = {
     { yaw: 3.27, tool: TOOL.pick },
     { yaw: 2.85, tool: TOOL.spray },
   ]),
+  shells1: mimicLineup([0, 1, 2]),
+  shells2: mimicLineup([3, 4, 5]),
+  shells3: mimicLineup([6, 7, 8]),
+  shells4: mimicLineup([9, 10, 11]),
+  shells5: mimicLineup([12, 13]),
   shaft: room(48, 50, 0),
   processing: room(12, 18, -0.9),
   refinery: room(84, 18, 0.9),
