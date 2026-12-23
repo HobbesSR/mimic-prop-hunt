@@ -1,12 +1,10 @@
 # Mimic Hunt
 
-The lift needs a power cell from every region of the mine. Each cell you pull kills the lights behind you. Two red toolboxes sit under the last lamp. Your partner watches the tunnel. The scanner says **Clear**. Do you slide the bolt?
+A **reverse prop hunt** in your browser. Miners need ore and power cells to ride the lift out of a dying asteroid mine. Mimics can turn into the very things the crew has to open. Play either side with bots or friends on a local network.
 
-[![Two red toolboxes sit side by side. The left one grows legs, sheds its shell, darts forward and copies its neighbour again.](media/mimic-hunt.gif)](media/mimic-hunt.mp4)
+[![Mimic Hunt. Miners dig for ore and collect a power cell. A mimic copies a toolbox and grabs the miner who opens it. A teammate sprays it off. Another toolbox rides the lift out with them.](media/mimic-hunt.gif)](media/mimic-hunt.mp4)
 
 [Watch The Last Pull · 34 seconds with sound](media/mimic-hunt.mp4) · [How to play](docs/14-match-rules.md) · [Latest playtest](docs/42.3-experiments.md)
-
-Mimic Hunt is a reverse prop hunt for the browser. Play either side solo with bots or bring friends. Passages change each shift. The lights dim as time runs out.
 
 ## Start a shift
 
