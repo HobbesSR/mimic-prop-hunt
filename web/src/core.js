@@ -19,9 +19,9 @@ export const TOOL = { hands: 0, spray: 1, pick: 2 };
 export const FOCUS = { none: 0, prop: 1, vein: 2, station: 3, core: 4 };
 export const STATION = { lift: 0, manifold: 1, resupply: 2, node: 3 };
 export const GRIP = { open: 0, snare: 1, grapple: 2, digest: 3 };
+export const HELD = { no: 0, snared: 1, grappled: 2 };
 export const LIFT_STATE = { waiting: 0, called: 1, open: 2, gone: 3 };
 export const OUTCOME = { playing: 0, escaped: 1, eaten: 2, dark: 3, abandoned: 4 };
-export const LOOT = ['empty', 'core', 'repellent', 'fuel', 'flare'];
 
 export const STRAINS = ['Veil', 'Spindle', 'Bell'];
 

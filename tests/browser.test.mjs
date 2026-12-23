@@ -5,7 +5,11 @@ import { launch } from '../tools/browser.mjs';
 import { TOOL } from '../web/src/core.js';
 
 let chrome;
-try { chrome = await launch({ width: 960, height: 540 }); } catch (error) { chrome = null; test('browser', { skip: error.message }); }
+try { chrome = await launch({ width: 960, height: 540 }); } catch (error) {
+  if (error.code !== 'BROWSER_NOT_FOUND') throw error;
+  chrome = null;
+  test('browser', { skip: error.message });
+}
 after(() => chrome?.close());
 
 const ready = async (search) => {
@@ -180,6 +184,22 @@ if (chrome) {
     await page.waitForFunction(() => /Set/.test(document.querySelector('#state').textContent), null, { timeout: 3000 });
     assert.equal(await page.evaluate(() => mh.renderer.post.lens.material.uniforms.uEcho.value), 1);
     await page.close();
+  });
+
+  test('replaying the same mine releases the previous scene', async () => {
+    const page = await ready('&seed=7');
+    const counts = await page.evaluate(() => {
+      const { gl } = mh.renderer;
+      function replay() {
+        mh.solo('miner', 7);
+        mh.tick(1 / 60);
+        return { ...gl.info.memory };
+      }
+      replay(); // Warm the suit and prop caches.
+      return [replay(), replay()];
+    });
+    await page.close();
+    assert.deepEqual(counts[1], counts[0]);
   });
 
   test('two browsers play the same match', async () => {

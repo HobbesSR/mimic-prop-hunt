@@ -1,14 +1,13 @@
 // What the player reads: needs, prompts, warnings, the scanner's trace and the map.
-import { DISGUISED, FOCUS, GRIP, JOB, KINDS, LIFT, LIFT_STATE, LOOT, STATION, STRAINS, TOOL } from './core.js';
+import { DISGUISED, FOCUS, GRIP, HELD, JOB, KINDS, LIFT, LIFT_STATE, STATION, STRAINS, TOOL } from './core.js';
 import { HIVE, SUITS } from './gfx/models.js';
-import { SECTORS } from './gfx/renderer.js';
+import { SECTORS, clockText } from './gfx/renderer.js';
 import { drawMap } from './map.js';
 import { Mechanism } from './mechanism.js';
 
 const $ = (s) => document.querySelector(s);
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const aboard = (a) => Math.abs(a.x - LIFT.x) < LIFT.half && Math.abs(a.z - LIFT.z) < LIFT.half;
-const time = (t) => `${Math.floor(Math.ceil(t) / 60)}:${String(Math.ceil(t) % 60).padStart(2, '0')}`;
 
 export class Hud {
   constructor() {
@@ -187,7 +186,7 @@ export class Hud {
     this.root.className = me.mimic ? 'mimic' : working ? 'miner working' : 'miner';
     if (working) this.mechanism.draw(m.work, this.#workName(m), m.charges > 0 && me.tool !== TOOL.spray && !m.core);
 
-    this.#say('#clock', s.lift === LIFT_STATE.called ? `Lift in ${Math.ceil(s.liftT)}` : s.lift === LIFT_STATE.open ? `Leaving in ${Math.ceil(s.liftT)}` : time(s.clock));
+    this.#say('#clock', s.lift === LIFT_STATE.called ? `Lift in ${Math.ceil(s.liftT)}` : s.lift === LIFT_STATE.open ? `Leaving in ${Math.ceil(s.liftT)}` : clockText(s.clock));
     this.#class('#clock', 'late', s.lift === LIFT_STATE.waiting ? s.clock < 60 : s.lift === LIFT_STATE.open);
     const pips = (n, of) => `<span class="pips">${Array.from({ length: of }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
     this.#say('#cores', `Cores ${pips(s.cores, s.coresNeeded)}`, true);
@@ -297,7 +296,7 @@ export class Hud {
 
   #spray(m, me) {
     let state = 'Ready';
-    if (m.held === 2) state = 'Pinned';
+    if (m.held === HELD.grappled) state = 'Pinned';
     else if (m.job === JOB.spray) state = 'Spraying';
     else if (!m.charges) state = 'Empty';
     else if (m.job === JOB.draw) state = 'Drawing…';
@@ -309,7 +308,7 @@ export class Hud {
   #alarm(s, me, alive) {
     const m = s.me;
     let a = null;
-    if (alive && m.held === 1) {
+    if (alive && m.held === HELD.snared) {
       const left = 1 - m.squeeze;
       if (m.job === JOB.spray) a = ['Spraying', 'Break free', left];
       else if (!m.charges) a = ['It has you', 'You’re out of repellent. Get clear', left];
@@ -317,7 +316,7 @@ export class Hud {
       else if (me.tool !== TOOL.spray) a = ['Draw spray!', 'R + hold left mouse', left];
       else a = ['Spray it!', 'Left mouse, before it pulls you in', left];
     }
-    if (alive && m.held === 2) a = ['Held fast', 'Someone has to spray it off you', 1 - m.squeeze];
+    if (alive && m.held === HELD.grappled) a = ['Held fast', 'Someone has to spray it off you', 1 - m.squeeze];
     if (alive && m.grip === GRIP.snare) a = ['Pulling them in', '', m.gripT];
     if (alive && m.grip === GRIP.grapple) a = ['Eating', 'Their friends will be coming', m.gripT];
     this.#class('#alarm', 'on', a);
@@ -363,7 +362,7 @@ export class Hud {
       if (a.slot === s.slot || !a.alive || a.escaped) continue;
       const d = Math.round(Math.hypot(a.x - me.x, a.z - me.z));
       if (!me.mimic && !a.mimic) {
-        if (a.held === 2) add(a.x, 1.7, a.z, `${this.name(a)}, ${d} m`, 'help');
+        if (a.held === HELD.grappled) add(a.x, 1.7, a.z, `${this.name(a)}, ${d} m`, 'help');
         else if (d < 16 && renderer.game.reach(me.x, me.z, a.x, a.z) > 0.95) add(a.x, 2.05, a.z, this.name(a));
       } else if (me.mimic && a.mimic) add(a.x, 1.4, a.z, `${this.name(a)}, ${d} m`, 'kin');
       else if (me.mimic && !blind && d < 12 && renderer.game.reach(me.x, me.z, a.x, a.z) > 0.95) add(a.x, 2.05, a.z, this.name(a));
@@ -400,4 +399,3 @@ export class Hud {
     return { x: p.x, y: Math.max(innerHeight * 0.27, Math.min(innerHeight * 0.72, p.y - 26)), text, kind: 'goal pin' };
   }
 }
-export { LOOT };

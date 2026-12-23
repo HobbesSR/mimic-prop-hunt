@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { BTN, DISGUISED, KINDS, LIFT, SIZE, WHAT, decode, loadCore } from '../web/src/core.js';
+import { BTN, DISGUISED, GRIP, HELD, JOB, KINDS, LIFT, SIZE, WHAT, decode, loadCore } from '../web/src/core.js';
 import { LocalSession, NetSession } from '../web/src/session.js';
 
 const read = (p) => readFile(new URL(`../${p}`, import.meta.url));
@@ -75,6 +75,17 @@ test('names and numbers copied from Rust still match it', async () => {
     assert.ok(m, `btn::${name.toUpperCase()} exists`);
     const [a, b] = m[1].split('<<').map(Number);
     assert.equal(b === undefined ? a : a << b, bit, name);
+  }
+  const snapshot = await rust('snapshot.rs');
+  const codes = [
+    [sim.match(/pub fn code\(self\) -> f32\s*\{([\s\S]*?)\n\s{4}\}/)[1], 'Job', JOB],
+    [snapshot.match(/fn grip_on\([^\n]*\) -> [^\n]*\{([\s\S]*?)\n\}/)[1], 'Grip', GRIP],
+    [snapshot.match(/fn held_by\([^\n]*\) -> [^\n]*\{([\s\S]*?)\n\}/)[1], 'Held', HELD],
+  ];
+  for (const [body, type, expected] of codes) {
+    const arms = body.matchAll(new RegExp(`${type}::(\\w+)(?:\\s*\\([^)]*\\)|\\s*\\{[^}]*\\})?\\s*=>\\s*(?:\\(\\s*)?([\\d.]+)`, 'g'));
+    const actual = Object.fromEntries([...arms].map(([, name, value]) => [name[0].toLowerCase() + name.slice(1), Number(value)]));
+    assert.deepEqual(actual, expected, type);
   }
   const map = await rust('map.rs');
   const rows = [...map.match(/pub const KINDS: \[Kind; \d+\] = \[([\s\S]*?)\n\];/)[1].matchAll(/kind\(([\d.]+), ([\d.]+), ([\d.]+),/g)].map((m) => m.slice(1).map(Number));

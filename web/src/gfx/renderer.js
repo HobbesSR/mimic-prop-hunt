@@ -1,6 +1,6 @@
 // Turns a session's view into a picture.
 import * as THREE from 'three';
-import { DISGUISED, FOCUS, GRIP, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
+import { DISGUISED, FOCUS, GRIP, HELD, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, lerp, wrap } from '../session.js';
 import { MimicBody, MinerBody, Tendrils, bitePitch } from './creatures.js';
 import { prepareShells } from './morph.js';
@@ -14,6 +14,12 @@ import { MAX_BLOBS, MAX_PINGS, MAX_POINTS, MAX_SPOTS, bakeTextures, objectMateri
 export const SECTORS = ['The Shaft', 'Processing', 'Refinery', 'Maintenance', 'Quarters', 'Excavation'];
 /** Paint, for wall bands, signs and the map. */
 export const SECTOR_PAINT = ['#d8d3c4', '#e0912a', '#3fae86', '#4f8fd0', '#c9627e', '#c8542a'];
+
+/** The lift board and the helmet show the last second until it has elapsed. */
+export function clockText(seconds) {
+  const left = Math.ceil(seconds);
+  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+}
 const LAMP_LIGHT = [[1, 0.84, 0.64], [1, 0.66, 0.34], [0.62, 1, 0.80], [0.70, 0.86, 1], [1, 0.76, 0.62], [1, 0.58, 0.26], [1, 0.07, 0.03], [0.5, 0.75, 1]];
 const QUALITY = {
   low: { scale: 0.7, samples: 0, haze: false, shadow: 512 },
@@ -38,6 +44,8 @@ export class Renderer {
     this.depthOnly = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
     this.post = new Post(this.gl);
     this.outlines = new Outlines();
+    this.mineResources = new Set();
+    this.retiringMaterials = [];
     this.shapes = propGeometry();
     prepareShells(this.shapes);
     bakeTextures(this.gl, surfaces);
@@ -61,12 +69,29 @@ export class Renderer {
     this.gl.setSize(Math.round(w * scale), Math.round(h * scale), false);
     this.camera.aspect = w / h;
     this.post.resize(Math.round(w * scale), Math.round(h * scale), this.quality);
-    if (this.particles) this.particles.mesh.material.uniforms.uScale.value = h * scale * 0.7;
+    this.particles?.resize(this.gl.domElement.height);
+  }
+
+  #releaseMaterials() {
+    for (const material of this.retiringMaterials) material.dispose();
+    this.retiringMaterials.length = 0;
+  }
+
+  #retireMine() {
+    this.#releaseMaterials();
+    this.outlines.clear();
+    this.bodies?.forEach(body => body.dispose());
+    this.echoBodies?.forEach(body => body.dispose());
+    for (const resource of this.mineResources) {
+      if (resource.isMaterial) this.retiringMaterials.push(resource);
+      else resource.dispose();
+    }
+    this.mineResources.clear();
   }
 
   /** Build a new mine. */
   load(scenery, game) {
-    this.bodies?.forEach(body => body.dispose?.());
+    this.#retireMine();
     this.scenery = scenery;
     this.game = game;
     this.scene = new THREE.Scene();
@@ -86,6 +111,7 @@ export class Renderer {
 
     const buffer = new THREE.InterleavedBuffer(scenery.mesh, 10);
     const rock = new THREE.BufferGeometry();
+    this.mineResources.add(rock);
     rock.setAttribute('position', new THREE.InterleavedBufferAttribute(buffer, 3, 0));
     rock.setAttribute('normal', new THREE.InterleavedBufferAttribute(buffer, 3, 3));
     rock.setAttribute('info', new THREE.InterleavedBufferAttribute(buffer, 4, 6));
@@ -102,6 +128,8 @@ export class Renderer {
       const state = new THREE.InstancedBufferAttribute(new Float32Array((list.length + 8) * 4), 4).setUsage(THREE.DynamicDrawUsage);
       g.setAttribute('state', state);
       const mesh = new THREE.InstancedMesh(g, objectMaterial({ instanced: true, hinged: !!g.attributes.hinge }), list.length + 8);
+      this.mineResources.add(g);
+      this.mineResources.add(mesh);
       mesh.frustumCulled = false;
       list.forEach((p, i) => { this.#place(mesh, i, p); state.setXYZW(i, p.tint, 0, 0, 0); this.where.set(p.handle, { mesh, i }); });
       mesh.count = list.length;
@@ -142,8 +170,17 @@ export class Renderer {
     this.#board();
 
     this.particles = new Particles();
-    this.scene.add(this.particles.mesh, dust());
-    this.tendrils = Array.from({ length: 4 }, () => { const t = new Tendrils(); this.scene.add(t.mesh); return t; });
+    this.particles.resize(this.gl.domElement.height);
+    const motes = dust();
+    this.scene.add(this.particles.mesh, motes);
+    this.mineResources.add(motes.geometry);
+    this.mineResources.add(this.particles.mesh.geometry);
+    this.tendrils = Array.from({ length: 4 }, () => {
+      const t = new Tendrils();
+      this.scene.add(t.mesh);
+      this.mineResources.add(t.mesh.geometry);
+      return t;
+    });
     this.loose = Array.from({ length: 10 }, () => add(model('core'), 0, -9, 0));
     this.sticks = Array.from({ length: 10 }, () => add(model('flare'), 0, -9, 0, 0, objectMaterial()));
     this.ticks = Array.from({ length: 24 }, () => this.#tick());
@@ -157,7 +194,11 @@ export class Renderer {
     for (const m of [this.spray, this.pick, this.scan, this.held]) m.frustumCulled = false;
     this.hands.add(this.spray, this.pick, this.scan, this.held);
     this.scene.add(this.hands);
-    this.resize();
+    // All scenery materials belong to this mine. Most geometry belongs
+    // to the shared model library. Actors added later own their materials.
+    this.scene.traverse(node => {
+      if (node.material) this.mineResources.add(node.material);
+    });
   }
 
   #place(mesh, i, p) {
@@ -219,6 +260,8 @@ export class Renderer {
   }
   #panel(texture, w, h, bright = 0.9) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: texture, color: new THREE.Color(bright, bright, bright) }));
+    this.mineResources.add(m.geometry);
+    this.mineResources.add(texture);
     this.panels.push(m);
     this.scene.add(m);
     return m;
@@ -293,8 +336,7 @@ export class Renderer {
       g.fillStyle = '#2a2114'; g.fillRect(34, 184, 430, 40);
       g.fillStyle = '#ffae3d'; g.fillRect(34, 184, 430 * Math.min(1, s.ore / s.quota), 40);
       g.fillStyle = '#e9dfc7'; font(40); g.fillText(`${s.ore} of ${s.quota}`, 482, 218);
-      const m = Math.floor(s.clock / 60), q = String(Math.floor(s.clock % 60)).padStart(2, '0');
-      g.fillStyle = s.clock < 140 ? '#ff5a3c' : '#e9dfc7'; font(84); g.fillText(`${m}:${q}`, 560, 118);
+      g.fillStyle = s.clock < 140 ? '#ff5a3c' : '#e9dfc7'; font(84); g.fillText(clockText(s.clock), 560, 118);
     }
     texture.needsUpdate = true;
   }
@@ -350,7 +392,7 @@ export class Renderer {
         this.ping(e.x, e.z, { range: 7, color: [0.3, 1.0, 0.6], strength: 1 });
         if (!who) break;
         const [fx, fz] = [-Math.sin(who.yaw), -Math.cos(who.yaw)];
-        const y = who.held === 2 ? 0.9 : who.crouch ? 0.9 : 1.4;
+        const y = who.held === HELD.grappled || who.crouch ? 0.9 : 1.4;
         P.burst(110, { x: e.x + fx * 0.5, y: y - 0.08, z: e.z + fz * 0.5, vx: fx * 7, vy: Math.sin(who.pitch) * 6, vz: fz * 7, spread: 1.5, color: [0.10, 0.34, 0.20], size: 0.12, life: 0.75, drag: 2.6, grow: 2.6 });
         if (e.a === self) this.cam.kick = 1;
         break;
@@ -388,7 +430,7 @@ export class Renderer {
 
     const fear = hive ? 0 : clamp((snap.me.fear - 25) / 75, 0, 1), lens = this.post.lens.material.uniforms;
     lens.uFear.value += (fear - lens.uFear.value) * ease(3, dt);
-    const hurt = me?.alive && snap.me.held ? 0.35 + 0.65 * snap.me.squeeze * (snap.me.held === 2 ? 1 : 0.5) : 0;
+    const hurt = me?.alive && snap.me.held ? 0.35 + 0.65 * snap.me.squeeze * (snap.me.held === HELD.grappled ? 1 : 0.5) : 0;
     lens.uHurt.value += (hurt - lens.uHurt.value) * ease(7, dt);
     const burn = snap.me.repelled > 0 ? -snap.me.repelled : me?.heat ?? 0;
     lens.uBurn.value += ((hive && !look.free ? burn : 0) - lens.uBurn.value) * ease(10, dt);
@@ -412,6 +454,8 @@ export class Renderer {
     gl.render(this.scene, this.camera);
     const marks = hive ? null : this.outlines.collect(view, this.bodies, this.shapes, this.post.scene.depthTexture);
     this.post.render(this.camera, snap.mists, marks);
+    // Keep shared shader programs alive until the next mine has drawn once.
+    if (this.retiringMaterials.length) this.#releaseMaterials();
   }
 
   #lamps(dt, snap) {
@@ -465,7 +509,7 @@ export class Renderer {
       c.crouch += ((me.crouch ? 1 : 0) - c.crouch) * ease(11, dt);
       const stride = clamp(speed / 4.7, 0, 1);
       c.bob += speed * dt * 1.9;
-      const down = snap.me.held === 2 ? 0.55 : 0;
+      const down = snap.me.held === HELD.grappled ? 0.55 : 0;
       c.sink = (c.sink ?? 0) + (down - (c.sink ?? 0)) * ease(7, dt);
       let shake = 0.004 * Math.max(0, snap.me.fear - 50) / 50;
       if (snap.me.held) {
@@ -599,7 +643,7 @@ export class Renderer {
   #hands(dt, snap, me, stride) {
     const h = this.hands, cam = this.camera, s = snap.me;
     // Nothing in your hands helps once it has you.
-    h.visible = s.held !== 2;
+    h.visible = s.held !== HELD.grappled;
     h.position.copy(cam.position);
     h.quaternion.copy(cam.quaternion);
     const poses = this.poses ??= { spray: me.tool === TOOL.spray ? 0 : -1, pick: 0, scan: 0, core: 0 };
@@ -726,7 +770,11 @@ export class Renderer {
       const a = actors.get(+key);
       // A mimic that set or stepped out of sight keeps its body for next time.
       if (body instanceof MimicBody) body.show(false);
-      else if (!a || !a.alive || a.escaped) { this.scene.remove(body.root); this.bodies.delete(key); }
+      else if (!a || !a.alive || a.escaped) {
+        this.scene.remove(body.root);
+        body.dispose();
+        this.bodies.delete(key);
+      }
     }
   }
 
@@ -791,7 +839,8 @@ export class Renderer {
     const spots = [...actors.values()].filter((a) => !a.mimic && a.alive && !a.escaped && a.lamp && (look.free || a.slot !== snap.slot) && Math.hypot(a.x - eye.x, a.z - eye.z) < 32).slice(0, MAX_SPOTS);
     spots.forEach((a, i) => {
       const flat = Math.cos(a.pitch), f = [-Math.sin(a.yaw) * flat, Math.sin(a.pitch), -Math.cos(a.yaw) * flat];
-      shared.uSpotPos.value[i].set(a.x + f[0] * 0.3, (a.held === 2 ? 1.1 : a.crouch ? 1.3 : 1.72), a.z + f[2] * 0.3, 1);
+      const height = a.held === HELD.grappled ? 1.1 : a.crouch ? 1.3 : 1.72;
+      shared.uSpotPos.value[i].set(a.x + f[0] * 0.3, height, a.z + f[2] * 0.3, 1);
       shared.uSpotDir.value[i].set(...f);
     });
     shared.uSpots.value = spots.length;

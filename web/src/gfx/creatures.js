@@ -1,6 +1,6 @@
 // The things that move: miners, and mimics with their legs out.
 import * as THREE from 'three';
-import { GRIP, JOB, TOOL } from '../core.js';
+import { GRIP, HELD, JOB, TOOL } from '../core.js';
 import { clamp, lerp, wrap } from '../session.js';
 import { SUITS } from './models.js';
 import { formOf } from './shells.js';
@@ -15,7 +15,7 @@ const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 /** Keep the opening in view from a standing helmet and from the floor. */
 export function bitePitch(hunter, miner, held) {
-  const down = held === 2;
+  const down = held === HELD.grappled;
   const range = down ? 0.95 : Math.hypot(miner.x - hunter.x, miner.z - hunter.z);
   return Math.atan2(formOf(hunter).seam + 0.43 - (down ? 1.07 : 1.62), Math.max(0.8, range));
 }
@@ -72,7 +72,7 @@ export class MimicBody {
     this.steps.update(dt, t, pose, bearing, this.shell, this.molt, this.fold, this.bite);
     const listen = watch ? Math.atan2(watch.x - pose.x, watch.z - pose.z) - bearing : 0;
     this.sense += (Math.sin(listen) * 0.21 - this.sense) * ease(6, dt);
-    const tilt = watch ? clamp((watch.held === 2 || watch.crouch ? 1.02 : 1.62) - seam - lift, -0.19, 0.26) : 0.06;
+    const tilt = watch ? clamp((watch.held === HELD.grappled || watch.crouch ? 1.02 : 1.62) - seam - lift, -0.19, 0.26) : 0.06;
     this.colony.update(t, { molt: this.molt, joints, limbs: this.steps.limbs, lift, fold: this.fold, extension,
       ahead, across, lean: this.shell.rotation, bite: this.bite, sense: this.sense, tilt, sprayed: pose.repelled, burnt: pose.scorched });
     this.pore.set(0, seam + tilt * hz * extension, hz * 0.72 * extension);
@@ -136,6 +136,10 @@ export class MinerBody {
     this.crouch = 0;
     this.fall = 0;
   }
+  dispose() {
+    this.material.dispose();
+    this.head.material.dispose();
+  }
   update(dt, time, pose, { cutaway = 0 }) {
     this.material.uniforms.uCutaway.value = cutaway;
     this.head.material.uniforms.uCutaway.value = cutaway;
@@ -146,7 +150,7 @@ export class MinerBody {
     const side = (pose.vx * Math.cos(pose.yaw) - pose.vz * Math.sin(pose.yaw)) / Math.max(0.1, speed);
     const swing = Math.sin(this.stride) * pace;
     this.crouch += ((pose.crouch ? 1 : 0) - this.crouch) * ease(10, dt);
-    this.fall += ((pose.held === 2 ? 1 : 0) - this.fall) * ease(6, dt);
+    this.fall += ((pose.held === HELD.grappled ? 1 : 0) - this.fall) * ease(6, dt);
     this.root.position.set(pose.x, 0, pose.z);
     this.root.rotation.y = pose.yaw;
     const dip = (pose.sprint ? 0.107 : 0.073) * swing * swing * (1 - side * side * 0.7);

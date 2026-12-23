@@ -13,6 +13,7 @@ import { loadCore } from '../web/src/core.js';
 import { Rooms } from './rooms.mjs';
 
 const dist = fileURLToPath(new URL('../web/dist/', import.meta.url));
+const readCore = async () => loadCore(await readFile(path.join(dist, 'mimic.wasm')));
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.wasm': 'application/wasm', '.map': 'application/json', '.txt': 'text/plain; charset=utf-8',
@@ -20,7 +21,7 @@ const TYPES = {
 };
 
 export async function serve({ port = 8080, lan = false, log = console.log } = {}) {
-  const core = await loadCore(await readFile(path.join(dist, 'mimic.wasm')));
+  const core = await readCore();
   const http = createServer(async (req, res) => {
     let file;
     try { file = path.join(dist, path.normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname))); } catch { res.writeHead(400).end(); return; }
@@ -42,15 +43,28 @@ export async function serve({ port = 8080, lan = false, log = console.log } = {}
   sockets.on('connection', (socket) => rooms.connect(socket));
   log(`Mimic Hunt is at http://localhost:${at}`);
   for (const u of urls) log(`On your network: ${u}`);
-  return { port: at, rooms, close: () => { rooms.close(); for (const c of sockets.clients) c.terminate(); sockets.close(); http.closeAllConnections(); return new Promise((done) => http.close(done)); } };
+  return {
+    port: at,
+    rooms,
+    // Dev rebuilds affect the next round. Live games retain their own WASM instance.
+    async reloadCore() { rooms.core = await readCore(); },
+    close() {
+      rooms.close();
+      for (const c of sockets.clients) c.terminate();
+      sockets.close();
+      http.closeAllConnections();
+      return new Promise((done) => http.close(done));
+    },
+  };
 }
 
-const direct = process.argv[1] && ['index.mjs', 'build.mjs'].includes(path.basename(process.argv[1]));
-if (direct) {
+export async function host() {
   try {
-    await serve({ port: Number(process.env.PORT ?? 8080), lan: process.argv.includes('--lan') });
+    return await serve({ port: Number(process.env.PORT ?? 8080), lan: process.argv.includes('--lan') });
   } catch (error) {
     console.error(error.code === 'EADDRINUSE' ? `Port ${process.env.PORT ?? 8080} is taken. Set PORT to another one.` : error.message);
     process.exit(1);
   }
 }
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await host();

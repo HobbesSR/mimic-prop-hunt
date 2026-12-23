@@ -679,7 +679,7 @@ void main() {
   outColor = vec4(clamp(n * 0.5 + 0.5, 0.0, 1.0), clamp(h, 0.0, 1.0), clamp((wear - 0.2) * 1.45, 0.0, 1.0));
 }`;
 
-export const FULLSCREEN = /* glsl */ `
+const FULLSCREEN = /* glsl */ `
 in vec3 position;
 out vec2 vUv;
 void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`;

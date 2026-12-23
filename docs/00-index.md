@@ -27,6 +27,7 @@ Written for agents first. A fresh session should reach the one or two documents 
 | Choose what to build next | [13](13-features.md), then [17.3](17.3-playtests.md) |
 | Start or resume autonomous design and playtesting | [32](32-autonomous-playtesting.md), then [42.3](42.3-experiments.md) |
 | Decide which checks to run | [31](31-verification.md) |
+| Review the foundation pass or its follow-ups | [42.4](42.4-foundation.md) |
 | Write something down | [33](33-maintenance.md) |
 
 ## Numbering

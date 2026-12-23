@@ -18,7 +18,7 @@ export class Rooms {
   }
 
   connect(socket) {
-    const player = { id: ++this.ids, socket, name: `Player ${this.ids}`, team: 'miner', room: null, slot: -1, queue: [], last: 0, seen: 0, budget: 0 };
+    const player = { id: ++this.ids, socket, name: `Player ${this.ids}`, team: 'miner', room: null, slot: -1, queue: [], last: 0, seen: 0 };
     socket.on('message', (data, binary) => {
       if (binary) return;
       let m;

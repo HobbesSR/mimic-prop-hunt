@@ -33,7 +33,7 @@ impl Layout {
         let mut mine = Self {
             rooms: plan::rooms(),
             solids: [plan::PRESSES[presses], plan::TANKS[tanks]].concat(),
-            doors: plan::doors(),
+            doors: plan::SHAFT_DOORS.to_vec(),
             machinery: [presses, tanks],
         };
         // Split the south chamber without obstructing the sector node.

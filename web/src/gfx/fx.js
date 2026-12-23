@@ -33,6 +33,9 @@ export class Particles {
     }));
     this.mesh.frustumCulled = false;
   }
+  resize(height) {
+    this.mesh.material.uniforms.uScale.value = height * 0.7;
+  }
   /** `n` particles from a point; `spread` is a velocity cone or a scatter, in metres a second. */
   burst(n, { x, y, z, vx = 0, vy = 0, vz = 0, spread = 1, color, size = 0.05, life = 0.6, gravity = 0, drag = 1, grow = 0, jitter = 0 }) {
     const r = () => Math.random() * 2 - 1;

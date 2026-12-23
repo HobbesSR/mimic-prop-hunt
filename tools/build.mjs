@@ -4,7 +4,7 @@
 //   node tools/build.mjs --serve    build, then host the game
 //   node tools/build.mjs --watch    rebuild as sources change
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, readdirSync, watch } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, unlinkSync, watch } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
@@ -13,8 +13,9 @@ import { NOTICES, checkBundled } from './notices.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const at = (...p) => path.join(root, ...p);
 const dist = at('web/dist');
+const pages = ['index.html', 'style.css'];
 
-export function buildCore() {
+function buildCore() {
   const run = spawnSync('cargo', ['build', '--release', '--lib', '--target', 'wasm32-unknown-unknown'], { cwd: at('core'), stdio: ['ignore', 'inherit', 'pipe'], encoding: 'utf8' });
   if (run.error) throw new Error(`Cannot run cargo (${run.error.message}). Install Rust from https://rustup.rs.`);
   if (run.status !== 0) {
@@ -25,12 +26,22 @@ export function buildCore() {
   copyFileSync(at('core/target/wasm32-unknown-unknown/release/mimic_core.wasm'), path.join(dist, 'mimic.wasm'));
 }
 
+function assets(dir) {
+  return readdirSync(dir, { withFileTypes: true })
+    .filter(entry => entry.isFile() && /\.(glb|svg)$/.test(entry.name))
+    .map(entry => entry.name);
+}
+
 function copyStatic() {
-  for (const file of ['index.html', 'style.css']) copyFileSync(at('web', file), path.join(dist, file));
-  mkdirSync(path.join(dist, 'assets'), { recursive: true });
-  for (const file of readdirSync(at('web/assets'))) {
-    if (/\.(glb|svg)$/.test(file)) copyFileSync(at('web/assets', file), path.join(dist, 'assets', file));
+  for (const file of pages) copyFileSync(at('web', file), path.join(dist, file));
+  const source = at('web/assets'), target = path.join(dist, 'assets');
+  const files = new Set(assets(source));
+  mkdirSync(target, { recursive: true });
+  // Clear the old spelling first for case-only renames on Windows.
+  for (const file of assets(target)) {
+    if (!files.has(file)) unlinkSync(path.join(target, file));
   }
+  for (const file of files) copyFileSync(path.join(source, file), path.join(target, file));
   // Whoever receives the game receives the licences with it.
   for (const file of ['LICENSE', NOTICES]) copyFileSync(at(file), path.join(dist, file.replace(/^LICENSE$/, 'LICENSE.txt')));
 }
@@ -61,19 +72,34 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.error(error.message);
     process.exit(1);
   }
+  let server;
+  if (flags.has('--serve')) {
+    const { host } = await import('../server/index.mjs');
+    server = await host();
+  }
   if (flags.has('--watch')) {
     const context = await esbuild.context(bundle);
     await context.watch();
     let timer;
-    const again = (what) => () => {
+    // A Blender export writes both the Rust plan and a GLB. Coalesce events
+    // without letting one half of the export cancel the other.
+    let coreChanged = false;
+    const again = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        try { what(); console.log('Rebuilt.'); } catch (error) { console.error(error.message); }
+      timer = setTimeout(async () => {
+        try {
+          if (coreChanged) buildCore();
+          copyStatic();
+          if (coreChanged) {
+            coreChanged = false;
+            await server?.reloadCore();
+          }
+          console.log('Rebuilt.');
+        } catch (error) { console.error(error.message); }
       }, 150);
     };
-    watch(at('core/src'), again(buildCore));
-    watch(at('web'), again(copyStatic));
-    watch(at('web/assets'), again(copyStatic));
+    watch(at('core/src'), { recursive: true }, () => { coreChanged = true; again(); });
+    watch(at('web'), (_, name) => { if (!name || pages.includes(name)) again(); });
+    watch(at('web/assets'), again);
   }
-  if (flags.has('--serve')) await import('../server/index.mjs');
 }

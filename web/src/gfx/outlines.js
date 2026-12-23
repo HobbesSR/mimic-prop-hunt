@@ -1,12 +1,20 @@
 // The two mask channels are independent so a marked hunter cannot hide
 // the teammate it is holding. Reuse the meshes that made this frame.
 import * as THREE from 'three';
+import { HELD } from '../core.js';
 import { outlineMaterial } from './shaders.js';
 
 export class Outlines {
   constructor() {
     this.scene = new THREE.Scene();
     this.depth = { value: null };
+  }
+
+  clear() {
+    // Masks borrow the actor's geometry and own only the outline shader.
+    for (const part of this.scene.children) part.material.dispose();
+    this.scene.clear();
+    this.depth.value = null;
   }
 
   #part(geometry, open, tag, rescue) {
@@ -31,7 +39,7 @@ export class Outlines {
     this.depth.value = depth;
     for (const a of actors.values()) {
       const tag = a.mimic ? Math.min(1, a.tag) : 0;
-      const rescue = !a.mimic && a.held === 2;
+      const rescue = !a.mimic && a.held === HELD.grappled;
       if (!tag && !rescue) continue;
       const body = bodies.get(`${a.slot}`);
       if (!body?.root.visible) continue;

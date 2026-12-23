@@ -23,14 +23,12 @@ pub(super) fn rooms() -> Vec<Room> {
     ]
 }
 
-pub(super) fn doors() -> Vec<Door> {
-    vec![
-        (48.0, 30.9, 2.0, false),
-        (38.9, 40.0, 2.0, true),
-        (57.1, 40.0, 2.0, true),
-        (48.0, 49.1, 2.0, false),
-    ]
-}
+pub const SHAFT_DOORS: &[Door] = &[
+    (48.0, 30.9, 2.0, false),
+    (38.9, 40.0, 2.0, true),
+    (57.1, 40.0, 2.0, true),
+    (48.0, 49.1, 2.0, false),
+];
 
 pub(super) const STATIONS: &[(Station, f32, f32, usize)] = &[
     (Station::Manifold, 54.6, 33.4, 0),

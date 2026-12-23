@@ -305,20 +305,33 @@ if (!/^\d+$/.test(seed) || Number(seed) > 0xffffffff) throw new Error('Expected 
 const wanted = args.filter((a) => !a.startsWith('-'));
 const names = wanted.length ? wanted : Object.keys(SCENES);
 const { open, problems, close } = await launch();
-try {
-  await Promise.all(names.map(async (name) => {
-    const page = await open(`&seed=${seed}`);
-    try {
-      await page.waitForFunction(() => globalThis.mh?.game.view, null, { timeout: 20000 });
-      await SCENES[name](page);
-      await page.screenshot({ path: `${out}${name}.png` });
-      console.log(`${name}.png`);
-    } catch (e) {
-      console.error(`${name} failed: ${e.message.split('\n')[0]}`);
-      process.exitCode = 1;
-    }
+async function capture(name) {
+  if (!Object.hasOwn(SCENES, name)) throw new Error('Unknown scene');
+  const page = await open(`&seed=${seed}`);
+  try {
+    await page.waitForFunction(() => globalThis.mh?.game.view, null, { timeout: 20000 });
+    await SCENES[name](page);
+    await page.screenshot({ path: `${out}${name}.png` });
+    console.log(`${name}.png`);
+  } finally {
     await page.close();
-  }));
+  }
+}
+try {
+  // Every page owns a full mine and a WebGL context. Reuse each slot
+  // as soon as its page closes, even during a long search for an encounter.
+  const queue = names.values();
+  const worker = async () => {
+    for (const name of queue) {
+      try {
+        await capture(name);
+      } catch (e) {
+        console.error(`${name} failed: ${e.message.split('\n')[0]}`);
+        process.exitCode = 1;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, names.length) }, worker));
 } finally {
   await close();
 }

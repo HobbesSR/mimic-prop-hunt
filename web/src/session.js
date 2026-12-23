@@ -1,6 +1,6 @@
 // Where a match runs. Both kinds answer `frame()` with the same view: the newest snapshot, every
 // actor's pose for this instant, and the events since the last frame.
-import { BTN, TICK, DISGUISED, LIFT_STATE, GRIP, decode } from './core.js';
+import { BTN, TICK, DISGUISED, LIFT_STATE, GRIP, HELD, JOB, decode } from './core.js';
 
 const TAU = Math.PI * 2;
 export const wrap = (a) => a - TAU * Math.round(a / TAU);
@@ -123,9 +123,10 @@ export class NetSession {
   #predict(at, input, s, mine, ahead) {
     const m = s.me;
     const rooted = mine.mimic
-      ? m.set > 0.05 || m.setting || m.grip !== GRIP.open || m.job === 10
-      : m.held === 2 || (input.buttons & BTN.hand) || (m.job >= 1 && m.job <= 7 && m.job !== 4);
-    const sprint = !mine.mimic && input.buttons & 1 && !(input.buttons & 2) && input.mz > 0.3 && m.job === 0 && !m.held;
+      ? m.set > 0.05 || m.setting || m.grip !== GRIP.open || m.job === JOB.sabotage
+      : m.held === HELD.grappled || (input.buttons & BTN.hand) || !!m.work;
+    const sprint = !mine.mimic && (input.buttons & BTN.sprint) && !(input.buttons & BTN.crouch)
+      && input.mz > 0.3 && m.job === JOB.none && m.held === HELD.no;
     let speed = sprint ? m.sprint : m.walk;
     if (input.buttons & BTN.crouch && m.stagger <= ahead * TICK) speed = mine.mimic ? m.walk * 0.55 : 1.55;
     return this.game.walk(at, input, rooted ? 0 : speed, mine.mimic, m, ahead);

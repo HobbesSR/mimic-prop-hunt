@@ -6,7 +6,7 @@
 
 ## Before calling a change done
 
-`npm test` builds everything and runs every suite side by side, in about half a minute. It needs Chrome or Edge, and the browser suite is reported as skipped without one.
+`npm test` builds everything and runs every suite side by side, in about half a minute. The browser suite skips only when Chrome and Edge are both missing. A startup failure fails the suite. Set `CHROME` to the path of a compatible executable if necessary.
 
 ## While working
 
@@ -36,7 +36,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | art | Exported bounds, hinges, sockets and wall fittings against seeded walking space |
 | morph | A new copy starts invisible and a closing shell recovers the prop while a second hunter wears it |
 | server | Rooms, events, bad input and file serving, over real sockets |
-| browser | Real key presses, two browsers in one match, a whole match on each side, and no console warnings |
+| browser | Real key presses, two browsers in one match, a whole match on each side, resource counts on replay and console warnings |
 | licences | Every dependency is declared, and the notices are current |
 | docs | Links, numbering and size, and that every name in a document still exists |
 

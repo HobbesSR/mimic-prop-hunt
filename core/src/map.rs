@@ -10,6 +10,7 @@ use crate::tuning::*;
 mod layout;
 mod plan;
 use layout::{Layout, Room};
+pub use plan::SHAFT_DOORS;
 
 pub const WIDTH: f32 = 96.0;
 pub const DEPTH: f32 = 80.0;

@@ -5,14 +5,11 @@ use mimic_core::sim::{Focus, Sim, Team};
 use mimic_core::tuning::*;
 use std::collections::{HashSet, VecDeque};
 
-// Fixed frames at the four shaft spokes, independent of sector labels.
-const EXITS: [(f32, f32, bool); 4] = [(48.0, 30.9, false), (38.9, 40.0, true), (57.1, 40.0, true), (48.0, 49.1, false)];
-
 fn centre(i: usize) -> V2 {
     v2((i % TX) as f32 * TILE + TILE / 2.0, (i / TX) as f32 * TILE + TILE / 2.0)
 }
 
-fn flood(free: &[bool], origin: usize, sealed: Option<(f32, f32, bool)>) -> Vec<usize> {
+fn flood(free: &[bool], origin: usize, sealed: Option<Door>) -> Vec<usize> {
     let mut dist = vec![usize::MAX; TX * TZ];
     let mut queue = VecDeque::from([origin]);
     dist[origin] = 0;
@@ -25,7 +22,7 @@ fn flood(free: &[bool], origin: usize, sealed: Option<(f32, f32, bool)>) -> Vec<
                 continue;
             }
             let j = nz as usize * TX + nx as usize;
-            let blocked = sealed.is_some_and(|(sx, sz, along_x)| {
+            let blocked = sealed.is_some_and(|(sx, sz, _, along_x)| {
                 let p = centre(j);
                 if along_x { (p.x - sx).abs() < TILE && (p.z - sz).abs() < 5.0 } else { (p.z - sz).abs() < TILE && (p.x - sx).abs() < 5.0 }
             });
@@ -70,7 +67,7 @@ fn main() -> std::process::ExitCode {
         let free: Vec<bool> = (0..TX * TZ).map(|i| nav.is_free(centre(i))).collect();
         let origin = Map::tile(nav.nearest(LIFT + v2(0.0, 5.0)));
         let dist = flood(&free, origin, None);
-        let detour_fields: Vec<_> = EXITS.iter().map(|&exit| flood(&free, origin, Some(exit))).collect();
+        let detour_fields: Vec<_> = SHAFT_DOORS.iter().map(|&exit| flood(&free, origin, Some(exit))).collect();
         let mut record_failure = |message: String| {
             failures += 1;
             if examples.len() < 20 {
@@ -149,26 +146,30 @@ fn main() -> std::process::ExitCode {
             .collect();
         for (kind, label, p, expected, height) in targets {
             totals[kind * 2 + 1] += 1;
-            let approaches: Vec<_> = (0..TX * TZ).filter(|&i| free[i] && centre(i).dist(p) < REACH && sim.map.sees(centre(i), p)).collect();
             // The fresh miner's hands are free. After the opening survey, walk
             // their eye through the candidate tiles and use the real focus test.
-            let aimed = approaches.iter().any(|&i| {
+            let aimed: Vec<_> = (0..TX * TZ).filter(|&i| {
+                if !free[i] || centre(i).dist(p) >= REACH || !sim.map.sees(centre(i), p) {
+                    return false;
+                }
                 let actor = &mut sim.actors[0];
                 actor.pos = centre(i);
                 let delta = p - actor.pos;
                 actor.yaw = delta.yaw();
                 actor.pitch = (height - actor.eye()).atan2(delta.len());
                 sim.aim(0, REACH) == expected
-            });
-            if aimed {
+            }).collect();
+            if !aimed.is_empty() {
                 actionable[kind] += 1;
             } else {
                 record_failure(format!("index {index} {label} {expected:?} has no aim at ({:.1}, {:.1})", p.x, p.z));
             }
-            let nearest = approaches.iter().map(|&i| dist[i]).filter(|&d| d != usize::MAX).min();
-            if let Some(base) = nearest {
+            // Use the same stance for focus and reachability. A closer tile
+            // can be on the wrong side of a prop or a blocked doorway.
+            let nearest = |field: &[usize]| aimed.iter().map(|&i| field[i]).min().filter(|&d| d != usize::MAX);
+            if let Some(base) = nearest(&dist) {
                 for (exit, field) in detour_fields.iter().enumerate() {
-                    match approaches.iter().map(|&i| field[i]).filter(|&d| d != usize::MAX).min() {
+                    match nearest(field) {
                         Some(steps) => detours.push((steps - base) as f32 * TILE),
                         None => {
                             lost[kind] += 1;
@@ -183,7 +184,7 @@ fn main() -> std::process::ExitCode {
                     core_distances.push(base as f32 * TILE);
                 }
             } else {
-                record_failure(format!("index {index} {label} at ({:.1}, {:.1})", p.x, p.z));
+                record_failure(format!("index {index} {label} {expected:?} has no reachable aiming stance at ({:.1}, {:.1})", p.x, p.z));
             }
         }
     }
@@ -206,7 +207,7 @@ fn main() -> std::process::ExitCode {
         println!("core interaction path distance mean {mean:.1}m, p95 {p95:.1}m");
     }
     detours.sort_by(f32::total_cmp);
-    println!("sealed shaft exits north/west/east/south: lost station/vein/core approaches {lost:?}");
+    println!("{} sealed shaft exits: lost station/vein/core approaches {lost:?}", SHAFT_DOORS.len());
     if !detours.is_empty() {
         println!(
             "extra distance median {:.1}m, p95 {:.1}m, max {:.1}m ({} reachable cases)",
