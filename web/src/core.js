@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 16;
+export const VERSION = 17;
 export const TICK = 1 / 60;
 export const DISGUISED = 1000;
 export const SIZE = { width: 96, depth: 80, gx: 384, gz: 320, tx: 192, ty: 8, tz: 160, layer: 0.85, peak: 1.6 };
@@ -21,6 +21,8 @@ export const STATION = { lift: 0, manifold: 1, resupply: 2, node: 3 };
 export const GRIP = { open: 0, snare: 1, grapple: 2, digest: 3 };
 export const HELD = { no: 0, snared: 1, grappled: 2 };
 export const LIFT_STATE = { waiting: 0, called: 1, open: 2, gone: 3 };
+/** How a hiding spell finished, or how a hunter came at its victim: `End` in core/src/chronicle.rs. */
+export const END = { waiting: 0, left: 1, sprang: 2, opened: 3, stripped: 4 };
 export const OUTCOME = { playing: 0, escaped: 1, eaten: 2, dark: 3, abandoned: 4 };
 
 export const STRAINS = ['Veil', 'Spindle', 'Bell'];
@@ -69,6 +71,11 @@ export class Game {
   // WASM memory can move whenever it grows, so results are always copied out of a fresh view.
   #out(length) { return new Float32Array(this.wasm.memory.buffer, this.wasm.game_out(this.ptr), length).slice(); }
   snapshot(slot, after = 0) { return this.#out(this.wasm.game_snapshot(this.ptr, slot, after)); }
+  /** The story of a finished match, for `readReport`. `null` while anyone is still playing. */
+  report() {
+    const length = this.wasm.game_report(this.ptr);
+    return length ? this.#out(length) : null;
+  }
   table(which) { return this.#out(this.wasm.game_table(this.ptr, which)); }
   volume(which) {
     const { tx, ty, tz } = SIZE;
@@ -117,8 +124,13 @@ export class Game {
 }
 
 const HEAD = 37;
-const SELF = 38;
+const SELF = 47;
 const ACTOR = 30;
+
+/** What caught a miner, or `null`. The report carries one for each of the dead. */
+const readFate = (f) => (f[0] < 0 ? null : {
+  by: f[0], kind: f[1], used: f[2] === 1, native: f[3] === 1, how: f[4], waited: f[5], passes: f[6], yours: f[7], lied: f[8] === 1,
+});
 
 export function decode(f) {
   const s = {
@@ -137,7 +149,7 @@ export function decode(f) {
     walk: m[22], sprint: m[23], held: m[24], heldBy: m[25], squeeze: m[26], grip: m[27], gripT: m[28],
     winded: m[29] === 1, stagger: m[30], prey: m[31], scan: m[32], lamp: m[33] === 1, fullCharges: m[34],
     bright: !!(m[35] & 1), guarded: !!(m[35] & 2), guarding: !!(m[35] & 4), crowded: !!(m[35] & 8), inMist: !!(m[35] & 16),
-    ringing: m[36], breakaway: m[37],
+    ringing: m[36], breakaway: m[37], fate: readFate(m.subarray(38, 47)),
   };
   let o = HEAD + SELF;
   const take = (n, size, read) => Array.from({ length: n }, () => {
@@ -172,4 +184,25 @@ export function decode(f) {
   s.used = Array.from({ length: props }, (_, i) => (words[Math.floor(i / 24)] >> (i % 24)) & 1);
   s.veins = Array.from(f.subarray(o, o + veins));
   return s;
+}
+
+/** Snapshots start with a tick, so a negative first number marks the report on the same socket. */
+export const isReport = (f) => f[0] === -1;
+
+/** Unpack `Chronicle::write` from core/src/chronicle.rs. */
+export function readReport(f) {
+  const [, every, time, actors, samples, hides, beats] = f;
+  let o = 7;
+  const take = (n, size, read) => Array.from({ length: n }, () => read(f.subarray(o, o += size)));
+  return {
+    every, time,
+    tracks: take(actors, samples * 3, (t) => t),
+    fates: take(actors, 9, readFate),
+    hides: take(hides, 20, (h) => ({
+      slot: h[0], kind: h[1], tint: h[2], used: h[3] === 1, x: h[4], z: h[5], yaw: h[6], from: h[7], to: h[8], end: h[9],
+      fooled: h[10], trusted: h[11], passes: Array.from(h.subarray(12, 20)),
+    })),
+    beats: take(beats, 6, (b) => ({ time: b[0], what: WHAT[b[1]], a: b[2], b: b[3], x: b[4], z: b[5] })),
+    length: o,
+  };
 }

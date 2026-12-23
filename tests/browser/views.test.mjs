@@ -1,0 +1,95 @@
+// What each side is shown, checked a frame at a time.
+import assert from 'node:assert/strict';
+import { browser } from './page.mjs';
+
+const { test, ready } = await browser();
+
+test('a bite clears the scanner, turns the view once and leaves aim under mouse control', async () => {
+  const page = await ready('&seed=7');
+  const result = await page.evaluate(() => {
+    mh.solo('miner', 7);
+    const { game, input, renderer, tick } = mh;
+    const view = game.session.frame(1 / 60, input);
+    // Keep the two poses fixed through snare, grapple and rescue.
+    const miner = view.actors.get(view.snap.slot);
+    const hunter = { ...miner, slot: 4, mimic: true, kind: 0, z: miner.z + 1.5, grip: 1, partner: miner.slot };
+    view.actors.set(hunter.slot, hunter);
+    game.session.frame = () => view;
+    input.yaw = 0;
+    const trace = () => !!document.querySelector('#trace.on:not([hidden])');
+    view.events = [{ what: 'scanClear', a: miner.slot, b: 1, x: hunter.x, z: hunter.z }];
+    tick(1 / 60);
+    const clear = trace();
+    view.events = [];
+    Object.assign(view.snap.me, { held: 1, heldBy: hunter.slot });
+    tick(1 / 60);
+    const snared = trace();
+    for (let i = 1; i < 12; i++) tick(1 / 60);
+    const turned = Math.cos(renderer.camera.rotation.y);
+    input.yaw += 0.75;
+    const aim = input.yaw;
+    hunter.grip = view.snap.me.held = 2;
+    for (let i = 0; i < 12; i++) tick(1 / 60);
+    hunter.grip = view.snap.me.held = 0;
+    tick(1 / 60);
+    return { traces: [clear, snared, trace()], turned, moved: input.yaw - aim, camera: renderer.camera.rotation.y - aim };
+  });
+  assert.deepEqual(result.traces, [true, false, false]);
+  assert.ok(result.turned < -0.97);
+  assert.equal(result.moved, 0);
+  assert.ok(Math.abs(result.camera) < 0.02);
+  await page.close();
+});
+
+test('a tag on an open disguise disappears on expiry, including when a rescue still needs an outline', async () => {
+  const page = await ready('&seed=7');
+  const result = await page.evaluate(() => {
+    mh.solo('miner', 7);
+    const { game, input, renderer } = mh;
+    const view = game.session.frame(1 / 60, input);
+    const prop = { handle: 1004, kind: 12, used: true, tint: 2, x: 48, z: 46.4, yaw: 0.42, tag: 0 };
+    view.snap.disguised = [prop];
+    view.events = [];
+    view.actors.delete(4);
+    const crew = view.actors.get(1);
+    Object.assign(crew, { x: 49.1, z: 46, held: 2, lamp: false });
+    const look = { free: { x: 48, y: 1.56, z: 50.2, yaw: 0, pitch: -0.146, fov: 51 } };
+    const gl = renderer.gl.getContext();
+    const capture = () => {
+      renderer.draw(0, view, look);
+      const pixels = new Uint8Array(260 * 240 * 4);
+      gl.readPixels(gl.drawingBufferWidth / 2 - 130, gl.drawingBufferHeight / 2 - 120, 260, 240,
+        gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      return pixels;
+    };
+    for (let i = 0; i < 12; i++) renderer.draw(1 / 60, view, look);
+    const clear = capture();
+    const changes = () => capture().reduce((n, value, i) => n + (Math.abs(value - clear[i]) > 40), 0);
+    prop.tag = 2;
+    const tagged = changes();
+    prop.tag = 0;
+    const expired = changes();
+    crew.held = 0;
+    return { tagged, expired, freed: changes() };
+  });
+  assert.ok(result.tagged > 100);
+  assert.equal(result.expired, 0);
+  assert.ok(result.freed > 100);
+  await page.close();
+});
+
+test('replaying the same mine releases the previous scene', async () => {
+  const page = await ready('&seed=7');
+  const counts = await page.evaluate(() => {
+    const { gl } = mh.renderer;
+    function replay() {
+      mh.solo('miner', 7);
+      mh.tick(1 / 60);
+      return { ...gl.info.memory };
+    }
+    replay(); // Warm the suit and prop caches.
+    return [replay(), replay()];
+  });
+  await page.close();
+  assert.deepEqual(counts[1], counts[0]);
+});

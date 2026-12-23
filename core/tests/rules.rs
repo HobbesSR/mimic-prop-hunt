@@ -1,10 +1,14 @@
 //! The rules a playtest would notice breaking.
 
+use mimic_core::chronicle::{End, FOOTPRINT};
 use mimic_core::map::*;
 use mimic_core::math::*;
 use mimic_core::nav::Nav;
 use mimic_core::sim::*;
 use mimic_core::tuning::*;
+
+/// Floats at the end of the viewer's block about what caught them.
+const FATE: usize = 9;
 
 /// A match with everyone but the named slots parked far away and driven by hand.
 fn stage() -> (Sim, usize, usize) {
@@ -503,7 +507,7 @@ fn a_spray_breaks_the_pincer_for_one_step_but_the_rescuer_is_fair_game() {
     let mut snapshot = vec![];
     for slot in 0..4 {
         mimic_core::snapshot::write(&sim, slot, 0, &mut snapshot);
-        let wait = snapshot[mimic_core::snapshot::FIXED_FIELDS - 1];
+        let wait = snapshot[mimic_core::snapshot::FIXED_FIELDS - 1 - FATE];
         assert_eq!(wait > 0.0, slot == 0 || slot == 3);
     }
     let lift = sim.actors[1].pos;
@@ -1042,4 +1046,93 @@ fn false_echoes_require_ringing_and_sonar_can_create_them() {
     press(&mut sim, hunter, btn::ALT);
     sim.step();
     assert!(!sim.events.iter().any(|e| e.seq > before && e.what == What::Mirage));
+}
+
+/// Send a miner off to the lift and back to where they stood.
+fn stroll_past(sim: &mut Sim, miner: usize) {
+    let spot = sim.actors[miner].pos;
+    for pos in [LIFT + v2(0.0, CREW_START), spot] {
+        sim.actors[miner].pos = pos;
+        run(sim, 0.3);
+    }
+}
+
+#[test]
+fn a_victim_learns_how_long_the_furniture_had_been_waiting() {
+    let (mut sim, a, m) = stage();
+    face_off(&mut sim, a, m, 2.2);
+    run(&mut sim, 0.3);
+    stroll_past(&mut sim, a);
+    stroll_past(&mut sim, a);
+    // One clean lie to the miner it is about to catch.
+    aim_and(&mut sim, a, btn::ALT);
+    for _ in 0..90 {
+        sim.actors[m].needle = 0.0;
+        sim.step();
+    }
+    assert_eq!(sim.actors[m].stats[2], 1.0, "the needle rested in the band");
+
+    let fate = |sim: &Sim, slot: usize| {
+        let mut out = vec![];
+        mimic_core::snapshot::write(sim, slot, 0, &mut out);
+        let end = mimic_core::snapshot::FIXED_FIELDS;
+        out[end - FATE..end].to_vec()
+    };
+    aim_and(&mut sim, a, btn::USE);
+    run(&mut sim, 0.1);
+    assert_eq!(sim.actors[a].held, Held::Grappled(m));
+    assert_eq!(fate(&sim, a)[0], -1.0, "nothing is told while a rescue could still come");
+    aim_and(&mut sim, a, 0);
+    run(&mut sim, tuning_eat() + 0.2);
+    assert!(!sim.actors[a].alive);
+    let told = fate(&sim, a);
+    assert_eq!(told[0], m as f32);
+    assert_eq!(told[1], CRATE as f32);
+    assert_eq!(told[4], End::Opened as u8 as f32);
+    assert!(told[5] > 2.5 && told[5] < 6.0, "waited {}", told[5]);
+    assert_eq!((told[6], told[7]), (2.0, 2.0));
+    assert_eq!(told[8], 1.0, "it lied to the scanner");
+    for other in [1, 2, m] {
+        assert_eq!(fate(&sim, other)[0], -1.0, "slot {other} was told someone else's fate");
+    }
+}
+
+#[test]
+fn a_hunter_on_foot_leaves_no_hiding_place_behind() {
+    let (mut sim, a, m) = stage();
+    face_off(&mut sim, a, m, 2.0);
+    sim.step();
+    press(&mut sim, m, btn::SET);
+    run(&mut sim, 1.0);
+    let first = &sim.chronicle.hides[0];
+    assert_eq!((sim.chronicle.hides.len(), first.end), (1, End::Left));
+    sim.actors[a].pos = sim.actors[m].pos + v2(0.0, 1.5);
+    sim.snare(m, a);
+    sim.step();
+    let fate = sim.chronicle.fates[a].expect("someone has them");
+    assert_eq!((fate.how, fate.native, fate.waited), (End::Left, true, 0.0));
+}
+
+#[test]
+fn the_report_waits_for_the_end_and_watching_changes_nothing() {
+    let mut watched = Sim::new(33, 4, 3);
+    let mut blind = Sim::new(33, 4, 3);
+    while watched.outcome == Outcome::Playing {
+        watched.step();
+        blind.chronicle = Default::default();
+        blind.step();
+        assert_eq!(watched.event_seq, blind.event_seq);
+    }
+    for (a, b) in watched.actors.iter().zip(&blind.actors) {
+        assert_eq!((a.pos, a.stats, a.alive), (b.pos, b.stats, b.alive));
+    }
+    let story = &watched.chronicle;
+    let samples = story.tracks[0].len();
+    assert!(story.tracks.iter().all(|t| t.len() == samples));
+    assert!((samples as f32 * FOOTPRINT - watched.time).abs() < 2.0 * FOOTPRINT);
+    assert!(story.hides.iter().all(|h| h.from <= h.to && h.to <= watched.time));
+    for (i, a) in watched.actors.iter().enumerate().filter(|(_, a)| a.team == Team::Miner && !a.alive) {
+        let fate = story.fates[i].expect("every meal has a story");
+        assert_eq!(watched.actors[fate.by].team, Team::Mimic, "{} was got by a miner", a.name);
+    }
 }

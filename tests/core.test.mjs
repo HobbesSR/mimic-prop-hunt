@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { BTN, DISGUISED, GRIP, HELD, JOB, KINDS, LIFT, SIZE, WHAT, decode, loadCore } from '../web/src/core.js';
+import { BTN, DISGUISED, GRIP, HELD, JOB, KINDS, LIFT, SIZE, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
 import { LocalSession, NetSession } from '../web/src/session.js';
 
 const read = (p) => readFile(new URL(`../${p}`, import.meta.url));
@@ -103,7 +103,7 @@ test('a snapshot decodes to exactly its own length, whoever it is for', () => {
     assert.ok(flat.every(Number.isFinite), 'every float is a number');
     assert.ok(s.actors.every((a) => a.x > 0 && a.x < SIZE.width && a.z > 0 && a.z < SIZE.depth));
     const work = s.me.work ? 4 + s.me.work.track.length * 2 : 0;
-    const floats = 75 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
+    const floats = 84 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
     assert.equal(flat.length, floats);
   }
   game.free();
@@ -207,6 +207,33 @@ test('spray bends the predicted stride both ways and leaves aim and idle alone',
     assert.deepEqual(game.walk(at, { ...forward, mz: -1 }, 3, true, hit), reeling);
     assert.ok(game.walk(at, { ...forward, yaw: Math.PI }, 3, true, hit).z < at.z);
     assert.deepEqual(game.walk(at, forward, 3, true, hit, 600), clean);
+  } finally {
+    game.free();
+  }
+});
+
+test('the report unpacks to its own length, and only once nobody is left to give away', () => {
+  const game = core.newGame(33, 4, 3);
+  try {
+    assert.equal(game.report(), null);
+    let last;
+    for (let i = 0; i < 40000 && !(last = decode(game.snapshot(0))).outcome; i++) game.step();
+    assert.ok(last.outcome > 0);
+    const flat = game.report(), report = readReport(flat);
+    assert.ok(isReport(flat) && !isReport(game.snapshot(0)));
+    assert.equal(report.length, flat.length);
+    assert.ok(flat.every(Number.isFinite));
+    assert.equal(report.tracks.length, last.actors.length);
+    const of = (slot) => last.actors.find((a) => a.slot === slot);
+    for (const h of report.hides) {
+      assert.ok(of(h.slot).mimic && h.to >= h.from && h.kind >= 0 && h.kind < KINDS.length);
+      assert.equal(h.passes.length, 8);
+    }
+    for (const a of last.actors) assert.equal(!!report.fates[a.slot], !a.mimic && !a.alive, `slot ${a.slot}`);
+    // The table and the story have to agree about who ate whom.
+    const meals = report.beats.filter((b) => b.what === 'eaten');
+    assert.equal(meals.length, last.actors.filter((a) => a.mimic).reduce((n, a) => n + a.stats[0], 0));
+    for (const m of meals) assert.equal(report.fates[m.a].by, m.b);
   } finally {
     game.free();
   }

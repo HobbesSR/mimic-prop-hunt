@@ -12,6 +12,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - An exposed mimic has an amber outline through walls until its tag fades. The outline follows the shell even if the hunter changes shape or sets during the tag.
 - A grappled teammate is outlined in red and named at any distance, because rescue is the point. A miner can see both outlines when the two overlap.
 - A miner working a mechanism sees the close-up across most of the screen, with sound and some peripheral vision. Only the operator gets the layout and the clicks of locks and meters. Other players can hear rummaging and individual pick strikes.
+- A dead miner is told what caught them: which hunter, the shape it wore, how long it had waited there and whether it had lied to them. Nobody else is told, and a grappled miner learns nothing until rescue is out of the question.
 - Anyone close can see what a miner holds and hear the can coming out of its holster. A set hunter sees a small echo from the draw. Only the miner sees the charge counter.
 
 ## Mimics
@@ -24,6 +25,10 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - A hunter gets a grab prompt for a valid target in reach. A separate guard flag explains why it cannot set or grab a nearby miner facing it. A different miner can still leave their back open.
 - A violet bar on a hive name shows the progress of its snare or meal. The green [breakaway](14.2-mimics.md#hunting-together) timer shows only for the freed miner and hunters whose lunge would otherwise connect. If there is an eligible target in reach, Grab takes priority. The miner’s timer is independent of any other hunter, including a hidden one.
 - A sprayed hunter knows whether a free miner is close enough to slow recovery. The gauge reports proximity without naming or locating the miner. The recovery click is private. Scorching is audible in the mine and visible on exposed bodies.
+
+## Everyone, afterwards
+
+The report shows every hiding place and everyone's path through the mine. The core refuses to write it while the match is still being played.
 
 ## Bots
 

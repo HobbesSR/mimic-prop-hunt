@@ -1,6 +1,7 @@
 //! A match. One `step` is a sixtieth of a second; nothing here knows about rendering or sockets.
 
 use crate::bots::Brain;
+use crate::chronicle::Chronicle;
 use crate::light::{CHANNELS, EMERGENCY, Light, SHAFT};
 use crate::map::*;
 use crate::math::*;
@@ -410,6 +411,7 @@ pub struct Sim {
     next_blackout: f32,
     pub events: Vec<Event>,
     pub event_seq: u32,
+    pub chronicle: Chronicle,
 }
 
 impl Sim {
@@ -452,6 +454,7 @@ impl Sim {
             next_blackout: ACT2_AT,
             events: vec![],
             event_seq: 0,
+            chronicle: Chronicle::default(),
         };
         for i in 0..miners {
             let a = (i as f32 - (miners as f32 - 1.0) / 2.0) * 0.42;
@@ -705,11 +708,18 @@ impl Sim {
     pub fn step(&mut self) {
         self.tick += 1;
         self.time += DT;
-        let now = self.time;
         self.events.retain(|e| e.seq + 400 > self.event_seq);
         if self.outcome != Outcome::Playing {
             return;
         }
+        self.advance();
+        let mut chronicle = std::mem::take(&mut self.chronicle);
+        chronicle.observe(self);
+        self.chronicle = chronicle;
+    }
+
+    fn advance(&mut self) {
+        let now = self.time;
         self.run_clock();
         self.mists.retain_mut(|mist| {
             mist.age += DT;

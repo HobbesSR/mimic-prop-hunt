@@ -22,7 +22,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | Anything drawn | [22.4](22.4-rendering.md) | `npm run shots` with the scenes it touches, and look at them |
 | Blender sources or exports | [22.4.2](22.4.2-assets.md) | Re-export, `npm run build`, then `node --test tests/art.test.mjs` |
 | Mimic meshes | [22.4.1](22.4.1-morphing.md) | `node --test tests/morph.test.mjs`, then [motion probes](31.1-tools.md#shell-changes) |
-| Menus, HUD, input, sound | [22.3](22.3-client.md) | `node --test tests/browser.test.mjs` |
+| Menus, HUD, input, sound | [22.3](22.3-client.md) | `node --test "tests/browser/*.test.mjs"`, or just the file in question |
 | Server or netcode | [22.5](22.5-server.md) | `node --test tests/server.test.mjs` |
 | A dependency | [21.1](21.1-licences.md) | `npm run notices` |
 | Documents | [33](33-maintenance.md) | `node tools/docs.mjs --check` |

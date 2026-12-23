@@ -3,12 +3,13 @@
 //!
 //! A miner's snapshot never lists a set mimic as an actor. It is one more prop.
 
+use crate::chronicle::write_fate;
 use crate::map::*;
 use crate::sim::*;
 use crate::tuning::*;
 
 /// Header and viewer, up to the optional close-up of a task.
-pub const FIXED_FIELDS: usize = 75;
+pub const FIXED_FIELDS: usize = 84;
 
 pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     out.clear();
@@ -147,6 +148,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         me.ringing,
         breakaway,
     ]);
+    // What got you is yours to know once it has. Until then it would give the hunter away.
+    write_fate(sim.chronicle.fates.get(slot).copied().flatten().filter(|_| !hive && !me.alive), out);
     debug_assert_eq!(out.len(), FIXED_FIELDS);
 
     if let Some(id) = work {

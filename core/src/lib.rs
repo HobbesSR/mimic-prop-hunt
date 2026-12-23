@@ -5,6 +5,7 @@
 //! there is no generated glue to keep in step. web/src/core.js is the only caller.
 
 mod bots;
+pub mod chronicle;
 pub mod light;
 pub mod map;
 pub mod math;
@@ -20,7 +21,7 @@ use math::*;
 use sim::*;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 16;
+pub const VERSION: u32 = 17;
 
 pub struct Game {
     sim: Sim,
@@ -109,6 +110,21 @@ pub unsafe extern "C" fn game_snapshot(game: *mut Game, slot: u32, after: u32) -
         return 0;
     }
     snapshot::write(&g.sim, slot as usize, after, &mut g.out);
+    g.out.len()
+}
+
+/// Write the story of a finished match. Returns its length in floats, or 0 while there is anyone
+/// left to give away.
+///
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn game_report(game: *mut Game) -> usize {
+    let g = game!(game);
+    if g.sim.outcome == Outcome::Playing {
+        return 0;
+    }
+    g.sim.chronicle.write(&g.sim, &mut g.out);
     g.out.len()
 }
 
