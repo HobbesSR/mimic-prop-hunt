@@ -345,9 +345,20 @@ test('a cart yields to a locker without sliding in place or denting the finished
   }
   hunter.root.updateMatrixWorld(true);
   outside(hunter.colony.mesh);
+  const end = new Vector3(), lip = new Vector3();
   for (const { mesh, web } of hunter.molt.joints) {
     outside(mesh);
-    if (web.mesh.visible) outside(web.mesh);
+    if (!web.mesh.visible) continue;
+    outside(web.mesh);
+    const plate = mesh.geometry.attributes.position;
+    const { position, pattern } = web.mesh.geometry.attributes;
+    for (const [i, { first, last, t }] of web.points.entries()) {
+      point.fromBufferAttribute(plate, first).lerp(end.fromBufferAttribute(plate, last), t);
+      point.applyMatrix4(mesh.matrixWorld);
+      lip.fromBufferAttribute(position, i).applyMatrix4(web.mesh.matrixWorld);
+      assert.ok(lip.distanceTo(point) < 1e-5, 'the first row left the compressed edge');
+      assert.ok(Math.hypot(pattern.getX(i), pattern.getY(i)) > 0.99, 'missing pigment direction');
+    }
   }
 
   hunter.update(frame, 2, { ...cart, set: 1 }, scene);

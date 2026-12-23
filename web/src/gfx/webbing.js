@@ -3,12 +3,14 @@
 // guessed from its bounding box would tear away on the first twist.
 import * as THREE from 'three';
 import { foldNormals } from './colony.js';
+import { VEIN_AXIS } from './shaders.js';
 
-// Distance up the panel, height above it, draw into the mantle. The
-// first rows curl back over the edge, like the lip of an oyster.
+// Run back up the panel, height over its surface, draw towards the
+// centre. The cut edge rolls out into a lip before curling over itself.
 const ROWS = [
-  [1, -0.14, 0], [0.43, 0.43, 0], [0.07, 1, 0], [-0.23, 0.61, 0.016],
-  [-0.24, 0.05, 0.13], [-0.17, 0, 0.32], [0, 0, 0.62], [0, 0, 1],
+  [0, 0, 0], [-0.06, 0.035, 0], [-0.055, 0.18, 0], [0.11, 0.33, 0],
+  [0.46, 0.45, 0], [0.59, 0.61, 0], [0.42, 0.86, 0], [0.08, 1, 0],
+  [-0.21, 0.81, 0.012], [-0.32, 0.37, 0.054], [-0.19, 0, 0.19], [0, 0, 0.49], [0, 0, 1],
 ];
 
 function outline({ position, normal, depthToSeam, hinge }) {
@@ -83,26 +85,29 @@ const lip = new THREE.Vector3(), spread = new THREE.Vector3();
 export function webPattern(rest) {
   const { points, indices, edges } = outline(rest);
   const count = points.length * ROWS.length;
+  const pattern = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
   const color = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
   const mat = new THREE.BufferAttribute(new Float32Array(count * 4), 4);
   for (let i = 0; i < points.length; i++) {
     const { first, last, t } = points[i];
     point.fromBufferAttribute(rest.position, first).lerp(end.fromBufferAttribute(rest.position, last), t);
     const rib = Math.sin(point.x * 28 + point.y * 21 + point.z * 33 + 1.35 * Math.sin(point.z * 14 - point.x * 9));
+    const phase = point.dot(VEIN_AXIS);
     points[i].rib = rib;
     const vein = (0.5 + 0.5 * rib) ** 4;
     for (let row = 0; row < ROWS.length; row++) {
       const index = row * points.length + i;
-      const strength = row === 2 ? 1 : 0.32;
+      const strength = 1 - 0.68 * Math.min(1, Math.abs(row - 7) / 4);
+      pattern.setXYZ(index, Math.cos(phase), Math.sin(phase), 0);
       color.setXYZ(index, 0.033 + 0.17 * vein + 0.05 * strength, 0.021 + 0.036 * vein, 0.069 + 0.021 * rib);
-      mat.setXYZW(index, 0.11, 0.26, (0.1 + 0.47 * vein) * strength, row / (ROWS.length - 1));
+      mat.setXYZW(index, 0.11, 0.26, (0.1 + 0.47 * vein) * strength, 0.28 + 0.28 * row / (ROWS.length - 1));
     }
   }
-  return { points, edges, color, mat, index: new THREE.Uint16BufferAttribute(indices, 1) };
+  return { points, edges, color, mat, pattern, index: new THREE.Uint16BufferAttribute(indices, 1) };
 }
 
 export class Webbing {
-  constructor({ points, edges, color, mat, index }, material) {
+  constructor({ points, edges, color, mat, pattern, index }, material) {
     this.points = points;
     this.edges = edges;
     const geometry = new THREE.BufferGeometry();
@@ -111,6 +116,7 @@ export class Webbing {
     geometry.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
     geometry.setAttribute('color', color);
     geometry.setAttribute('mat', mat);
+    geometry.setAttribute('pattern', pattern);
     geometry.setIndex(index);
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.85, 0), 2.5);
     this.mesh = new THREE.Mesh(geometry, material);
@@ -123,22 +129,27 @@ export class Webbing {
     if (!this.mesh.visible) return;
     const pos = mesh.geometry.attributes.position;
     const output = this.mesh.geometry.attributes.position;
+    // A low fault can pass under the lip of the panel as it folds.
+    // Roll the web against the floor, even while the shell is tilting.
+    this.mesh.updateWorldMatrix(true, false);
+    const floor = this.mesh.matrixWorld.elements;
     const pulse = Math.sin(time * 5.4);
     const size = exposure * part.reach;
     for (let i = 0; i < this.points.length; i++) {
       const { first, last, t, out, along, rib } = this.points[i];
       point.fromBufferAttribute(pos, first).lerp(end.fromBufferAttribute(pos, last), t);
       point.add(mesh.position).applyQuaternion(joint.quaternion).add(joint.position);
-      lip.copy(out).applyQuaternion(joint.quaternion).multiplyScalar(size * (0.023 + 0.011 * rib));
-      spread.copy(along).applyQuaternion(joint.quaternion).multiplyScalar(size * (0.071 + 0.035 * rib));
+      lip.copy(out).applyQuaternion(joint.quaternion).multiplyScalar(size * (0.036 + 0.015 * rib + 0.003 * pulse));
+      spread.copy(along).applyQuaternion(joint.quaternion).multiplyScalar(size * (0.066 + 0.041 * rib));
       for (let row = 0; row < ROWS.length; row++) {
         const [run, height, u] = ROWS[row];
         const arc = 4 * u * (1 - u) * size;
         const waist = u * 0.82 * exposure + arc * (0.049 - 0.061 * rib + pulse * 0.02);
-        output.setXYZ(row * this.points.length + i,
-          point.x * (1 - waist) + lip.x * height + spread.x * run,
-          point.y + (form.seam - point.y) * u * exposure - arc * 0.054 + lip.y * height + spread.y * run,
-          point.z - (point.z + form.hz * 0.23) * waist + lip.z * height + spread.z * run);
+        const x = point.x * (1 - waist) + lip.x * height + spread.x * run;
+        const y = point.y + (form.seam - point.y) * u * exposure - arc * 0.054 + lip.y * height + spread.y * run;
+        const z = point.z - (point.z + form.hz * 0.23) * waist + lip.z * height + spread.z * run;
+        const ground = -(floor[13] + floor[1] * x + floor[9] * z) / floor[5];
+        output.setXYZ(row * this.points.length + i, x, row ? Math.max(ground, y) : y, z);
       }
     }
     const normal = this.mesh.geometry.attributes.normal;

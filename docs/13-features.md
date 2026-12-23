@@ -6,7 +6,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | --- | --- | --- |
 | Reverse prop hunt: miners against disguised mimics | Built | [14](14-match-rules.md) |
 | Uncopied bodies and a living form for each kind of prop | Built. Three hatchlings and fourteen shells with [planted feet](22.4.1-morphing.md#feet-and-sockets) | [14.2](14.2-mimics.md#disguises), [22.4](22.4-rendering.md#unfolding) |
-| A living transformation between shapes | Built. The mantle grows plates, takes them back on interruption and acquires the paint of the prop | [22.4.1](22.4.1-morphing.md) |
+| A living transformation between shapes | Built. The mantle grows plates, takes them back on interruption and [grows over the paint](22.4.1.1-mantle.md#skin-over-paint) of the prop | [22.4.1](22.4.1-morphing.md) |
 | Reaching into a mimic is an instant grapple that only a teammate can end | Built | [14.2](14.2-mimics.md) |
 | Four arms seize a suit, both hands brace and the mouth [swallows the catch](22.4.3.1-swallow.md) | Built on living-mimics | [22.4.3](22.4.3-contact.md) |
 | A roaming hunter has to get behind you. You can spray it or duck behind tall cover during a lunge | Built | [14.2](14.2-mimics.md#grabbing) |

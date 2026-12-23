@@ -6,7 +6,8 @@ import { clamp, lerp } from '../session.js';
 import { formOf, shellParts, sculpt } from './shells.js';
 import { bindSockets, SITES } from './sockets.js';
 import { Webbing, webPattern } from './webbing.js';
-import { objectMaterial } from './shaders.js';
+import { ContactFilm } from './contact.js';
+import { objectMaterial, VEIN_AXIS } from './shaders.js';
 
 function ease(t) {
   t = clamp(t, 0, 1);
@@ -17,11 +18,13 @@ function ease(t) {
 function soften({ position, depthToSeam }, { form, wake }) {
   const { seam } = form;
   const pull = sculpt(position, wake);
+  const point = new THREE.Vector3();
   for (let i = 0; i < position.count; i++) {
     const d = Math.min(depthToSeam.getX(i), depthToSeam.getY(i));
-    const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+    const { x, y, z } = point.fromBufferAttribute(position, i);
     const lobe = Math.sin(5 * x + 8 * z + 9 * y + 0.9 * Math.sin(11 * x + 6 * y - 4 * z));
-    const soft = (1 - ease(d / 0.24)) * (0.108 + 0.061 * lobe);
+    const roll = (1 - ease(d / 0.31)) * Math.cos(point.dot(VEIN_AXIS));
+    const soft = (1 - ease(d / 0.24)) * (0.135 + 0.071 * lobe) - 0.081 * roll;
     pull[3 * i] -= x * soft;
     pull[3 * i + 1] += (seam - y) * soft * ease(y / 0.14);
     pull[3 * i + 2] -= z * soft;
@@ -153,9 +156,10 @@ function blendForm(from, to, phase) {
 }
 
 export class Molt {
-  constructor(props, cutaway, tissue) {
+  constructor(props, cutaway, body) {
     this.props = props;
-    this.tissue = tissue;
+    this.tissue = body.material;
+    this.film = new ContactFilm(body);
     this.cutaway = cutaway;
     this.group = new THREE.Group();
     this.shells = new Map();
@@ -169,6 +173,7 @@ export class Molt {
   }
 
   dispose() {
+    this.film.dispose();
     for (const { skin, parts } of this.shells.values()) {
       skin.dispose();
       for (const { mesh, web } of parts) {
@@ -183,6 +188,7 @@ export class Molt {
     const prop = this.props[kind];
     const skin = objectMaterial({ twoSided: true, hinged: !!prop.attributes.hinge, shell: true });
     skin.uniforms.uCutaway = this.cutaway;
+    this.film.bind(skin);
     const group = new THREE.Group();
     group.visible = false;
     const copy = pattern(prop);
@@ -275,7 +281,10 @@ export class Molt {
       const bounds = part.phase === 1 ? part.bounds : undefined;
       part.compressed = this.compression.fit(part.mesh, { weight: part.reach, bounds });
       part.web.update(part, this.form, exposure, time);
-      if (part.web.mesh.visible) this.compression.fit(part.web.mesh, { weight: part.reach, band: 0.053 });
+      if (part.web.mesh.visible) {
+        // The lip starts on the already compressed plate.
+        this.compression.fit(part.web.mesh, { weight: part.reach, band: 0.053, first: part.web.points.length });
+      }
       this.joints.push(part);
     });
   }

@@ -7,6 +7,8 @@ import * as THREE from 'three';
 import { SIZE } from '../core.js';
 import { SITES } from './sockets.js';
 
+// Shared by the plate sculpt, its rolled lip and the vessels in the paint.
+export const VEIN_AXIS = new THREE.Vector3(12.1, 8.1, -16.2);
 export const MAX_SPOTS = 6;
 export const MAX_POINTS = 10;
 export const MAX_PINGS = 24;
@@ -413,63 +415,12 @@ in vec3 vObjectNormal;
 in vec3 vColor;
 in vec4 vMat;
 in vec4 vState;
-#ifdef SHELL
-in float vGrowth;
-in vec2 vSeam;
-uniform float uExposure;
-uniform int uSockets;
-uniform vec4 uRoots[SITES];
-uniform vec3 uTendons[SITES];
-
-// The cuticle spreads further along a vein. Both the veins and the
-// boundary stay in the surface coordinates of this particular copy.
-void cuticle(inout Surface s, vec3 n, float grain) {
-  float depth = min(vSeam.x, vSeam.y) / 0.224;
-  float socket = 2.0;
-  for (int i = 0; i < SITES; i++) {
-    if (i >= uSockets) break;
-    vec3 along = uTendons[i] - uRoots[i].xyz;
-    vec3 delta = vObject - uRoots[i].xyz;
-    float f = clamp(dot(delta, along) / max(0.0001, dot(along, along)), 0.0, 1.0);
-    float radius = uRoots[i].w * (2.84 - 1.47 * f);
-    socket = min(socket, length(delta - along * f) / radius);
-  }
-  depth = min(depth, socket);
-  vec3 p = vObject * 10.0;
-  vec3 fibre = sin(p.zyx + 1.35 * sin(p.yxz + 0.78 * sin(p * 3.21)));
-  float fold = sin(1.94 * p.x + 2.15 * p.y - 2.51 * p.z + 2.3 * fibre.x + fibre.z);
-  float rake = dot(fibre, vec3(0.57, 0.39, -0.28));
-  float channel = abs(fold + 0.44 * rake + 0.13 * sin(p.z * 6.0));
-  float thread = 1.0 - smoothstep(0.0, 0.24 + fwidth(channel), channel);
-  float vein = thread * smoothstep(-0.5, 0.56, rake);
-  float cuff = 1.0 - smoothstep(0.29, 1.16, socket);
-  float edge = depth + 0.27 * rake + 0.21 * (grain - 0.46) - 0.53 * vein;
-  float wet = uExposure * (1.0 - smoothstep(0.34, 1.24, edge + 1.1 * (1.0 - uExposure)));
-  vec3 film = mix(vec3(0.016, 0.018, 0.042), vec3(0.096, 0.031, 0.057), 0.54 + 0.38 * fold);
-  film = mix(film, vec3(0.073, 0.157, 0.196), cuff * (0.32 + 0.23 * rake));
-  vec3 ridge = vec3(0.44, 0.071, 0.045);
-  s.albedo = mix(s.albedo, mix(film, ridge, vein * 0.67), wet);
-  s.metal *= 1.0 - wet;
-  s.rough = mix(s.rough, 0.26 + 0.05 * fold, wet);
-  vec3 bent = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
-  s.normal = normalize(s.normal + 0.68 * uExposure * (bent - n) + wet * (0.1 * fibre + 0.18 * fold * vec3(1.0, 0.5, -1.0)));
-  float rim = 1.0 - abs(dot(n, normalize(uEye - vWorld)));
-  float light = 0.67 + 0.33 * sin(uTime * 3.6 - depth * 3.5 + p.y);
-  vec3 pulse = mix(ridge, vec3(0.075, 0.36, 0.42), cuff * light);
-  s.glow = mix(s.glow, vec3(0.016, 0.064, 0.093) * rim * rim + pulse * (0.015 + 0.63 * vein * light), wet);
-}
-#endif
-#ifdef LIVING
-in vec3 vPattern;
+#if defined(LIVING) || defined(SHELL)
 uniform sampler2D tSinew;
-uniform float uMolt, uSear, uSeal;
-uniform vec4 uPalm[2];
-uniform vec3 uFingers[2];
 
 // Wrap in the material's own coordinates. At the cut the two samples
 // may be on opposite edges of the sheet but only a texel apart.
-vec3 circulation() {
-  vec2 uv = vec2(0.5 + atan(vPattern.y, vPattern.x) / 6.2831853, 1.0 - vMat.w);
+vec3 circulation(vec2 uv) {
   vec2 dx = dFdx(uv), dy = dFdy(uv);
   dx.x -= round(dx.x);
   dy.x -= round(dy.x);
@@ -485,6 +436,94 @@ vec3 relief(vec3 N, float height) {
   vec3 slope = dFdx(height) * a + dFdy(height) * b;
   return normalize(N - slope * sign(area) / max(abs(area), 1e-7));
 }
+#endif
+#ifdef SHELL
+in float vGrowth;
+in vec2 vSeam;
+uniform float uExposure;
+uniform sampler3D tFilm;
+uniform mat4 uFilmFrame;
+uniform float uFilmScale;
+uniform int uSockets;
+uniform vec4 uRoots[SITES];
+uniform vec3 uTendons[SITES];
+
+// The cuticle spreads further along a vein. Both the veins and the
+// boundary stay in the surface coordinates of this particular copy.
+void cuticle(inout Surface s, vec3 n, float grain) {
+  if (uExposure <= 0.0) return;
+  float depth = min(vSeam.x, vSeam.y) / 0.224;
+  float socket = 2.0;
+  for (int i = 0; i < SITES; i++) {
+    if (i >= uSockets) break;
+    vec3 along = uTendons[i] - uRoots[i].xyz;
+    vec3 delta = vObject - uRoots[i].xyz;
+    float f = clamp(dot(delta, along) / max(0.0001, dot(along, along)), 0.0, 1.0);
+    float radius = uRoots[i].w * (2.84 - 1.47 * f);
+    socket = min(socket, length(delta - along * f) / radius);
+  }
+  depth = min(depth, socket);
+  // The folds bring their pigment and a shared normal through the panel.
+  vec3 local = (uFilmFrame * vec4(vWorld, 1.0)).xyz;
+  vec4 field = texture(tFilm, local * uFilmScale + 0.5);
+  vec3 tissue = transpose(mat3(uFilmFrame)) * (field.rgb * 2.0 - 1.0);
+  float density = length(tissue);
+  float tint = min(1.0, density / max(0.08, field.w));
+  tissue /= max(0.1, density);
+  // Continue the vascular pattern of the rolling lip into the enamel.
+  // The relief falls away before the last traces of pigment.
+  float phase = dot(vObject, vec3(${VEIN_AXIS.toArray().join(', ')}));
+  vec3 dye = circulation(vec2(0.5 + phase / 6.2831853, 0.72 + depth * 0.31));
+  vec3 p = vObject * 10.0;
+  vec3 fibre = sin(p.zyx + 1.35 * sin(p.yxz + 0.78 * sin(p * 3.21)));
+  float rake = dot(fibre, vec3(0.57, 0.39, -0.28));
+  float turn = 0.83 * phase + 1.04 * rake + 0.47 * fibre.x;
+  float centre = abs(sin(turn));
+  float footprint = fwidth(turn);
+  float cord = 1.0 - smoothstep(0.08, 0.82, centre);
+  float ridge = 1.0 - smoothstep(0.0, 0.096 + 0.74 * footprint, centre);
+  float vein = max(dye.r, ridge * smoothstep(-0.92, 0.81, rake) / (1.0 + 4.0 * footprint));
+  float cuff = 1.0 - smoothstep(0.27, 1.14, socket);
+  float edge = depth + 0.21 * rake + 0.13 * (grain - 0.46) - 0.39 * cord - 0.22 * vein;
+  float front = edge + 1.18 * (1.0 - uExposure);
+  float wet = uExposure * (1.0 - smoothstep(0.18, 1.04, front));
+  wet *= 1.0 - smoothstep(0.88, 1.38, depth);
+  float seep = field.w * (0.77 + 0.38 * cord + 0.14 * vein);
+  float join = uExposure * smoothstep(0.08, 0.56, seep);
+  wet = mix(wet, 1.0, join);
+  float swell = 1.0 - smoothstep(0.04, 0.97, depth + 0.17 * rake - 0.31 * cord + 1.18 * (1.0 - uExposure));
+  float pulse = sin(uTime * 5.5 - depth * 7.0 + vObject.y * 3.2);
+  float light = smoothstep(0.3, 1.0, pulse);
+  float load = (0.014 + 0.013 * cord) * (1.0 + 0.09 * pulse);
+  float height = swell * (load + dot(dye, vec3(0.0011, 0.001, 0.00078)));
+  vec3 film = mix(vec3(0.012, 0.009, 0.027), vec3(0.067, 0.016, 0.038), cord);
+  film = mix(film, vec3(0.021, 0.059, 0.073), cuff * (0.37 + 0.21 * rake));
+  vec3 pigment = mix(vec3(0.017, 0.009, 0.024), vec3(0.16, 0.105, 0.109), tint * tint);
+  film = mix(film, pigment, join);
+  film += vec3(0.11, 0.019, 0.012) * vein + vec3(0.05, 0.19, 0.24) * dye.g;
+  s.albedo = mix(s.albedo, film, wet);
+  s.metal *= 1.0 - wet;
+  s.ao *= 1.0 - wet * (0.61 - 0.29 * cord - join * (0.56 * tint - 0.12));
+  s.rough = mix(s.rough, 0.45 - dye.b * 0.16 - cord * 0.1, wet);
+  vec3 bent = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+  vec3 bed = normalize(n + 0.68 * (bent - n));
+  vec3 skin = relief(bed, height);
+  float bond = smoothstep(-0.72, 0.06, dot(tissue, bed));
+  skin = normalize(mix(skin, tissue, 0.91 * join * bond));
+  vec3 enamel = s.normal + (bed - n) * uExposure;
+  s.normal = normalize(mix(enamel, skin, wet));
+  float rim = 1.0 - abs(dot(skin, normalize(uEye - vWorld)));
+  vec3 flow = mix(vec3(0.47, 0.056, 0.027), vec3(0.054, 0.28, 0.32), cuff);
+  vec3 glow = vec3(0.018, 0.067, 0.091) * rim * rim + flow * (0.013 + vein * (0.1 + 0.37 * light));
+  glow += vec3(0.09, 0.31, 0.39) * dye.g * (0.34 + 0.66 * light);
+  s.glow = mix(s.glow, glow, wet);
+}
+#endif
+#ifdef LIVING
+in vec3 vPattern;
+uniform float uMolt, uSear, uSeal;
+uniform vec4 uPalm[2];
+uniform vec3 uFingers[2];
 
 // White light landing on this very patch of skin. Core glow and the hive's own violet do no harm.
 float falling(vec3 at, vec3 n) {
@@ -577,7 +616,8 @@ void main() {
   float film = pow(1.0 - abs(dot(N, normalize(uEye - vWorld))), 2.4);
   float pulse = sin(39.0 * vMat.w + 5.5 * uTime + wear.w * 1.5);
   float veinLight = smoothstep(0.28, 0.86, vMat.z);
-  vec3 dye = circulation();
+  float angle = atan(vPattern.y, vPattern.x);
+  vec3 dye = circulation(vec2(0.5 + angle / 6.2831853, 1.0 - vMat.w));
   float throat = vPattern.z;
   float deep = throat * smoothstep(0.73, 0.93, vMat.w);
   float blood = dye.r * (0.28 + 0.72 * smoothstep(-0.5, 1.0, pulse));
