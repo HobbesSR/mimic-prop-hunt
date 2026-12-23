@@ -2,7 +2,7 @@
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { launch } from './browser.mjs';
-import { JOB, LIFT, TOOL } from '../web/src/core.js';
+import { JOB, LIFT, STATION, TOOL } from '../web/src/core.js';
 
 const out = fileURLToPath(new URL('../.shots/', import.meta.url));
 mkdirSync(out, { recursive: true });
@@ -16,11 +16,12 @@ const skip = (page, seconds) => page.evaluate((s) => {
 const settle = (page, ms = 700) => page.waitForTimeout(ms);
 const free = (page, at) => page.evaluate((at) => { mh.game.shot = at; mh.show(null); document.querySelector('#hud').hidden = true; }, at);
 
-/** Step a bot match until `test(snapshot)` holds. The test runs in the page. */
+/** Step a bot match to the first truthy result. The test runs in the page. */
 const until = (page, test, seconds = 460) => page.evaluate(([src, s]) => {
   const { game, input } = mh, test = eval(src);
   for (let i = 0; i < s * 60; i++) {
-    if (test(game.session.now)) return true;
+    const match = test(game.session.now);
+    if (match) return match;
     if (game.session.now.outcome) { mh.attract(1 + Math.floor(i / 60)); }
     game.session.events.length = 0;
     game.session.step(input.sample());
@@ -52,12 +53,17 @@ const stare = (page, pick, { list = 'actors', dist = 3, angle = 0.7, y = 1.5, pi
 
 const room = (x, z, yaw, more = {}) => async (page) => { await skip(page, 1); await free(page, { x, y: 1.7, z, yaw, pitch: -0.08, fov: 74, ...more }); await settle(page); };
 /** Just inside a region, looking on from the trunk. Every seed puts them somewhere else. */
-const inside = (page, region, more = {}) => page.evaluate(([region, more]) => {
-  const { x: tx, z } = mh.game.session.game.scenery().mouths[region], reach = mh.game.session.game.reach.bind(mh.game.session.game);
-  const side = reach(tx, z, tx - 7, z) > reach(tx, z, tx + 7, z) ? -1 : 1;
-  mh.game.shot = { x: tx + side * 8, y: 1.7, z, yaw: side * -Math.PI / 2, pitch: -0.08, fov: 74, ...more };
-  mh.show(null); document.querySelector('#hud').hidden = true;
-}, [region, more]);
+const inside = async (page, region, more = {}) => {
+  const entrance = await page.evaluate(({ region, machine }) => {
+    const { mouths, stations } = mh.renderer.scenery;
+    const { x, z } = mouths[region];
+    // Two open doorways can face one another across the trunk.
+    const fixture = stations.find(s => s.what === machine && s.sector === region);
+    const side = Math.sign(fixture.x - x);
+    return { x: x + side * 6, z, yaw: side * -Math.PI / 2, lamp: !mh.game.session.now.power[region] };
+  }, { region, machine: STATION.machine });
+  await free(page, { ...entrance, y: 1.7, pitch: -0.08, fov: 74, ...more });
+};
 const region = (s) => async (page) => { await skip(page, 1); await inside(page, s); await settle(page); };
 
 const lineup = (poses) => async (page) => {
@@ -131,6 +137,22 @@ const echoRange = (pulse) => (page) => page.evaluate((pulse) => {
   for (const [x, z] of positions) renderer.ping(x, z, { range: 7, color: [0.22, 0.75, 1], strength: 0.8 });
   for (let i = 0; i < 9; i++) draw();
 }, pulse);
+
+// Freeze after the arms close, before a rescuer can break the hold during capture.
+const grapple = async page => {
+  const shot = await until(page, snap => {
+    const hunter = snap.actors.find(a => a.grip === 2 && a.gripT >= 0.03);
+    if (!hunter) return;
+    const { game, input, renderer } = mh;
+    const miner = snap.actors.find(a => a.slot === hunter.partner);
+    const view = game.session.frame(0, input);
+    view.events = [];
+    game.session.frame = () => view;
+    return renderer.chase.witness(snap, hunter, miner, true)(0);
+  });
+  await free(page, { ...shot, fov: 66 });
+  await settle(page, 500);
+};
 
 // Freeze a real approach from the rescuer's shoulder before the spray lands.
 const rescue = page => page.evaluate(() => {
@@ -223,7 +245,7 @@ const SCENES = {
   quarters: region(4),
   excavation: room(48, 59.5, 3.4),
   above: async (page) => { await skip(page, 1); await free(page, { x: 48, y: 62, z: 40.1, yaw: Math.PI, pitch: -Math.PI / 2, fov: 70 }); await settle(page); },
-  grapple: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 2)); await stare(page, (a) => a.held === 2, { dist: 3.4 }); await settle(page, 500); },
+  grapple,
   rescue,
   held: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 2)); await ride(page, (a) => a.held === 2); await settle(page, 900); },
   snared: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 1)); await ride(page, (a) => a.held === 1); await settle(page, 300); },
