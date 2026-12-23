@@ -545,9 +545,15 @@ void main() {
   s.glow += vec3(0.033, 0.111, 0.145) * film * (0.31 + 0.69 * wear.z) * glow;
   s.glow += vec3(0.9, 0.28, 0.088) * smoothstep(0.88, 1.0, pulse) * veinLight * glow;
   // Where light falls the skin blisters to ash, and the veins under it burn through.
-  float blister = falling(vWorld, N) * (0.3 + 0.7 * uSear);
-  s.albedo = mix(s.albedo, vec3(0.46, 0.37, 0.30) * (0.55 + 0.6 * wear.w), 0.72 * blister);
-  s.rough = mix(s.rough, 0.85, blister);
+  // The deep siphon and the roots of the gills are dark in the painted
+  // skin. Preserve that depth even with a helmet lamp against the rim.
+  float exposed = smoothstep(0.015, 0.105, dot(vColor, vec3(0.35, 0.45, 0.2)));
+  s.ao *= mix(0.12, 1.0, exposed);
+  float blister = falling(vWorld, N) * (0.3 + 0.7 * uSear) * exposed;
+  float scab = smoothstep(0.12, 0.75, wear.w * wear.z + 0.14 * veinLight);
+  vec3 ash = mix(vec3(0.058, 0.015, 0.031), vec3(0.38, 0.24, 0.16), scab);
+  s.albedo = mix(s.albedo, ash, 0.73 * blister);
+  s.rough = mix(s.rough, 0.42 + 0.43 * scab, blister);
   float crack = smoothstep(0.35, 0.95, veinLight + 0.42 * wear.w + 0.12 * sin(uTime * 7.0 + vObject.y * 13.0));
   s.glow = mix(s.glow, vec3(1.35, 0.36, 0.06) * (0.05 + crack), blister * blister);
   if (uMolt > 0.0) {

@@ -110,6 +110,7 @@ export function readAnatomy(scene) {
   }
   return {
     crests, mantle, arm, legs, hatchling: profile(arm),
+    grasp: read('grasp', 49, 16, ['Seal', 'Haul']),
     tendon: swept('tendon', 9), feeler: swept('feeler', 12),
     fibre: swept('fibre', 8), filament: swept('filament', 8),
   };

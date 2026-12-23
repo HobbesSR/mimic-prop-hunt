@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { DISGUISED, FOCUS, GRIP, HELD, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, lerp, wrap } from '../session.js';
-import { MimicBody, MinerBody, Tendrils, bitePitch } from './creatures.js';
+import { MimicBody, MinerBody, bitePitch } from './creatures.js';
 import { prepareShells } from './morph.js';
 import { formOf } from './shells.js';
 import { Particles, dust } from './fx.js';
@@ -184,12 +184,6 @@ export class Renderer {
     this.scene.add(this.particles.mesh, motes);
     this.mineResources.add(motes.geometry);
     this.mineResources.add(this.particles.mesh.geometry);
-    this.tendrils = Array.from({ length: 4 }, () => {
-      const t = new Tendrils();
-      this.scene.add(t.mesh);
-      this.mineResources.add(t.mesh.geometry);
-      return t;
-    });
     this.loose = Array.from({ length: 10 }, () => add(model('core'), 0, -9, 0));
     this.sticks = Array.from({ length: 10 }, () => add(model('flare'), 0, -9, 0, 0, objectMaterial()));
     this.ticks = Array.from({ length: 24 }, () => this.#tick());
@@ -576,7 +570,7 @@ export class Renderer {
       }
       if (this.reducedMotion.matches) shake = 0;
       const wob = (f) => Math.sin(this.time * f) + Math.sin(this.time * f * 1.7 + 2);
-      const eye = lerp(1.62, 1.05, c.crouch) - c.sink + Math.sin(c.bob * 2) * 0.028 * stride;
+      const eye = lerp(1.62, 1.05, c.crouch * (1 - c.sink / 0.55)) - c.sink + Math.sin(c.bob * 2) * 0.028 * stride;
       const side = Math.cos(c.bob) * 0.022 * stride;
       cam.position.set(me.x + Math.cos(yaw) * side, eye + (me.y ?? 0), me.z - Math.sin(yaw) * side);
       const lean = clamp(-(me.vx * Math.cos(yaw) - me.vz * Math.sin(yaw)) * 0.006, -0.03, 0.03);
@@ -776,7 +770,6 @@ export class Renderer {
   #people(dt, view, me, look) {
     const { snap, actors } = view, gone = new Set(this.bodies.keys());
     const firstPerson = me?.alive && !me.mimic && !me.escaped && !snap.outcome && !look.free;
-    let rope = 0;
     for (const a of actors.values()) {
       if (!a.alive || a.escaped || (a.mimic && a.set >= 1)) continue;
       const key = `${a.slot}`;
@@ -790,7 +783,8 @@ export class Renderer {
       const partner = actors.get(a.partner);
       // In a crowded rescue you can step inside another suit or a hunter holding a friend.
       // Keep your own attacker's siphon solid. Set disguises never enter this pass.
-      const crowd = firstPerson && a.slot !== snap.me.heldBy ? clamp((0.63 - Math.hypot(me.x - a.x, me.z - a.z)) / 0.31, 0, 1) : 0;
+      const crowd = firstPerson && a.slot !== snap.slot && a.slot !== snap.me.heldBy
+        ? clamp((0.63 - Math.hypot(me.x - a.x, me.z - a.z)) / 0.31, 0, 1) : 0;
       if (a.mimic) {
         body.show(true);
         const near = [...actors.values()].filter((o) => !o.mimic && o.alive).sort((p, q) => Math.hypot(p.x - a.x, p.z - a.z) - Math.hypot(q.x - a.x, q.z - a.z))[0];
@@ -805,22 +799,24 @@ export class Renderer {
         // Skin steams in proportion to the light on it, and spits sparks only near the worst.
         if (Math.random() < dt * 26 * a.exposure * bare) this.particles.burst(1, { x: a.x, y, z: a.z, spread: 0.45, vy: 1.1, color: [0.11, 0.095, 0.08], size: 0.13, life: 1.1, grow: 2.2, drag: 1.2, jitter: 0.35 });
         if (Math.random() < dt * 22 * Math.max(0, a.exposure - 0.35) * bare) this.particles.burst(1, { x: a.x, y, z: a.z, spread: 1, vy: 0.9, color: [2.4, 0.6, 0.12], size: 0.028, life: 0.75, jitter: 0.3 });
-        if (holds && partner && rope < this.tendrils.length) {
-          const t = this.tendrils[rope++], mine = partner.slot === snap.slot;
-          const to = new THREE.Vector3(partner.x, mine ? 1.02 - (this.cam.sink ?? 0) : 1.0 - (a.grip === GRIP.grapple ? 0.4 : 0), partner.z);
-          const grapple = a.grip === GRIP.grapple;
-          const reach = grapple ? 1 - THREE.MathUtils.smoothstep(body.fold, 0.19, 0.98) : clamp(a.gripT * 3.5, 0, 1);
-          const coil = grapple ? 1 - THREE.MathUtils.smoothstep(body.fold, 0, 0.62) : clamp(a.gripT * 1.5 - 0.4, 0, 1);
-          t.mesh.visible = reach > 0;
-          if (reach > 0) t.update(this.time, body.pore, to, reach, coil);
-        }
       } else {
-        body.root.visible = !!look.free || a.slot !== snap.slot;
-        body.update(dt, this.time, a, { cutaway: crowd });
+        const pinned = a.held === HELD.grappled;
+        const sleeves = pinned && firstPerson && a.slot === snap.slot;
+        const threat = pinned && [...actors.values()].find(o => o.mimic && o.partner === a.slot);
+        body.root.visible = sleeves || !!look.free || a.slot !== snap.slot;
+        body.update(dt, this.time, a, { cutaway: crowd, threat, sleeves });
       }
     }
+    // A suit can come after its attacker in the snapshot. Solve the grip
+    // only when both poses, including a first-person suit, are current.
+    for (const a of actors.values()) {
+      if (!a.mimic || a.set >= 1 || !a.alive || a.escaped) continue;
+      const body = this.bodies.get(`${a.slot}`), target = actors.get(a.partner);
+      const holding = a.grip === GRIP.snare || a.grip === GRIP.grapple;
+      const suit = holding && target?.alive && !target.escaped ? this.bodies.get(`${target.slot}`) : null;
+      body.grasp.update(dt, a, body.fold, suit);
+    }
     this.previousDisguises = snap.disguised;
-    for (; rope < this.tendrils.length; rope++) this.tendrils[rope].mesh.visible = false;
     for (const key of gone) {
       const body = this.bodies.get(key);
       const a = actors.get(+key);

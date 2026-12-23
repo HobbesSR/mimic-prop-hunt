@@ -41,7 +41,7 @@ export class Outlines {
     this.depth.value = depth;
     for (const a of actors.values()) {
       const tag = a.mimic ? Math.min(1, a.tag) : 0;
-      const rescue = !a.mimic && a.held === HELD.grappled;
+      const rescue = !a.mimic && a.held === HELD.grappled && a.slot !== snap.slot;
       if (!tag && !rescue) continue;
       const body = bodies.get(`${a.slot}`);
       if (!body?.root.visible) continue;

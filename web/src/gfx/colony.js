@@ -103,6 +103,14 @@ export class Colony {
     this.heel = new THREE.Vector3();
   }
 
+  // The feeding arms emerge between the folds. Read the deformed rim,
+  // including the roll, pulse and tilt of this particular frame.
+  rim(row, side, point) {
+    const start = anatomy.crests[0].rest.length / 3;
+    return point.fromBufferAttribute(this.vertices, start + row * FOLDS + side)
+      .applyMatrix4(this.mesh.matrixWorld);
+  }
+
   // A single muscle pattern feeds every socket. Blend it in step with the
   // changing anatomy, including when an interrupted copy unwinds.
   #arm({ source, target, form }) {
@@ -240,7 +248,8 @@ export class Colony {
     this.next = mantleStart / 3;
     const breath = 0.04 * sin(t * 3.6) + bite * 0.18;
     const depth = hz + 0.105;
-    const pulse = sin(t * (3.6 + bite * 10));
+    // Blending the two rhythms avoids a phase jump late in a match.
+    const pulse = lerp(sin(t * 3.6), sin(t * 13.6), bite);
     const spread = 0.7 + breath + 0.06 * pulse;
     const corkscrew = 0.24 * sin(t * 1.8) + 0.28 * sin(t * 8) * bite + 1.45 * (1 - extension);
 

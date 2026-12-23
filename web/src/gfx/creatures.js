@@ -1,16 +1,16 @@
 // The things that move: miners, and mimics with their legs out.
 import * as THREE from 'three';
 import { GRIP, HELD, JOB, TOOL } from '../core.js';
-import { clamp, lerp, wrap } from '../session.js';
+import { clamp, wrap } from '../session.js';
 import { SUITS } from './models.js';
 import { formOf } from './shells.js';
 import { Molt } from './morph.js';
 import { Footwork } from './footwork.js';
 import { Colony } from './colony.js';
-import { minerParts } from './crew.js';
+import { Grasp } from './grasp.js';
+import { brace, minerParts } from './crew.js';
 import { objectMaterial } from './shaders.js';
 
-const UP = new THREE.Vector3(0, 1, 0);
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 /** Keep the opening in view from a standing helmet and from the floor. */
@@ -35,7 +35,7 @@ export class MimicBody {
     this.fold = 0;
     this.twist = this.bite = this.sense = 0;
     this.tilt = new THREE.Vector2();
-    this.pore = new THREE.Vector3();
+    this.grasp = new Grasp(this.colony);
   }
 
   update(dt, time, pose, { prey, watch, cutaway, wasSet }) {
@@ -79,13 +79,12 @@ export class MimicBody {
     const tilt = watch ? clamp((watch.held === HELD.grappled || watch.crouch ? 1.02 : 1.62) - seam - lift, -0.19, 0.26) : 0.06;
     this.colony.update(t, { molt: this.molt, joints, limbs: this.steps.limbs, lift, fold: this.fold, extension,
       ahead, across, lean: this.shell.rotation, bite: this.bite, sense: this.sense, tilt, sprayed: pose.repelled, exposure: pose.exposure });
-    this.pore.set(0, seam + tilt * hz * extension, hz * 0.72 * extension);
-    if (prey) this.shell.localToWorld(this.pore);
   }
 
-  addTo(scene) { scene.add(this.root); }
+  addTo(scene) { scene.add(this.root, this.grasp.skin.mesh); }
   show(on) {
     if (this.root.visible && !on) {
+      this.grasp.reset();
       this.molt.reset();
       this.steps.reset();
       this.fold = this.twist = this.bite = this.sense = 0;
@@ -95,6 +94,7 @@ export class MimicBody {
   }
 
   dispose() {
+    this.grasp.skin.dispose();
     this.molt.dispose();
     this.colony.mesh.geometry.dispose();
     this.colony.mesh.material.dispose();
@@ -108,6 +108,8 @@ export class MinerBody {
     this.root = new THREE.Group();
     this.hips = new THREE.Group();
     this.root.add(this.hips);
+    this.chest = new THREE.Group();
+    this.hips.add(this.chest);
     const mesh = (g, parent, x, y, z) => {
       const m = new THREE.Mesh(g, this.material);
       m.position.set(x, y, z);
@@ -115,12 +117,11 @@ export class MinerBody {
       parent.add(m);
       return m;
     };
-    this.torso = mesh(parts.torso, this.hips, 0, 0, 0);
+    this.torso = mesh(parts.torso, this.chest, 0, 0, 0);
     this.head = mesh(parts.head, this.torso, 0, 0.566, -0.01);
     this.head.material = objectMaterial();
     this.arms = [-1, 1].map((side) => {
-      const upper = mesh(parts.upperArm, this.torso, side * 0.282, 0.447, 0);
-      upper.rotation.order = 'YXZ';
+      const upper = mesh(parts.upperArm, this.chest, side * 0.282, 0.447, 0);
       const lower = mesh(parts.forearm, upper, 0, -0.29, 0);
       return { upper, lower };
     });
@@ -139,12 +140,17 @@ export class MinerBody {
     this.stride = 0;
     this.crouch = 0;
     this.fall = 0;
+    this.palm = new THREE.Vector3();
+    this.armAngle = new THREE.Euler(0, 0, 0, 'YXZ');
+    this.armGoal = new THREE.Quaternion();
   }
   dispose() {
     this.material.dispose();
     this.head.material.dispose();
   }
-  update(dt, time, pose, { cutaway = 0 }) {
+  update(dt, time, pose, { cutaway = 0, threat, sleeves = false }) {
+    this.torso.visible = !sleeves;
+    this.legs[0].thigh.visible = this.legs[1].thigh.visible = !sleeves;
     this.material.uniforms.uCutaway.value = cutaway;
     this.head.material.uniforms.uCutaway.value = cutaway;
     const speed = Math.hypot(pose.vx, pose.vz);
@@ -156,22 +162,38 @@ export class MinerBody {
     this.crouch += ((pose.crouch ? 1 : 0) - this.crouch) * ease(10, dt);
     this.fall += ((pose.held === HELD.grappled ? 1 : 0) - this.fall) * ease(6, dt);
     this.root.position.set(pose.x, pose.y ?? 0, pose.z);
-    this.root.rotation.y = pose.yaw;
+    // Turn from the previous pose. Blending two absolute yaws can flip a
+    // victim through an entire half-turn if attacked directly from behind.
+    const face = threat ? Math.atan2(pose.x - threat.x, pose.z - threat.z) : pose.yaw;
+    if (this.fall < 0.01) this.root.rotation.y = face;
+    else this.root.rotation.y += clamp(wrap(face - this.root.rotation.y) * ease(15, dt), -16 * dt, 16 * dt);
     const dip = (pose.sprint ? 0.107 : 0.073) * swing * swing * (1 - side * side * 0.7);
-    this.hips.position.y = 0.879 - 0.35 * this.crouch * (1 - this.fall) - 0.43 * this.fall - dip;
-    const stoop = -0.12 * pace - this.crouch * 0.34 + this.fall * 0.48;
-    this.torso.rotation.set(stoop + 0.009 * Math.sin(time * 2.4 + pose.name), swing * 0.083, -side * pace * 0.08);
+    const crouch = this.crouch * (1 - this.fall);
+    const fight = Math.sin(time * 5.8 + pose.name) * this.fall;
+    this.hips.position.y = 0.879 - 0.35 * crouch - 0.43 * this.fall - dip + fight * 0.021;
+    const stoop = -0.12 * pace - crouch * 0.34 + this.fall * 0.24 + 0.11 * fight;
+    this.chest.rotation.set(stoop + 0.009 * Math.sin(time * 2.4 + pose.name), swing * 0.083 + 0.115 * fight,
+      -side * pace * 0.08 + 0.067 * fight);
     this.head.rotation.x = clamp(pose.pitch - stoop * 0.8, -0.72, 0.8);
     this.head.material.uniforms.uGlow.value = pose.lamp ? 1 : 0;
     const step = (pose.sprint ? 0.371 : 0.293) * (1 - this.crouch * 0.3);
     this.legs.forEach((leg, i) => {
       const phase = i === 0 ? 1 : -1;
-      const ahead = swing * phase * forward * step + this.fall * (0.35 + phase * 0.12);
-      const across = (swing * side * 0.084 - Math.abs(side) * pace * 0.058) * phase;
+      const ahead = swing * phase * forward * step + this.fall * (0.3 + phase * 0.19);
+      const across = (swing * side * 0.084 - Math.abs(side) * pace * 0.058 - this.fall * 0.12) * phase;
       const rise = Math.max(0, Math.cos(this.stride) * phase) * pace * (pose.sprint ? 0.16 : 0.09);
       this.#plant(leg, ahead, across, rise);
     });
     this.#work(dt, time, pose, swing * forward);
+  }
+  pushAgainst(colony, fold) {
+    const pressure = THREE.MathUtils.smoothstep(this.fall, 0.09, 0.79) * (1 - fold);
+    if (!pressure) return;
+    for (let i = 0; i < 2; i++) {
+      colony.rim(14, i === 0 ? 29 : 67, this.palm);
+      this.chest.worldToLocal(this.palm);
+      brace(this.arms[i], this.palm, i === 0 ? -1 : 1, pressure);
+    }
   }
   /** Solve two equal leg segments from hip to ankle. Keep each sole level as the knee bends. */
   #plant({ thigh, shin, boot }, forward, across, rise) {
@@ -191,14 +213,14 @@ export class MinerBody {
     const digging = pose.job === JOB.mine;
     // The three bites fill equal thirds of the server's meter. Raise the pick during each bite.
     const lift = digging ? Math.sin(Math.PI * ((pose.jobT * 3) % 1)) : 0;
-    const aim = clamp(pose.pitch - this.torso.rotation.x, -0.9, 0.65);
+    const aim = clamp(pose.pitch - this.chest.rotation.x, -0.9, 0.65);
     for (let i = 0; i < 2; i++) {
       const { upper, lower } = this.arms[i];
       const side = i === 0 ? -1 : 1;
       let shoulder = side * swing * 0.49 - 0.09, elbow = i === 0 ? 0.32 : 0.7, inward = 0;
-      if (pose.held) {
-        shoulder = 1.49 + side * Math.sin(time * 18) * 0.56;
-        elbow = 0.69 - side * 0.25;
+      if (pose.held && !(i === 1 && (draw || spray))) {
+        shoulder = 0.98 + side * Math.sin(time * 7 + pose.name) * 0.18;
+        elbow = 0.82 - side * 0.14;
       } else if (pose.core) {
         shoulder = 0.48; elbow = 1.07; inward = 0.31;
       } else if (i === 1 && digging) {
@@ -216,83 +238,14 @@ export class MinerBody {
         elbow = 1.16;
       }
       const t = ease(19, dt);
-      upper.rotation.x = lerp(upper.rotation.x, shoulder, t);
-      upper.rotation.y = lerp(upper.rotation.y, side * inward, t);
-      lower.rotation.x = lerp(lower.rotation.x, elbow, t);
+      upper.quaternion.slerp(this.armGoal.setFromEuler(this.armAngle.set(shoulder, side * inward, 0)), t);
+      lower.quaternion.slerp(this.armGoal.setFromEuler(this.armAngle.set(elbow, 0, 0)), t);
     }
     this.core.visible = pose.core;
-    this.spray.visible = !pose.core && !work && !scan && (pose.tool === TOOL.spray || (draw && pose.jobT > 0.48));
-    this.pick.visible = pose.tool === TOOL.pick && (!work || digging) && !scan;
+    const pinned = pose.held === HELD.grappled;
+    this.spray.visible = !pinned && !pose.core && !work && !scan && (pose.tool === TOOL.spray || (draw && pose.jobT > 0.48));
+    this.pick.visible = !pinned && pose.tool === TOOL.pick && (!work || digging) && !scan;
     this.pick.rotation.set(-Math.PI / 2, digging ? -Math.PI / 2 : -0.28, 0);
     this.scan.visible = scan;
-  }
-}
-
-/** Contractile cords stream from the siphon and coil around a captive. */
-export class Tendrils {
-  static ROPES = 5;
-  static RINGS = 32;
-  static SIDES = 8;
-  constructor() {
-    const { ROPES, RINGS, SIDES } = Tendrils;
-    const count = ROPES * RINGS * SIDES;
-    const g = new THREE.BufferGeometry();
-    const fill = (size, value) => { const a = new Float32Array(count * size); for (let i = 0; i < count; i++) a.set(value, i * size); return new THREE.BufferAttribute(a, size); };
-    g.setAttribute('position', fill(3, [0, 0, 0]));
-    g.setAttribute('normal', fill(3, [0, 1, 0]));
-    g.setAttribute('color', fill(3, [0.048, 0.029, 0.089]));
-    g.setAttribute('mat', fill(4, [0, 0.22, 0, 0]));
-    // A thin line of light on the underside shows the winding direction.
-    for (let i = 0; i < count; i++) {
-      const u = Math.floor(i / SIDES) % RINGS / (RINGS - 1);
-      g.attributes.mat.setW(i, u);
-      if (i % (SIDES / 2) === 0) {
-        g.attributes.color.setXYZ(i, 0.68, 0.14, 0.06);
-        g.attributes.mat.setZ(i, 0.64);
-      }
-    }
-    const index = [];
-    for (let r = 0; r < ROPES; r++) for (let k = 0; k < RINGS - 1; k++) for (let i = 0; i < SIDES; i++) {
-      const at = (kk, ii) => (r * RINGS + kk) * SIDES + (ii % SIDES);
-      index.push(at(k, i), at(k, i + 1), at(k + 1, i + 1), at(k, i), at(k + 1, i + 1), at(k + 1, i));
-    }
-    g.setIndex(index);
-    this.mesh = new THREE.Mesh(g, objectMaterial({ twoSided: true, living: true }));
-    this.mesh.frustumCulled = false;
-    this.mesh.layers.enable(1);
-  }
-  /** `reach` runs 0..1 as the ropes arrive, `coil` 0..1 as they close round the victim. */
-  update(time, from, to, reach, coil) {
-    const { ROPES, RINGS, SIDES } = Tendrils;
-    const pos = this.mesh.geometry.attributes.position, nor = this.mesh.geometry.attributes.normal;
-    const dir = to.clone().sub(from), side = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
-    const point = (r, u) => {
-      const v = Math.min(u * reach, 1), p = from.clone().lerp(to, v), arch = Math.sin(v * Math.PI);
-      const angle = r * 1.257 + 0.14 * Math.sin(time * 4 + r) + v * 1.2;
-      const radius = 0.12 * (1 - v) + arch * (0.23 + 0.055 * Math.sin(time * (5 + r) + v * 7 + r * 1.9));
-      p.addScaledVector(side, Math.cos(angle) * radius);
-      p.y += Math.sin(angle) * radius + arch * 0.04;
-      // The last stretch winds round the body.
-      const wind = Math.max(0, (u - 0.6) / 0.4) * coil;
-      const a = wind * 7 + r * 1.26 + time * 0.8;
-      p.x += Math.sin(a) * 0.27 * Math.min(1, wind * 3); p.z += Math.cos(a) * 0.27 * Math.min(1, wind * 3);
-      p.y += (r - 2) * 0.17 * wind;
-      return p;
-    };
-    const [t, b, n] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-    for (let r = 0; r < ROPES; r++) for (let k = 0; k < RINGS; k++) {
-      const u = k / (RINGS - 1), p = point(r, u);
-      t.copy(point(r, Math.min(1, u + 0.015))).sub(point(r, Math.max(0, u - 0.015))).normalize();
-      b.crossVectors(t, UP).normalize();
-      n.crossVectors(b, t);
-      const thick = lerp(0.035, 0.012, u) * (1 + 0.17 * Math.sin(u * 30 - time * 12));
-      for (let i = 0; i < SIDES; i++) {
-        const a = (i / SIDES) * Math.PI * 2, [ca, sa] = [Math.cos(a), Math.sin(a)], j = (r * RINGS + k) * SIDES + i;
-        const [nx, ny, nz] = [b.x * ca + n.x * sa, b.y * ca + n.y * sa, b.z * ca + n.z * sa];
-        nor.setXYZ(j, nx, ny, nz);
-        pos.setXYZ(j, p.x + nx * thick, p.y + ny * thick, p.z + nz * thick);
-      }
-    }
-    pos.needsUpdate = nor.needsUpdate = true;
   }
 }
