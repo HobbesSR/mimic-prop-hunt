@@ -47,13 +47,13 @@ test('a tag on an open disguise disappears on expiry, including when a rescue st
     mh.solo('miner', 7);
     const { game, input, renderer } = mh;
     const view = game.session.frame(1 / 60, input);
-    const prop = { handle: 1004, kind: 12, used: true, tint: 2, x: 48, z: 46.4, yaw: 0.42, tag: 0 };
+    const prop = { handle: 1004, kind: 12, used: true, tint: 2, x: 48, z: 28.4, yaw: 0.42, tag: 0 };
     view.snap.disguised = [prop];
     view.events = [];
     view.actors.delete(4);
     const crew = view.actors.get(1);
-    Object.assign(crew, { x: 49.1, z: 46, held: 2, lamp: false });
-    const look = { free: { x: 48, y: 1.56, z: 50.2, yaw: 0, pitch: -0.146, fov: 51 } };
+    Object.assign(crew, { x: 49.1, z: 28, held: 2, lamp: false });
+    const look = { free: { x: 48, y: 1.56, z: 32.2, yaw: 0, pitch: -0.146, fov: 51 } };
     const gl = renderer.gl.getContext();
     const capture = () => {
       renderer.draw(0, view, look);

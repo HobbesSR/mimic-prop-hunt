@@ -444,21 +444,17 @@ impl Sim {
                 best = (score, goal);
             }
         };
-        // Rooms that share a wall can still be a long walk apart.
         // A branch is a long way from help, so go where somebody else is going. Two is company.
         let crew: Vec<V2> = self.actors.iter().enumerate().filter(|(j, a)| *j != i && a.free_miner()).map(|(_, a)| self.errand(a)).collect();
         let far = |p: V2| {
             let near = crew.iter().map(|c| c.dist(p)).fold(COMPANY_RANGE, f32::min);
             let crowd = crew.iter().filter(|c| c.dist(p) < COMPANY_RANGE).count().saturating_sub(1) as f32;
-            me.pos.dist(p) * 1.15 + self.map.hops(here, self.map.sector_at(p)) as f32 * REGION_WALK - COMPANY * (1.0 - near / COMPANY_RANGE)
+            self.map.walk(me.pos, p) - COMPANY * (1.0 - near / COMPANY_RANGE)
                 + crowd * CROWD
                 + if b.shuns(p, 4.5) { 30.0 } else { 0.0 }
         };
-        // Clear the ends of the branches first, and leave the way home lit until they are done.
-        let order = |s: usize| {
-            let beyond = (1..SECTORS).any(|t| self.map.parent[t] == s && !self.dark[t]);
-            self.map.depth(s) as f32 * 4.0 - if beyond { ENDS_FIRST } else { 0.0 }
-        };
+        // Clear the far end first, and work back towards the lift.
+        let order = |s: usize| (self.map.mouths[s].z - LIFT.z) / 50.0 * FAR_FIRST;
         let value = |p: &Prop| {
             let s = self.map.sector_at(p.pos);
             match (self.wanted(p), p.kind == CRADLE) {

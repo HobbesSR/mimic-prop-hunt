@@ -444,10 +444,6 @@ impl Sim {
         let veins = map.veins.len() as i32;
         map.veins.iter_mut().for_each(|v| v.left = (quota + miners as i32 * SPARE_PER_MINER + veins - 1) / veins);
         let light = Light::bake(&map);
-        let mut power = [1.0; CHANNELS];
-        for s in 0..SECTORS {
-            power[s] = DEPTH_LIGHT[map.depth(s)];
-        }
         let mut sim = Sim {
             seed,
             map,
@@ -476,16 +472,16 @@ impl Sim {
             keys: [false; SECTORS],
             ran: [false; SECTORS],
             cut: [0.0; SECTORS],
-            power,
+            power: [1.0; CHANNELS],
             sabotage: 0.0,
             events: vec![],
             event_seq: 0,
             chronicle: Chronicle::default(),
         };
         // The last shift had already brought in what this crew is too small to fetch. Those regions start dark.
-        let mut leaves = [PROCESSING, REFINERY];
-        sim.rng.shuffle(&mut leaves);
-        for &s in leaves.iter().take(LIFT_CORES as usize - CELLS_BY_CREW[miners.min(CELLS_BY_CREW.len() - 1)]) {
+        let mut spent = [PROCESSING, REFINERY, MAINTENANCE, QUARTERS];
+        sim.rng.shuffle(&mut spent);
+        for &s in spent.iter().take(LIFT_CORES as usize - CELLS_BY_CREW[miners.min(CELLS_BY_CREW.len() - 1)]) {
             sim.map.props[sim.map.cradles[s]].used = true;
             (sim.dark[s], sim.power[s]) = (true, 0.0);
             sim.lift_cores += 1;
@@ -494,9 +490,8 @@ impl Sim {
         for i in 0..miners {
             let a = (i as f32 - (miners as f32 - 1.0) / 2.0) * 0.42;
             let pos = LIFT + v2(a.sin(), a.cos()) * CREW_START;
-            // Each half of the crew looks down its own branch.
-            let exit = v2(if a == 0.0 { [-1.0, 1.0][seed as usize % 2] } else { a.signum() }, 0.0);
-            let yaw = (LIFT + exit * 10.0 - pos).yaw();
+            // There is one way out, and everybody starts by looking at it.
+            let yaw = (LIFT + v2(0.0, 24.0) - pos).yaw();
             sim.spawn(Team::Miner, i as u8, pos, yaw);
         }
         for i in 0..mimics {
@@ -876,7 +871,7 @@ impl Sim {
         self.ambient += clamp(target - self.ambient, -DT * 0.1, DT * 0.1);
         for s in 0..SECTORS {
             let on = !self.dark[s] && self.cut[s] <= self.time;
-            let want = if on { self.ambient * DEPTH_LIGHT[self.map.depth(s)] } else { 0.0 };
+            let want = if on { self.ambient } else { 0.0 };
             // Lamps die fast and strike slowly.
             let rate = if want < self.power[s] { 0.8 } else { 0.5 };
             self.power[s] += clamp(want - self.power[s], -rate * DT, rate * DT);

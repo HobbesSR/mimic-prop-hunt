@@ -297,7 +297,7 @@ pub fn veins(map: &Map) -> Vec<f32> {
     map.veins.iter().flat_map(|v| [v.pos.x, v.pos.z, v.yaw]).collect()
 }
 pub fn lamps(map: &Map) -> Vec<f32> {
-    map.lamps.iter().flat_map(|l| [l.pos.x, l.y, l.pos.z, l.sector as f32, map.ceiling_at(l.pos)]).collect()
+    map.lamps.iter().flat_map(|l| [l.pos.x, l.y, l.pos.z, l.sector as f32, map.ceiling_at(l.pos), l.power]).collect()
 }
 pub fn doors(map: &Map) -> Vec<f32> {
     map.doors.iter().flat_map(|d| [d.0, d.1, d.2, flag(d.3)]).collect()

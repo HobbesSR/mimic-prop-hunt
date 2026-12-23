@@ -39,11 +39,15 @@ pub const ACT3_AT: f32 = 140.0;
 pub const SABOTAGE_SECONDS: f32 = 14.0;
 pub const SABOTAGE_COOLDOWN: f32 = 32.0;
 
-// The mine branches from the lift.
-/// Chance of one connection across from branch to branch.
-pub const CROSS_LINK: f32 = 0.65;
-/// Lamp power by how many regions lie between a room and the lift. The ends of the branches start dim.
-pub const DEPTH_LIGHT: [f32; 4] = [1.0, 0.9, 0.46, 0.32];
+// The mine: a trunk from the lift to the diggings, and rooms hung off either side of it.
+/// The most rough cuts between rooms that happen to lie close. A mine has any number up to this, or none.
+pub const MOST_LINKS: usize = 3;
+/// Chance that a room off the trunk has a second one behind it, and that a room at the back was
+/// being mined rather than used.
+pub const SECOND_ROOM: f32 = 0.8;
+pub const DUG_ROOM: f32 = 0.3;
+/// Lamp power by how many rooms lie between a lamp and the lift. The ends of the branches start dim.
+pub const DEPTH_LIGHT: [f32; 4] = [1.0, 0.85, 0.7, 0.36];
 /// Chance of another gallery between two neighbouring caves.
 pub const FORKED_BORE: f32 = 0.35;
 /// Short connectors borrow light from their chambers at either end.
@@ -55,7 +59,7 @@ pub const VEINS: usize = 9;
 pub const LIFT_CORES: i32 = 5;
 /// Cells a crew has to fetch, by its size. The last shift had already loaded the rest.
 pub const CELLS_BY_CREW: [usize; 9] = [3, 3, 3, 3, 4, 4, 5, 5, 5];
-/// No cradle stands closer to the lift than this.
+/// No cradle stands closer to the lift than this, on foot.
 pub const CELL_FAR: f32 = 22.0;
 /// Containers still shut in each region. The last shift emptied the rest. One hides the region's key.
 pub const LIDS: usize = 3;
@@ -127,10 +131,8 @@ pub const PICK_BITE: f32 = 0.3;
 /// Bot time budgets for station work and mining.
 pub const FEED: f32 = 0.8;
 pub const OPERATE: f32 = 2.0;
-/// Extra metres a bot allows for each region it has to cross.
-pub const REGION_WALK: f32 = 9.0;
-/// How much a bot would rather finish the end of a branch before the region it hangs from.
-pub const ENDS_FIRST: f32 = 34.0;
+/// How much a bot would rather clear the far end of the trunk than the rooms by the lift.
+pub const FAR_FIRST: f32 = 24.0;
 /// How much a bot will go out of its way to work near someone else, and what counts as near.
 pub const COMPANY: f32 = 26.0;
 pub const COMPANY_RANGE: f32 = 18.0;

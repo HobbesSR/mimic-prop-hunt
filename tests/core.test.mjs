@@ -28,7 +28,7 @@ test('fresh mimic snapshots identify the native form', () => {
 
 test('a visible copy stays tied to the chosen prop when the hunter looks elsewhere', () => {
   // A mine where the hunter hatches in view of the crew.
-  const game = core.newGame(64, 4, 3);
+  const game = core.newGame(46, 4, 3);
   try {
     const hunter = game.join(1), miner = game.join(0);
     const view = () => decode(game.snapshot(hunter));
@@ -49,8 +49,11 @@ test('a visible copy stays tied to the chosen prop when the hunter looks elsewhe
       const copy = { kind: props[index * 5], tint: props[index * 5 + 1], used: !!used[index] };
       const before = seen();
       step(BTN.use);
-      input.yaw = turn;
-      step();
+      // Look away, to any other prop in reach.
+      for (let k = 0; k < 24 && (view().me.focusId === index || view().me.focusId < 0); k++) {
+        input.yaw = turn + k * 0.26;
+        step();
+      }
       const growing = seen();
       assert.notEqual(view().me.focusId, index);
       assert.deepEqual(growing.morph, copy);
@@ -265,7 +268,7 @@ test('mine layout varies by seed and is independent of the roster', () => {
       for (let z = 4; z < SIZE.gz; z += 8) {
         for (let x = 4; x < SIZE.gx; x += 8) floor.push(sdf[z * SIZE.gx + x] > 0);
       }
-      const machinery = Array.from(game.table(8));
+      const machinery = game.scenery().banks.map((b) => b.which);
       assert.equal(machinery.length, 2);
       return { floor, frames: Array.from(game.table(6)), sectors: Array.from(game.table(7)), machinery };
     } finally {
@@ -336,7 +339,7 @@ test('memory does not grow without end as matches come and go', () => {
 
 test('local and buffered views draw a disguise exactly once through setting and rising', () => {
   // A mine where the hunter hatches close enough for the crew to see it.
-  const setup = { seed: 64, miners: 4, mimics: 3 };
+  const setup = { seed: 46, miners: 4, mimics: 3 };
   for (const hive of [false, true]) {
     const local = new LocalSession(core, { ...setup, team: 'spectate' });
     const hunter = local.game.join(1);

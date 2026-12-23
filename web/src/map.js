@@ -5,12 +5,31 @@ import { SECTOR_PAINT } from './gfx/renderer.js';
 import { MACHINES, SECTORS } from './regions.js';
 
 const artCache = new WeakMap();
-const sectorLabels = [[48, 53.6], [22, 6.6], [74, 6.6], [19, 68.4], [77, 67.4], [48, 37.9]];
-// Keep lettering outside the busy lift approaches. The leader ends at the actual station.
+// Keep lettering outside the busy lift room. The leader ends at the actual station.
 const fixtures = {
-  [STATION.lift]: ['Lift console', '#ffc05a', 59.5, 71.5],
-  [STATION.resupply]: ['Resupply', '#7dffb0', 36.5, 73.5],
+  [STATION.lift]: ['Lift console', '#ffc05a', 55.5, 3],
+  [STATION.resupply]: ['Resupply', '#7dffb0', 39.5, 3],
 };
+
+/** Plans are drawn with the lift at the bottom, so that going on into the mine is going up. */
+export const onPlan = (x, z) => [SIZE.width - x, SIZE.depth - z];
+
+/** Where to write each region's name: the middle of the floor just inside it. */
+const labelCache = new WeakMap();
+function sectorLabels(scenery) {
+  if (labelCache.has(scenery)) return labelCache.get(scenery);
+  const sums = SECTORS.map(() => [0, 0, 0]), { tx, gx, gz } = SIZE;
+  scenery.sectors.forEach((s, i) => {
+    const x = (i % tx + 0.5) / 2, z = (Math.floor(i / tx) + 0.5) / 2;
+    const open = scenery.sdf[Math.floor(z * gz / SIZE.depth) * gx + Math.floor(x * gx / SIZE.width)] > 0;
+    const from = s ? scenery.mouths[s] : { x: LIFT.x, z: LIFT.z + 5 };
+    if (!open || !sums[s] || (s < 5 && Math.hypot(x - from.x, z - from.z) > (s ? 22 : 9))) return;
+    sums[s][0] += x; sums[s][1] += z; sums[s][2]++;
+  });
+  const spots = sums.map(([x, z, n]) => [x / n, z / n]);
+  labelCache.set(scenery, spots);
+  return spots;
+}
 
 export function floorPlan(scenery) {
   if (artCache.has(scenery)) return artCache.get(scenery);
@@ -23,7 +42,7 @@ export function floorPlan(scenery) {
     const d = scenery.sdf[i];
     if (d <= 0) continue;
     const x = Math.floor(i % gx * tx / gx), z = Math.floor(Math.floor(i / gx) * tz / gz);
-    img.data.set(d <= 0.3 ? [190, 182, 160, 255] : (colors[scenery.sectors[z * tx + x]] ?? colors[0]), i * 4);
+    img.data.set(d <= 0.3 ? [190, 182, 160, 255] : (colors[scenery.sectors[z * tx + x]] ?? colors[0]), (gx * gz - 1 - i) * 4);
   }
   pen.putImageData(img, 0, 0);
   artCache.set(scenery, art);
@@ -34,9 +53,10 @@ export function drawMap(canvas, scenery, s, me, actors, name) {
   const g = canvas.getContext('2d'), k = canvas.width / SIZE.width;
   g.clearRect(0, 0, canvas.width, canvas.height);
   g.drawImage(floorPlan(scenery), 0, 0, canvas.width, SIZE.depth * k);
+  const at = (x, z) => onPlan(x, z).map((v) => v * k);
   const dot = (x, z, r, color) => {
     g.fillStyle = color;
-    g.beginPath(); g.arc(x * k, z * k, r, 0, 2 * Math.PI); g.fill();
+    g.beginPath(); g.arc(...at(x, z), r, 0, 2 * Math.PI); g.fill();
   };
   const labels = [];
   const label = (text, x, z, color, px = 17, movable = false) => {
@@ -45,44 +65,46 @@ export function drawMap(canvas, scenery, s, me, actors, name) {
     const width = g.measureText(text).width;
     const busy = (y) => labels.some((l) => Math.abs(l.x - x) * k < (l.width + width) / 2 + 5 && Math.abs(l.z - y) * k < px + 4);
     if (movable) {
-      const shift = [2.45, -1.65, 4.6, -3.8, 6.75, -5.95].find((dz) => z + dz > 2 && z + dz < SIZE.depth && !busy(z + dz));
+      const shift = [2.45, -1.65, 4.6, -3.8, 6.75, -5.95].find((dz) => z - dz > 2 && z - dz < SIZE.depth && !busy(z - dz));
       if (shift === undefined) return;
-      z += shift;
+      z -= shift;
     }
     labels.push({ x, z, width });
-    g.lineWidth = 4; g.strokeStyle = '#050607'; g.strokeText(text, x * k, z * k);
-    g.fillStyle = color; g.fillText(text, x * k, z * k);
+    g.lineWidth = 4; g.strokeStyle = '#050607'; g.strokeText(text, ...at(x, z));
+    g.fillStyle = color; g.fillText(text, ...at(x, z));
   };
   const node = (x, z, color) => {
+    const [u, v] = at(x, z);
     g.fillStyle = color;
-    g.fillRect(x * k - 8, z * k - 8, 16, 16);
+    g.fillRect(u - 8, v - 8, 16, 16);
     g.fillStyle = '#151619';
-    g.fillRect(x * k - 4, z * k - 4, 8, 8);
+    g.fillRect(u - 4, v - 4, 8, 8);
   };
 
-  const left = (LIFT.x - LIFT.half) * k, top = (LIFT.z - LIFT.half) * k, side = LIFT.half * 2 * k;
+  // The cage is open at the top, where its gate is.
+  const [left, top] = at(LIFT.x + LIFT.half, LIFT.z + LIFT.half), side = LIFT.half * 2 * k;
   g.strokeStyle = '#ffd55a'; g.lineWidth = 3;
-  g.beginPath(); g.moveTo(left, top + side); g.lineTo(left, top); g.lineTo(left + side, top); g.lineTo(left + side, top + side); g.stroke();
+  g.beginPath(); g.moveTo(left, top); g.lineTo(left, top + side); g.lineTo(left + side, top + side); g.lineTo(left + side, top); g.stroke();
   if (s.lift !== LIFT_STATE.open) {
     g.setLineDash([5, 3]); g.strokeStyle = '#fff0a0';
-    g.beginPath(); g.moveTo(left, top + side); g.lineTo(left + side, top + side); g.stroke(); g.setLineDash([]);
+    g.beginPath(); g.moveTo(left, top); g.lineTo(left + side, top); g.stroke(); g.setLineDash([]);
   }
   for (const st of scenery.stations) {
     if (st.what === STATION.machine) {
       const { cell, ran } = s.regions[st.sector];
       node(st.x, st.z, cell && !ran ? SECTOR_PAINT[st.sector] : '#5b574e');
-      label(MACHINES[st.sector].name, st.x + (st.x < 48 ? 6 : -6), st.z + 0.7, cell && !ran ? '#e9dfc7' : '#8f897b', 15);
+      label(MACHINES[st.sector].name, st.x + Math.sin(st.yaw) * 5.2, st.z + Math.cos(st.yaw) * 2.6 - 0.7, cell && !ran ? '#e9dfc7' : '#8f897b', 15);
       continue;
     }
     const [text, color, x, z] = fixtures[st.what];
     g.lineWidth = 1.5; g.strokeStyle = color;
-    g.beginPath(); g.moveTo(st.x * k, st.z * k); g.lineTo(x * k, z * k + (z > st.z ? -18 : 6)); g.stroke();
+    g.beginPath(); g.moveTo(...at(st.x, st.z)); g.lineTo(...at(x, z + 1.8)); g.stroke();
     dot(st.x, st.z, 7, color);
     label(st.what === STATION.resupply && !me.mimic ? `${text} · ${s.stock}` : text, x, z, color);
   }
-  sectorLabels.forEach(([x, z], i) => {
-    const at = s.regions[i], dark = i && !at.cell;
-    label(SECTORS[i] + (dark ? ', dark' : i && at.key ? ', unlocked' : ''), x, z, dark ? '#ff7157' : '#e9dfc7', 19);
+  sectorLabels(scenery).forEach(([x, z], i) => {
+    const { cell, key } = s.regions[i], dark = i && !cell;
+    label(SECTORS[i] + (dark ? ', dark' : i && key ? ', unlocked' : ''), x, z, dark ? '#ff7157' : '#e9dfc7', 19);
   });
   scenery.veins.forEach((v, i) => { if (s.veins[i] > 0) dot(v.x, v.z, 6, '#ffae3d'); });
   for (const core of s.loose) dot(core.x, core.z, 7, '#4fb8ff');
@@ -93,14 +115,14 @@ export function drawMap(canvas, scenery, s, me, actors, name) {
   }
   // Keep the viewer's arrow above everyone else's in a crowded lift.
   for (const a of team.sort((a, b) => Number(a.slot === s.slot) - Number(b.slot === s.slot))) {
-    g.save(); g.translate(a.x * k, a.z * k); g.rotate(-a.yaw);
+    g.save(); g.translate(...at(a.x, a.z)); g.rotate(Math.PI - a.yaw);
     g.fillStyle = a.slot === s.slot ? '#fff' : a.held ? '#ff5a3c' : me.mimic ? '#b78cff' : '#9fd4ff';
     g.beginPath(); g.moveTo(0, -13); g.lineTo(8, 9); g.lineTo(0, 4); g.lineTo(-8, 9); g.closePath();
     g.strokeStyle = '#101014'; g.lineWidth = 3; g.stroke(); g.fill(); g.restore();
   }
 
   g.fillStyle = '#393733'; g.fillRect(38, 807, canvas.width - 76, 1);
-  dot(24, 83.1, 6, '#ffae3d'); label('Richium', 29, 83.7, '#e9dfc7');
-  dot(41, 83.1, 7, '#4fb8ff'); label('Loose cell', 47.2, 83.7, '#e9dfc7');
-  node(61, 83.1, '#d8d3c4'); label('Machine', 67, 83.7, '#e9dfc7');
+  dot(...onPlan(24, 83.1), 6, '#ffae3d'); label('Richium', ...onPlan(29, 83.7), '#e9dfc7');
+  dot(...onPlan(41, 83.1), 7, '#4fb8ff'); label('Loose cell', ...onPlan(47.2, 83.7), '#e9dfc7');
+  node(...onPlan(61, 83.1), '#d8d3c4'); label('Machine', ...onPlan(67, 83.7), '#e9dfc7');
 }

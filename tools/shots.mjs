@@ -2,7 +2,7 @@
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { launch } from './browser.mjs';
-import { JOB, TOOL } from '../web/src/core.js';
+import { JOB, LIFT, TOOL } from '../web/src/core.js';
 
 const out = fileURLToPath(new URL('../.shots/', import.meta.url));
 mkdirSync(out, { recursive: true });
@@ -51,6 +51,14 @@ const stare = (page, pick, { list = 'actors', dist = 3, angle = 0.7, y = 1.5, pi
 }, [pick.toString(), { list, dist, angle, y, pitch, lamp }]);
 
 const room = (x, z, yaw, more = {}) => async (page) => { await skip(page, 1); await free(page, { x, y: 1.7, z, yaw, pitch: -0.08, fov: 74, ...more }); await settle(page); };
+/** Just inside a region, looking on from the trunk. Every seed puts them somewhere else. */
+const inside = (page, region, more = {}) => page.evaluate(([region, more]) => {
+  const { x: tx, z } = mh.game.session.game.scenery().mouths[region], reach = mh.game.session.game.reach.bind(mh.game.session.game);
+  const side = reach(tx, z, tx - 7, z) > reach(tx, z, tx + 7, z) ? -1 : 1;
+  mh.game.shot = { x: tx + side * 8, y: 1.7, z, yaw: side * -Math.PI / 2, pitch: -0.08, fov: 74, ...more };
+  mh.show(null); document.querySelector('#hud').hidden = true;
+}, [region, more]);
+const region = (s) => async (page) => { await skip(page, 1); await inside(page, s); await settle(page); };
 
 const lineup = (poses) => async (page) => {
   await page.evaluate((poses) => {
@@ -61,12 +69,12 @@ const lineup = (poses) => async (page) => {
       const actors = new Map();
       poses.forEach((pose, slot) => {
         const a = view.actors.get(slot);
-        actors.set(slot, { ...a, x: 46.35 + slot * 1.1, z: 65.9, pitch: 0, vx: 0, vz: 0, lamp: false, job: 0, ...pose });
+        actors.set(slot, { ...a, x: 46.35 + slot * 1.1, z: 14.4, pitch: 0, vx: 0, vz: 0, lamp: false, job: 0, ...pose });
       });
       return { ...view, actors };
     };
   }, poses);
-  await free(page, { x: 48, y: 1.35, z: 69.1, yaw: 0, pitch: -0.13, fov: 44 });
+  await free(page, { x: 48, y: 1.35, z: 17.6, yaw: 0, pitch: -0.13, fov: 44 });
   await settle(page);
 };
 
@@ -83,7 +91,7 @@ const mimicLineup = (kinds, native = false, target = null) => async (page) => {
         const body = target === null ? (slot % 2 ? 0.6 : 0) : 0.64;
         const morph = target === null ? null : { kind: target, tint: 2, used: false };
         actors.set(slot + 100, { ...a, slot: slot + 100, x: 48 + (slot - (kinds.length - 1) / 2) * 2.5,
-          z: 64.4, yaw: body, body, pitch: 0, vx: 0, vz: 0,
+          z: 12.9, yaw: body, body, pitch: 0, vx: 0, vz: 0,
           alive: true, escaped: false, mimic: true, set: 0, kind, native, name: slot, strain: slot,
           job: morph ? job : 0, jobT: morph ? 0.13 + slot * 0.35 : 0, morph,
           lamp: false, held: 0, grip: 0, used: false, seared: false, exposure: 0, repelled: false });
@@ -91,11 +99,11 @@ const mimicLineup = (kinds, native = false, target = null) => async (page) => {
       return { ...view, actors };
     };
   }, { kinds, native, target, job: JOB.morph });
-  await free(page, { x: 48, y: 1.5, z: 69, yaw: 0, pitch: -0.08, fov: 70, lamp: true });
+  await free(page, { x: 48, y: 1.5, z: 17.5, yaw: 0, pitch: -0.08, fov: 70, lamp: true });
   await settle(page, 700);
 };
 
-// Equal-strength footsteps in the eastern shaft passage. Freeze the fronts
+// Equal-strength footsteps along the trunk. Freeze the fronts
 // at shoulder height so all three walkers see the same part of the wave.
 const echoRange = (pulse) => (page) => page.evaluate((pulse) => {
   const { game, input, renderer } = mh;
@@ -105,17 +113,17 @@ const echoRange = (pulse) => (page) => page.evaluate((pulse) => {
   document.querySelector('#hud').hidden = true;
   const view = game.session.frame(1 / 60, input);
   const me = view.actors.get(view.snap.slot);
-  Object.assign(me, { x: 55, z: 60, kind: 0, native: false, set: 1, vx: 0, vz: 0 });
+  Object.assign(me, { x: 48, z: 24, kind: 0, native: false, set: 1, vx: 0, vz: 0 });
   Object.assign(view.snap.me, { set: 1, prey: -1, ringing: 0 });
   const walker = view.actors.get(0);
   view.actors = new Map([[me.slot, me]]);
-  const positions = [[59, 58.85], [64, 60], [70, 61.55]];
+  const positions = [[49.15, 28], [48, 33], [46.45, 39]];
   positions.forEach(([x, z], i) => {
     const slot = 100 + i;
-    view.actors.set(slot, { ...walker, slot, x, z, yaw: Math.PI / 2, vx: -2.6, vz: 0, lamp: false });
+    view.actors.set(slot, { ...walker, slot, x, z, yaw: 0, vx: 0, vz: -2.6, lamp: false });
   });
   view.events = [];
-  const draw = () => renderer.draw(1 / 60, view, { yaw: -Math.PI / 2, pitch: -0.045 });
+  const draw = () => renderer.draw(1 / 60, view, { yaw: Math.PI, pitch: -0.045 });
   for (let i = 0; i < 35; i++) draw();
   renderer.pings.length = 0;
   if (pulse) renderer.react({ what: 'sonar', a: me.slot, b: 11, x: me.x, z: me.z }, view);
@@ -207,13 +215,14 @@ const SCENES = {
   shells3: mimicLineup([6, 7, 8]),
   shells4: mimicLineup([9, 10, 11]),
   shells5: mimicLineup([12, 13]),
-  shaft: room(48, 69, 0),
-  processing: room(12, 18, -0.9),
-  refinery: room(84, 18, 0.9),
-  maintenance: room(10, 42.5, -1.36),
-  quarters: room(87.8, 41, 1.41),
-  excavation: room(48, 43, 0.04),
-  above: async (page) => { await skip(page, 1); await free(page, { x: 48, y: 62, z: 40.1, yaw: 0, pitch: -Math.PI / 2, fov: 70 }); await settle(page); },
+  shaft: room(LIFT.x, LIFT.z + 10, 0),
+  trunk: room(48.6, 23, Math.PI),
+  processing: region(1),
+  refinery: region(2),
+  maintenance: region(3),
+  quarters: region(4),
+  excavation: room(48, 59.5, 3.4),
+  above: async (page) => { await skip(page, 1); await free(page, { x: 48, y: 62, z: 40.1, yaw: Math.PI, pitch: -Math.PI / 2, fov: 70 }); await settle(page); },
   grapple: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 2)); await stare(page, (a) => a.held === 2, { dist: 3.4 }); await settle(page, 500); },
   rescue,
   held: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 2)); await ride(page, (a) => a.held === 2); await settle(page, 900); },
@@ -251,7 +260,7 @@ const SCENES = {
   lit: async (page) => {
     await page.evaluate(() => mh.solo('spectate', 7));
     await until(page, (s) => s.power[1] < 0.12 && s.act >= 1);
-    await free(page, { x: 12, y: 1.62, z: 18, yaw: -0.9, pitch: -0.1, fov: 74, lamp: true });
+    await inside(page, 1, { lamp: true });
     await settle(page);
   },
   latch: async (page) => { await until(page, (s) => s.actors.some((a) => a.job === 1)); await ride(page, (a) => a.job === 1); await settle(page, 600); },
@@ -266,11 +275,11 @@ const SCENES = {
     const [x, z] = [p.x + Math.sin(p.yaw + 0.4) * 2.8, p.z + Math.cos(p.yaw + 0.4) * 2.8];
     mh.game.shot = { x, y: 1.6, z, yaw: Math.atan2(x - p.x, z - p.z), pitch: -0.35, lamp: true }; mh.show(null); }); await settle(page); },
   opened: async (page) => { await skip(page, 1); await page.evaluate(() => {
-    // One of each container, opened and closed, side by side in the shaft.
+    // One of each container, opened and closed, side by side by the lift.
     const { game } = mh, s = game.session;
     const make = (kind, i, used) => ({
       handle: 1100 + i, kind, tint: (i % 6) % 4, used, yaw: 0, tag: 0,
-      x: 43.75 + (i % 6) * 1.7, z: used ? 66.45 : 64.45,
+      x: 43.75 + (i % 6) * 1.7, z: used ? 14.95 : 12.95,
     });
     const read = s.frame.bind(s), row = [0, 3, 2, 11, 4, 12].flatMap((k, i) => [[k, i, true], [k, i + 6, false]]);
     const disguised = row.map(([k, i, u]) => make(k, i, u));
@@ -281,7 +290,7 @@ const SCENES = {
       const actors = new Map([[view.snap.slot, { ...view.actors.get(view.snap.slot), alive: false }]]);
       return { ...view, actors, snap: { ...view.snap, disguised } };
     };
-    game.shot = { x: 48, y: 3.65, z: 68.72, yaw: 0, pitch: -0.765, fov: 90 };
+    game.shot = { x: 48, y: 3.65, z: 17.22, yaw: 0, pitch: -0.765, fov: 90 };
     mh.show(null);
   }); await settle(page); },
   map: async (page) => {

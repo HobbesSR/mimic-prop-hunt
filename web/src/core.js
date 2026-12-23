@@ -1,13 +1,13 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 19;
+export const VERSION = 20;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
 export const DISGUISED = 1000;
 export const SIZE = { width: 96, depth: 80, gx: 384, gz: 320, tx: 192, ty: 8, tz: 160, layer: 0.85, peak: 1.6 };
-export const LIFT = { x: 48, z: 60, half: 2.3 };
+export const LIFT = { x: 48, z: 8.5, half: 2.3 };
 
 /** Input bits: `btn` in core/src/sim.rs. */
 export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, lamp: 64, drop: 128, set: 256, rally: 512, hand: 1024, draw: 2048 };
@@ -110,11 +110,12 @@ export class Game {
       props: rows(2, ['kind', 'tint', 'x', 'z', 'yaw']),
       stations: rows(3, ['what', 'x', 'z', 'yaw', 'sector']),
       veins: rows(4, ['x', 'z', 'yaw']),
-      lamps: rows(5, ['x', 'y', 'z', 'sector', 'ceiling']),
+      lamps: rows(5, ['x', 'y', 'z', 'sector', 'ceiling', 'power']),
       doors: rows(6, ['x', 'z', 'half', 'alongX']),
       sectors: this.table(7),
-      machinery: this.table(8),
-      links: Array.from(this.table(9)),
+      banks: rows(8, ['which', 'x', 'z']),
+      mouths: rows(9, ['x', 'z']),
+      fittings: rows(10, ['kind', 'x', 'z', 'yaw']),
       light: [this.volume(0), this.volume(1), this.volume(2)],
     };
   }

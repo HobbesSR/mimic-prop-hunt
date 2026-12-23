@@ -36,12 +36,13 @@ fn face_off(sim: &mut Sim, miner: usize, mimic: usize, gap: f32) {
     let spot = (0..TX * TZ)
         .map(|i| v2((i % TX) as f32 * TILE, (i / TX) as f32 * TILE))
         .find(|&p| {
-            let mut clear = sim.map.sd(p) > 1.0 && sim.map.sd(p + v2(0.0, gap)) > 1.0 && p.dist(LIFT) > 25.0;
+            // Room behind the mimic too, for the tests that drive it back.
+            let mut clear = sim.map.sd(p) > 1.0 && sim.map.cast(p + v2(0.0, gap), v2(0.0, -1.0), gap + 3.0) >= gap + 3.0 && p.dist(LIFT) > 25.0;
             sim.map.near(p, 5.0, |_, _| clear = false);
             clear && sim.map.stations.iter().all(|s| s.pos.dist(p) > 5.0) && sim.map.veins.iter().all(|v| v.pos.dist(p) > 5.0)
         })
         .expect("an empty stretch of floor");
-    run(sim, 1.0);
+    run(sim, 1.4);
     let m = &mut sim.actors[mimic];
     m.native = false;
     (m.pos, m.set, m.setting, m.kind, m.used, m.light) = (spot, 1.0, true, CRATE, false, 0.0);
@@ -101,7 +102,7 @@ fn work_at(sim: &mut Sim, i: usize, target: Focus) {
         (aim.yaw, aim.pitch) = ((at - p).yaw(), pitches[k % 2]);
         let a = &mut sim.actors[i];
         (a.pos, a.yaw, a.pitch) = (p, aim.yaw, aim.pitch);
-        sim.map.sd(p) > 0.4 && sim.aim(i, REACH) == target
+        sim.map.resolve(p, WALK_RADIUS, &[]).dist(p) < 0.01 && sim.aim(i, REACH) == target
     });
     assert!(stand, "no room to stand at {target:?}");
     sim.steer(i, aim);
@@ -130,28 +131,34 @@ fn machine(sim: &Sim, sector: usize) -> Focus {
 }
 
 #[test]
-fn the_mine_branches_from_the_lift_and_only_crosses_once() {
-    let mut crossed = 0;
+fn every_region_hangs_from_one_trunk_with_its_cell_at_the_end() {
+    let (mut linked, mut shapes) = (0, vec![]);
     for seed in 0..60 {
         let map = Map::new(&mut Rng::new(seed));
         for s in 1..SECTORS {
-            assert!((1..SECTORS).contains(&map.depth(s)) && map.depth(s) == map.depth(map.parent[s]) + 1 || map.cross.is_some(), "seed {seed}: {s}");
             assert_eq!(map.props.iter().filter(|p| p.loot == Loot::Key && map.sector_at(p.pos) == s).count(), 1, "seed {seed}: keys in {s}");
             let cradle = &map.props[map.cradles[s]];
             assert!(cradle.kind == CRADLE && cradle.loot == Loot::Core && map.sector_at(cradle.pos) == s, "seed {seed}: the cradle of {s}");
+            assert_eq!(map.deep[Map::tile(cradle.pos)], 3, "seed {seed}: {s} keeps its cell in a room at the back");
+            assert!(map.sees(map.mouths[s], v2(48.0, map.mouths[s].z.clamp(25.0, 55.0))), "seed {seed}: {s} opens onto the trunk");
         }
-        assert_eq!(map.parent[MAINTENANCE], BASE);
-        assert_eq!(map.parent[QUARTERS], BASE);
-        crossed += map.cross.is_some() as i32;
+        // The lift room has its back to the rock and one way out.
+        assert!(map.sd(LIFT - v2(0.0, LIFT_HALF + 0.5)) < 0.0);
+        assert_eq!(map.doors.iter().filter(|d| (d.1 - LIFT_DOORS[0].1).abs() < 1.0 && (d.0 - LIFT.x).abs() < 14.0).count(), 1);
+        linked += !map.cross.is_empty() as i32;
+        shapes.push(map.mouths.map(|m| (m.x, m.z)));
     }
-    assert!((20..58).contains(&crossed), "{crossed} of 60 mines cross");
+    assert!((15..60).contains(&linked), "{linked} of 60 mines join two regions behind the trunk");
+    shapes.dedup();
+    assert_eq!(shapes.len(), 60, "every mine is its own");
 }
 
 #[test]
 fn a_cell_needs_its_key_and_takes_the_lights_with_it() {
     let (mut sim, a, m) = stage();
     sim.actors[m].pos = v2(8.0, 8.0);
-    let s = MAINTENANCE;
+    let mut lit = (PROCESSING..=QUARTERS).filter(|&s| !sim.dark[s]);
+    let (s, other) = (lit.next().unwrap(), lit.next().unwrap());
     let cradle = sim.map.cradles[s];
     assert_eq!(sim.offer(a, Focus::Prop(cradle)), None, "locked");
     let key = sim.map.props.iter().position(|p| p.loot == Loot::Key && sim.map.sector_at(p.pos) == s).unwrap();
@@ -160,14 +167,14 @@ fn a_cell_needs_its_key_and_takes_the_lights_with_it() {
     assert_eq!(sim.keys.iter().filter(|&&k| k).count(), 1);
     // One key serves the whole crew, and only its own region.
     assert!(sim.offer(1, Focus::Prop(cradle)).is_some());
-    assert_eq!(sim.offer(1, Focus::Prop(sim.map.cradles[QUARTERS])), None);
+    assert_eq!(sim.offer(1, Focus::Prop(sim.map.cradles[other])), None);
     assert!(sim.offer(a, machine(&sim, s)).is_some());
 
     work_at(&mut sim, a, Focus::Prop(cradle));
     assert!(sim.actors[a].core && sim.dark[s]);
     assert_eq!(sim.offer(a, machine(&sim, s)), None, "its machine stops");
     run(&mut sim, 3.0);
-    assert!(sim.power[s] == 0.0 && sim.power[QUARTERS] > 0.3);
+    assert!(sim.power[s] == 0.0 && sim.power[other] > 0.3);
 
     // Any cell goes back in any empty cradle.
     assert_eq!(sim.offer(a, Focus::Prop(cradle)), Some(Job::Seat(cradle)));
@@ -532,7 +539,7 @@ fn a_watcher_does_not_protect_another_miners_back() {
 fn either_side_of_panel(outward: V2) -> (Sim, usize, usize) {
     let (mut sim, miner, hunter) = stage();
     for other in &mut sim.actors[1..hunter] {
-        other.pos = LIFT + v2(0.0, -6.0);
+        other.pos = LIFT + v2(8.0, 9.0);
     }
     sim.actors[miner].pos = LIFT + outward * (LIFT_HALF - 0.8);
     sim.actors[hunter].pos = LIFT + outward * (LIFT_HALF + 0.8);

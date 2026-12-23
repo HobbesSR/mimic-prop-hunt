@@ -22,7 +22,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Mimics are faster the darker it is, and see threads on the rock where light is missing | Built | [14.3](14.3-light-and-acts.md#bright-and-dark), [22.4.3](22.4.3-mimic-sight.md) |
 | The lift runs on a power cell from every region, so the crew waits in the dark | Built. Each cell takes its region's lights | [14.4](14.4-lift-and-objectives.md#keys-and-cells) |
 | A reason to visit each region | Built. A press, a still, a winch, batteries and the seams | [14.4](14.4-lift-and-objectives.md#a-reason-to-go) |
-| A mine that branches from the lift, with dim leaves and a link across | Built | [14.4](14.4-lift-and-objectives.md#finding-a-route), [22.6](22.6-mine-and-light.md#the-mine) |
+| One trunk from the lift, rooms hung off it, dim ends and optional cuts between them | Built | [14.4](14.4-lift-and-objectives.md#finding-a-route), [22.6](22.6-mine-and-light.md#the-mine) |
 | A way in and a way out: the ride down, and an ending for each outcome | Built. Each side sees its own | [22.3.1](22.3.1-stages.md) |
 | A report that replays the shift and shows every hiding place | Built. Titles, a map to scrub, and what caught you | [22.3.2](22.3.2-the-report.md) |
 | Music around the shift, and a voice on the radio | Built. No music between the ride and the lift call | [22.3.3](22.3.3-score-and-radio.md) |

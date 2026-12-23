@@ -7,12 +7,14 @@ import { prepareShells } from './morph.js';
 import { formOf } from './shells.js';
 import { Particles, dust } from './fx.js';
 import { model, propGeometry } from './models.js';
-import { SECTORS, beyond } from '../regions.js';
+import { SECTORS } from '../regions.js';
 import { Post } from './post.js';
 import { Outlines } from './outlines.js';
 import { MAX_BLOBS, MAX_PINGS, MAX_POINTS, MAX_SPOTS, bakeTextures, objectMaterial, shared, worldMaterial } from './shaders.js';
 
 /** Paint, for wall bands, signs and the map. */
+/** `Fitting` in core/src/map.rs, in order. */
+const FITTINGS = ['fan', 'voltage', 'berth', 'tray', 'trayend', 'duct', 'ductend', 'drain'];
 export const SECTOR_PAINT = ['#d8d3c4', '#e0912a', '#3fae86', '#4f8fd0', '#c9627e', '#c8542a'];
 
 /** The lift board and the helmet show the last second until it has elapsed. */
@@ -146,10 +148,25 @@ export class Renderer {
 
     const plain = objectMaterial();
     const add = (g, x, y, z, yaw = 0, material = plain) => { const m = new THREE.Mesh(g, material); m.position.set(x, y, z); m.rotation.y = yaw; return solid(m); };
-    const [presses, tanks] = scenery.machinery;
     add(model('services'), 0, 0, 0);
-    add(model(`press.${presses}`), 0, 0, 0);
-    add(model(`tank.${tanks}`), 0, 0, 0);
+    // The banks were drawn where the plan first had their halls. The seed says how far each has moved.
+    scenery.banks.forEach((b, i) => {
+      add(model(`${['press', 'tank'][i]}.${b.which}`), b.x, 0, b.z);
+      add(model(`pipes.${i + 1}`), b.x, 0, b.z);
+    });
+    // One mesh for each kind of thing the seed hung on the walls.
+    FITTINGS.forEach((name, kind) => {
+      const list = scenery.fittings.filter((f) => f.kind === kind);
+      if (!list.length) return;
+      const g = model(`fitting.${name}`).clone();
+      g.setAttribute('state', new THREE.InstancedBufferAttribute(new Float32Array(list.length * 4), 4));
+      const mesh = new THREE.InstancedMesh(g, objectMaterial({ instanced: true }), list.length);
+      this.mineResources.add(g);
+      this.mineResources.add(mesh);
+      mesh.frustumCulled = false;
+      list.forEach((f, i) => this.#place(mesh, i, f));
+      solid(mesh);
+    });
     this.stations = scenery.stations.map((s) => ({ ...s, mesh: add(model(s.what === STATION.machine ? `machine.${s.sector}` : `station.${s.what}`), s.x, 0, s.z, s.yaw, objectMaterial()) }));
     this.#consoleSign(this.stations.find((s) => s.what === STATION.lift));
     this.#cabinetSign(this.stations.find((s) => s.what === STATION.resupply));
@@ -165,10 +182,20 @@ export class Renderer {
       { x: LIFT.x, z: LIFT.z + LIFT.half, yaw: 0, hx: LIFT.half, hz: 0.05, h: 3, gate: true },
     ];
 
-    this.lampSkins = Array.from({ length: 7 }, (_, s) => { const m = objectMaterial(); m.uniforms.uTint.value.setRGB(...LAMP_LIGHT[s], THREE.LinearSRGBColorSpace); return m; });
+    // A lamp looks as bright as it shines, so lamps share a skin only with others of the same power.
+    this.lampSkins = new Map();
+    const lampSkin = (sector, power) => {
+      const key = `${sector} ${power.toFixed(2)}`;
+      if (!this.lampSkins.has(key)) {
+        const m = objectMaterial();
+        m.uniforms.uTint.value.setRGB(...LAMP_LIGHT[sector], THREE.LinearSRGBColorSpace);
+        this.lampSkins.set(key, { sector, power, glow: m.uniforms.uGlow, m });
+      }
+      return this.lampSkins.get(key).m;
+    };
     const [tube, bulb] = [model('lamp.main'), model('lamp.emergency')];
     for (const l of scenery.lamps) {
-      const mesh = add(l.sector === 6 ? bulb : tube, l.x, l.y, l.z, Math.sin(l.x * 3.1 + l.z) > 0 ? 0 : Math.PI / 2, this.lampSkins[l.sector]);
+      const mesh = add(l.sector === 6 ? bulb : tube, l.x, l.y, l.z, Math.sin(l.x * 3.1 + l.z) > 0 ? 0 : Math.PI / 2, lampSkin(l.sector, l.sector === 6 ? 1 : Math.min(1, l.power)));
       mesh.layers.disable(1);
     }
 
@@ -276,22 +303,29 @@ export class Renderer {
     return m;
   }
 
-  /** Over each doorway, the name of the place on the other side of it. */
+  /** Over each doorway on the trunk, the place on the other side of it, and on the way out which way to turn. */
   #signs(d) {
     const across = d.alongX ? [1, 0] : [0, 1];
     const at = (k) => this.scenery.sectors[Math.floor((d.z + across[1] * k) / 0.5) * SIZE.tx + Math.floor((d.x + across[0] * k) / 0.5)];
-    const [near, far] = [at(-3), at(3)];
-    if (near === far) return;
+    const [near, far] = [at(-3), at(3)], gate = !near && !far;
+    if (near === far && !gate) return;
     for (const [side, to] of [[-1, far], [1, near]]) {
       const { c, g, texture } = this.#canvas(512, 72);
       g.fillStyle = '#0b0d0f'; g.fillRect(0, 0, c.width, c.height);
       g.fillStyle = SECTOR_PAINT[to]; g.fillRect(0, 0, 14, c.height);
       g.font = '600 46px "Bahnschrift", "DIN Alternate", "Arial Narrow", sans-serif';
       g.textBaseline = 'middle';
-      g.fillText(SECTORS[to], 34, 39);
-      // A branching mine needs to say what lies further on, and which way is out.
-      const on = beyond(this.scenery.links, to === far ? near : far, to), after = 34 + g.measureText(SECTORS[to]).width;
-      if (on) { g.fillStyle = '#b9b2a2'; g.font = g.font.replace('46px', '28px'); g.fillText(`→ ${on}`, after + 14, 41, c.width - after - 22); }
+      // Walking out of a room west of the trunk, the lift is on the left and the caves are on the right.
+      const [lift, caves] = !d.alongX ? ['↑ Lift', ''] : side < 0 ? ['← Lift', `${SECTORS[5]} →`] : ['Lift →', `← ${SECTORS[5]}`];
+      const [first, last] = to ? [SECTORS[to], ''] : gate && side < 0 ? ['Workings ↑', ''] : side < 0 || !d.alongX ? [lift, caves] : [caves, lift];
+      const small = g.font.replace('46px', '30px');
+      for (const [text, x, align] of [[first, 34, 'left'], [last, 494, 'right']]) {
+        g.fillStyle = text === caves ? SECTOR_PAINT[5] : SECTOR_PAINT[to];
+        g.textAlign = align;
+        if (text === caves) g.font = small;
+        g.fillText(text, x, 39);
+        g.font = small.replace('30px', '46px');
+      }
       const m = this.#panel(texture, 1.7, 0.24, 0.55);
       m.position.set(d.x + across[0] * side * 0.315, 2.72, d.z + across[1] * side * 0.315);
       m.rotation.y = d.alongX ? side * Math.PI / 2 : side > 0 ? 0 : Math.PI;
@@ -530,8 +564,8 @@ export class Renderer {
       const want = s < 6 && ((dying && n > -0.4) || (weak && n > 1.1)) ? 0.25 : 1;
       this.flicker[s] += (want - this.flicker[s]) * ease(38, dt);
       shared.uPower.value[s] = p * this.flicker[s] * (s === 6 ? 0.8 + 0.2 * Math.sin(this.time * 2.2) : s === 7 ? 1 - 0.3 * this.alarm * (0.5 + 0.5 * Math.sin(this.time * 2.6)) : 1);
-      if (s < 7) this.lampSkins[s].uniforms.uGlow.value = 0.04 + shared.uPower.value[s];
     }
+    for (const { sector, power, glow } of this.lampSkins.values()) glow.value = 0.04 + shared.uPower.value[sector] * power;
   }
 
   #aim(dt, view, me, look) {

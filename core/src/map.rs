@@ -10,7 +10,7 @@ use crate::tuning::*;
 mod layout;
 mod plan;
 use layout::{Layout, Room};
-pub use plan::SHAFT_DOORS;
+pub use plan::LIFT_DOORS;
 
 pub const WIDTH: f32 = 96.0;
 pub const DEPTH: f32 = 80.0;
@@ -42,14 +42,27 @@ use Shape::*;
 
 impl Shape {
     fn contains(self, p: V2) -> bool {
+        self.away(p) <= 0.0
+    }
+    /// Metres from a point to the edge, negative inside.
+    fn away(self, p: V2) -> f32 {
         match self {
-            Rect(x0, z0, x1, z1) => p.x >= x0 && p.x <= x1 && p.z >= z0 && p.z <= z1,
-            Disc(x, z, r) => p.dist(v2(x, z)) <= r,
+            Rect(x0, z0, x1, z1) => {
+                let q = v2((x0 - p.x).max(p.x - x1), (z0 - p.z).max(p.z - z1));
+                v2(q.x.max(0.0), q.z.max(0.0)).len() + q.x.max(q.z).min(0.0)
+            }
+            Disc(x, z, r) => p.dist(v2(x, z)) - r,
             Bore(ax, az, bx, bz, r) => {
                 let (a, d) = (v2(ax, az), v2(bx - ax, bz - az));
-                let t = clamp((p - a).dot(d) / d.dot(d), 0.0, 1.0);
-                p.dist(a + d * t) <= r
+                p.dist(a + d * clamp((p - a).dot(d) / d.dot(d), 0.0, 1.0)) - r
             }
+        }
+    }
+    fn moved(self, by: V2) -> Self {
+        match self {
+            Rect(x0, z0, x1, z1) => Rect(x0 + by.x, z0 + by.z, x1 + by.x, z1 + by.z),
+            Disc(x, z, r) => Disc(x + by.x, z + by.z, r),
+            Bore(ax, az, bx, bz, r) => Bore(ax + by.x, az + by.z, bx + by.x, bz + by.z, r),
         }
     }
 }
@@ -57,8 +70,28 @@ impl Shape {
 /// Frame centre, half width and whether people pass through along x.
 pub type Door = (f32, f32, f32, bool);
 
-/// The root of the mine, at its south edge.
-pub const LIFT: V2 = v2(48.0, 60.0);
+/// Something the seed hangs on a wall or under a ceiling. Nobody can use it or walk into it.
+#[derive(Clone, Copy, Debug)]
+pub struct Fitting {
+    pub kind: u8,
+    pub pos: V2,
+    /// Faces the way a wall station does.
+    pub yaw: f32,
+}
+/// web/src/gfx/renderer.js names a model for each, in this order.
+impl Fitting {
+    pub const FAN: u8 = 0;
+    pub const VOLTAGE: u8 = 1;
+    pub const BERTH: u8 = 2;
+    pub const TRAY: u8 = 3;
+    pub const TRAY_END: u8 = 4;
+    pub const DUCT: u8 = 5;
+    pub const DUCT_END: u8 = 6;
+    pub const DRAIN: u8 = 7;
+}
+
+/// The root of the mine, with its back to the wall and its gate to the south.
+pub const LIFT: V2 = v2(48.0, 8.5);
 /// Half the lift cage's inside width.
 pub const LIFT_HALF: f32 = 2.3;
 
@@ -252,11 +285,15 @@ pub struct Map {
     pub veins: Vec<Vein>,
     pub lamps: Vec<Lamp>,
     pub doors: Vec<Door>,
-    /// The art and solid volumes share these two layout choices, presses first.
-    pub machinery: [usize; 2],
-    /// The region each one hangs from on the way to the lift, and the link across the branches if any.
-    pub parent: [usize; SECTORS],
-    pub cross: Option<(usize, usize)>,
+    /// Which bank of presses and of tanks, and how far each stands from where the art was drawn.
+    pub banks: [(usize, V2); 2],
+    pub fittings: Vec<Fitting>,
+    /// Where each region opens onto the trunk.
+    pub mouths: [V2; SECTORS],
+    /// Regions that also join each other directly.
+    pub cross: Vec<(usize, usize)>,
+    /// Rooms to cross from the lift, for every tile.
+    pub deep: Vec<u8>,
     /// The cradle holding each region's cell. The Shaft has none.
     pub cradles: [usize; SECTORS],
     /// The lift cage's walls, and its gate last.
@@ -293,7 +330,7 @@ impl Map {
     }
 
     fn reserve() -> (Map, Nav) {
-        let mut reserve = Rng::new(8);
+        let mut reserve = Rng::new(9);
         let mut map = Self::carve(&mut reserve);
         let nav = map.stock(&mut reserve);
         (map, nav)
@@ -304,9 +341,11 @@ impl Map {
         let mut map = Map {
             sdf: distance_field(&layout),
             doors: layout.doors,
-            machinery: layout.machinery,
-            parent: layout.parent,
+            banks: layout.banks,
+            fittings: layout.fittings,
+            mouths: layout.mouths,
             cross: layout.cross,
+            deep: vec![u8::MAX; TX * TZ],
             cradles: [usize::MAX; SECTORS],
             sector: vec![255; TX * TZ],
             rock: vec![0.0; TX * TZ],
@@ -319,7 +358,14 @@ impl Map {
             buckets: vec![vec![]; BX * BZ],
         };
         map.paint_tiles(&layout.rooms);
-        map.place_fixtures();
+        // The field rounds a wall to its own grid, so hang things on the wall as built.
+        for i in 0..map.fittings.len() {
+            let f = map.fittings[i];
+            if f.kind <= Fitting::BERTH {
+                map.fittings[i].pos = map.against_wall(f.pos - V2::facing(f.yaw) * 0.2, 0.01).0;
+            }
+        }
+        map.place_fixtures(&layout.machines);
         map.place_lamps(&layout.rooms);
         map
     }
@@ -336,7 +382,18 @@ impl Map {
             let stand = nav.nearest(approach);
             nav.is_free(stand) && stand.dist(approach) < radius && self.sees(stand, target)
         };
+        // A link that the furniture has shut is no link.
+        let open = |i: usize| v2((i % TX) as f32 + 0.5, (i / TX) as f32 + 0.5) * TILE;
+        let linked = |&(a, b): &(usize, usize)| {
+            (0..TX * (TZ - 1)).any(|i| {
+                [i + 1, i + TX].into_iter().any(|j| {
+                    let (s, t) = (self.sector[i] as usize, self.sector[j] as usize);
+                    (s.min(t), s.max(t)) == (a, b) && nav.is_free(open(i)) && nav.is_free(open(j))
+                })
+            })
+        };
         self.veins.len() == VEINS
+            && self.cross.iter().all(linked)
             && (1..SECTORS).all(|s| self.cradles[s] != usize::MAX && self.keys_in(s) == 1)
             && self.stations.iter().all(|s| in_reach(s.pos, s.pos, 1.3))
             && self.veins.iter().all(|v| in_reach(v.pos, v.pos, 1.3))
@@ -347,22 +404,16 @@ impl Map {
         self.props.iter().filter(|p| p.loot == Loot::Key && self.sector_at(p.pos) == sector).count()
     }
 
-    /// Regions to cross on the way from one to another.
-    pub fn hops(&self, a: usize, b: usize) -> usize {
-        let mut away = [usize::MAX; SECTORS];
-        away[a] = 0;
-        for _ in 1..SECTORS {
-            for (s, t) in (1..SECTORS).map(|s| (s, self.parent[s])).chain(self.cross) {
-                away[s] = away[s].min(away[t].saturating_add(1));
-                away[t] = away[t].min(away[s].saturating_add(1));
-            }
+    /// About how far it is on foot. Rooms that share a wall can be a long way round by the trunk.
+    pub fn walk(&self, a: V2, b: V2) -> f32 {
+        let (s, t) = (self.sector_at(a), self.sector_at(b));
+        let straight = a.dist(b);
+        if s == t || self.cross.contains(&(s.min(t), s.max(t))) {
+            return straight * 1.25;
         }
-        away[b]
-    }
-
-    /// How many regions lie between this one and the lift, by the shortest way.
-    pub fn depth(&self, sector: usize) -> usize {
-        self.hops(BASE, sector)
+        let mouth = |p: V2, s: usize| if s == BASE { p } else { self.mouths[s] };
+        let (from, to) = (mouth(a, s), mouth(b, t));
+        (a.dist(from) + to.dist(b)) * 1.15 + from.dist(to)
     }
 
     /// The south gate is always the final panel.
@@ -504,9 +555,10 @@ impl Map {
         for z in 0..TZ {
             for x in 0..TX {
                 let p = v2((x as f32 + 0.5) * TILE, (z as f32 + 0.5) * TILE);
-                for &(shape, sector, height, rock) in rooms {
+                for &(shape, sector, height, rock, deep) in rooms {
                     if shape.contains(p) {
                         let i = z * TX + x;
+                        self.deep[i] = self.deep[i].min(deep);
                         // Where shapes overlap, the taller room wins its ceiling and the first its sector.
                         if self.sector[i] == 255 {
                             self.sector[i] = sector;
@@ -555,9 +607,10 @@ impl Map {
         (q, n.x.atan2(n.z))
     }
 
-    fn place_fixtures(&mut self) {
+    fn place_fixtures(&mut self, machines: &[V2; SECTORS]) {
         self.stations.push(Fixture { what: Station::Lift, pos: LIFT + v2(3.3, 3.2), yaw: 0.45, sector: BASE });
-        for &(what, x, z, sector) in plan::STATIONS {
+        let machines = (PROCESSING..=QUARTERS).map(|s| (Station::Machine, machines[s].x, machines[s].z, s));
+        for (what, x, z, sector) in plan::STATIONS.iter().copied().chain(machines) {
             let (pos, yaw) = self.against_wall(v2(x, z), 0.34);
             self.stations.push(Fixture { what, pos, yaw, sector });
         }
@@ -572,12 +625,12 @@ impl Map {
 
     fn place_lamps(&mut self, rooms: &[Room]) {
         let mut spots: Vec<(V2, usize, f32)> = vec![];
-        for a in 0..5 {
-            let t = a as f32 / 5.0 * std::f32::consts::TAU + 0.3;
-            spots.push((LIFT + v2(t.sin(), t.cos()) * 6.0, BASE, 1.15));
+        for (x, z) in [(-6.2, 0.5), (6.2, 0.5), (-4.4, 7.6), (4.4, 7.6)] {
+            spots.push((LIFT + v2(x, z), BASE, 1.15));
         }
-        for &(shape, sector, _, rock) in &rooms[1..] {
-            let power = if rock > 0.5 { 1.35 } else { 1.0 };
+        for &(shape, sector, _, rock, deep) in &rooms[1..] {
+            // The further in, the less the wiring was ever meant to carry.
+            let power = DEPTH_LIGHT[deep as usize] * if rock > 0.5 { 1.35 } else { 1.0 };
             match shape {
                 Rect(x0, z0, x1, z1) => {
                     // Doorways are lit by the rooms either side of them.
@@ -598,7 +651,7 @@ impl Map {
                 Bore(ax, az, bx, bz, _) => {
                     let (a, b) = (v2(ax, az), v2(bx, bz));
                     if a.dist(b) >= BORE_LAMP_MIN {
-                        spots.push(((a + b) * 0.5, sector as usize, 0.8));
+                        spots.push(((a + b) * 0.5, sector as usize, power * 0.6));
                     }
                 }
             }
@@ -611,7 +664,8 @@ impl Map {
                 }
                 p += self.normal(p) * (1.1 - d);
             }
-            if self.sd(p) < 0.6 || self.lamps.iter().any(|l| l.pos.dist(p) < 3.0) {
+            // One hung just inside a doorway would hide the sign over it.
+            if self.sd(p) < 0.6 || self.lamps.iter().any(|l| l.pos.dist(p) < 3.0) || self.doors.iter().any(|d| v2(d.0, d.1).dist(p) < 2.6) {
                 continue;
             }
             let y = (self.ceiling_at(p) - 0.35).min(4.0);
@@ -650,7 +704,7 @@ impl Map {
         let mut tries = 0;
         while self.veins.len() < VEINS && tries < 4000 {
             tries += 1;
-            let p = v2(rng.range(8.0, 88.0), rng.range(8.0, 76.0));
+            let p = v2(rng.range(4.0, 92.0), rng.range(4.0, 78.0));
             let d = self.sd(p);
             if !(0.3..1.5).contains(&d) || self.rock_at(p) < 0.8 {
                 continue;
@@ -675,7 +729,7 @@ impl Map {
         if self.sd(prop.pos) < k.hx.min(k.hz) || self.sd(prop.pos + n.perp() * k.hx) < 0.15 || self.sd(prop.pos - n.perp() * k.hx) < 0.15 {
             return false;
         }
-        // The crew fans out across the south half of the shaft. Keep the
+        // The crew fans out in front of the gate. Keep the
         // actual edge of a turned cabinet clear of the first steps.
         let me = prop.solid();
         let in_front = prop.pos.z + k.hx.hypot(k.hz) >= LIFT.z;
@@ -684,6 +738,7 @@ impl Map {
             || self.stations.iter().any(|s| s.pos.dist(prop.pos) < r + 1.25)
             || self.veins.iter().any(|v| v.pos.dist(prop.pos) < r + 0.95)
             || self.doors.iter().any(|d| v2(d.0, d.1).dist(prop.pos) < d.2 + r + 0.5)
+            || self.fittings.iter().any(|f| f.kind <= Fitting::BERTH && (k.h > 1.0 || f.kind == Fitting::VOLTAGE) && f.pos.dist(prop.pos) < r + 1.0)
         {
             return false;
         }
@@ -719,9 +774,11 @@ impl Map {
 
         // Cradles first, one for each region's cell, so that nothing else takes the floor they need.
         for s in 1..SECTORS {
-            for _ in 0..3000 {
+            for tries in 0..6000 {
                 let p = v2(rng.range(4.0, 92.0), rng.range(4.0, 78.0));
-                if self.sd(p) < 0.9 || self.sector_at(p) != s || p.dist(LIFT) < CELL_FAR {
+                // At the end of the branch, if that has any floor to spare.
+                let end = self.deep[Self::tile(p)] == 3 || tries > 4000;
+                if self.sd(p) < 0.9 || self.sector_at(p) != s || !end || self.walk(LIFT, p) < CELL_FAR {
                     continue;
                 }
                 let (pos, yaw) = self.against_wall(p, 0.55);
