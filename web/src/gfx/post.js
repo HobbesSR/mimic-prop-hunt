@@ -162,7 +162,7 @@ uniform sampler2D tReturns, tDepth;
 uniform sampler2D tMarks;
 uniform bool uMarked;
 uniform mat4 uUnproject;
-uniform float uTime, uFear, uHurt, uEcho, uExposure, uFlash, uGray, uSpray, uDazzle, uDaze, uSwim;
+uniform float uTime, uFear, uHurt, uEcho, uExposure, uFlash, uGray, uSpray, uDazzle, uDaze, uSwim, uNight;
 uniform vec2 uSize;
 in vec2 vUv;
 out vec4 outColor;
@@ -236,7 +236,7 @@ void main() {
   c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))), 0.35 * uDazzle) * (1.0 + 1.3 * uDazzle * uDazzle);
   c += vec3(1.0, 0.72, 0.42) * uDazzle * uDazzle * (0.012 + 0.17 * smoothstep(0.05, 0.5, r2));
   float edge = smoothstep(0.16, 0.62, r2 * (1.0 + 0.7 * uFear + 0.5 * uHurt));
-  c *= 1.0 - edge * 0.82 * (1.0 - uDazzle);
+  c *= 1.0 - edge * 0.82 * (1.0 - uDazzle) * (1.0 - 0.45 * uNight * (1.0 - uEcho));
   c = film(c);
   float l = dot(c, vec3(0.3, 0.6, 0.1));
   c = mix(c, vec3(l), 0.35 * uFear * uFear + uGray);
@@ -278,7 +278,7 @@ export class Post {
     };
     this.receive = new Pass(RETURNS, signals);
     this.lens = new Pass(LENS, {
-      ...signals, tReturns: { value: null }, tHaze: { value: null }, tBloom: { value: null }, uTime: shared.uTime, uEcho: shared.uEcho,
+      ...signals, tReturns: { value: null }, tHaze: { value: null }, tBloom: { value: null }, uTime: shared.uTime, uEcho: shared.uEcho, uNight: shared.uNight,
       tMarks: { value: null }, uMarked: { value: false },
       uFear: { value: 0 }, uHurt: { value: 0 }, uSpray: { value: 0 }, uDazzle: { value: 0 }, uDaze: { value: 0 }, uSwim: { value: 0 },
       uExposure: { value: 1.25 }, uFlash: { value: 0 }, uGray: { value: 0 }, uSize: { value: new THREE.Vector2() },

@@ -564,7 +564,7 @@ impl Sim {
         }
         let a = i as f32 * 1.7;
         let hold = LIFT + v2(a.sin(), a.cos().abs()) * 4.6;
-        if me.charges < self.tune().charges && self.stock >= 1.0 && me.pos.dist(LIFT) < 12.0 {
+        if me.charges < self.tune().charges && self.stock >= 1.0 && !self.dark[0] && me.pos.dist(LIFT) < 12.0 {
             let s = self.station(Station::Resupply);
             let at = self.map.stations[s].pos;
             if let Some(dir) = self.route(i, b, at, 1.35) {
@@ -872,7 +872,8 @@ impl Sim {
         if b.goal != Goal::Intercept {
             b.go(Goal::Intercept, self.time + LIFT_STALK);
         }
-        let waiting = matches!(self.lift, Lift::Called(t) if t > LAST_RUSH);
+        // Lie in ambush while the Shaft has light. Once that goes, so does every reason to wait.
+        let waiting = !self.dark[0] && matches!(self.lift, Lift::Called(t) if t > LAST_RUSH);
         let gate = LIFT + v2(0.0, LIFT_HALF + 1.0);
         let near = me.pos.dist(gate) < if patient { LIFT_OUTER } else { LIFT_INNER };
         let heard = self.closest_heard(b, me.pos, LIFT_PURSUIT).map(|j| b.heard[j].0);

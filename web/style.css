@@ -188,7 +188,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #fuel { width: min(15rem, 20vw); }
 .bar i { height: 9px; border-radius: 2px; background: linear-gradient(90deg, var(--tone, var(--amber)) calc(var(--v, 1) * 100%), #38343bc9 0); }
 .row label, .bar label { color: #cfc6b1; display: inline-block; width: 4rem; }
-#fuel.low { --tone: var(--raw); } #blend { --tone: var(--mist); } #sonar { --tone: var(--bruise); }
+#fuel.low { --tone: var(--raw); } #blend { --tone: var(--mist); } #dark { --tone: #3fc7bf; } #sonar { --tone: var(--bruise); }
 #carry { font-weight: 600; color: var(--cell); }
 #can { margin-left: 0.55rem; color: var(--amber); font-weight: 600; }
 #can.ready { color: var(--mist); }

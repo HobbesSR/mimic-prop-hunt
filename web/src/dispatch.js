@@ -29,7 +29,7 @@ export function dispatchLine(e, { snap, actors }, name) {
       if (snap.lift) return null;
       if (e.a === 1) return hive ? 'Their lights are starting to go.' : 'The grid’s failing. You’ll start losing lights.';
       return hive ? 'It’s almost dark.' : 'That’s nearly all the power we have. Finish up.';
-    case 'liftCalled': return hive ? 'They’ve called the lift. Go to the shaft.' : 'Lift’s on its way. Hold the shaft.';
+    case 'liftCalled': return hive ? 'They’ve called the lift. The lights are dying. Go to the shaft.' : 'Lift’s on its way. It needs every cell you’ve got, so you’ll lose the lights.';
     case 'liftHere': return hive ? 'It’s open. Don’t let them leave.' : 'It’s down. Get in.';
     default: return null;
   }
