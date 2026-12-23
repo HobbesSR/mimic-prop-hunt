@@ -198,7 +198,7 @@ export class Renderer {
     this.hoistway = Array.from({ length: 9 }, (_, i) => add(model('lift.hoistway'), LIFT.x, HOISTWAY.from + i * HOISTWAY.step, LIFT.z));
     for (const m of this.hoistway) m.layers.disable(1);
     this.gate = add(model('lift.gate'), LIFT.x, 0, LIFT.z + LIFT.half);
-    this.platform = add(model('lift.platform'), LIFT.x, 9, LIFT.z);
+    this.platform = add(model('lift.platform'), LIFT.x, 9, LIFT.z, 0, objectMaterial({ deck: true }));
     this.#board();
 
     this.soles = new FootShadows();
@@ -927,10 +927,11 @@ export class Renderer {
     near.forEach((p, i) => { shared.uPointPos.value[i].set(p.x, p.y, p.z, p.r); shared.uPointColor.value[i].set(...p.color); });
     shared.uPoints.value = near.length;
 
-    const feet = [...actors.values()].filter((a) => a.alive && !a.escaped && !(a.y > 0.3) && !(a.mimic && a.set >= 1)).slice(0, MAX_BLOBS);
+    const feet = [...actors.values()].filter((a) => a.alive && !a.escaped && !(a.mimic && a.set >= 1)).slice(0, MAX_BLOBS);
     feet.forEach((a, i) => {
       const width = a.mimic ? this.bodies.get(`${a.slot}`).molt.form.hx : 0;
       shared.uBlob.value[i].set(a.x, a.z, width + 0.55, a.mimic ? 0.6 : 0.5);
+      shared.uBlobFloor.value[i] = a.y ?? 0;
     });
     shared.uBlobs.value = feet.length;
     this.soles.update(feet, this.bodies);

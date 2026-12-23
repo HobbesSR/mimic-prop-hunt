@@ -14,7 +14,7 @@ export class FootShadows {
     g.setIndex([0, 1, 2, 0, 2, 3]);
     const capacity = MAX_BLOBS * SITES;
     this.span = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
-    this.shade = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2).setUsage(THREE.DynamicDrawUsage);
+    this.shade = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('span', this.span);
     g.setAttribute('shade', this.shade);
     g.instanceCount = 0;
@@ -26,7 +26,7 @@ export class FootShadows {
         uniform mat4 viewMatrix, projectionMatrix;
         in vec3 position;
         in vec4 span;
-        in vec2 shade;
+        in vec3 shade;
         out vec4 vFoot;
         void main() {
           vec2 d = (span.zw - span.xy) * 0.5;
@@ -36,7 +36,7 @@ export class FootShadows {
           vec2 p = vec2(reach + shade.x, shade.x) * position.xy;
           vec2 ground = span.xy + d + p.x * along + p.y * side;
           vFoot = vec4(p / shade.x, reach / shade.x, shade.y);
-          gl_Position = projectionMatrix * viewMatrix * vec4(ground.x, 0.001, ground.y, 1.0);
+          gl_Position = projectionMatrix * viewMatrix * vec4(ground.x, shade.z + 0.004, ground.y, 1.0);
         }`,
       fragmentShader: /* glsl */ `
         precision highp float;
@@ -60,6 +60,7 @@ export class FootShadows {
     let count = 0;
     for (const actor of actors) {
       const body = bodies.get(String(actor.slot));
+      const floor = actor.y ?? 0;
       if (actor.mimic) body.colony.mesh.updateWorldMatrix(true, false);
       for (const leg of actor.mimic ? body.steps.limbs : body.legs) {
         let width = 0.13;
@@ -75,10 +76,10 @@ export class FootShadows {
           heel.set(0, -0.12, 0.044).applyMatrix4(leg.boot.matrixWorld);
           toe.set(0, -0.12, -0.143).applyMatrix4(leg.boot.matrixWorld);
         }
-        const height = Math.max(0, toe.y);
+        const height = Math.max(0, toe.y - floor);
         const strength = THREE.MathUtils.smoothstep(width, 0, 0.077) * 0.82 * Math.exp(-height * 13);
         this.span.setXYZW(count, heel.x, heel.z, toe.x, toe.z);
-        this.shade.setXY(count, width * 1.65 + height * 0.63, strength);
+        this.shade.setXYZ(count, width * 1.65 + height * 0.63, strength, floor);
         count++;
       }
     }

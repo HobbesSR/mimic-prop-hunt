@@ -109,7 +109,7 @@ export class RideDown extends Stage {
       const glance = SOUTH + 0.5 * Math.sin(t * 0.8 + c.slot * 2.3) * (1 - falling * 0.3);
       const turned = u <= 0 ? glance : glance + wrap(walking - glance) * smooth(u * 6);
       const yaw = turned + wrap(a.yaw - turned) * smooth((u - 0.72) / 0.28);
-      const y = leg === 0 ? Math.max(0, stage.lift) + 0.06 : 0;
+      const y = leg === 0 ? Math.max(0, stage.lift) : 0;
       this.put(dt, actors, a, x, z, { y, yaw, body: yaw, pitch: u > 0 ? 0 : 0.1 * Math.sin(t * 0.5 + c.slot), lamp: true });
     }
     if (hive) this.#wake(dt, actors, stage);
@@ -181,7 +181,7 @@ class Departure extends Stage {
     const wake = this.twist ? this.between(3.2, 4.3) : 0;
     if (this.twist && this.passes(3.2)) this.cue('stowaway', LIFT, this.stowaway);
     for (const slot of this.riders) {
-      const a = actors.get(slot), more = { y: stage.lift + 0.06 };
+      const a = actors.get(slot), more = { y: stage.lift };
       if (!a.mimic && slot !== this.self) {
         // Everyone takes a look at who is here.
         const middle = Math.atan2(a.x - LIFT.x, a.z - LIFT.z);
@@ -198,7 +198,7 @@ class Departure extends Stage {
     if (this.riders.length) {
       const inside = new Set(this.riders.map((slot) => DISGUISED + slot));
       const still = (p) => inside.has(p.handle) && wake === 0;
-      snap.disguised = snap.disguised.filter((p) => !inside.has(p.handle) || wake === 0).map((p) => (still(p) ? { ...p, y: stage.lift + 0.06 } : p));
+      snap.disguised = snap.disguised.filter((p) => !inside.has(p.handle) || wake === 0).map((p) => (still(p) ? { ...p, y: stage.lift } : p));
       // Until it moves, draw the prop and leave the body out.
       if (wake === 0) for (const slot of this.riders) if (snap.disguised.some((p) => p.handle === DISGUISED + slot)) actors.set(slot, { ...actors.get(slot), set: 1 });
     }

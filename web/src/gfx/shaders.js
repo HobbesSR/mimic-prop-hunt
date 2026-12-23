@@ -32,7 +32,8 @@ export const shared = {
   uHeadMatrix: { value: new THREE.Matrix4() }, tHeadShadow: { value: null },
   uSpotPos: { value: vec(MAX_SPOTS, () => new THREE.Vector4()) }, uSpotDir: { value: vec(MAX_SPOTS, () => new THREE.Vector3()) }, uSpots: { value: 0 },
   uPointPos: { value: vec(MAX_POINTS, () => new THREE.Vector4()) }, uPointColor: { value: vec(MAX_POINTS, () => new THREE.Vector3()) }, uPoints: { value: 0 },
-  uBlob: { value: vec(MAX_BLOBS, () => new THREE.Vector4()) }, uBlobs: { value: 0 },
+  uBlob: { value: vec(MAX_BLOBS, () => new THREE.Vector4()) },
+  uBlobFloor: { value: new Float32Array(MAX_BLOBS) }, uBlobs: { value: 0 },
   uEcho: { value: 0 }, uNight: { value: 0 },
   uPing: { value: vec(MAX_PINGS, () => new THREE.Vector4()) }, uPingColor: { value: vec(MAX_PINGS, () => new THREE.Vector4()) }, uPings: { value: 0 },
   uSelf: { value: new THREE.Vector3() },
@@ -135,6 +136,7 @@ uniform vec4 uPointPos[${MAX_POINTS}];
 uniform vec3 uPointColor[${MAX_POINTS}];
 uniform int uPoints;
 uniform vec4 uBlob[${MAX_BLOBS}];
+uniform float uBlobFloor[${MAX_BLOBS}];
 uniform int uBlobs;
 uniform float uEcho, uNight;
 uniform vec4 uPing[${MAX_PINGS}];
@@ -146,6 +148,16 @@ in vec3 vNormal;
 out vec4 outColor;
 
 struct Surface { vec3 albedo; vec3 normal; float metal; float rough; float ao; vec3 glow; };
+
+float floorContact() {
+  float ao = 1.0 - texture(tFloorAo, vWorld.xz / VOLUME.xz).r;
+  for (int i = 0; i < uBlobs; i++) {
+    if (abs(uBlobFloor[i] - vWorld.y) > 0.3) continue;
+    float d = distance(vWorld.xz, uBlob[i].xy) / uBlob[i].z;
+    ao *= 1.0 - uBlob[i].w * (1.0 - smoothstep(0.35, 1.0, d));
+  }
+  return ao;
+}
 
 vec3 lit(Surface s, vec3 V, vec3 L, vec3 light) {
   float nl = max(dot(s.normal, L), 0.0);
@@ -350,13 +362,7 @@ void main() {
     ? mix(0.42, 1.0, smoothstep(0.0, 0.7, vWorld.y))
     : mix(0.4, 1.0, smoothstep(0.0, 1.0, vInfo.z));
   s.ao = corner * mix(cavity, 1.0, 0.55);
-  if (surface < 0.5) {
-    s.ao *= 1.0 - texture(tFloorAo, vWorld.xz / VOLUME.xz).r;
-    for (int i = 0; i < uBlobs; i++) {
-      float d = distance(vWorld.xz, uBlob[i].xy) / uBlob[i].z;
-      s.ao *= 1.0 - uBlob[i].w * (1.0 - smoothstep(0.35, 1.0, d));
-    }
-  }
+  if (surface < 0.5) s.ao *= floorContact();
   outColor = finish(s, vWorld * 0.17, N);
 }`;
 
@@ -689,6 +695,9 @@ void main() {
   s.metal = vMat.x;
   s.rough = clamp(vMat.y + (wear.w - 0.5) * 0.35, 0.08, 1.0);
   s.ao = mix(0.45, 1.0, smoothstep(0.0, 0.35, vObject.y + 0.05)) * mix(1.0, wear.z, 0.35);
+#ifdef DECK
+  if (vObject.y < 0.04 && N.y > 0.7) s.ao *= floorContact();
+#endif
   float glow = uGlow;
 #ifdef INSTANCED
   // Opened: whatever glowed in there is gone.
@@ -854,12 +863,13 @@ export function worldMaterial() {
   return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: WORLD_VERTEX, fragmentShader: WORLD_FRAGMENT, uniforms: { ...shared } });
 }
 
-export function objectMaterial({ hinged = false, instanced = false, inHand = false, twoSided = false, living = false, shell = false } = {}) {
+export function objectMaterial({ hinged = false, instanced = false, inHand = false, twoSided = false, living = false, shell = false, deck = false } = {}) {
   const defines = {};
   const uniforms = { ...shared, ...own() };
   if (hinged) defines.HINGED = '';
   if (instanced) defines.INSTANCED = '';
   if (inHand) defines.IN_HAND = '';
+  if (deck) defines.DECK = '';
   if (living || shell) uniforms.uImpact = { value: new THREE.Vector4(0, 0, 0, -1) };
   if (living) {
     defines.LIVING = '';

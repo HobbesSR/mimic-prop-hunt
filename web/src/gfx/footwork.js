@@ -1,4 +1,4 @@
-// The mantle holds the upper joints. A planted toe belongs to the mine
+// The mantle holds the upper joints. A planted toe belongs to the floor
 // until that leg lifts, even while the shell pitches and yaws above it.
 import * as THREE from 'three';
 import { clamp, lerp, wrap } from '../session.js';
@@ -242,6 +242,9 @@ class Limb {
       support.sub(this.ground).clampLength(0, 0.117)
         .multiplyScalar(smoothstep(this.ground.y, 0.047, 0.141)).add(this.ground);
     }
+    // The stride and swing are relative to the floor. Only the contact
+    // going into the inverse transform travels up the shaft with the lift.
+    support.y += pose.y ?? 0;
     this.toe.copy(support).applyMatrix4(gait.inverse);
     this.toe.y -= form.seam;
     // Sweep back to this socket in waves, lifting only as the base lands.

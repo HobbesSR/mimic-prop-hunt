@@ -103,7 +103,8 @@ test('something that rode up in disguise stays a prop until it moves', () => {
     const { snap, actors: now, stage: s } = stage.dress(TICK, view);
     const hidden = snap.disguised.some((p) => p.handle === prop.handle), body = now.get(stowaway.slot);
     assert.equal(hidden, body.set >= 1, 'it is drawn once, as one thing or the other');
-    if (hidden) assert.ok(Math.abs(snap.disguised[0].y - s.lift - 0.06) < 1e-9, 'and it rises with the floor');
+    assert.equal(body.y, s.lift);
+    if (hidden) assert.equal(snap.disguised[0].y, s.lift, 'and it rises with the floor');
     else woke ??= stage.t;
   }
   assert.ok(woke > 2 && woke < 5);

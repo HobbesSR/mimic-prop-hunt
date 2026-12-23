@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Matrix4, Ray, Triangle, Vector3 } from 'three';
+import { Matrix4, Mesh, Ray, Raycaster, Triangle, Vector3 } from 'three';
 import '../tools/load-models.mjs';
 import { GRIP, HELD, JOB, KINDS, SIZE } from '../web/src/core.js';
 import { MimicBody, MinerBody } from '../web/src/gfx/creatures.js';
+import { FootShadows } from '../web/src/gfx/fx.js';
 import { RING } from '../web/src/gfx/anatomy.js';
-import { anatomy, propGeometry } from '../web/src/gfx/models.js';
+import { anatomy, model, propGeometry } from '../web/src/gfx/models.js';
 import { onPlate } from '../web/src/gfx/sockets.js';
 
 const props = propGeometry();
@@ -252,6 +253,38 @@ test('a pivot and a rear strike keep a supporting pad on the same patch of groun
     hunter.show(true);
   }
   hunter.dispose();
+});
+
+test('a stowaway unfolds onto the moving deck and keeps its shadow underfoot', () => {
+  const hunter = new MimicBody(props), shadows = new FootShadows();
+  const deck = new Mesh(model('lift.platform'));
+  const down = new Raycaster(new Vector3(), new Vector3(0, -1, 0));
+  const bodies = new Map([['4', hunter]]);
+  const rider = { ...pose, slot: 4, kind: 3, mimic: true };
+  for (let tick = 0; tick < 90; tick++) {
+    rider.y = 8 + tick * 0.14;
+    rider.set = Math.max(0, 1 - tick / 60);
+    hunter.update(frame, tick * frame, rider, view);
+    shadows.update([rider], bodies);
+    if (rider.set > 0) continue;
+    deck.position.y = rider.y;
+    deck.updateMatrixWorld();
+    const planted = hunter.steps.limbs.filter(leg => leg.active && leg.progress === 1);
+    assert.ok(planted.length);
+    for (const leg of planted) {
+      const toe = leg.toe.clone().applyMatrix4(hunter.colony.mesh.matrixWorld);
+      down.ray.origin.set(toe.x, rider.y + 0.5, toe.z);
+      const [floor] = down.intersectObject(deck);
+      assert.ok(floor && Math.abs(toe.y - floor.point.y) < 0.003, 'the pad rests on the deck');
+    }
+    const { attributes, instanceCount } = shadows.mesh.geometry;
+    assert.ok(instanceCount >= planted.length);
+    assert.ok(Math.abs(attributes.shade.getZ(0) - rider.y) < 0.001);
+  }
+  hunter.dispose();
+  deck.material.dispose();
+  shadows.mesh.geometry.dispose();
+  shadows.mesh.material.dispose();
 });
 
 test('both gloves brace on the tall moving lip and the dents relax after a rescue', () => {
