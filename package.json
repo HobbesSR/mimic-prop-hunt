@@ -15,6 +15,7 @@
     "build": "node tools/build.mjs",
     "test": "node tools/check.mjs",
     "balance": "cargo run --release --manifest-path core/Cargo.toml --example balance --",
+    "preshots": "npm run build",
     "shots": "node tools/shots.mjs",
     "notices": "node tools/notices.mjs",
     "docs": "node tools/docs.mjs"

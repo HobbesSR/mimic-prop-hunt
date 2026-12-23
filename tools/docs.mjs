@@ -124,15 +124,16 @@ function check() {
       if (line.startsWith('>')) return;
       for (const [, target] of line.replace(/`[^`]*`/g, '').matchAll(/\]\(([^)\s]+)\)/g)) {
         if (/^[a-z]+:/i.test(target)) continue;
-        const [to, id] = target.split('#');
+        const [relative, id] = target.split('#');
+        const [to] = relative.split('?'); // GitHub's ?raw=true still targets a local file.
         const file = to ? path.resolve(root, path.dirname(name), to) : path.join(root, name);
         if (!existsSync(file)) say(name, i + 1, `links to ${target}, which does not exist`);
         else if (id && !headings(read(file)).some((h) => h.id === id)) say(name, i + 1, `links to ${target}, but there is no such heading`);
       }
       for (const [, span] of line.matchAll(/`([^`]+)`/g)) {
-        if (/^(core|web|server|tests|tools|docs|mimic_hunt)\/[\w./-]*$/.test(span)) {
+        if (/^(art|core|web|server|tests|tools|docs|media|mimic_hunt)\/[\w./-]*$/.test(span)) {
           // The build makes web/dist, so it may not be there yet.
-          if (span !== 'web/dist' && !existsSync(path.join(root, span))) say(name, i + 1, `names ${span}, which does not exist`);
+          if (!/^web\/dist\/?$/.test(span) && !existsSync(path.join(root, span))) say(name, i + 1, `names ${span}, which does not exist`);
         } else if (/^(fn|struct|enum|mod) \w+$/.test(span)) {
           if (!new RegExp(`\\b${span}\\b`).test(code.text)) say(name, i + 1, `names \`${span}\`, which is not in the code`);
         } else if (/^#?[A-Za-z_]\w*((::|\.)\w+)*(\(\))?$/.test(span) && !existsSync(path.join(root, span))) {

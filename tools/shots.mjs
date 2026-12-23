@@ -1,7 +1,9 @@
 // Screenshots of set scenes: node tools/shots.mjs [--seed=7] [scene ...]
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { launch } from './browser.mjs';
+import { lastPull } from './last-pull.mjs';
 import { JOB, LIFT, STATION, TOOL } from '../web/src/core.js';
 
 const out = fileURLToPath(new URL('../.shots/', import.meta.url));
@@ -247,6 +249,7 @@ const SCENES = {
   above: async (page) => { await skip(page, 1); await free(page, { x: 48, y: 62, z: 40.1, yaw: Math.PI, pitch: -Math.PI / 2, fov: 70 }); await settle(page); },
   grapple,
   rescue,
+  ...lastPull,
   held: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 2)); await ride(page, (a) => a.held === 2); await settle(page, 900); },
   snared: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 1)); await ride(page, (a) => a.held === 1); await settle(page, 300); },
   seared: async (page) => {
@@ -340,11 +343,14 @@ const SCENES = {
   mimic: async (page) => { await page.evaluate(() => mh.solo('mimic')); await settle(page, 1500); },
 };
 
-const args = process.argv.slice(2);
-const seed = args.find((a) => a.startsWith('--seed='))?.slice(7) ?? '7';
+const { values, positionals } = parseArgs({
+  options: { seed: { type: 'string', multiple: true } },
+  allowPositionals: true,
+});
+if (values.seed?.length > 1) throw new Error('Specify only one seed per run');
+const seed = values.seed?.[0] ?? '7';
 if (!/^\d+$/.test(seed) || Number(seed) > 0xffffffff) throw new Error('Expected --seed= followed by a 32-bit unsigned integer');
-const wanted = args.filter((a) => !a.startsWith('-'));
-const names = wanted.length ? wanted : Object.keys(SCENES);
+const names = positionals.length ? [...new Set(positionals)] : Object.keys(SCENES);
 const { open, problems, close } = await launch();
 async function capture(name) {
   if (!Object.hasOwn(SCENES, name)) throw new Error('Unknown scene');

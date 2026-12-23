@@ -29,6 +29,19 @@ function client(options = {}) {
   });
   c.told = (t, extra = () => true) => c.until(() => c.heard.findLast((m) => m.t === t && extra(m)), t);
   c.send = (m) => socket.send(typeof m === 'string' ? m : JSON.stringify(m));
+  c.body = () => c.snaps.at(-1).actors.find((o) => o.slot === c.start.slot);
+  // Send two forward steps per packet, as the browser does. Stop even if the server falls silent.
+  let seq = 0;
+  c.forward = async (buttons, steps) => {
+    const target = seq + steps;
+    const { yaw } = c.body();
+    const sending = setInterval(() => {
+      const input = () => [++seq, buttons, 0, 1, yaw, 0];
+      c.send({ t: 'input', i: [input(), input()] });
+    }, 33);
+    try { await c.until(() => c.snaps.at(-1).ack >= target, 'inputs to be used'); }
+    finally { clearInterval(sending); }
+  };
   c.open = new Promise((done, fail) => { socket.on('open', done); socket.on('error', fail); });
   return c;
 }
@@ -49,47 +62,34 @@ async function match(teams) {
   return crew;
 }
 
-test('friends share a match, each on the side they chose', async () => {
+test('friends share a match, each on the side they chose', async (t) => {
   const [a, b, c] = await match(['miner', 'mimic', 'miner']);
+  for (const player of [a, b, c]) t.after(() => player.socket.close());
   assert.equal(a.start.seed, b.start.seed);
   assert.equal(new Set([a, b, c].map((x) => x.start.slot)).size, 3);
-  const mine = (x) => x.snaps.at(-1).actors.find((o) => o.slot === x.start.slot);
-  assert.deepEqual([a, b, c].map((x) => mine(x).mimic), [false, true, false]);
+  assert.deepEqual([a, b, c].map((x) => x.body().mimic), [false, true, false]);
   await a.told('names', (m) => Object.values(m.names).sort().join() === 'P0,P1,P2');
 
-  // One input per step for a second, as the browser sends them.
-  const from = mine(a);
-  let seq = 0;
-  const sending = setInterval(() => a.send({ t: 'input', i: [1, 2].map(() => [++seq, BTN.sprint, 0, 1, from.yaw, 0]) }), 33);
-  await a.until(() => a.snaps.at(-1).ack >= 50, 'inputs to be used');
-  clearInterval(sending);
-  const to = mine(a);
+  const from = a.body();
+  await a.forward(BTN.sprint, 50);
+  const to = a.body();
   assert.ok(Math.hypot(to.x - from.x, to.z - from.z) > 1, 'the player moved');
   await c.until(() => { const o = c.snaps.at(-1).actors.find((p) => p.slot === a.start.slot); return Math.hypot(o.x - to.x, o.z - to.z) < 0.5; }, 'the other player to see it');
   c.send({ t: 'input', i: [[1, BTN.flare, 0, 0, 0, -1], [2, 0, 0, 0, 0, -1]] });
   const lit = await b.until(() => b.snaps.find((s) => s.events.some((e) => e.what === 'flareThrown' && e.a === c.start.slot)), 'a flare at the hunter');
   assert.ok(lit.flares.some((f) => f.strength === 1), 'a fresh flare reaches the other side at full strength');
-  for (const x of [a, b, c]) x.socket.close();
 });
 
-test('hand input stays rooted over the socket and movement resumes on release', async () => {
+test('hand input stays rooted over the socket and movement resumes on release', async (t) => {
   const [a] = await match(['miner']);
-  try {
-    const mine = () => a.snaps.at(-1).actors.find((o) => o.slot === a.start.slot);
-    const from = { ...mine() };
-    let seq = 0;
-    const sendSteps = async (buttons, count) => {
-      const target = seq + count;
-      const sending = setInterval(() => a.send({ t: 'input', i: [1, 2].map(() => [++seq, buttons, 0, 1, from.yaw, 0]) }), 33);
-      try { await a.until(() => a.snaps.at(-1).ack >= target, 'inputs to be used'); }
-      finally { clearInterval(sending); }
-    };
-    await sendSteps(BTN.hand, 30);
-    const rooted = { ...mine() };
-    assert.ok(Math.hypot(rooted.x - from.x, rooted.z - from.z) < 0.05, 'hand axes must not move the miner');
-    await sendSteps(0, 60);
-    assert.ok(Math.hypot(mine().x - rooted.x, mine().z - rooted.z) > 0.5, 'movement resumes after release');
-  } finally { a.socket.close(); }
+  t.after(() => a.socket.close());
+  const from = a.body();
+  await a.forward(BTN.hand, 30);
+  const rooted = a.body();
+  assert.ok(Math.hypot(rooted.x - from.x, rooted.z - from.z) < 0.05, 'hand axes must not move the miner');
+  await a.forward(0, 60);
+  const to = a.body();
+  assert.ok(Math.hypot(to.x - rooted.x, to.z - rooted.z) > 0.5, 'movement resumes after release');
 });
 
 test('events reach each player once and in order', async () => {

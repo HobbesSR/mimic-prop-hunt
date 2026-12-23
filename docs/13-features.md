@@ -8,7 +8,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Taking and shedding a shell | Built. Three bare bodies and fourteen copies with [walking poses](22.4.1.1-mantle.md#walking-poses) and [planted feet](22.4.1-morphing.md#feet-and-sockets) | [14.2](14.2-mimics.md#disguises), [22.4](22.4-rendering.md#unfolding) |
 | A living transformation between shapes | Built. The mantle grows plates, takes them back on interruption and [grows over the paint](22.4.1.1-mantle.md#skin-over-paint) of the prop | [22.4.1](22.4.1-morphing.md) |
 | Reaching into a mimic uses the prop's lock, then grapples on the last pull | Built | [14.2](14.2-mimics.md#grabbing) |
-| Four arms seize a suit, both hands brace and the mouth [swallows the catch](22.4.3.1-swallow.md) | Built on living-mimics | [22.4.3](22.4.3-contact.md) |
+| Four arms seize a suit, both hands brace and the mouth [swallows the catch](22.4.3.1-swallow.md) | Built | [22.4.3](22.4.3-contact.md) |
 | Face a hunter to block its lunge. A spring from hiding gives a warning before it lands | Built | [14.2](14.2-mimics.md#grabbing) |
 | Proactive scanning, and repellent | Built | [14.1](14.1-miners.md) |
 | Light sears bare skin in proportion to what lands on it: slower legs, weaker grip, slower shape changes. A finished disguise is safe | Built | [14.3](14.3-light-and-acts.md#bright-and-dark) |
