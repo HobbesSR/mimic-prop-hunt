@@ -1,7 +1,7 @@
 // Probe the moving mesh in metres at 60 Hz, independent of GPU and camera.
 import './load-models.mjs';
 import { Box3, Vector3 } from 'three';
-import { propGeometry } from '../web/src/gfx/models.js';
+import { anatomy, propGeometry } from '../web/src/gfx/models.js';
 import { MimicBody } from '../web/src/gfx/creatures.js';
 import { GRIP, JOB, KINDS } from '../web/src/core.js';
 
@@ -10,10 +10,31 @@ const fold = process.argv.includes('--fold');
 const interrupt = process.argv.includes('--interrupt');
 const event = fold ? 'strike' : interrupt ? 'interruption' : 'completion';
 const finish = { strike: 39, interruption: 24, completion: 33 }[event];
-const changes = [], completions = [];
+const changes = [], completions = [], travel = [];
 let nonfinite = 0, floor = Infinity, updates = 0, updateMs = 0;
 let clearance = -Infinity;
 const prey = { x: 0, z: 1.15, held: 2 };
+
+// The silhouette can stay still while a patch of skin jumps across it.
+// Track the same Blender points through the change, including the outlet.
+function trackMantle(body, last, pair, frame) {
+  const { mesh, vertices } = body.colony;
+  const first = anatomy.crests[0].rest.length / 3;
+  const end = mesh.geometry.userData.feet.start;
+  let peak = 0, cell = 0;
+  for (let i = first; i < end; i++) {
+    const offset = (i - first) * 3;
+    point.fromBufferAttribute(vertices, i).applyMatrix4(mesh.matrixWorld);
+    const dx = point.x - last[offset], dy = point.y - last[offset + 1], dz = point.z - last[offset + 2];
+    const distance = dx * dx + dy * dy + dz * dz;
+    if (distance > peak) {
+      peak = distance;
+      cell = i - first;
+    }
+    point.toArray(last, offset);
+  }
+  if (frame) travel.push({ pair, frame, value: Math.sqrt(peak), cell });
+}
 
 function bounds(body) {
   const box = new Box3();
@@ -45,6 +66,7 @@ for (const source of fold ? shells : [...hatchlings, ...shells]) {
       set: 0, tint: 0, used: false, grip: 0, reeling: false, repelled: false,
       seared: false, exposure: 0, job: JOB.none, jobT: 0, morph: null };
     const pair = fold ? source.name : `${source.name} -> ${target.name}`;
+    const last = new Float32Array(anatomy.mantle.rest.length);
     let previous;
     for (let frame = 0; frame <= 53; frame++) {
       if (fold) {
@@ -70,6 +92,7 @@ for (const source of fold ? shells : [...hatchlings, ...shells]) {
       updateMs += performance.now() - start;
       updates++;
       const current = bounds(body);
+      trackMantle(body, last, pair, frame);
       if (previous) {
         for (const axis of 'xyz') {
           const value = Math.max(Math.abs(current.min[axis] - previous.min[axis]), Math.abs(current.max[axis] - previous.max[axis]));
@@ -83,9 +106,10 @@ for (const source of fold ? shells : [...hatchlings, ...shells]) {
     body.dispose();
   }
 }
-function report(label, entries) {
+function report(label, entries, axes = true) {
   entries.sort((a, b) => b.value - a.value);
   console.log(label, 'max', entries[0], 'p95', entries[Math.floor(entries.length * 0.05)].value);
+  if (!axes) return;
   for (const axis of 'xyz') {
     const group = entries.filter(entry => entry.axis === axis);
     console.log(axis, 'max', group[0], 'p95', group[Math.floor(group.length * 0.05)].value);
@@ -93,5 +117,7 @@ function report(label, entries) {
 }
 report('all ticks', changes);
 report(event, completions);
+report('mantle', travel, false);
+report('mantle ' + event, travel.filter(e => e.frame === finish), false);
 console.log({ transitions: completions.length / 3, nonfinite, minimumFloor: floor, maximumClearance: clearance, meanUpdateMs: updateMs / updates });
 if (nonfinite) process.exitCode = 1;

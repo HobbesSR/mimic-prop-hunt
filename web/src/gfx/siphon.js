@@ -1,9 +1,10 @@
 // The inner sleeve turns inside out. The turning edge adheres to real
 // points on the visor, while the rings underneath continue to contract.
 import { MathUtils, Matrix4, Ray, Vector3 } from 'three';
+import { RING } from './anatomy.js';
 
 const { smoothstep } = MathUtils;
-const firstFold = 22, contactRow = 30, visorHeight = 0.132;
+const firstFold = RING.arms + 3, contactRow = RING.seal, visorHeight = 0.132;
 const point = new Vector3(), end = new Vector3(), bend = new Vector3();
 const throat = new Vector3(), open = new Vector3();
 const toHead = new Matrix4();
@@ -50,7 +51,7 @@ export function fitVisor(mantle, helmet) {
     for (let row = firstFold; row < rings; row++) {
       if (row === contactRow) continue;
       const i = (row * sides + side) * 3;
-      const neck = MathUtils.lerp(depth, -0.235, smoothstep(row, contactRow, 35));
+      const neck = MathUtils.lerp(depth, -0.235, smoothstep(row, contactRow, contactRow + 5));
       const reach = neck + (value(i + 2) - value(root + 2)) * 0.32;
       // Even a tiny shift along the visor can meet a raised guard.
       target[i + 2] = Math.min(reach, target[i + 2] - 0.007);
@@ -96,9 +97,10 @@ export class Siphon {
     const pressure = smoothstep(this.sealLight.value, 0.14, 0.59);
     if (!pressure) return;
     toHead.copy(this.toSkin).invert();
-    this.ringCentre(19, throat).applyMatrix4(toHead);
-    for (let row = 10; row < 26; row++) {
-      const rise = smoothstep(row, 10, 17) * (1 - smoothstep(row, 20, 26)) * pressure;
+    this.ringCentre(RING.arms, throat).applyMatrix4(toHead);
+    const first = RING.arms - 9, last = RING.arms + 7;
+    for (let row = first; row < last; row++) {
+      const rise = smoothstep(row, first, RING.arms - 2) * (1 - smoothstep(row, RING.arms + 1, last)) * pressure;
       const base = this.start + row * sides;
       this.ringCentre(row, open).applyMatrix4(toHead);
       for (let i = base; i < base + sides; i++) {
@@ -145,10 +147,10 @@ export class Siphon {
     }
     for (let row = firstFold; row < rings; row++) {
       const reach = smoothstep(row, firstFold - 1, contactRow - 1) * this.load;
-      const inner = smoothstep(row, contactRow, 36);
+      const inner = smoothstep(row, contactRow, contactRow + 6);
       const wave = 0.5 + 0.5 * Math.cos(pulse - 0.62 * (row - contactRow));
       const width = 1 + inner * (gape * 0.11 - wave * (0.41 - 0.34 * gape));
-      const curve = smoothstep(row, contactRow + 1, 46);
+      const curve = smoothstep(row, contactRow + 1, rings - 4);
       const shift = -inner * wave * 0.018;
       for (let side = 0; side < sides; side++) {
         const offset = row * sides + side;
@@ -162,7 +164,7 @@ export class Siphon {
       }
     }
     // Give the seizing arms room to curl around the moving muscle.
-    this.ringCentre(38, this.bulge).applyMatrix4(this.colony.mesh.matrixWorld);
+    this.ringCentre(contactRow + 8, this.bulge).applyMatrix4(this.colony.mesh.matrixWorld);
     this.radius = 0.23 * smoothstep(this.sealLight.value, 0.17, 0.62);
     return true;
   }

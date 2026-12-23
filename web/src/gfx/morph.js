@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { clamp, lerp } from '../session.js';
 import { formOf, shellParts, sculpt } from './shells.js';
-import { bindLimbs, SITES } from './sockets.js';
+import { bindSockets, SITES } from './sockets.js';
 import { Webbing, webPattern } from './webbing.js';
 import { objectMaterial } from './shaders.js';
 
@@ -29,7 +29,7 @@ function soften({ position, depthToSeam }, { form, wake }) {
   return pull;
 }
 
-function measure({ geometry, pivot, shift, turn }, rig) {
+function measure({ geometry, pivot, shift, turn, pads }, rig) {
   const height = rig.form.h;
   const rest = geometry.attributes.position;
   const pull = soften(geometry.attributes, rig);
@@ -49,14 +49,14 @@ function measure({ geometry, pivot, shift, turn }, rig) {
   // clean starting surface on every frame, even when growth is over.
   const opened = rest.array.map((v, i) => v + pull[i]);
   const bounds = new THREE.Box3().setFromArray(opened).union(new THREE.Box3().setFromBufferAttribute(rest));
-  return { pivot, shift, turn, delay, seat, distance, pull, far, rest: geometry.attributes, web, opened, bounds };
+  return { pivot, shift, turn, pads, delay, seat, distance, pull, far, rest: geometry.attributes, web, opened, bounds };
 }
 
 const patterns = new WeakMap();
 function pattern(prop) {
   if (!patterns.has(prop)) {
     const parts = shellParts(prop).map(p => measure(p, prop.userData));
-    patterns.set(prop, { parts, limbs: bindLimbs(prop.userData.limbs, parts) });
+    patterns.set(prop, bindSockets(prop.userData.limbs, parts));
   }
   return patterns.get(prop);
 }

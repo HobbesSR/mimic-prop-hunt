@@ -2,9 +2,11 @@
 // The mouth, mantle, gills and crawling arms share one indexed mesh.
 import * as THREE from 'three';
 import { lerp } from '../session.js';
+import { RING } from './anatomy.js';
 import { anatomy } from './models.js';
 import { objectMaterial } from './shaders.js';
 import { SITES } from './sockets.js';
+import { Mantle } from './muscle.js';
 
 const TAU = Math.PI * 2;
 const { sin, cos } = Math;
@@ -54,10 +56,9 @@ function tissue() {
   return g;
 }
 
-const circle = (n) => Array.from({ length: n }, (_, i) => [cos(i * TAU / n), sin(i * TAU / n)]);
-const folds = circle(FOLDS).map(([c, s], i) => {
+const folds = Array.from({ length: FOLDS }, (_, i) => {
   const a = i * TAU / FOLDS;
-  return { c, s, edge: 0.052 * sin(a * 18), crease: 0.1 * cos(a * 5 + 2.3), rib: 0, lobe: 0 };
+  return { edge: 0.052 * sin(a * 18), crease: 0.1 * cos(a * 5 + 2.3), rib: 0, lobe: 0 };
 });
 
 // The grid is continuous in both directions. Neighbours along and across
@@ -106,6 +107,7 @@ export class Colony {
     this.heel = new THREE.Vector3();
     this.floor = new THREE.Vector3();
     this.inverse = new THREE.Matrix4();
+    this.mantle = new Mantle();
   }
 
   // The feeding arms emerge between the folds. Read the deformed rim,
@@ -129,7 +131,7 @@ export class Colony {
     for (let i = first; i < end; i++) {
       heel.fromBufferAttribute(vertices, i).applyMatrix4(mesh.matrixWorld);
       const row = Math.floor((i - first) / FOLDS);
-      const roots = 1 - THREE.MathUtils.smoothstep(Math.abs(row - 19), 2, 8);
+      const roots = 1 - THREE.MathUtils.smoothstep(Math.abs(row - RING.arms), 2, 8);
       space.clear(heel, 0.061 + 0.013 * roots, 0.28);
       heel.applyMatrix4(inverse);
       vertices.setXYZ(i, heel.x, heel.y, heel.z);
@@ -293,7 +295,7 @@ export class Colony {
   }
 
   update(t, { molt, joints, limbs, lift, arch, space, fold, extension, ahead, across, lean, bite, sense, tilt, sprayed, exposure }) {
-    const { form, source, crest } = molt;
+    const { form, source, target, crest } = molt;
     const { strain } = source;
     const { hz, seam, wide, high, lobes, fringe, phase = 0, brace = 0 } = form;
     const { mantle, feeler, fibre, filament } = anatomy;
@@ -325,50 +327,57 @@ export class Colony {
       if (form.blend) wave += (sin(a * form.nextLobes + t * 0.8) - wave) * form.blend;
       folds[i].lobe = 0.15 * wave + folds[i].crease;
     }
-    const span = strain === 0 ? 1.15 : strain === 1 ? 0.73 : 0.98;
-    const trail = strain === 2 ? -0.23 : 0.14;
-    const { Flare } = mantle.shapes;
+    const from = source.native ? mantle.rest : mantle.profiles[source.kind];
+    const to = target ? mantle.profiles[target.kind] : from;
+    const change = form.blend ?? 0;
+    const { Flare, Distend } = mantle.shapes;
     let vertex = 0;
     for (let row = 0; row < mantle.rings; row++) {
       const z = mantle.depth[row];
-      const lip = THREE.MathUtils.clamp((row - 7) / 16, 0, 1);
-      const throat = Math.max(0, Math.min(1, (row - 13) / 5));
-      const inside = THREE.MathUtils.smoothstep(row, 19, 31);
-      const wave = lerp(sin(t * 4.6 - row * 0.41), sin(t * 6.9 - row * 0.41), bite);
+      // The back has more loops per metre than the cheek. Travel
+      // along the animal at a steady pace as the pressure passes.
+      const tail = Math.min(row / RING.cheek, 1);
+      const course = row < RING.cheek ? 8 * tail : row - RING.cheek + 8;
+      const lip = THREE.MathUtils.clamp((course - 7) / 16, 0, 1);
+      const throat = THREE.MathUtils.clamp((row - RING.arms + 6) / 5, 0, 1);
+      const inside = THREE.MathUtils.smoothstep(row, RING.arms, RING.seal + 1);
+      const wave = lerp(sin(t * 4.6 - course * 0.41), sin(t * 6.9 - course * 0.41), bite);
       const flare = 0.13 + bite * 0.73 + 0.13 * wave;
+      const surge = 0.43 + 0.42 * sin(t * 3.6 + tail * 7.62) + 0.25 * bite + 0.41 * brace;
       const size = 1 + breath - throat * (1 - spread) + inside * 0.12 * wave;
       const reach = z * depth + Math.max(z, 0) * bite * 0.058;
-      const turn = corkscrew * lip + brace * 0.72 * sin(z * 2.2 + phase * TAU);
+      // The cheeks can writhe. Back at the plate roots too much
+      // twist would slide a bulge all the way across a shoulder.
+      const turn = corkscrew * lip + brace * (0.16 + 0.56 * lip) * sin(z * 2.2 + phase * TAU);
       const ct = cos(turn), st = sin(turn);
       const dx = sense * reach + 0.032 * sin(t * 2.1 + z * 2.3);
-      const dy = tilt * reach + 0.026 * cos(t * 3.5 + z * 3) + arch * THREE.MathUtils.smoothstep(row, 2, 18);
-      const relief = 1 - 0.84 * inside;
+      const dy = tilt * reach + 0.026 * cos(t * 3.5 + z * 3) + arch * THREE.MathUtils.smoothstep(course, 2, 18);
+      const relief = (1 - 0.84 * inside) * (0.17 + 0.83 * THREE.MathUtils.smoothstep(course, 4.8, 12));
+      const back = row < RING.cheek;
+      const base = back ? from : mantle.rest;
+      const key = back ? Distend : Flare;
+      const amount = back ? surge : flare;
       for (let side = 0; side < FOLDS; side++) {
-        const { c, s, rib, lobe } = folds[side];
+        const { rib, lobe } = folds[side];
         const radius = mantle.radius[vertex / 3];
-        const u = mantle.rest[vertex] + Flare[vertex] * flare;
-        const v = mantle.rest[vertex + 1] + Flare[vertex + 1] * flare;
-        const w = mantle.rest[vertex + 2] + Flare[vertex + 2] * flare;
+        let u = base[vertex] + key[vertex] * amount;
+        let v = base[vertex + 1] + key[vertex + 1] * amount;
+        let w = base[vertex + 2] + key[vertex + 2] * amount;
+        if (back && change) {
+          u += (to[vertex] - base[vertex]) * change;
+          v += (to[vertex + 1] - base[vertex + 1]) * change;
+          w += (to[vertex + 2] - base[vertex + 2]) * change;
+        }
         vertex += 3;
         const r = size * (1 + (lobe * (0.6 + lip * 0.8) + rib) * relief);
-        let x = (u * ct - v * st) * wide * r, y = (v * ct + u * st) * high * r;
-        let back = 0;
-        if (row < 5) {
-          // The three larval profiles survive under every coat. Take the
-          // gills up a tall spine, spread them wide or let them hang.
-          const comb = 1 - row / 5;
-          const fin = cos(side * Math.PI / 2) * Math.abs(c);
-          x *= row < 2 ? 0.19 : row === 2 ? 0.54 : span + 0.14 * fin;
-          y *= 1.8 - 0.76 * span;
-          y += high * (trail * comb + 0.18 * Math.abs(c) * pulse * radius);
-          back = (0.13 * fin - 0.17 * Math.abs(s)) * radius * depth;
-        }
+        const x = (u * ct - v * st) * wide * r, y = (v * ct + u * st) * high * r;
         this.vertices.setXYZ(this.next++,
           (x + dx) * extension, (y + dy) * extension,
-          (reach + (w - z) * depth - back + (rib + 0.55 * lobe) * radius * 0.47 * relief - tilt * y - sense * x) * extension);
+          (reach + (w - z) * depth + (rib + 0.55 * lobe) * radius * 0.47 * relief - tilt * y - sense * x) * extension);
       }
     }
 
+    this.mantle.stretch(this.vertices.array, mantleStart, FOLDS, joints, limbs, seam, fold);
     this.refreshMantleNormals();
     const slopeX = Math.tan(lean.z);
     const slopeZ = Math.tan(lean.x) / cos(lean.z);

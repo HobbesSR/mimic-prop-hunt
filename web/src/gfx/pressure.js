@@ -3,10 +3,11 @@
 import { MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import { clamp } from '../session.js';
 import { brace, tuck } from './crew.js';
+import { RING } from './anatomy.js';
 import { anatomy } from './models.js';
 
 const { smoothstep } = MathUtils;
-const lip = 15;
+const lip = RING.palm;
 const pad = new Vector3(0, 0.064, -0.027);
 const toChest = new Matrix4(), toSkin = new Matrix4(), basis = new Matrix4();
 const anchor = new Vector3(), wrist = new Vector3(), point = new Vector3();
@@ -115,7 +116,7 @@ export class Handprint {
 
     // Spread the load along the sleeve and around the lip. The two
     // footprints taper to zero before they meet or reach the throat.
-    for (let row = 8; row < 23; row++) {
+    for (let row = lip - 7; row <= lip + 7; row++) {
       const along = 1 - smoothstep(Math.abs(row - lip), 0, 8);
       for (let k = -16; k <= 16; k++) {
         const load = along * (1 - smoothstep(Math.abs(k), 0, 17));

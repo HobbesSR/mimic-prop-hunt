@@ -4,6 +4,7 @@ import './load-models.mjs';
 import { Raycaster, Vector3 } from 'three';
 import { GRIP, HELD, JOB, KINDS, STRAINS, TOOL } from '../web/src/core.js';
 import { MimicBody, MinerBody } from '../web/src/gfx/creatures.js';
+import { RING } from '../web/src/gfx/anatomy.js';
 import { anatomy, propGeometry } from '../web/src/gfx/models.js';
 
 const props = propGeometry(), frame = 1 / 60;
@@ -18,7 +19,7 @@ const sample = [218, 273, 319, 337, 352, 362, 368, 371];
 function survey(hunter, suit, result) {
   const { colony, grasp } = hunter;
   centre.setScalar(0);
-  for (let i = 0; i < sides; i++) centre.add(colony.rim(30, i, rim[i]));
+  for (let i = 0; i < sides; i++) centre.add(colony.rim(RING.seal, i, rim[i]));
   centre.divideScalar(sides);
   eye.copy(suit.root.position);
   eye.y += 1.07;
@@ -40,11 +41,11 @@ function survey(hunter, suit, result) {
     for (const hit of hits) {
       if (hit.object === colony.mesh) {
         const cell = Math.min(hit.face.a, hit.face.b, hit.face.c);
-        if (cell >= start + 31 * sides && cell < end) {
+        if (cell >= start + (RING.seal + 1) * sides && cell < end) {
           interior = true;
           break;
         }
-        if (cell >= start + 29 * sides && cell < end) continue;
+        if (cell >= start + (RING.seal - 1) * sides && cell < end) continue;
         obstacle ??= 'fold';
       } else {
         obstacle ??= hit.object === grasp.skin.mesh ? 'tendril' : 'sleeve';

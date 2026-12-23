@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Matrix4, Triangle, Vector3 } from 'three';
+import { Matrix4, Ray, Triangle, Vector3 } from 'three';
 import '../tools/load-models.mjs';
 import { GRIP, HELD, KINDS, SIZE } from '../web/src/core.js';
 import { MimicBody, MinerBody } from '../web/src/gfx/creatures.js';
+import { RING } from '../web/src/gfx/anatomy.js';
 import { anatomy, propGeometry } from '../web/src/gfx/models.js';
+import { onPlate } from '../web/src/gfx/sockets.js';
 
 const props = propGeometry();
 const pose = {
@@ -21,6 +23,37 @@ test('a first copy at zero progress draws just the hatchling', () => {
   body.root.traverseVisible(node => { if (node.isMesh) meshes.push(node); });
   assert.equal(meshes.length, 1);
   assert.equal(meshes[0], body.colony.mesh);
+  body.dispose();
+});
+
+test('the moving back reaches each holdfast on the shell', () => {
+  const body = new MimicBody(props);
+  const { mantle, crests } = anatomy;
+  const start = crests[0].rest.length / 3;
+  const skin = Array.from({ length: mantle.rings * mantle.sides }, () => new Vector3());
+  const ray = new Ray(), hit = new Vector3(), point = new Vector3();
+  function covered(target) {
+    // Cast outwards. A holdfast can be well inside a fold.
+    ray.direction.copy(target).normalize();
+    const { indices } = mantle;
+    for (let i = 0; i < indices.length; i += 3) {
+      const a = skin[indices[i]], b = skin[indices[i + 1]], c = skin[indices[i + 2]];
+      if (ray.intersectTriangle(a, b, c, false, hit) && hit.length() + 0.02 >= target.length()) return true;
+    }
+    return false;
+  }
+  for (const [kind, { name }] of KINDS.entries()) {
+    body.update(1 / 60, 0.45, { ...pose, kind, vx: 2.4 }, view);
+    skin.forEach((p, i) => p.fromBufferAttribute(body.colony.vertices, start + i));
+    const { joints, form } = body.molt;
+    for (const part of joints) {
+      for (const pad of part.pads) {
+        assert.ok(!part.rest.hinge?.getX(pad.i), name);
+        onPlate(point, pad, part, form.seam);
+        assert.ok(covered(point), `${name} plate ${pad.plate} triangle ${pad.i / 3}`);
+      }
+    }
+  }
   body.dispose();
 });
 
@@ -138,7 +171,7 @@ test('both gloves brace on the tall moving lip and the dents relax after a rescu
     updateCatch(hunter, miner, shell, target, i * frame, i === 0);
     if (i < 30 || i % 5) continue;
     for (const [j, { hand }] of miner.arms.entries()) {
-      const point = hunter.colony.rim(15, j === 0 ? 32 : 67, new Vector3());
+      const point = hunter.colony.rim(RING.palm, j === 0 ? 32 : 67, new Vector3());
       hand.worldToLocal(point);
       assert.ok(distanceToSurface(hand, point) < 0.002, 'lip touches the glove mesh');
       assert.ok(point.distanceTo(new Vector3(0, 0.064, -0.027)) < 0.002, 'contact stays on the palm pad');
@@ -167,7 +200,7 @@ test('the turning lip finds the visor and stays on the same glass as the miner s
     updateCatch(hunter, miner, shell, target, i * frame);
     if (shell.gripT < 0.98) continue;
     for (let j = 0; j < anatomy.mantle.sides; j++) {
-      const edge = hunter.colony.rim(30, j, new Vector3());
+      const edge = hunter.colony.rim(RING.seal, j, new Vector3());
       miner.head.worldToLocal(edge);
       if (!marks[j]) {
         assert.ok(distanceToSurface(miner.head, edge) < 0.001, 'touches the actual visor');

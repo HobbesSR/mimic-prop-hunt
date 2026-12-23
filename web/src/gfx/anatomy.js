@@ -4,6 +4,10 @@ import * as THREE from 'three';
 import { KINDS, STRAINS } from '../core.js';
 import { CUFF } from './sockets.js';
 
+// Vertex groups in the Blender mantle. Hands, arms and visor contacts
+// all follow these loops as the animal changes shape.
+export const RING = Object.freeze({ cheek: 32, palm: 39, arms: 43, seal: 54 });
+
 // The same opening sets the size of the mantle and the victim's sightline.
 export function bodyForm(root, size = root.userData) {
   const { seam, wide, high, lobes, fringe } = root.userData;
@@ -39,11 +43,19 @@ function sleeve(root, rings, sides, keys) {
     seen.add(id);
     pigment.set([color.getX(i), color.getY(i), color.getZ(i)], id * 3);
     const row = Math.floor(id / sides);
-    surface.set([0.12, 0.23, glow.getX(i), row / (rings - 1)], id * 4);
+    // The large light organs painted on sinew.svg sit at the visor.
+    // Spend more of the sheet on the folds inside the feeding rim.
+    const seal = 310 / 512;
+    let along = row / (rings - 1);
+    if (asset === 'mantle') {
+      along = row <= RING.seal ? seal * row / RING.seal
+        : seal + (1 - seal) * (row - RING.seal) / (rings - 1 - RING.seal);
+    }
+    surface.set([0.12, 0.23, glow.getX(i), along], id * 4);
     // A unit direction crosses the seam continuously. Wide sleeves
     // carry three repeats of the vascular pattern around each ring.
     const angle = (id % sides) * (sides === 72 ? 6 : 2) * Math.PI / sides;
-    const inside = asset === 'mantle' ? THREE.MathUtils.smoothstep(row, 19, 27) : 0;
+    const inside = asset === 'mantle' ? THREE.MathUtils.smoothstep(row, RING.arms, RING.seal - 3) : 0;
     pattern.set([Math.cos(angle), Math.sin(angle), inside], id * 3);
   }
 
@@ -101,7 +113,15 @@ export function readAnatomy(scene) {
     crest.form = bodyForm(roots.get(key));
     return crest;
   });
-  const mantle = read('mantle', 50, 72, ['Flare', 'Evert']);
+  const names = KINDS.map(kind => kind.name);
+  const mantle = read('mantle', 74, 72, ['Flare', 'Evert', 'Distend', ...names]);
+  // All backs end on the same cheek. Leave the rolling lip and the
+  // passage beyond it to the feeding shapes.
+  const end = RING.cheek * mantle.sides * 3;
+  mantle.profiles = names.map(name => {
+    const delta = mantle.shapes[name].subarray(0, end);
+    return delta.map((value, i) => mantle.rest[i] + value);
+  });
   // Twist around each ring's centre depth while keeping the sculpted relief.
   mantle.depth = new Float32Array(mantle.rings);
   mantle.radius = new Float32Array(mantle.rings * mantle.sides);
@@ -109,7 +129,6 @@ export function readAnatomy(scene) {
     mantle.depth[Math.floor(i / mantle.sides)] += mantle.rest[i * 3 + 2] / mantle.sides;
     mantle.radius[i] = Math.hypot(mantle.rest[i * 3], mantle.rest[i * 3 + 1]);
   }
-  const names = KINDS.map(kind => kind.name);
   const arm = read('arm', 25, CUFF, [...names, 'Plant', 'Curl']);
   const legs = names.map(name => profile(arm, name));
   // These two poses are additive with every shell, in the units of profile().

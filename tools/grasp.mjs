@@ -4,6 +4,7 @@ import './load-models.mjs';
 import { Matrix4, Ray, Triangle, Vector3 } from 'three';
 import { GRIP, HELD, JOB, KINDS, STRAINS, TOOL } from '../web/src/core.js';
 import { MimicBody, MinerBody } from '../web/src/gfx/creatures.js';
+import { RING } from '../web/src/gfx/anatomy.js';
 import { anatomy, propGeometry } from '../web/src/gfx/models.js';
 
 const frame = 1 / 60;
@@ -50,7 +51,7 @@ function measureHands(colony, suit, results) {
   const first = anatomy.crests[0].rest.length / 3;
   const index = anatomy.mantle.indices;
   for (const [i, { hand }] of suit.arms.entries()) {
-    colony.rim(15, i === 0 ? 32 : 67, point);
+    colony.rim(RING.palm, i === 0 ? 32 : 67, point);
     centre.set(0, 0.064, -0.027).applyMatrix4(hand.matrixWorld);
     results.padMM.push(point.distanceTo(centre) * 1000);
 

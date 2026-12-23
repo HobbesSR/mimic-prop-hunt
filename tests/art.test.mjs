@@ -28,11 +28,12 @@ test('the living skins have usable sculpts in the exported libraries', () => {
     const prop = props[kind];
     const delta = sculpt(prop.attributes.position, prop.userData.wake);
     const arm = anatomy.arm.shapes[name];
-    for (const shape of [delta, arm, anatomy.legs[kind].xyz]) {
+    const mantle = anatomy.mantle.shapes[name];
+    for (const shape of [delta, arm, mantle, anatomy.legs[kind].xyz]) {
       assert.ok(shape.every(Number.isFinite) && shape.some(x => x !== 0), name);
     }
   }
-  for (const shape of [anatomy.plant, anatomy.curl]) {
+  for (const shape of [anatomy.plant, anatomy.curl, anatomy.mantle.shapes.Distend]) {
     assert.ok(shape.every(Number.isFinite) && shape.some(x => x !== 0));
   }
   for (const crest of anatomy.crests) {

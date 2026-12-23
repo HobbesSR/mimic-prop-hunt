@@ -66,13 +66,17 @@ function breakaway(branches, name) {
     const control = branches.get(path);
     if (!control) throw new Error(`${name}: missing branch ${path}`);
     branches.delete(path);
-    const { local, shift, turn } = control;
+    const { local, shift, turn, pads } = control;
     const point = new THREE.Vector3().setFromMatrixPosition(local);
     if (shift || turn) {
       if (path === 'A' || shift?.length !== 3 || turn?.length !== 3 || ![...shift, ...turn].every(Number.isFinite)) {
         throw new Error(`${name}: invalid pivot ${path}`);
       }
-      return { pivot: point.toArray(), shift, turn };
+      const valid = p => p.radius > 0 && Number.isFinite(p.radius) && p.point.every(Number.isFinite);
+      if (!pads.length || !pads.every(valid)) {
+        throw new Error(`${name}: invalid holdfasts at ${path}`);
+      }
+      return { pivot: point.toArray(), shift, turn, pads };
     }
     const normal = new THREE.Vector3(0, 1, 0).applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(local));
     const plane = [...normal.toArray(), -normal.dot(point)];
@@ -92,7 +96,12 @@ function collect(root, prop, pose) {
     const local = new THREE.Matrix4().multiplyMatrices(inverse, node.matrixWorld);
     if (branch) {
       if (branches.has(branch)) throw new Error(`${node.name}: duplicate branch ${branch}`);
-      branches.set(branch, { local, shift, turn });
+      const pads = node.children.filter(c => c.userData.holdfast).map(c => {
+        const matrix = new THREE.Matrix4().multiplyMatrices(inverse, c.matrixWorld);
+        const point = new THREE.Vector3().setFromMatrixPosition(matrix);
+        return { point: point.toArray(), radius: matrix.getMaxScaleOnAxis() };
+      });
+      branches.set(branch, { local, shift, turn, pads });
     }
     if (anchor) {
       if (!sites.has(site)) sites.set(site, {});

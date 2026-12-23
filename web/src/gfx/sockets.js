@@ -51,7 +51,10 @@ function collar(parts, { bend, girth }, joint, tendon) {
   });
 }
 
-export function bindLimbs(limbs, parts) {
+export function bindSockets(limbs, parts) {
+  for (const [plate, part] of parts.entries()) {
+    part.pads = part.pads.map(({ point, radius }) => ({ ...pin(parts, point, plate), radius }));
+  }
   const rig = Array(SITES).fill(null);
   for (const limb of limbs) {
     if (!Number.isInteger(limb.site) || limb.site < 0 || limb.site >= SITES) {
@@ -61,12 +64,15 @@ export function bindLimbs(limbs, parts) {
     const tendon = pin(parts, limb.tendon, joint.plate);
     rig[limb.site] = { ...limb, joint, tendon, cuff: collar(parts, limb, joint, tendon) };
   }
-  return rig;
+  return { parts, limbs: rig };
 }
 
 const vertex = new THREE.Vector3();
-export function follow(out, { plate, i, weights }, parts, seam) {
-  const { joint, mesh } = parts[plate];
+export function follow(out, pin, parts, seam) {
+  return onPlate(out, pin, parts[pin.plate], seam);
+}
+
+export function onPlate(out, { i, weights }, { joint, mesh }, seam) {
   if (!joint.visible) return out.set(0, 0, 0);
   const p = mesh.geometry.attributes.position;
   out.fromBufferAttribute(p, i).multiplyScalar(weights.x);
