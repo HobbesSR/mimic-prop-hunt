@@ -219,6 +219,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #after.watching { bottom: 3%; font-size: 1rem; }
 #after.watching h2 { display: none; }
 #after.watching #after-note { font-size: 1.05rem; }
+#after .keys.off { display: none; }
 #after-watch { min-height: 1.5em; margin-top: 0.7rem; color: #cfc6b1; }
 #hud.dead :is(#miner-kit, #cross, #task, #prompt, #trace) { display: none; }
 #after .keys { display: flex; gap: 2rem; justify-content: center; margin-top: 0.5rem; }

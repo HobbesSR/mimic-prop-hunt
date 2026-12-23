@@ -70,7 +70,11 @@ test('the dead see what caught them, then follow the living, and a click moves o
     const one = { who: game.watch.who, near: away(view.actors.get(game.watch.who)), watch: text('#after-watch') };
     document.querySelector('#view').dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));
     run(2);
-    return { first, one, two: { who: game.watch.who, near: away(view.actors.get(game.watch.who)) } };
+    const two = { who: game.watch.who, near: away(view.actors.get(game.watch.who)) };
+    // The match ends without them, and there are no lift scenes to cut to.
+    view.snap.outcome = 1;
+    run(1);
+    return { first, one, two, end: { near: away(view.actors.get(two.who)), offers: document.querySelector('#after .keys').checkVisibility(), note: document.querySelector('#after').className } };
   });
   assert.match(seen.first.note, / had been a locker for 1:12\. You had walked past it twice\./);
   assert.equal(seen.first.watch, '');
@@ -78,5 +82,6 @@ test('the dead see what caught them, then follow the living, and a click moves o
   assert.match(seen.one.watch, /^Watching /);
   assert.ok(seen.one.near < 3.2 && seen.two.near < 3.2, JSON.stringify(seen));
   assert.notEqual(seen.one.who, seen.two.who);
+  assert.ok(seen.end.near < 3.2 && !seen.end.offers && /\bon\b/.test(seen.end.note), JSON.stringify(seen.end));
   await page.close();
 });

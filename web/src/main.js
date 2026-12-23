@@ -506,7 +506,8 @@ function tick(dt) {
   if (game.shot) look.free = game.shot;
   else if (view.stage?.free) look.free = view.stage.free;
   else if (game.mode === 'menu') look.free = cinema(view, dt);
-  else if (!view.actors.get(view.snap.slot)?.alive && !view.snap.outcome) look.free = mourn(view, dt);
+  // With the lift scenes off, they go on watching until the results.
+  else if (!view.actors.get(view.snap.slot)?.alive && !game.stage) look.free = mourn(view, dt);
   else game.watch = null;
   renderer.draw(dt, view, look);
   if (game.mode === 'menu') { if (view.snap.outcome) attract(); return; }

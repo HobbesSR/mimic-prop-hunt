@@ -286,7 +286,8 @@ export class Hud {
     this.#labels(s, me, actors, renderer, target);
 
     this.#class('#after', 'watching', watch?.name);
-    this.#class('#after', 'on', !me.alive && !me.mimic && s.outcome === 0);
+    this.#class('#after', 'on', !me.alive && !me.mimic);
+    this.#class('#after .keys', 'off', s.outcome > 0);
     if (!me.alive) {
       const crew = [...actors.values()].some((a) => !a.mimic && a.alive && !a.human && !a.held);
       this.#say('#after-note', m.fate ? fateLine(m.fate, (slot) => this.name(actors.get(slot) ?? this.absent(slot, actors))) : '');
