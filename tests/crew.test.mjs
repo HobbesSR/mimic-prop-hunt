@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Vector3 } from 'three';
+import { Box3, Mesh, Vector3 } from 'three';
 import '../tools/load-models.mjs';
 import { HELD, JOB, TICK, TOOL } from '../web/src/core.js';
 import { MinerBody } from '../web/src/gfx/creatures.js';
+import { CRADLE, Transfers } from '../web/src/gfx/cell.js';
+import { atHandle } from '../web/src/gfx/crew.js';
 import { CrewSpacing } from '../web/src/gfx/crew-spacing.js';
-import { propGeometry } from '../web/src/gfx/models.js';
+import { model, propGeometry } from '../web/src/gfx/models.js';
 
 const miner = {
   slot: 1, name: 1, alive: true, x: 0, z: 0, vx: 0, vz: 0, pitch: 0, yaw: 0,
@@ -16,10 +18,23 @@ test('two miners can work from the same spot and a catch stays at its real posit
   const crew = new CrewSpacing(propGeometry());
   const a = { ...miner, job: JOB.search }, b = { ...a, slot: 2 };
   const view = { actors: new Map([[1, a], [2, b]]), snap: { disguised: [] } };
-  const cradle = { x: 0, z: -1.15, kind: 11, yaw: 0 };
+  const cradle = { x: 0, z: -1.15, kind: CRADLE, yaw: 0 };
   const place = () => crew.place(TICK, view, { props: [cradle] }, [0]);
   for (let i = 0; i < 60; i++) place();
   assert.ok(crew.position(1).distanceTo(crew.position(2)) > 0.7);
+  const suits = [new MinerBody(1), new MinerBody(2)];
+  const heads = suits.map((suit, i) => {
+    const pose = { ...[a, b][i], jobT: 0.95 };
+    const context = { position: crew.position(pose.slot), scenery: { props: [cradle] }, snap: view.snap };
+    for (let j = 0; j < 60; j++) suit.update(TICK, j * TICK, pose, context);
+    return suit.head.localToWorld(new Vector3(0, 0.18, 0));
+  });
+  assert.ok(heads[0].distanceTo(heads[1]) > 0.49);
+  for (const first of suits[0].arms) for (const second of suits[1].arms) {
+    const left = first.hand.getWorldPosition(new Vector3()), right = second.hand.getWorldPosition(new Vector3());
+    assert.ok(left.distanceTo(right) > 0.12);
+  }
+  for (const suit of suits) suit.dispose();
   assert.deepEqual([a.x, a.z, b.x, b.z], [0, 0, 0, 0]);
   a.held = HELD.grappled;
   place();
@@ -28,6 +43,61 @@ test('two miners can work from the same spot and a catch stays at its real posit
   view.actors.delete(1);
   for (let i = 0; i < 60; i++) place();
   assert.ok(crew.position(2).length() < 0.001);
+});
+
+test('the cell fits the cradle and both gloves on the way out and back in', () => {
+  const suit = new MinerBody(1), cell = suit.core;
+  const { attributes, userData } = model('cell cradle');
+  const contents = new Box3(), point = new Vector3();
+  for (let i = 0; i < attributes.position.count; i++) {
+    if (attributes.hinge.getX(i) === 4) contents.expandByPoint(point.fromBufferAttribute(attributes.position, i));
+  }
+  const fitted = new Box3().setFromBufferAttribute(cell.geometry.attributes.position).translate(userData.dock);
+  assert.ok(fitted.min.distanceTo(contents.min) < 0.001 && fitted.max.distanceTo(contents.max) < 0.001);
+
+  const cradle = { x: 0, z: -1.12, yaw: 0.3, kind: CRADLE };
+  const dock = userData.dock.clone().add(new Vector3(cradle.x, 0, cradle.z));
+  const pose = { ...miner, job: JOB.search, jobT: 1 };
+  function frame() {
+    suit.update(TICK, 0, pose, { scenery: { props: [cradle] }, snap: { disguised: [] } });
+  }
+  for (let i = 0; i < 60; i++) frame();
+  assert.equal(cell.visible, false);
+  pose.core = true;
+  pose.job = JOB.none;
+  for (let i = 0; i < 45; i++) {
+    frame();
+    assert.equal(cell.visible, true);
+    if (i === 0) assert.ok(cell.getWorldPosition(point).distanceTo(dock) < 0.001);
+    for (const [j, arm] of suit.arms.entries()) {
+      const grip = cell.localToWorld(atHandle(point, cell, j ? 1 : -1));
+      assert.ok(arm.hand.getWorldPosition(new Vector3()).distanceTo(grip) < 0.001);
+    }
+  }
+  assert.ok(cell.getWorldPosition(point).distanceTo(dock) > 0.4);
+  pose.job = JOB.seat;
+  for (let i = 0; i < 45; i++) frame();
+  assert.ok(cell.getWorldPosition(point).distanceTo(dock) < 0.001);
+  suit.dispose();
+});
+
+test('the next carrier can catch a falling cell even when the loose list swaps indices', () => {
+  const meshes = [new Mesh(), new Mesh()], transfers = new Transfers(meshes);
+  const first = { x: 1, z: 2 }, second = { x: 5, z: 8 };
+  const held = new Mesh();
+  held.position.set(0, 1, 2);
+  function frame(loose, events) {
+    transfers.update(TICK, { snap: { slot: 1, loose }, events }, { props: [] }, new Map(), held);
+  }
+  frame([first, second], [{ what: 'coreDropped', a: 1, ...first }]);
+  assert.ok(meshes[0].position.equals(held.position));
+  frame([first, second], []);
+  const falling = meshes[0].position.clone();
+  assert.ok(falling.y > 0.9 && falling.y < 1);
+  frame([second], [{ what: 'coreTaken', a: 2, x: 1.2, z: 2 }]);
+  assert.equal(meshes[1].visible, false);
+  assert.equal(meshes[0].position.x, second.x);
+  assert.ok(falling.equals(transfers.taken.get(2)));
 });
 
 test('boots plant in the mine and leave the ground heel first', () => {

@@ -209,6 +209,34 @@ test('prediction plants a moving hunter on copy and shed, even before the tap is
   }
 });
 
+test('remote miners show cell ownership from the newest snapshot on take and release', () => {
+  const seed = 1;
+  const game = core.newGame(seed, 4, 3);
+  const slot = game.join(0);
+  const net = new NetSession(core, { readyState: 0 }, { seed, miners: 4, mimics: 3, slot });
+  try {
+    let previous;
+    const transitions = [];
+    for (let i = 0; i < 4000 && transitions.length < 2; i++) {
+      game.step();
+      if (i % 2) continue;
+      net.receive(game.snapshot(slot));
+      const miner = net.now.actors.find(a => a.slot === 2);
+      if (previous && miner.core !== previous.core) {
+        // Inspect the frame the packet lands, while ordinary motion is delayed.
+        net.offset = performance.now() / 1000 - net.now.time;
+        assert.equal(net.frame(0, still).actors.get(miner.slot).core, miner.core);
+        transitions.push(miner.core);
+      }
+      previous = miner;
+    }
+    assert.deepEqual(transitions, [true, false]);
+  } finally {
+    net.close();
+    game.free();
+  }
+});
+
 test('a fold brakes on Space and prediction stops with the shell if packets stall', () => {
   const seed = 30;
   const game = core.newGame(seed, 4, 3);

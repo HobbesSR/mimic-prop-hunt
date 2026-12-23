@@ -1,5 +1,5 @@
 // Parts face -z and move about the asset origins in the suit fitting.
-import { DynamicDrawUsage, Quaternion, Vector3 } from 'three';
+import { DynamicDrawUsage, Euler, Quaternion, Vector3 } from 'three';
 import { clamp } from '../session.js';
 import { model, SUITS } from './models.js';
 
@@ -10,6 +10,16 @@ const elbow = new Vector3(), wrist = new Vector3(), pole = new Vector3();
 const shoulder = new Quaternion(), forearm = new Quaternion(), palm = new Quaternion();
 const start = new Vector3(), mark = new Vector3(), target = new Vector3();
 const turn = new Quaternion();
+
+// The hand's Y axis runs through the fingers and -Z points out of the palm.
+export function gripFrame(side) {
+  return new Quaternion().setFromEuler(new Euler(-Math.PI / 2, side * Math.PI / 2, 0));
+}
+
+export function atHandle(target, tool, side) {
+  const centre = tool.geometry.userData.handle;
+  return target.set((centre.x + 0.055) * side, centre.y, centre.z + 0.092);
+}
 
 // The hand closes through the cupped pose. Interpolating just the open
 // and closed poses sends the tips straight through the tool handle.
@@ -53,6 +63,14 @@ export function brace({ upper, lower, hand }, goal, facing, side, pressure) {
   upper.quaternion.slerp(shoulder, pressure);
   hand.quaternion.slerp(palm.copy(forearm).invert().multiply(facing), pressure);
   lower.quaternion.slerp(forearm.premultiply(shoulder.invert()), pressure);
+}
+
+// Let the shoulder blade slide forward at the limit of the reach.
+export function reach(arm, point, facing, side, amount) {
+  arm.upper.position.set(side * 0.282, 0.447, 0);
+  const span = point.distanceTo(arm.upper.position);
+  if (span > 0.528) arm.upper.position.lerp(point, Math.min(span - 0.528, 0.05) / span);
+  brace(arm, point, facing, side, amount);
 }
 
 function steer(joint, along, radius, space) {

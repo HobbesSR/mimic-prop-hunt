@@ -9,7 +9,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | A living transformation between shapes | Built. The mantle grows plates, takes them back on interruption and [grows over the paint](22.4.1.1-mantle.md#skin-over-paint) of the prop | [22.4.1](22.4.1-morphing.md) |
 | Reaching into a mimic uses the prop's lock, then grapples on the last pull | Built | [14.2](14.2-mimics.md#grabbing) |
 | Four arms seize a suit, both hands brace and the mouth [swallows the catch](22.4.3.1-swallow.md) | Built | [22.4.3](22.4.3-contact.md) |
-| Suits step around one another, plant their boots and turn at the waist | Built | [22.4.6](22.4.6-miners.md) |
+| Suits step around one another, plant their boots and lift cells by their handles | Built | [22.4.6](22.4.6-miners.md) |
 | Face a hunter to block its lunge. A spring from hiding gives a warning before it lands | Built | [14.2](14.2-mimics.md#grabbing) |
 | Proactive scanning, and repellent | Built | [14.1](14.1-miners.md) |
 | Light sears bare skin in proportion to what lands on it: slower legs, weaker grip, slower shape changes. A finished disguise is safe | Built | [14.3](14.3-light-and-acts.md#bright-and-dark) |

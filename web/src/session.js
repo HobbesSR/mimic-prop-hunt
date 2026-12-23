@@ -206,7 +206,7 @@ export class NetSession {
     for (const actor of last.actors) {
       const past = delayed.get(actor.slot);
       if (actor !== mine && past && past.mimic === actor.mimic && !past.set && !actor.set &&
-          past.grip === actor.grip && past.held === actor.held && past.partner === actor.partner) {
+          past.grip === actor.grip && past.held === actor.held && past.partner === actor.partner && past.core === actor.core) {
         past.tag = actor.tag;
         actors.set(actor.slot, past);
         continue;

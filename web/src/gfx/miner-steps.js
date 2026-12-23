@@ -81,6 +81,9 @@ export class MinerSteps {
     // At running speed each leg needs more than one step interval to
     // return. Their swings overlap, leaving a short unsupported flight.
     const grounded = this.feet[0].progress === 1 && this.feet[1].progress === 1;
+    // A miner reaching over the work plants the lead boot under the
+    // forward shoulder. Leave the back foot where it can take the load.
+    const front = Math.min(0, hips.position.z * 1.18);
     if (speed > 0.08) this.clock += dt * cadence;
     else if (grounded) this.clock = 1;
     let choice = -1;
@@ -92,7 +95,8 @@ export class MinerSteps {
       let largest = 0.14;
       for (let i = 0; i < 2; i++) {
         this.local.copy(this.feet[i].point).applyMatrix4(this.inverse);
-        const error = Math.hypot(this.local.x - legs[i].thigh.position.x, this.local.z, wrap(heading - this.feet[i].yaw) * 0.33);
+        const error = Math.hypot(this.local.x - legs[i].thigh.position.x,
+          this.local.z - (i === 0 ? front : 0), wrap(heading - this.feet[i].yaw) * 0.33);
         if (error > largest) {
           largest = error;
           choice = i;
@@ -115,7 +119,7 @@ export class MinerSteps {
         const remaining = (1 - foot.progress) * foot.duration;
         if (foot.progress < 0.65) {
           const lead = speed > 0.08 ? Math.min(0.24, speed * interval * 0.45) : 0;
-          foot.landing.set(legs[i].thigh.position.x, 0.125, 0).applyMatrix4(root.matrixWorld);
+          foot.landing.set(legs[i].thigh.position.x, 0.125, i === 0 ? front : 0).applyMatrix4(root.matrixWorld);
           foot.landing.addScaledVector(this.velocity, remaining + (speed > 0.001 ? lead / speed : 0));
         }
         const before = foot.progress;

@@ -4,6 +4,7 @@ import { DISGUISED, FOCUS, GRIP, HELD, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATI
 import { clamp, lerp, wrap } from '../session.js';
 import { MimicBody, MinerBody, bitePitch, kneel } from './creatures.js';
 import { CrewSpacing } from './crew-spacing.js';
+import { CRADLE, Transfers, cellInHand, carryInView } from './cell.js';
 import { Chase } from './chase.js';
 import { prepareShells } from './morph.js';
 import { formOf } from './shells.js';
@@ -215,16 +216,17 @@ export class Renderer {
     this.scene.add(this.particles.mesh, motes);
     this.mineResources.add(motes.geometry);
     this.mineResources.add(this.particles.mesh.geometry);
-    this.loose = Array.from({ length: 10 }, () => add(model('core'), 0, -9, 0));
+    this.cells = new Transfers(Array.from({ length: 10 }, () => add(model('core'), 0, -9, 0)));
     this.sticks = Array.from({ length: 10 }, () => add(model('flare'), 0, -9, 0, 0, objectMaterial()));
     this.ticks = Array.from({ length: 24 }, () => this.#tick());
 
     this.hands = new THREE.Group();
+    this.poses = null;
     const inHand = objectMaterial({ inHand: true });
     this.spray = new THREE.Mesh(model('sprayer.hand'), objectMaterial({ inHand: true, hinged: true }));
     this.pick = new THREE.Mesh(model('pick.hand'), inHand);
     this.scan = new THREE.Mesh(model('scanner.hand'), objectMaterial({ inHand: true }));
-    this.held = new THREE.Mesh(model('core'), inHand);
+    this.held = cellInHand(inHand);
     for (const m of [this.spray, this.pick, this.scan, this.held]) m.frustumCulled = false;
     this.hands.add(this.spray, this.pick, this.scan, this.held);
     this.scene.add(this.hands);
@@ -495,6 +497,7 @@ export class Renderer {
     this.time += dt;
     shared.uTime.value = this.time;
     for (const e of view.events) this.react(e, view);
+    this.cells.update(dt, view, this.scenery, this.bodies, this.hands.visible ? this.held : null);
     this.#lamps(dt, snap);
     this.#aim(dt, view, me, look);
     this.#dressProps(dt, view, me);
@@ -571,6 +574,7 @@ export class Renderer {
     if (!me) return;
     if (this.lastSlot !== snap.slot) {
       this.lastSlot = snap.slot;
+      this.poses = null;
       shared.uEcho.value = shared.uNight.value = 0;
       c.x = me.x; c.z = me.z; c.dead = 0;
       this.chase.reset(me.mimic ? formOf(me).h : 0);
@@ -627,7 +631,6 @@ export class Renderer {
       c.roll += (lean - c.roll) * ease(8, dt);
       cam.rotation.set(pitch + c.kick * 0.025 + wob(23) * shake, yaw + wob(19) * shake, c.roll + wob(17) * shake * 0.7);
       fov = this.fov + (me.sprint ? 7 : 0) * stride;
-      if (!view.stage) this.#hands(dt, snap, me, stride);
     }
     cam.fov += (fov - cam.fov) * ease(8, dt);
     cam.updateProjectionMatrix();
@@ -652,15 +655,15 @@ export class Renderer {
   }
 
 
-  #hands(dt, snap, me, stride) {
+  #hands(dt, snap, me) {
     const h = this.hands, cam = this.camera, s = snap.me;
+    const stride = clamp(Math.hypot(me.vx, me.vz) / 4.7, 0, 1);
     // Nothing in your hands helps once it has you.
     h.visible = s.held !== HELD.grappled;
     h.position.copy(cam.position);
     h.quaternion.copy(cam.quaternion);
-    const poses = this.poses ??= { spray: me.tool === TOOL.spray ? 0 : -1, pick: 0, scan: 0, core: 0 };
+    const poses = this.poses ??= { spray: me.tool === TOOL.spray ? 0 : -1, pick: 0, scan: 0 };
     const busy = !!s.work;
-    poses.core += ((s.core ? 1 : 0) - poses.core) * ease(9, dt);
     if (s.job === JOB.draw) {
       // Track the actual draw. At the click the barrel has to be up even on a slow frame.
       poses.spray = THREE.MathUtils.smoothstep(s.jobT, 0.12, 0.94) - 1;
@@ -682,12 +685,12 @@ export class Renderer {
     this.pick.position.set(0.30 + bx, -0.77 + poses.pick * 0.50 + by, -0.49);
     this.pick.rotation.set(-0.32 - (me.sprint ? 0.34 : 0), -0.51, -0.24 - 0.4 * (1 - poses.pick));
     const up2 = Math.max(0, poses.scan), away2 = Math.max(0, -poses.scan);
+    this.scan.visible = !s.core || up2 >= 0.26;
     this.scan.position.set(-0.212 + up2 * 0.082 + bx, -0.264 + up2 * 0.124 - away2 * 0.35 + by * 0.8, -0.46 + up2 * 0.03);
     this.scan.rotation.set(-0.25 + up2 * 0.25, 0.35 - up2 * 0.25, 0.08);
     this.scan.material.uniforms.uGlow.value = 0.3 + up2 * 1.1 * (0.6 + 0.4 * Math.sin(this.time * 30));
-    this.held.visible = poses.core > 0.03;
-    this.held.position.set(bx, -0.74 + poses.core * 0.26 + by, -0.62);
-    this.held.rotation.set(0.35, 0, 0.12);
+    this.held.visible = s.core;
+    if (s.core) carryInView(this.held, this.bodies.get(String(me.slot)), cam, bx, by, up2);
   }
 
   #dressProps(dt, view, me) {
@@ -699,7 +702,9 @@ export class Renderer {
     this.opened ??= Float32Array.from(snap.used);
     snap.used.forEach((used, h) => {
       const at = this.where.get(h);
-      this.opened[h] = clamp(this.opened[h] + (used ? dt * 3.5 : -dt * 3.5), 0, 1);
+      // The carrier takes over the contents of a socket on this frame.
+      this.opened[h] = this.scenery.props[h].kind === CRADLE ? Number(used)
+        : clamp(this.opened[h] + (used ? dt * 3.5 : -dt * 3.5), 0, 1);
       const lid = this.opened[h];
       at.mesh.userData.state.setXYZW(at.i, this.scenery.props[h].tint, lid * lid * (3 - 2 * lid), h === mark ? 1 : 0, shiver(h));
     });
@@ -748,8 +753,11 @@ export class Renderer {
       const position = a.mimic ? a : this.crew.position(a.slot);
       // In a crowded rescue you can step inside another suit or a hunter holding a friend.
       // Keep your own attacker's siphon solid. Set disguises never enter this pass.
-      const crowd = firstPerson && a.slot !== snap.slot && a.slot !== snap.me.heldBy
-        ? clamp((0.63 - Math.hypot(me.x - position.x, me.z - position.z)) / 0.31, 0, 1) : 0;
+      let crowd = 0;
+      if (firstPerson && a.slot !== snap.slot && a.slot !== snap.me.heldBy) {
+        const gap = Math.min(Math.hypot(me.x - position.x, me.z - position.z), Math.hypot(me.x - a.x, me.z - a.z));
+        crowd = clamp((0.63 - gap) / 0.31, 0, 1);
+      }
       if (a.mimic) {
         body.show(true);
         const near = [...actors.values()].filter((o) => !o.mimic && o.alive).sort((p, q) => Math.hypot(p.x - a.x, p.z - a.z) - Math.hypot(q.x - a.x, q.z - a.z))[0];
@@ -771,9 +779,11 @@ export class Renderer {
         const sleeves = pinned && firstPerson && a.slot === snap.slot;
         const threat = pinned && [...actors.values()].find(o => o.mimic && o.partner === a.slot);
         body.root.visible = sleeves || !!look.free || a.slot !== snap.slot;
-        body.update(dt, this.time, a, { cutaway: crowd, threat, sleeves, position });
+        const take = this.cells.taken.get(a.slot);
+        body.update(dt, this.time, a, { cutaway: crowd, threat, sleeves, position, scenery: this.scenery, snap, take });
       }
     }
+    if (firstPerson && !view.stage) this.#hands(dt, snap, me);
     // A suit can come after its attacker in the snapshot. Solve the grip
     // only when both poses, including a first-person suit, are current.
     for (const a of actors.values()) {
@@ -847,7 +857,6 @@ export class Renderer {
       }
       st.mesh.material.uniforms.uGlow.value = lit + (focus ? 0.5 + 0.4 * Math.sin(this.time * 6) : 0);
     });
-    this.loose.forEach((m, i) => { const c = s.loose[i]; m.position.set(c?.x ?? 0, c ? 0.02 : -9, c?.z ?? 0); });
     for (const m of s.mists) {
       if (s.me.set > 0.5 || m.age > 0.94 || Math.random() > dt * 28) continue;
       const angle = Math.random() * Math.PI * 2;
@@ -888,12 +897,16 @@ export class Renderer {
       const k = (0.85 + Math.random() * 0.3) * f.strength;
       add(f.x, f.y + 0.25, f.z, 6 + 5 * f.strength, [6.5, 0.7 + f.strength, 0.12 + 0.83 * f.strength], k);
     }
-    for (const c of snap.loose) add(c.x, 0.3, c.z, 5, blue);
-    const cradle = (p) => add(p.x, 1.0, p.z, 5, blue, 0.9);
-    this.scenery.props.forEach((p, i) => { if (p.kind === 11 && !snap.used[i]) cradle(p); });
-    for (const p of snap.disguised) if (p.kind === 11 && !p.used) cradle(p);
+    for (const { point } of this.cells.ground) add(point.x, point.y + 0.2, point.z, 5, blue);
+    const cradle = (p) => add(p.x, model('cell cradle').userData.dock.y + model('core').userData.handle.y, p.z, 5, blue, 0.9);
+    this.scenery.props.forEach((p, i) => { if (p.kind === CRADLE && !snap.used[i]) cradle(p); });
+    for (const p of snap.disguised) if (p.kind === CRADLE && !p.used) cradle(p);
     for (const a of actors.values()) {
-      if (a.alive && a.core) add(a.x - Math.sin(a.yaw) * 0.5, 0.95, a.z - Math.cos(a.yaw) * 0.5, 6.5, blue, 1.1);
+      if (a.alive && a.core && !a.escaped) {
+        const cell = this.bodies.get(String(a.slot)).core;
+        const light = cell.localToWorld(new THREE.Vector3(0, cell.geometry.userData.handle.y, 0));
+        add(light.x, light.y, light.z, 6.5, blue, 1.1);
+      }
       if (a.alive && a.mimic && !a.escaped && a.set < 1) {
         const body = this.bodies.get(`${a.slot}`);
         if (body.molt.light > 0) add(a.x, 1.2 - 0.2 * body.fold, a.z, 5, blue, 0.9 * body.molt.light);

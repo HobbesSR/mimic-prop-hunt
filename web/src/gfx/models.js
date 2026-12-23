@@ -94,10 +94,13 @@ function breakaway(branches, name) {
 function collect(root, prop, pose, crew) {
   const inverse = root.matrixWorld.clone().invert();
   const sites = new Map(), branches = new Map(), pieces = [];
+  const fittings = {};
   let count = 0, hinged = false;
   function visit(node, hinge) {
     const { anchor, site, girth, branch, shift, turn } = node.userData;
     const local = new THREE.Matrix4().multiplyMatrices(inverse, node.matrixWorld);
+    if (node.userData.handle) fittings.handle = new THREE.Vector3().setFromMatrixPosition(local);
+    if (node.userData.dock) fittings.dock = new THREE.Vector3().setFromMatrixPosition(local);
     if (branch) {
       if (branches.has(branch)) throw new Error(`${node.name}: duplicate branch ${branch}`);
       const pads = node.children.filter(c => c.userData.holdfast).map(c => {
@@ -182,6 +185,7 @@ function collect(root, prop, pose, crew) {
   }
   if (crew) g.userData.packed = { corners, sources: Uint32Array.from(sources) };
   g.userData.cloth = cloth;
+  Object.assign(g.userData, fittings);
   g.userData.limbs = sockets(sites, root.name);
   if (prop) {
     g.userData.form = bodyForm(root, prop);
