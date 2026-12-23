@@ -168,6 +168,7 @@ function collect(root, prop, pose) {
     g.userData.form = bodyForm(root, prop);
     g.userData.split = breakaway(branches, root.name);
     g.userData.wake = root.userData.wake;
+    g.userData.shelves = root.children.filter(c => c.userData.shelf).map(c => c.position.y).sort((a, b) => a - b);
   }
   g.computeBoundingSphere();
   return g;

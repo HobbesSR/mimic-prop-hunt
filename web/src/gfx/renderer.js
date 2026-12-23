@@ -574,6 +574,9 @@ export class Renderer {
       const eye = lerp(1.62, 1.05, c.crouch * (1 - c.sink / 0.55)) - c.sink + Math.sin(c.bob * 2) * 0.028 * stride;
       const side = Math.cos(c.bob) * 0.022 * stride;
       cam.position.set(me.x + Math.cos(yaw) * side, eye + (me.y ?? 0), me.z - Math.sin(yaw) * side);
+      // The last solved brace moves the glass with the shoulders.
+      const sway = this.bodies.get(`${me.slot}`)?.sway;
+      if (sway) cam.position.add(sway);
       const lean = clamp(-(me.vx * Math.cos(yaw) - me.vz * Math.sin(yaw)) * 0.006, -0.03, 0.03);
       c.roll += (lean - c.roll) * ease(8, dt);
       cam.rotation.set(pitch + c.kick * 0.025 + wob(23) * shake, yaw + wob(19) * shake, c.roll + wob(17) * shake * 0.7);

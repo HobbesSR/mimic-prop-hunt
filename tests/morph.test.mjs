@@ -335,6 +335,38 @@ test('a loaded cart props up the catch, even when a second hunter is wearing it'
   }
 });
 
+test('the miner leans past the second cradle and keeps the thumb outside the visor opening', () => {
+  // Late in the catch at index 54100. The base used to deflect the
+  // right elbow even though the cage above it is much narrower.
+  const hunter = new MimicBody(props), miner = new MinerBody(0);
+  const shell = { ...pose, slot: 5, name: 1, kind: 11, x: 27.87178, z: 54.02921,
+    body: -2.40037, grip: GRIP.grapple };
+  const target = { ...minerPose, name: 0, x: 26.94034, z: 54.0162, yaw: -1.544,
+    vx: 0, vz: 0, held: HELD.grappled };
+  const scenery = { props: [{ kind: 11, x: 27.228, z: 54.69, yaw: shell.body }] };
+  const snap = { used: [0], disguised: [] };
+  for (let i = -60; i <= 0; i++) {
+    const time = 131.445 + i * frame;
+    shell.gripT = 0.969 + i * frame / 6.2;
+    hunter.update(frame, time, shell, { prey: target, watch: target, cutaway: 0, scenery, snap });
+    miner.update(frame, time, target, { threat: shell, sleeves: true });
+    hunter.grasp.update(frame, shell, hunter.fold, miner);
+  }
+  assert.ok(miner.sway.z < 0, 'lean away from the cage');
+  const hand = miner.arms[1].hand;
+  const toHead = miner.head.matrixWorld.clone().invert().multiply(hand.matrixWorld);
+  const point = new Vector3(), vertices = hand.geometry.attributes.position;
+  for (let i = 0; i < vertices.count; i++) {
+    point.fromBufferAttribute(vertices, i).applyMatrix4(toHead);
+    assert.ok(Math.hypot(point.x, point.y - 0.132) > 0.1, 'leave room for the turning lip');
+  }
+  target.held = HELD.no;
+  for (let i = 1; i <= 24; i++) miner.update(frame, 131.445 + i * frame, target, {});
+  assert.ok(miner.sway.length() < 0.002, 're-centre after release');
+  hunter.dispose();
+  miner.dispose();
+});
+
 test('grasp appears on a late join and resets immediately when the body hides', () => {
   for (const wasSet of [false, true]) {
     const hunter = new MimicBody(props), miner = new MinerBody(1);

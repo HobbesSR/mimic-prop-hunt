@@ -11,6 +11,7 @@ import { Grasp } from './grasp.js';
 import { curl, foldKnee, glove, minerParts, tuck } from './crew.js';
 import { objectMaterial } from './shaders.js';
 
+const bracePoint = new THREE.Vector3();
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 // The arms have to pull the boots out from under the miner before the
@@ -65,7 +66,11 @@ export class MimicBody {
     const lift = (0.34 + 0.025 * Math.sin(t * 3.1) + this.steps.bob) * out;
     this.root.position.set(pose.x, pose.y ?? 0, pose.z);
     // A settled hunter can strike in every direction. Turn into the pull.
-    const angle = prey ? Math.atan2(prey.x - pose.x, prey.z - pose.z) - pose.body : 0;
+    // Follow the movement of the shoulders as a corner squeezes the pair.
+    const sway = this.grasp.suit?.sway;
+    const angle = prey
+      ? Math.atan2(prey.x - pose.x + (sway?.x ?? 0), prey.z - pose.z + (sway?.z ?? 0)) - pose.body
+      : 0;
     const yawStep = clamp(wrap(angle - this.twist) * ease(18, dt), -10 * dt, 10 * dt);
     this.twist = wrap(this.twist + yawStep * out);
     const bearing = pose.body + this.twist;
@@ -165,6 +170,8 @@ export class MinerBody {
     this.crouch = 0;
     this.fall = 0;
     this.knees = 0;
+    this.shove = this.shift = 0;
+    this.sway = new THREE.Vector3();
     this.neck = 0;
     this.armAngle = new THREE.Euler(0, 0, 0, 'YXZ');
     this.armGoal = new THREE.Quaternion();
@@ -201,9 +208,15 @@ export class MinerBody {
     const fight = Math.sin(time * 5.8 + pose.name) * this.fall * (1 - pressure * 0.73);
     this.effort = fight;
     this.hips.position.y = 0.879 - 0.35 * crouch - 0.43 * this.knees - dip + fight * 0.021;
+    // Carry the last contact into the next pose, like the reach of a
+    // planted foot. Give at the hips and roll the rest through the ribs.
+    this.shift += ((threat ? this.shove : 0) - this.shift) * ease(14, dt);
+    this.shove = 0;
+    this.sway.set(this.shift, 0, 0).applyQuaternion(this.root.quaternion);
+    this.hips.position.x = this.shift * 0.75;
     const stoop = -0.12 * pace - crouch * 0.34 + 0.11 * fight;
     this.chest.rotation.set(stoop + 0.009 * Math.sin(time * 2.4 + pose.name), swing * 0.083 + 0.115 * fight,
-      -side * pace * 0.08 + 0.067 * fight);
+      -side * pace * 0.08 + 0.067 * fight - this.shift * 0.37);
     // The captive can still look around. The helmet is pinned, visor
     // centre above the neck joint, even when a bot looks at the floor.
     if (threat) this.neck = bitePitch(threat, pose, HELD.grappled) - 0.3;
@@ -216,7 +229,7 @@ export class MinerBody {
       const ahead = swing * phase * forward * step + this.knees * (0.3 + phase * 0.19);
       const across = (swing * side * 0.084 - Math.abs(side) * pace * 0.058 - this.knees * 0.12) * phase;
       const rise = Math.max(0, Math.cos(this.stride) * phase) * pace * (pose.sprint ? 0.16 : 0.09);
-      leg.ankle.set(leg.thigh.position.x + across, 0.125 + rise - this.hips.position.y, -ahead);
+      leg.ankle.set(leg.thigh.position.x + across - this.hips.position.x, 0.125 + rise - this.hips.position.y, -ahead);
       this.#plant(leg);
     });
     this.#work(dt, time, pose, swing * forward);
@@ -232,6 +245,14 @@ export class MinerBody {
   }
 
   makeRoom(space, bracing) {
+    if (bracing && this.knees > 0.2) {
+      // Reserve the width of both sleeves between the visor and the
+      // jaw. Move to the side where there's room to push with the arm.
+      this.root.localToWorld(bracePoint.set(0, 1.56 - 0.46 * this.knees, -0.3));
+      space.clear(bracePoint, 0.41, 0.065, 'miner');
+      this.root.worldToLocal(bracePoint);
+      this.shove = clamp(bracePoint.x, -0.21, 0.21) * THREE.MathUtils.smoothstep(this.knees, 0.2, 0.8);
+    }
     for (const leg of this.legs) {
       // Project at the broad part of the boot and solve back to the hip.
       leg.ankle.z -= 0.043;

@@ -8,12 +8,38 @@ const { abs, cos, sin, min, max, hypot } = Math;
 const { smoothstep } = MathUtils;
 const fits = new WeakMap();
 
+// Cut a fixed hull across the shoulders of the model. Include the
+// intersection with each edge, even when no vertex lies in the slice.
+function crossSections(position, hinge, shelves) {
+  const bands = Array.from({ length: shelves.length + 1 }, () => ({ type: 0, speed: 0, box: new Box3() }));
+  const start = new Vector3(), end = new Vector3(), cut = new Vector3();
+  for (let i = 0; i < position.count; i++) {
+    if (hinge?.getX(i)) continue;
+    start.fromBufferAttribute(position, i);
+    end.fromBufferAttribute(position, i % 3 === 2 ? i - 2 : i + 1);
+    let band = 0;
+    for (const [j, y] of shelves.entries()) {
+      if (start.y > y) band++;
+      if ((start.y > y) === (end.y > y)) continue;
+      cut.lerpVectors(start, end, (y - start.y) / (end.y - start.y));
+      bands[j].box.expandByPoint(cut);
+      bands[j + 1].box.expandByPoint(cut);
+    }
+    bands[band].box.expandByPoint(start);
+  }
+  if (bands.some(({ box }) => box.isEmpty())) throw new Error('Contact shelf outside the fixed part of a prop');
+  return bands;
+}
+
 function panels(mesh) {
   if (fits.has(mesh)) return fits.get(mesh);
   const { position, hinge } = mesh.attributes;
+  const shelves = mesh.userData.shelves;
+  const fixed = shelves?.length ? crossSections(position, hinge, shelves) : [];
   const pieces = new Map(), p = new Vector3();
   for (let i = 0; i < position.count; i++) {
     const type = hinge?.getX(i) ?? 0;
+    if (!type && fixed.length) continue;
     const speed = hinge?.getW(i) ?? 0;
     const id = type + '/' + speed;
     let part = pieces.get(id);
@@ -23,7 +49,7 @@ function panels(mesh) {
     }
     part.box.expandByPoint(p.fromBufferAttribute(position, i));
   }
-  const list = Array.from(pieces.values(), ({ box, ...part }) => ({
+  const list = [...fixed, ...pieces.values()].map(({ box, ...part }) => ({
     ...part, centre: box.getCenter(new Vector3()), size: box.getSize(new Vector3()).multiplyScalar(0.5),
   })).sort((a, b) => a.type - b.type);
   fits.set(mesh, list);
@@ -100,7 +126,7 @@ class Panel {
     const side = hunter === suit ? -Infinity : abs(dot) - abs(nx) * this.hx - abs(nz) * this.hz;
     const gap = max(gx, gz, side);
     if (gap > 1.32) return false;
-    // A foot needs the side facing its own body even when the two
+    // A shoulder or foot needs its own side even when the two
     // bodies are on opposite sides and the snare goes over the top.
     this.hunterX = Math.sign(ax) * max(0, abs(ax) - this.hx + 0.08);
     this.hunterZ = Math.sign(az) * max(0, abs(az) - this.hz + 0.08);
@@ -119,15 +145,15 @@ class Panel {
 
   // Keep a soft shoulder outside the contact. An ordinary closest-face
   // test can send consecutive points to opposite sides of a thin door.
-  slide(p, radius, shoulder, foot) {
+  slide(p, radius, shoulder, owner) {
     const x = (p.x - this.x) * this.c - (p.z - this.z) * this.s;
     const z = (p.z - this.z) * this.c + (p.x - this.x) * this.s;
     const gap = max(abs(x) - this.hx, abs(z) - this.hz, p.y - this.top, this.bottom - p.y) - radius;
     if (gap >= shoulder) return;
     let { dx, dz, up } = this;
-    if (foot) {
-      dx = foot === 'hunter' ? this.hunterX : this.minerX;
-      dz = foot === 'hunter' ? this.hunterZ : this.minerZ;
+    if (owner) {
+      dx = owner === 'hunter' ? this.hunterX : this.minerX;
+      dz = owner === 'hunter' ? this.hunterZ : this.minerZ;
       up = 0;
     }
     // Let the bend start a little earlier on a glancing approach. A
@@ -190,8 +216,8 @@ export class GripSpace {
     for (const prop of snap.disguised) include(prop, prop.used ? 1 : 0);
   }
 
-  clear(p, radius, shoulder = 0.14, foot) {
-    for (let i = 0; i < this.count; i++) this.panels[i].slide(p, radius, shoulder, foot);
+  clear(p, radius, shoulder = 0.14, owner) {
+    for (let i = 0; i < this.count; i++) this.panels[i].slide(p, radius, shoulder, owner);
     if (!this.rock) return;
     const { x, z } = p;
     const gap = wallDistance(this.rock, x, z);
