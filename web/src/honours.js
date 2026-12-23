@@ -1,5 +1,5 @@
 // What a shift was like for each person in it, worked out from the core's report. No page needed.
-import { END, KINDS } from './core.js';
+import { END, KINDS, TICK } from './core.js';
 
 export const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
@@ -10,8 +10,9 @@ const total = (list) => list.reduce((n, x) => n + x, 0);
 /** Every hiding place worth a mark, with who it caught. A shell that never settled is not one. */
 export function hidingPlaces(report) {
   const places = report.hides.map((h) => {
-    // A catch and the end of the wait land on the same step.
-    const caught = report.fates.findIndex((f, slot) => f && f.by === h.slot && !f.native && Math.abs(f.waited - (h.to - h.from)) < 0.05
+    // A catch and the end of the wait land on the same step, so the two lengths agree to the tick.
+    const struck = h.end === END.sprang || h.end === END.opened;
+    const caught = report.fates.findIndex((f, slot) => struck && f && f.by === h.slot && !f.native && f.kind === h.kind && Math.abs(f.waited - (h.to - h.from)) < TICK / 2
       && report.beats.some((b) => b.what === 'eaten' && b.a === slot && b.time >= h.to));
     return { ...h, time: h.to - h.from, walked: total(h.passes), caught };
   }).filter((h) => h.time >= 3 || h.caught >= 0);
