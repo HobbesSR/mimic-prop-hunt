@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Matrix4, Ray, Triangle, Vector3 } from 'three';
 import '../tools/load-models.mjs';
-import { GRIP, HELD, KINDS, SIZE } from '../web/src/core.js';
+import { GRIP, HELD, JOB, KINDS, SIZE } from '../web/src/core.js';
 import { MimicBody, MinerBody } from '../web/src/gfx/creatures.js';
 import { RING } from '../web/src/gfx/anatomy.js';
 import { anatomy, propGeometry } from '../web/src/gfx/models.js';
@@ -63,6 +63,28 @@ test('bare legs share edges with the back, including after a broken copy', () =>
     for (let i = 1; i <= 20; i++) body.update(1 / 60, 1 + i / 60, bare, view);
     assert.deepEqual(joins(), Array(count).fill(20 + sides));
   }
+  body.dispose();
+});
+
+test('a shed unwinds the same skin, including on a late join and an interrupted change', () => {
+  const body = new MimicBody(props);
+  const dt = 1 / 60;
+  const cart = { ...pose, kind: 4, tint: 2 };
+  const bare = { ...pose, native: true };
+  body.update(dt, 0, { ...cart, job: JOB.shed, jobT: 0.75 }, view);
+  const halfwayOut = body.molt.form;
+  assert.ok(body.molt.crest > 0);
+  assert.equal(body.molt.nextShell.group.visible, true);
+  for (let i = 1; i <= 20; i++) body.update(dt, i * dt, { ...cart, repelled: true }, view);
+  assert.equal(body.molt.crest, 0);
+  assert.equal(body.molt.baseShell.group.visible, true);
+  body.update(dt, 1, { ...bare, morph: cart, jobT: 0.25 }, view);
+  assert.deepEqual(body.molt.form, halfwayOut);
+  body.update(dt, 2, { ...cart, job: JOB.shed, jobT: 0.99 }, view);
+  body.update(dt, 2 + dt, bare, view);
+  assert.equal(body.molt.crest, 1);
+  assert.equal(body.molt.nextShell, null);
+  assert.equal(body.molt.baseShell, null);
   body.dispose();
 });
 

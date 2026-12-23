@@ -691,7 +691,7 @@ export class Renderer {
   #dressProps(dt, view, me) {
     const { snap } = view;
     for (const [h, v] of this.shakes) { const n = v - dt * 2.6; if (n <= 0) this.shakes.delete(h); else this.shakes.set(h, n); }
-    const mark = me?.mimic ? (snap.me.focus === FOCUS.prop && snap.me.set <= 0 ? snap.me.focusId : -1) : (snap.me.focus === FOCUS.prop && snap.me.offer ? snap.me.focusId : -1);
+    const mark = snap.me.focus === FOCUS.prop && snap.me.offer ? snap.me.focusId : -1;
     const shiver = (h) => { const v = this.shakes.get(h) ?? 0; return v > 0 ? Math.sin(v * Math.PI) : 0; };
     // What was open when you arrived is open. What someone opens, you see open.
     this.opened ??= Float32Array.from(snap.used);

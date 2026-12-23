@@ -186,8 +186,11 @@ pub const EYE_CROUCH: f32 = 1.05;
 /// Below this, miners get frightened and burn fuel faster.
 pub const DARK: f32 = 0.22;
 /// Share of its pace a mimic gains with no light on it at all. It fades in all the way from full light.
-/// An unladen miner at a run must stay ahead of it: `darkness_quickens_a_mimic_by_degrees` checks.
+/// A sprinting miner with empty hands can outrun a hunter wearing a shell.
 pub const DARK_PACE: f32 = 0.40;
+/// Shedding buys extra speed in shade. A bare back takes more of the same light.
+pub const BARE_PACE: f32 = 0.27;
+pub const BARE_GLARE: f32 = 1.65;
 /// How quickly brightness fills the 0 to 1 scale of light on a body. A lamp overhead reads about 0.9.
 pub const GLARE: f32 = 1.1;
 /// Strength of a flare and of a headlamp on that scale, beside the ceiling lamps.
@@ -242,7 +245,8 @@ pub const SPRAY_WEAVE: f32 = 0.45;
 /// How far a sprayed bot keeps from the crew and the cloud.
 pub const REPEL_CLEARANCE: f32 = 4.0;
 pub const DIGEST: f32 = 3.5;
-pub const MORPH: f32 = 0.55;
+/// Seconds planted to grow or shed a shell in the dark. Folding keeps the act's own timing.
+pub const MORPH: f32 = 1.05;
 pub const MORPH_RANGE: f32 = 7.0;
 /// Metres of separation a hatchling can trade for a visible first shell.
 pub const HATCH_COPY: f32 = 14.0;

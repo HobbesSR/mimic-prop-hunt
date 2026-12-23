@@ -1277,6 +1277,7 @@ fn raising_the_lift_drains_the_shaft() {
 #[test]
 fn darkness_quickens_a_mimic_by_degrees() {
     let (mut sim, miner, m) = stage();
+    sim.actors[m].native = false;
     for act in 0..ACTS.len() {
         sim.act = act;
         let pace: Vec<_> = (0..=20).map(|k| {
@@ -1289,6 +1290,34 @@ fn darkness_quickens_a_mimic_by_degrees() {
         let (walk, sprint) = sim.speeds(miner);
         assert!(pace[20] > walk * 1.25 && pace[20] < sprint * 0.98, "act {act}: {} beside {walk} and {sprint}", pace[20]);
     }
+}
+
+#[test]
+fn bare_skin_runs_faster_in_darkness_and_feels_more_glare() {
+    let (mut sim, miner, hunter) = stage();
+    sim.act = ACTS.len() - 1;
+    sim.actors[hunter].exposure = 0.0;
+    sim.actors[hunter].native = false;
+    let copy = sim.speeds(hunter).0;
+    sim.actors[hunter].native = true;
+    let bare = sim.speeds(hunter).0;
+    let sprint = sim.speeds(miner).1;
+    assert!(copy < sprint && bare > sprint, "copy {copy}, bare {bare}, sprint {sprint}");
+
+    let exposure = |native| {
+        let (mut sim, miner, hunter) = stage();
+        face_off(&mut sim, miner, hunter, 5.0);
+        sim.actors[miner].lamp = false;
+        sim.actors[hunter].native = native;
+        (sim.actors[hunter].set, sim.actors[hunter].setting, sim.actors[hunter].exposure) = (0.0, false, 0.0);
+        let spot = sim.actors[hunter].pos;
+        flare_beside(&mut sim, spot);
+        run(&mut sim, 0.2);
+        sim.actors[hunter].exposure
+    };
+    let copy_exposure = exposure(false);
+    let bare_exposure = exposure(true);
+    assert!(bare_exposure > copy_exposure, "bare {bare_exposure}, copy {copy_exposure}");
 }
 
 #[test]
@@ -1352,6 +1381,105 @@ fn copying_in_the_light_works_but_takes_longer() {
     };
     let (lit, dark) = (copy(true), copy(false));
     assert!(lit > dark * 2.0, "{lit} s beside {dark}");
+}
+
+/// Approach a copyable prop with crawl input and momentum.
+fn moving_shape_hunter(lit: bool, shed: bool) -> (Sim, usize, usize, f32) {
+    let (mut sim, miner, hunter) = stage();
+    sim.actors[miner].lamp = false;
+    sim.dark.fill(true);
+    run(&mut sim, 1.0);
+    let prop = sim.map.props.iter().find(|p| {
+        let from = p.pos + v2(0.0, 1.5);
+        sim.map.sd(from) > 0.5 && sim.light_at(from) < DARK && sim.map.sees(from, p.pos)
+    }).unwrap();
+    let from = prop.pos + v2(0.0, 1.5);
+    let yaw = (prop.pos - from).yaw();
+    sim.actors[hunter].pos = from;
+    sim.actors[hunter].native = !shed;
+    if lit {
+        flare_beside(&mut sim, from);
+    }
+    sim.steer(hunter, Input { yaw, mx: 1.0, buttons: btn::CROUCH, ..Input::default() });
+    sim.step();
+    assert!(sim.actors[hunter].vel.len() > 0.0);
+    (sim, miner, hunter, yaw)
+}
+
+#[test]
+fn changing_shape_plants_a_moving_hunter_until_done() {
+    let change = |shed: bool, lit: bool| {
+        let (mut sim, _, hunter, yaw) = moving_shape_hunter(lit, shed);
+        let from = sim.actors[hunter].pos;
+        let form = (sim.actors[hunter].native, sim.actors[hunter].kind, sim.actors[hunter].tint, sim.actors[hunter].used);
+        let start = sim.tick;
+        let key = if shed { btn::DRAW } else { btn::USE };
+        sim.steer(hunter, Input { yaw, mx: 1.0, buttons: btn::CROUCH | key, ..Input::default() });
+        sim.step();
+        let job = sim.actors[hunter].job;
+        assert!(if shed { job == Job::Shed } else { matches!(job, Job::Morph(_)) });
+        while sim.actors[hunter].job != Job::None {
+            let a = &sim.actors[hunter];
+            assert_eq!(a.pos, from);
+            assert_eq!(a.vel, V2::default());
+            assert_eq!((a.native, a.kind, a.tint, a.used), form);
+            assert!(!a.setting && a.grip == Grip::Open);
+            let buttons = if sim.tick == start + 2 { btn::SET | btn::FIRE | if shed { btn::USE } else { btn::DRAW } } else { 0 };
+            sim.steer(hunter, Input { yaw: yaw + 0.4, mx: 1.0, buttons: btn::CROUCH | buttons, ..Input::default() });
+            sim.step();
+            assert!(sim.tick - start < (10.0 / DT) as u32);
+        }
+        let elapsed = (sim.tick - start) as f32 * DT;
+        assert_eq!(sim.actors[hunter].pos, from);
+        assert_eq!(sim.actors[hunter].vel, V2::default());
+        assert_eq!(sim.actors[hunter].native, shed);
+        assert!((sim.actors[hunter].yaw - (yaw + 0.4)).abs() < 0.001);
+        run(&mut sim, 0.2);
+        assert!(sim.actors[hunter].pos.dist(from) > 0.01);
+        elapsed
+    };
+    for shed in [false, true] {
+        let dark = change(shed, false);
+        let lit = change(shed, true);
+        assert!((dark - MORPH).abs() < 2.0 * DT, "{dark} versus {MORPH}");
+        assert!(lit > dark, "{lit} versus {dark}");
+    }
+}
+
+#[test]
+fn shedding_cannot_be_interrupted_by_a_reachable_miner() {
+    let (mut sim, miner, hunter) = stage();
+    face_off(&mut sim, miner, hunter, 1.6);
+    (sim.actors[hunter].set, sim.actors[hunter].setting) = (0.0, false);
+    let yaw = std::f32::consts::PI;
+    sim.actors[miner].yaw = yaw;
+    sim.actors[hunter].yaw = yaw;
+    assert_eq!(sim.prey(hunter), Some(miner));
+    sim.steer(miner, Input { yaw, ..Input::default() });
+    sim.steer(hunter, Input { yaw, buttons: btn::DRAW, ..Input::default() });
+    sim.step();
+    assert_eq!(sim.actors[hunter].job, Job::Shed);
+    sim.steer(hunter, Input { yaw, buttons: btn::FIRE, ..Input::default() });
+    sim.step();
+    assert_eq!(sim.actors[hunter].job, Job::Shed);
+    assert_eq!(sim.actors[hunter].grip, Grip::Open);
+    assert!(sim.actors[miner].free());
+}
+
+#[test]
+fn spray_cancels_shape_change_without_changing_the_old_form() {
+    for shed in [false, true] {
+        let (mut sim, miner, hunter, yaw) = moving_shape_hunter(false, shed);
+        let form = (sim.actors[hunter].native, sim.actors[hunter].kind, sim.actors[hunter].tint, sim.actors[hunter].used);
+        let key = if shed { btn::DRAW } else { btn::USE };
+        sim.steer(hunter, Input { yaw, mx: 1.0, buttons: btn::CROUCH | key, ..Input::default() });
+        sim.step();
+        assert_ne!(sim.actors[hunter].job, Job::None);
+        sim.repel(hunter, miner);
+        sim.step();
+        assert_eq!(sim.actors[hunter].job, Job::None);
+        assert_eq!((sim.actors[hunter].native, sim.actors[hunter].kind, sim.actors[hunter].tint, sim.actors[hunter].used), form);
+    }
 }
 
 #[test]

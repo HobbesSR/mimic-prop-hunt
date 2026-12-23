@@ -1,7 +1,7 @@
 // Every sound is synthesised here, so the game ships no audio files. Sounds in the mine are placed in
 // 3D and muffled by however much rock the core says is in the way.
 import { clamp } from './session.js';
-import { KINDS, LIFT, LIFT_STATE } from './core.js';
+import { JOB, KINDS, LIFT, LIFT_STATE } from './core.js';
 import { Score } from './score.js';
 
 export class Audio {
@@ -136,8 +136,14 @@ export class Audio {
       case 'setDown': { const o = near(1.5, 0.4); this.#noise(o, { dur: 0.13, type: 'lowpass', from: 300, to: 70, gain: 1, brown: true }); this.#noise(o, { t: 0.03, dur: 0.02, from: 1800, q: 5, gain: 0.5 }); break; }
       case 'getUp': { const o = near(1.8, 0.4); this.#noise(o, { dur: 0.22, from: 500, to: 1700, q: 3, gain: 0.5 }); break; }
       case 'morph': {
-        // The last seam catches. This is the part the miners hear.
+        // The last seam catches or tears. This is the part the miners hear.
         const o = mine ? flat(0.93, 0.35) : near(0.9, 0.43);
+        if (e.b) {
+          this.#noise(o, { dur: 0.24, from: 2350, to: 170, q: 2, gain: 0.48 });
+          this.#voice(o, { dur: 0.33, from: 67, to: 183, wobble: 19, rate: 22, gain: 0.18 });
+          this.#noise(o, { t: 0.08, dur: 0.36, from: 850, to: 135, q: 2.5, gain: 0.45, brown: true });
+          break;
+        }
         this.#voice(o, { dur: 0.21, from: 152, to: 46, gain: 0.21, wobble: 13, rate: 32 });
         this.#noise(o, { dur: 0.14, from: 1700, to: 190, q: 2.2, gain: 0.37 });
         this.#noise(o, { t: 0.043, dur: 0.07, from: 2560, to: 980, q: 4, gain: 0.45 });
@@ -309,15 +315,20 @@ export class Audio {
   // From inside the shell, hear it stretch and harden. Trigger each
   // contraction as the job advances so slow light and interruptions are audible.
   #molt(me) {
-    if (!me.morph) {
+    const shedding = me.job === JOB.shed;
+    if (!me.morph && !shedding) {
       this.contraction = null;
       return;
     }
-    const step = Math.floor(me.jobT ** 2 * 5);
+    const step = Math.floor((shedding ? 1 - (1 - me.jobT) ** 2 : me.jobT ** 2) * 5);
     if (step === this.contraction) return;
     this.contraction = step;
     const o = this.#out(null, 0.62, 0.11);
-    if (!step) {
+    if (shedding) {
+      const pitch = (800 - 115 * step) / Math.sqrt(KINDS[me.kind].h);
+      this.#noise(o, { dur: 0.16, from: pitch * 3, to: pitch * 0.6, q: 4, gain: 0.29, attack: 0.025 });
+      this.#voice(o, { dur: 0.18, from: pitch * 0.32, to: pitch * 0.52, gain: 0.096, wobble: 11, rate: 18 });
+    } else if (!step) {
       this.#noise(o, { dur: 0.32, from: 240, to: 1270, q: 3, gain: 0.45, attack: 0.09, brown: true });
       this.#voice(o, { dur: 0.26, from: 62, to: 190, gain: 0.16, wobble: 26, rate: 17, attack: 0.062 });
     } else {

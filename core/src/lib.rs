@@ -21,7 +21,7 @@ use math::*;
 use sim::*;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 22;
+pub const VERSION: u32 = 23;
 
 pub struct Game {
     sim: Sim,

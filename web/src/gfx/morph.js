@@ -2,6 +2,7 @@
 // Each plate grows from a joint. Its far corners trail behind, first in
 // motion and then in acquiring the surface of the copied object.
 import * as THREE from 'three';
+import { JOB } from '../core.js';
 import { clamp, lerp } from '../session.js';
 import { formOf, shellParts, sculpt } from './shells.js';
 import { bindFascia, flexPlate } from './fascia.js';
@@ -186,7 +187,9 @@ export class Molt {
 
   reset() {
     this.target = null;
+    this.shedding = false;
     this.phase = 0;
+    this.recoil = 0;
   }
 
   dispose() {
@@ -246,19 +249,33 @@ export class Molt {
   }
 
   sample(dt, pose) {
-    if (pose.morph) {
+    // Let the skin take up tension before a jet pulls the change backwards.
+    if (pose.job === JOB.shed || pose.morph) this.recoil = 0;
+    else if (this.target) this.recoil = Math.min(1, this.recoil + dt * 15);
+    const unwind = dt * this.recoil * 2.5;
+    if (pose.job === JOB.shed) {
+      // Walk the same skin back to its own crest. Both endpoints come
+      // from this snapshot, even for someone joining halfway through.
+      this.shedding = true;
+      this.target = pose;
+      this.phase = 1 - pose.jobT;
+    } else if (pose.morph) {
+      this.shedding = false;
       this.target = pose.morph;
       this.phase = pose.jobT;
+    } else if (this.shedding) {
+      this.phase = Math.min(1, this.phase + unwind);
+      if (pose.native || this.phase === 1) this.reset();
     } else if (this.target) {
-      // A stagger or a burn can abort a copy even on its last tick.
+      // A spray can abort a copy even on its last tick.
       const matched = !pose.native && pose.kind === this.target.kind && pose.tint === this.target.tint && pose.used === this.target.used;
-      this.phase = Math.max(0, this.phase - dt * 2.8);
+      this.phase = Math.max(0, this.phase - unwind);
       if (!this.phase || matched) this.reset();
     }
-    const from = formOf(pose);
-    this.form = this.target ? blendForm(from, formOf(this.target), this.phase) : from;
-    this.crest = pose.native ? 1 - ease((this.phase - 0.04) / 0.75) : 0;
-    this.source = pose;
+    this.source = this.shedding ? { native: true, strain: pose.strain } : pose;
+    this.baseForm = formOf(this.source);
+    this.form = this.target ? blendForm(this.baseForm, formOf(this.target), this.phase) : this.baseForm;
+    this.crest = this.source.native ? 1 - ease((this.phase - 0.04) / 0.75) : 0;
     return this.form;
   }
 

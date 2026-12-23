@@ -100,9 +100,15 @@ pub enum Job {
     Seat(usize),
     /// Run a region's machine.
     Operate(usize),
+    /// Discard the whole shell and run bare again.
+    Shed,
 }
 
 impl Job {
+    pub fn changing(self) -> bool {
+        matches!(self, Job::Morph(_) | Job::Shed)
+    }
+
     pub fn code(self) -> f32 {
         match self {
             Job::None => 0.0,
@@ -119,6 +125,7 @@ impl Job {
             Job::Morph(_) => 11.0,
             Job::Seat(_) => 12.0,
             Job::Operate(_) => 13.0,
+            Job::Shed => 14.0,
         }
     }
 
@@ -320,6 +327,13 @@ impl Actor {
     /// Sprayed too badly to grab, copy or fold.
     pub fn seized(&self) -> bool {
         self.repelled > SPRAY_HAZE
+    }
+    /// The same patch of floor stings more without a shell.
+    pub fn skin_light(&self) -> f32 {
+        if self.native { (self.glare * BARE_GLARE).min(1.0) } else { self.glare }
+    }
+    pub fn wearing(&self, prop: &Prop) -> bool {
+        !self.native && self.kind == prop.kind && self.tint == prop.tint && self.used == prop.used
     }
     /// Passing for a prop: legs in, eyes shut.
     pub fn hidden(&self) -> bool {
@@ -780,14 +794,19 @@ impl Sim {
         Solids { walls, players }
     }
 
+    /// Pace in steady light, before tags or repellent. Also used to compare routes.
+    pub(crate) fn pace(&self, native: bool, exposure: f32) -> f32 {
+        let dark = 1.0 - exposure;
+        let gain = if native { DARK_PACE + BARE_PACE } else { DARK_PACE };
+        self.tune().mimic_speed * (1.0 + gain * dark * dark) * (1.0 - LIGHT_DRAG * exposure)
+    }
+
     /// Walking and sprinting speeds, with the act, the load and the snare counted in.
     pub fn speeds(&self, i: usize) -> (f32, f32) {
         let a = &self.actors[i];
         let act = self.tune();
         if a.team == Team::Mimic {
-            // Every step down in light is worth something, and the last steps are worth the most.
-            let dark = 1.0 - a.exposure;
-            let v = act.mimic_speed * (1.0 + DARK_PACE * dark * dark) * (1.0 - LIGHT_DRAG * a.exposure) * (1.0 - SPRAY_DRAG * daze(a.repelled));
+            let v = self.pace(a.native, a.exposure) * (1.0 - SPRAY_DRAG * daze(a.repelled));
             let v = if a.tag > 0.0 { v * 0.88 } else { v };
             return (v, v);
         }
@@ -1102,6 +1121,16 @@ impl Sim {
     /// The job that using this would start. `None` when there is nothing to do here right now.
     pub fn offer(&self, i: usize, focus: Focus) -> Option<Job> {
         let a = &self.actors[i];
+        if a.team == Team::Mimic {
+            if a.set > 0.0 || a.job != Job::None || a.grip != Grip::Open || a.reeling() {
+                return None;
+            }
+            return match focus {
+                Focus::Prop(h) if !a.seized() && self.map.props.get(h).is_some_and(|p| !a.wearing(p)) => Some(Job::Morph(h)),
+                Focus::Station(s) => Some(Job::Sabotage(s)),
+                _ => None,
+            };
+        }
         match focus {
             // A disguise answers exactly as the real thing would, locked cradles included.
             Focus::Prop(h) => self.prop(h).filter(|p| !self.through_bars(a.pos, p.pos)).and_then(|p| {
@@ -1648,7 +1677,7 @@ impl Sim {
             a.ringing = (a.ringing - DT).max(0.0);
         }
         // A shell keeps the light off whatever it covers.
-        let bare = a.glare * (1.0 - a.set);
+        let bare = a.skin_light() * (1.0 - a.set);
         a.exposure += (bare - a.exposure) * DT / if bare > a.exposure { EXPOSE } else { RECOVER };
         let seared = a.seared;
         a.seared = a.exposure > if seared { SOOTHE } else { SEAR };
@@ -1715,7 +1744,8 @@ impl Sim {
                 a.needle = clamp(a.needle + speed * DT, -3.0, 3.0);
             }
         }
-        let busy = self.actors[i].grip != Grip::Open || self.actors[i].reeling();
+        let actor = &self.actors[i];
+        let busy = actor.grip != Grip::Open || actor.reeling() || actor.job.changing();
 
         if hit(btn::SET) && !busy {
             let a = &mut self.actors[i];
@@ -1738,7 +1768,7 @@ impl Sim {
         let a = &mut self.actors[i];
         let before = a.set;
         // Flesh is slow to change with light on it, folding away and climbing out alike.
-        let shaping = 1.0 / (1.0 + LIGHT_SHAPE * a.glare);
+        let shaping = 1.0 / (1.0 + LIGHT_SHAPE * a.skin_light());
         let rate = shaping * DT / act.set_time;
         a.set = clamp(a.set + if a.setting { rate } else { -rate * 1.4 }, 0.0, 1.0);
         let after = a.set;
@@ -1778,40 +1808,30 @@ impl Sim {
             }
         }
 
-        // Taking a new shape, or cutting a sector's power.
-        if hit(btn::USE) && !busy && self.actors[i].set <= 0.0 && self.actors[i].job == Job::None {
-            match self.actors[i].focus {
-                Focus::Prop(h) => self.start(i, Job::Morph(h), MORPH),
-                Focus::Station(s) => self.start(i, Job::Sabotage(s), 1.6),
-                _ => {}
+        // A tap commits the feet to this spot. The eyes can still follow a passer-by.
+        let a = &self.actors[i];
+        if !busy && a.set <= 0.0 && a.job == Job::None {
+            if hit(btn::DRAW) && !a.native && !a.seized() {
+                self.start(i, Job::Shed, MORPH);
+            } else if hit(btn::USE) && let Some(job) = self.offer(i, a.focus) {
+                self.start(i, job, if job.changing() { MORPH } else { 1.6 });
             }
         }
-        let job = self.actors[i].job;
-        if job != Job::None {
+        if self.actors[i].job.changing() {
+            self.reshape(i, shaping);
+            return;
+        }
+        if let Job::Sabotage(s) = self.actors[i].job {
             let a = &mut self.actors[i];
-            a.job_t += if matches!(job, Job::Morph(_)) { DT * shaping } else { DT };
-            let done = a.job_t >= a.job_len;
-            if busy || matches!(job, Job::Sabotage(_)) && !down(btn::USE) {
+            a.job_t += DT;
+            if busy || !down(btn::USE) {
                 a.job = Job::None;
-            } else if done {
+            } else if a.job_t >= a.job_len {
                 a.job = Job::None;
-                match job {
-                    Job::Morph(h) => {
-                        if let Some(p) = self.prop(h) {
-                            let a = &mut self.actors[i];
-                            a.native = false;
-                            (a.kind, a.tint, a.used) = (p.kind, p.tint, p.used);
-                            self.emit(What::Morph, To::All, i as f32, 0.0, pos);
-                        }
-                    }
-                    Job::Sabotage(s) => {
-                        let sector = self.map.stations[s].sector;
-                        self.cut[sector] = self.time + SABOTAGE_SECONDS;
-                        self.sabotage = SABOTAGE_COOLDOWN;
-                        self.emit(What::Sabotage, To::All, sector as f32, i as f32, pos);
-                    }
-                    _ => {}
-                }
+                let sector = self.map.stations[s].sector;
+                self.cut[sector] = self.time + SABOTAGE_SECONDS;
+                self.sabotage = SABOTAGE_COOLDOWN;
+                self.emit(What::Sabotage, To::All, sector as f32, i as f32, pos);
             }
         }
 
@@ -1846,6 +1866,28 @@ impl Sim {
                 self.emit(What::Skitter, To::All, i as f32, 0.0, pos);
             }
         }
+    }
+
+    /// Only spray interrupts a change. Keep the old skin until the last tick.
+    fn reshape(&mut self, i: usize, shaping: f32) {
+        let a = &mut self.actors[i];
+        a.vel = V2::default();
+        a.job_t += DT * shaping;
+        if a.job_t < a.job_len {
+            return;
+        }
+        match a.job {
+            Job::Morph(h) => {
+                let p = &self.map.props[h];
+                a.native = false;
+                (a.kind, a.tint, a.used) = (p.kind, p.tint, p.used);
+            }
+            Job::Shed => a.native = true,
+            _ => unreachable!(),
+        }
+        a.job = Job::None;
+        let (pos, shed) = (a.pos, a.native);
+        self.emit(What::Morph, To::All, i as f32, if shed { 1.0 } else { 0.0 }, pos);
     }
 
     /// Every miner near enough might notice a shiver. They are told which prop, not why.
@@ -1929,7 +1971,7 @@ impl Sim {
     pub fn contact(&self, m: usize) -> Contact {
         let hunter = &self.actors[m];
         let mut result = Contact::default();
-        if hunter.seized() {
+        if hunter.seized() || hunter.job.changing() {
             return result;
         }
         let mut nearest = GRAB;

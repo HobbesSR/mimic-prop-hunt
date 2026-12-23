@@ -174,6 +174,41 @@ test('predicted hunters and rescuers have to go around each other until the next
   }
 });
 
+test('prediction plants a moving hunter on copy and shed, even before the tap is acknowledged', () => {
+  const seed = 7;
+  const game = core.newGame(seed, 4, 3);
+  const slot = game.join(1);
+  const net = new NetSession(core, { readyState: 0 }, { seed, miners: 4, mimics: 3, slot });
+  try {
+    net.receive(game.snapshot(slot));
+    const yaw = net.now.actors.find(a => a.slot === slot).yaw;
+    let seq = 0;
+    const step = (buttons, acknowledge) => {
+      const input = { seq: ++seq, yaw, pitch: -0.17, mx: 0, mz: 1, buttons };
+      net.frame(TICK, { sample: () => input });
+      game.input(slot, input);
+      game.step();
+      if (acknowledge) net.receive(game.snapshot(slot));
+    };
+    for (const [tap, job] of [[BTN.use, JOB.morph], [BTN.draw, JOB.shed]]) {
+      for (let i = 0; i < 6; i++) step(0, true);
+      const { x, z, vx, vz } = net.self;
+      assert.ok(Math.hypot(vx, vz) > 0.1);
+      for (let i = 0; i < 45; i++) {
+        step(i === 0 ? tap : 0, i === 9);
+        assert.deepEqual([net.self.x, net.self.z, net.self.vx, net.self.vz], [x, z, 0, 0]);
+      }
+      assert.equal(net.now.me.job, job);
+      for (let i = 0; i < 240 && net.now.me.job; i++) step(0, true);
+      const me = net.now.actors.find(a => a.slot === slot);
+      assert.equal(me.native, job === JOB.shed);
+    }
+  } finally {
+    net.close();
+    game.free();
+  }
+});
+
 test('a fold brakes on Space and prediction stops with the shell if packets stall', () => {
   const seed = 30;
   const game = core.newGame(seed, 4, 3);
@@ -184,19 +219,19 @@ test('a fold brakes on Space and prediction stops with the shell if packets stal
     const hunter = snap => snap.actors.find(a => a.slot === slot);
     const yaw = hunter(net.now).yaw;
     let start;
-    for (let seq = 1; seq <= 270; seq++) {
+    for (let seq = 1; seq <= 305; seq++) {
       // Copy the cart, walk up to it, then fold alongside it.
-      const buttons = seq === 7 ? BTN.use : seq === 138 ? BTN.set : 0;
-      const mz = seq > 48 && seq < 138 ? 1 : 0;
+      const buttons = seq === 7 ? BTN.use : seq === 170 ? BTN.set : 0;
+      const mz = seq > 80 && seq < 170 ? 1 : 0;
       const input = { seq, yaw, pitch: -0.17, mx: 0, mz, buttons };
       net.frame(TICK, { sample: () => input });
-      if (seq === 138) {
+      if (seq === 170) {
         start = hunter(net.now);
         assert.ok(Math.hypot(start.x - net.self.x, start.z - net.self.z) < 0.001);
       }
       game.input(slot, input);
       game.step();
-      if (seq <= 158) net.receive(game.snapshot(slot));
+      if (seq <= 190) net.receive(game.snapshot(slot));
     }
     const landed = hunter(decode(game.snapshot(slot)));
     assert.ok(net.now.me.set > 0 && net.now.me.set < 1 && landed.set === 1);

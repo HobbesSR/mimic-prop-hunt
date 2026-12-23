@@ -658,6 +658,9 @@ impl Sim {
             return input;
         }
         self.listen(i, b, &me);
+        if me.job.changing() {
+            return input;
+        }
         let hidden = me.set >= 1.0;
 
         let floodlit = me.exposure > SOOTHE && self.glare_here(me.pos) > SEAR;
@@ -693,6 +696,10 @@ impl Sim {
             }
         }
 
+        if self.tick % 60 == i as u32 && self.shed_for_trip(b, &me) {
+            input.buttons |= btn::DRAW;
+            return input;
+        }
         let called = self.lift != Lift::Waiting;
         if called && !me.seized() {
             self.intercept(i, b, &mut input, &me);
@@ -764,8 +771,7 @@ impl Sim {
                     }
                 } else {
                     let prop = self.map.props[like].clone();
-                    let wearing = !me.native && me.kind == prop.kind && me.tint == prop.tint && me.used == prop.used;
-                    if !wearing && me.job == Job::None {
+                    if !me.wearing(&prop) && me.job == Job::None {
                         input.yaw = (prop.pos - me.pos).yaw();
                         input.buttons |= if self.tick % 2 == 0 { btn::USE } else { 0 };
                         b.until = b.until.min(now + 3.0);
@@ -805,6 +811,32 @@ impl Sim {
             _ => {}
         }
         input
+    }
+
+    /// Only for a long relocation. Estimate how much time running bare saves
+    /// along the planned bends, including lamps on the way and the stop.
+    fn shed_for_trip(&self, b: &Brain, me: &Actor) -> bool {
+        if me.native || me.seen || me.set > 0.0 || me.tag > 0.0 || me.seized() || me.job != Job::None {
+            return false;
+        }
+        match b.goal {
+            Goal::Lurk { like, .. } if !me.wearing(&self.map.props[like]) => {}
+            Goal::Intercept => {}
+            _ => return false,
+        }
+        if self.closest_heard(b, me.pos, LIFT_RUNNER).is_some() {
+            return false;
+        }
+        let mut cost = MORPH * (1.0 + LIGHT_SHAPE * me.glare);
+        let mut from = me.pos;
+        for &to in b.path.iter().skip(b.at) {
+            let glare = self.lamps_on((from + to) * 0.5);
+            let bare = self.pace(true, (glare * BARE_GLARE).min(1.0));
+            let copy = self.pace(false, glare);
+            cost += from.dist(to) * (1.0 / bare - 1.0 / copy);
+            from = to;
+        }
+        cost < 0.0
     }
 
     fn spray_cover(&self, me: &Actor) -> Option<V2> {

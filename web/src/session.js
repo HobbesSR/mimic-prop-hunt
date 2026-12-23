@@ -1,6 +1,6 @@
 // Where a match runs. Both kinds answer `frame()` with the same view: the newest snapshot, every
 // actor's pose for this instant, and the events since the last frame.
-import { BTN, TICK, DISGUISED, LIFT_STATE, GRIP, HELD, JOB, decode } from './core.js';
+import { BTN, TICK, DISGUISED, LIFT_STATE, GRIP, HELD, JOB, changingShape, decode } from './core.js';
 
 const TAU = Math.PI * 2;
 export const wrap = (a) => a - TAU * Math.round(a / TAU);
@@ -17,7 +17,7 @@ function blend(a, b, t) {
     body: a.body + wrap(b.body - a.body) * t,
     // At either edge the disguise and the body must swap on the same frame.
     set: b.set > 0 && b.set < 1 && a.set < 1 ? lerp(a.set, b.set, t) : b.set,
-    jobT: b.morph ? lerp(a.morph ? a.jobT : 0, b.jobT, t) : b.jobT,
+    jobT: changingShape(b.job) ? lerp(a.job === b.job ? a.jobT : 0, b.jobT, t) : b.jobT,
     gripT: b.grip === GRIP.grapple && a.grip === b.grip && a.partner === b.partner
       ? lerp(a.gripT, b.gripT, t) : b.gripT,
   };
@@ -85,7 +85,7 @@ export class NetSession {
     this.buffer = [];
     this.events = [];
     this.pending = [];
-    this.setKey = false;
+    this.buttons = 0;
     this.self = null;
     this.error = { x: 0, z: 0 };
     this.offset = null;
@@ -108,7 +108,7 @@ export class NetSession {
       this.slot = s.slot;
       this.self = null;
       this.pending = [];
-      this.setKey = false;
+      this.buttons = 0;
       this.error = { x: 0, z: 0 };
     }
     this.#reconcile(s);
@@ -147,9 +147,13 @@ export class NetSession {
     }
     // Brake on a fresh press while it is in flight. Reconciliation
     // starts with the actual velocity and replays only unacknowledged keys.
-    if ((input.trySet || at.braking) && mine.mimic && !mine.native &&
-        m.grip === GRIP.open && !m.seized && !m.noRoom && !m.guarded) {
-      return { x: at.x, z: at.z, vx: 0, vz: 0, braking: true };
+    if (mine.mimic && m.grip === GRIP.open && !m.seized) {
+      const fold = (input.pressed & BTN.set) && !mine.native && !m.noRoom && !m.guarded;
+      const shed = (input.pressed & BTN.draw) && !mine.native && !m.set && !m.job;
+      const copy = (input.pressed & BTN.use) && m.offer === JOB.morph;
+      if (at.braking || changingShape(m.job) || fold || shed || copy) {
+        return { x: at.x, z: at.z, vx: 0, vz: 0, braking: true };
+      }
     }
     const rooted = mine.mimic
       ? m.set > 0.05 || m.grip !== GRIP.open || m.job === JOB.sabotage
@@ -169,9 +173,8 @@ export class NetSession {
     while (this.owed >= TICK) {
       this.owed -= TICK;
       const i = { ...input.sample(), seq: ++this.seq };
-      const set = !!(i.buttons & BTN.set);
-      i.trySet = set && !this.setKey;
-      this.setKey = set;
+      i.pressed = i.buttons & ~this.buttons;
+      this.buttons = i.buttons;
       batch.push(i);
       if (mine?.alive && this.self) {
         this.pending.push(i);

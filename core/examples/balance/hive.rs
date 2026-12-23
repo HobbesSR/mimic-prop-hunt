@@ -17,6 +17,9 @@ struct Time {
     alive: u64,
     set: u64,
     roaming: u64,
+    bare: u64,
+    planted: u64,
+    sheds: u64,
 }
 
 #[derive(Default, PartialEq)]
@@ -47,7 +50,7 @@ struct Grab {
 }
 
 fn ready(actor: &Actor) -> bool {
-    actor.grip == Grip::Open && !actor.seized() && actor.cooldown <= 0.0
+    actor.grip == Grip::Open && !actor.job.changing() && !actor.seized() && actor.cooldown <= 0.0
 }
 
 impl Hive {
@@ -88,6 +91,8 @@ impl Hive {
         if hunter.alive {
             let time = &mut self.acts[act];
             time.alive += 1;
+            time.bare += hunter.native as u64;
+            time.planted += hunter.job.changing() as u64;
             if hunter.hidden() {
                 time.set += 1;
             } else if ready(hunter) {
@@ -99,6 +104,7 @@ impl Hive {
     pub(super) fn observe(&mut self, sim: &Sim, event: &Event, before: &[Hunter]) {
         let (a, b) = (event.a as usize, event.b as usize);
         match event.what {
+            What::Morph if b == 1 => self.acts[sim.act].sheds += 1,
             What::Snare => self.start(sim, a, b, if before[b].hidden { Approach::Set } else { Approach::Roaming }),
             What::Grapple if b >= 100 => self.start(sim, a, b - 100, Approach::Lid),
             What::Grapple => self.latest(a).tight = true,
@@ -169,6 +175,8 @@ pub(super) fn report(all: &[Match], miners: usize, mimics: usize) {
             "act {} hunter-seconds {:.1} alive, {:.1} set, {:.1} ready roaming, quiet hides {quiet}/{waits}",
             act + 1, seconds(|t| t.alive), seconds(|t| t.set), seconds(|t| t.roaming)
         );
+        let sheds = all.iter().map(|m| m.hive.acts[act].sheds).sum::<u64>();
+        println!("  shapes: {:.1} s bare, {:.1} s planted, {sheds} sheds", seconds(|t| t.bare), seconds(|t| t.planted));
         println!("  lids: {}", outcomes(attacks.clone().filter(|g| g.approach == Approach::Lid)));
         println!("  set lunges: {}", outcomes(attacks.clone().filter(|g| g.approach == Approach::Set)));
         println!("  roaming: {}", outcomes(attacks.filter(|g| g.approach == Approach::Roaming)));

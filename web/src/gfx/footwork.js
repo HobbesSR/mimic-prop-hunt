@@ -47,7 +47,7 @@ class Limb {
   }
 
   // A hatchling grows its feet from the fluted underside.
-  native(form) {
+  native(form, base) {
     const angle = (this.site + 0.5) * Math.PI / 4;
     const x = sin(angle), z = cos(angle);
     this.joint.set(0.13 * x, -0.06, 0.16 * z);
@@ -57,8 +57,11 @@ class Limb {
     const reach = 0.35 + 0.41 * (form.hx - 0.30);
     const fan = fore ? 2.36 : hind ? 1.55 : 1;
     this.bend.set(x * reach * fan, hind ? -0.28 : -0.21, z * (0.38 + 0.52 * (form.hz - 0.39)));
-    this.x = x * (form.hx + (fore ? 0.67 : 0.44));
+    const side = fore ? 0.67 : 0.44;
+    this.x = x * (form.hx + side);
     this.z = z * (form.hz + 0.44);
+    this.bareX = x * (base.hx + side);
+    this.bareZ = z * (base.hz + 0.44);
     this.width = hind ? 0.108 : 0.116;
   }
 
@@ -76,7 +79,7 @@ class Limb {
     this.width = lerp(this.width, leg.girth, weight);
   }
 
-  fit({ form, baseShell, nextShell }) {
+  fit({ form, baseForm, baseShell, nextShell }) {
     const from = !baseShell || baseShell.limbs[this.site];
     const to = nextShell?.limbs[this.site];
     const blend = form.legBlend ?? 0;
@@ -86,7 +89,7 @@ class Limb {
       return 0;
     }
     this.x = this.z = this.width = 0;
-    if (!baseShell) this.native(form);
+    if (!baseShell) this.native(form, baseForm);
     else if (from) this.attach(baseShell, form.seam, 1);
     if (to) this.attach(nextShell, form.seam, from ? blend : 1);
     return grown;
@@ -111,19 +114,19 @@ class Limb {
   step(dt, pose, bearing, turn, gait, molt, compression) {
     const { speed, rate, pivot } = gait;
     const phase = (gait.clock + offset[this.site]) % 1;
-    // While copying in place each diagonal makes one deliberate step
-    // into the new stance. Finish before the last plate turns to paint.
+    // Each diagonal takes one step towards its final stance. Shed feet
+    // open out even where the shell had no leg.
     const foot = molt.nextShell?.limbs[this.site];
-    const changing = pose.morph && foot && molt.baseShell !== molt.nextShell && speed < 0.01 && Math.abs(turn) < 0.05;
+    const changing = (molt.shedding || (pose.morph && foot && molt.baseShell !== molt.nextShell)) && speed < 0.01 && Math.abs(turn) < 0.05;
     // Thread the fast-turning diagonal around the planted feet.
     const stride = 1 - (offset[this.site] < 0.5 ? 0.06 : 0.45) * pivot;
-    const localX = changing ? foot.toe[0] : this.x * stride;
-    const localZ = changing ? foot.toe[1] : this.z * stride;
+    const localX = changing ? (molt.shedding ? this.bareX : foot.toe[0]) : this.x * stride;
+    const localZ = changing ? (molt.shedding ? this.bareZ : foot.toe[1]) : this.z * stride;
     const x = pose.x + localX * cos(bearing) + localZ * sin(bearing);
     const z = pose.z + localZ * cos(bearing) - localX * sin(bearing);
     const error = Math.hypot(x - this.ground.x, z - this.ground.z);
     const angle = Math.atan2(this.x - this.joint.x * 0.68, this.z - this.joint.z * 0.68);
-    const lift = changing ? molt.phase > (offset[this.site] < 0.5 ? 0.06 : 0.45) : phase < this.phase;
+    const lift = changing ? pose.jobT > (offset[this.site] < 0.5 ? 0.06 : 0.45) : phase < this.phase;
     this.phase = phase;
     if (!this.active) {
       this.ground.set(x, 0, z);

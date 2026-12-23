@@ -1,5 +1,5 @@
 // What the player reads: needs, prompts, warnings, the scanner's trace and the map.
-import { DISGUISED, FOCUS, GRIP, HELD, JOB, KINDS, LIFT, LIFT_STATE, STATION, STRAINS, TOOL } from './core.js';
+import { DISGUISED, FOCUS, GRIP, HELD, JOB, KINDS, LIFT, LIFT_STATE, STATION, STRAINS, TOOL, changingShape } from './core.js';
 import { HIVE, SUITS } from './gfx/models.js';
 import { fateLine } from './honours.js';
 import { dispatchLine, welcome } from './dispatch.js';
@@ -119,8 +119,9 @@ export class Hud {
       if (s.me.reeling) return ['Your legs are running backwards', s.me.inMist ? 'Turn or strafe out of the mist. Crossing back in starts this again.' : 'Turn or strafe to steer them away from the crew.'];
       if (s.me.seized) return ['Your legs won’t hold a line', 'You can’t grab or change shape yet. Get out of sight.'];
       if (s.me.prey >= 0 && s.me.set < 1 && s.me.cooldown <= 0) return ['Their back is open', 'Grab before they turn around.'];
-      if (s.me.guarded && s.me.prey < 0) return ['They’re facing you', 'You can’t set this close. Get behind a miner or back off.'];
-      if (me.morph) return ['Keep moving', 'Let the shell click into place before you hide.'];
+      if (s.me.guarded && s.me.prey < 0) return ['They’re facing you', me.native ? 'Get behind them or run for shade.' : 'You can’t set this close. Get behind a miner or back off.'];
+      if (s.me.job === JOB.shed) return ['Slipping out of your shell', 'You’ll run faster in the dark. Keep out of their lamps.'];
+      if (s.me.job === JOB.morph) return ['Your feet are planted', 'Look around. Once it clicks, press Space to hide.'];
       if (s.me.noRoom) return ['Give your shell room', 'Take a step clear, or turn the narrow end towards cover.'];
       if (me.exposure > SEARING && !s.me.setting) return ['The light is searing you', me.native ? 'It slows you and loosens your grip. Get into the dark.' : 'It slows you and loosens your grip. Get into the dark, or fold into your shell.'];
       if (s.me.setting && s.me.tag > 0) return ['They can see your outline', 'Press Space to get away, or grab before they spray.'];
@@ -129,7 +130,7 @@ export class Hud {
         return ['Cover the catch', 'Watch for a rescue from another angle. One spray can catch you both.'];
       }
       if (s.lift !== LIFT_STATE.waiting) return ['The lift is coming. Don’t let them board', 'The mine is dark, and the Shaft is next. They have to wait there.'];
-      if (me.native) return ['Choose your first shell', 'Face a prop and tap E to copy it. A closed lid makes good bait.'];
+      if (me.native) return ['Run bare or take a shell', 'Tap E to copy a prop. It roots you until the shell grows. A closed lid makes good bait.'];
       if (s.me.setting) {
         const tempting = KINDS[me.kind].opens && !me.used;
         return ['Listen for footsteps', tempting ? 'Let a hand reach in for an instant hold, or grab first and risk a spray.' : 'Right mouse sharpens echoes. Miners can hear the pulse.'];
@@ -174,6 +175,7 @@ export class Hud {
       if (m.grip !== GRIP.open || m.reeling) return null;
       // Changing shape takes longer the more light there is on the body.
       const slowed = m.light > DIM ? ' · Slow in this light' : '';
+      if (m.job === JOB.shed) return ['', `Shedding shell${slowed}`, m.jobT];
       if (m.job === JOB.morph && me.morph) {
         const name = KINDS[me.morph.kind].name;
         return ['', `Growing ${me.morph.used ? 'open ' : ''}${name}${slowed}`, m.jobT];
@@ -187,12 +189,11 @@ export class Hud {
       if (m.guarded && m.prey < 0) return ['', 'Circle behind them', 0];
       if (m.set > 0 && m.set < 1) return m.setting ? ['', `Folding away${slowed}`, m.set] : ['', `Unfolding${slowed}`, 1 - m.set];
       if (m.set > 0) return null;
-      if (m.focus === FOCUS.prop) {
+      if (m.offer === JOB.morph) {
         const p = this.scenery.props[m.focusId], used = !!s.used[m.focusId];
-        if (!me.native && p.kind === me.kind && p.tint === me.tint && used === me.used) return null;
         return ['E', `Copy the ${used ? 'open ' : ''}${KINDS[p.kind].name}`, 0];
       }
-      if (m.focus === FOCUS.station) return ['E', 'Hold to cut the power', 0];
+      if (m.offer === JOB.sabotage) return ['E', 'Hold to cut the power', 0];
       return null;
     }
     const busy = { [JOB.search]: this.#kind(s) === CRADLE ? 'Pulling the cell' : 'Searching', [JOB.seat]: 'Putting the cell back', [JOB.operate]: 'Running the machine', [JOB.mine]: 'Mining', [JOB.resupply]: 'Refilling', [JOB.feed]: 'Loading the cell', [JOB.deposit]: 'Banking', [JOB.callLift]: 'Calling the lift' }[m.job];
@@ -261,7 +262,7 @@ export class Hud {
     const p = alive && !m.held ? this.#prompt(s, me) : null;
     this.#class('#prompt', 'on', p);
     this.#class('#prompt', 'breakaway', me.mimic && m.breakaway > 0 && m.job === JOB.none);
-    const changing = m.job === JOB.morph || (m.set > 0 && m.set < 1 && !p?.[0]);
+    const changing = changingShape(m.job) || (m.set > 0 && m.set < 1 && !p?.[0]);
     this.#class('#prompt', 'copy', me.mimic && (changing || (m.focus === FOCUS.prop && p?.[0] === 'E')));
     if (p) {
       $('#prompt kbd').hidden = !p[0];
@@ -286,16 +287,17 @@ export class Hud {
       const ringing = m.ringing > 0 && !m.repelled && m.grip === GRIP.open;
       $('#ringing').hidden = !ringing;
       if (ringing) this.#say('#ringing', `False echoes · ${Math.ceil(m.ringing)}s`);
-      let state = m.seen ? 'Someone is watching you' : 'Unseen. Space to set';
+      let state = m.seen ? 'Someone is watching you' : 'Space to hide · R to shed';
       if (m.tag > 0) state = `Marked for ${Math.ceil(m.tag)}s`;
       else if (m.seized) state = 'Can’t grab, copy or set';
       else if (m.grip !== GRIP.open) state = '';
       else if (m.set >= 1) state = m.light > DIM ? 'Set. Your shell keeps the light out' : 'Set. Space to get up';
-      else if (m.guarded) state = 'Too close to set';
+      else if (changingShape(m.job)) state = 'Rooted · Spray interrupts';
+      else if (m.guarded) state = me.native ? 'Bare · Circle behind' : 'Too close to set';
       else if (m.noRoom) state = 'No room to set';
       else if (m.setting) state = 'Space to cancel';
       else if (m.set > 0) state = 'Space to fold again';
-      else if (me.native && !m.seen) state = 'No shell. Grab from behind';
+      else if (me.native && !m.seen) state = me.exposure > DIM ? 'Bare · Light bites harder' : 'Bare · Fast in the dark';
       this.#say('#state', state);
       const hold = m.scanned && alive;
       this.#class('#breath', 'on', hold);

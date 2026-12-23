@@ -6,7 +6,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 
 - A set mimic is never listed among the actors. It appears as one more prop.
 - A roaming mimic is listed only within about 30 metres, or while it holds someone.
-- The hunter alone sees which prop it is lining up. Once a copy starts, anyone who can see the hunter can watch its old shape give way to the new one, even on its first shell. They can hear the shell click into place if the copy succeeds.
+- The hunter alone sees which prop it is lining up. Once it commits, anyone in view can watch the shell grow or retreat. The click of a new shell and the tear when it sheds are audible to nearby miners. Only the hunter hears the contractions along the way.
 - The reminder to keep facing a hunter appears only on a close, visible, fully unfolded threat in front of a free miner with idle hands.
 - They hear skittering, setting down and sonar, placed in space and muffled by rock.
 - An exposed mimic has an amber outline through walls until its tag fades. The outline follows the shell even if the hunter changes shape or sets during the tag.
