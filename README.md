@@ -1,10 +1,10 @@
 # Mimic Hunt
 
-The lift needs a power cell from every region of the mine, and each one takes the lights with it. You’ve found a closed cart, your partner is watching the tunnel, and the scan came back clear. **Do you reach in?**
+The lift needs a power cell from every region of the mine. Each cell you pull kills the lights behind you. Two red toolboxes sit under the last lamp. Your partner watches the tunnel. The scanner says **Clear**. Do you slide the bolt?
 
-[![An ore cart unfolds into a living mimic beside a power cell and settles back onto its wheels.](media/mimic-hunt.gif)](media/mimic-hunt.mp4)
+[![Two red toolboxes sit side by side. The left one grows legs, sheds its shell, darts forward and copies its neighbour again.](media/mimic-hunt.gif)](media/mimic-hunt.mp4)
 
-[Watch the 25-second trailer with sound](media/mimic-hunt.mp4) · [How to play](docs/14-match-rules.md) · [Latest playtest](docs/42.3-experiments.md)
+[Watch The Last Pull · 34 seconds with sound](media/mimic-hunt.mp4) · [How to play](docs/14-match-rules.md) · [Latest playtest](docs/42.3-experiments.md)
 
 Mimic Hunt is a reverse prop hunt for the browser. Play either side solo with bots or bring friends. Passages change each shift. The lights dim as time runs out.
 
@@ -20,8 +20,8 @@ npm start
 
 Open [localhost:8080](http://localhost:8080) in a desktop browser. Use a keyboard and mouse. Headphones help you hear which way the footsteps went.
 
-- **Miner** · Hold E to work a lock, steer the pick or operate a station. Press R afterwards to draw your spray. A jet can pull a partner out of a mimic’s jaws. Move while the green bar lasts.
-- **Mimic** · Face a prop and tap E to copy it. Press Space in the shade to settle. Listen. Let a miner reach in and only a teammate can save them. If they turn away, left click to lunge.
+- **Miner** · Hold right mouse to scan. Hold E to work a lock, steer the pick or operate a station. Release E before the last pull to back out. Press R to draw your spray. A jet can free a partner.
+- **Mimic** · Face a prop and tap E to copy it. Space folds you into your shell. Bluff the scan and wait for the last pull. If the miner turns away, left click to spring. On your feet, tap R to shed the shell and run faster in the dark.
 
 For a game with friends on the same network, run `npm run lan` in place of `npm start`. Choose **Host a game**. Share the lobby address and four-letter code. Friends enter the code and choose **Join**. Bots fill the open seats. The host starts the round. Set `PORT` to change the port. Play with people you trust. [Network play](docs/22.5-server.md) · [Information limits](docs/15-information-rules.md#known-leak)
 
