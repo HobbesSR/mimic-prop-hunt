@@ -157,7 +157,7 @@ impl Pressure {
             return;
         }
         self.interrupted[job] += 1;
-        if hunters[hunter].hidden {
+        if hunters[hunter].spring.is_some() {
             self.warning_hidden += 1;
             return;
         }
@@ -226,6 +226,7 @@ struct Exposure {
 #[derive(Default, Clone)]
 struct Hunter {
     hidden: bool,
+    spring: Option<usize>,
     // Start of this continuous spell, position of the most recent hit.
     sprayed: Option<(u32, V2)>,
     crossings: usize,
@@ -422,9 +423,10 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
     let mut jobs = vec![Focus::None; miners];
     while sim.outcome == Outcome::Playing && sim.tick < 60 * 1200 {
         if exposure || pressure || hive {
-            // Snaring resets the disguise. Remember which hunters started the step hidden.
+            // Snaring finishes the rise. Remember who was still springing at the start.
             for (slot, (hunter, actor)) in hunters.iter_mut().zip(&sim.actors).enumerate().skip(miners) {
                 hunter.hidden = actor.hidden();
+                hunter.spring = if let Job::Spring { victim, .. } = actor.job { Some(victim) } else { None };
                 if hive {
                     hive_stats.sample(sim.act, actor);
                 }
@@ -437,6 +439,9 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
             pressure_stats.sample(&sim, &mut jobs, &mut pairs);
         }
         sim.step();
+        if hive {
+            hive_stats.after_step(&sim, &hunters, miners);
+        }
         if exposure {
             for (hunter, actor) in hunters.iter_mut().zip(&sim.actors).skip(miners) {
                 if actor.repelled <= 0.0 && let Some((start, from)) = hunter.sprayed.take() {
@@ -466,7 +471,8 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
                 hide.ticks += 1;
                 hide.drift = hide.drift.max(hide.origin.dist(a.pos));
                 if !hide.contact {
-                    hide.contact = sim.scan_progress(slot) > 0.0 || sim.prey(slot).is_some();
+                    let near = sim.contact(slot);
+                    hide.contact = sim.scan_progress(slot) > 0.0 || near.prey.is_some() || near.guarded || sim.latch_progress(slot).is_some();
                 }
             }
         }
@@ -682,7 +688,7 @@ fn main() {
             println!("midpoint: node tools/replay.mjs {} {miners} {mimics} {mid} {} {}", longest.seed, p.slots.0, p.slots.1);
         }
         println!(
-            "work snare attackers hidden {}, roaming {}, roaming with skitter warning {}",
+            "work snare attackers from cover {}, roaming {}, roaming with skitter warning {}",
             sum(|p| p.warning_hidden), sum(|p| p.warning_roaming), sum(|p| p.warning_heard)
         );
         if let Some((seed, (tick, miner, hunter))) = all.iter().find_map(|m| Some((m.seed, m.pressure.warning_replay?))) {

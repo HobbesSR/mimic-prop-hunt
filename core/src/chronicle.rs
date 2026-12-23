@@ -124,6 +124,9 @@ impl Chronicle {
                         self.hides[h].watch(sim);
                     }
                 }
+                // Keep the opening for attribution but stop its clock at
+                // the last disguised tick. A missed spring closes it too.
+                (Some(_), false) if matches!(a.job, Job::Spring { .. }) => {}
                 (Some(h), false) => {
                     self.hides[h].end = ends[i];
                     self.open[i] = None;
@@ -150,6 +153,7 @@ impl Chronicle {
                 self.fates[a] = Some(self.fate(a, b - 100, End::Opened));
             }
             What::Repelled | What::Misted => ends[a] = End::Stripped,
+            What::Jolted => ends[b] = End::Stripped,
             What::Bluffed => {
                 let To::One(m) = e.to else { return };
                 b_told = m as f32;

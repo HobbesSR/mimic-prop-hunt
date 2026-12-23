@@ -7,8 +7,8 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - A set mimic is never listed among the actors. It appears as one more prop.
 - A roaming mimic is listed only within about 30 metres, or while it holds someone.
 - The hunter alone sees which prop it is lining up. Once it commits, anyone in view can watch the shell grow or retreat. The click of a new shell and the tear when it sheds are audible to nearby miners. Only the hunter hears the contractions along the way.
-- The reminder to keep facing a hunter appears only on a close, visible, fully unfolded threat in front of a free miner with idle hands.
-- They hear skittering, setting down and sonar, placed in space and muffled by rock.
+- The reminder to face an attacker with idle hands appears only on a visible, unfolded hunter in front and in reach. During a scan the same advice applies to every prop.
+- They hear skittering, setting down, the crack of a spring and sonar, placed in space and muffled by rock.
 - An exposed mimic has an amber outline through walls until its tag fades. The outline follows the shell even if the hunter changes shape or sets during the tag.
 - A grappled teammate is outlined in red and named at any distance, because rescue is the point. A miner can see both outlines when the two overlap.
 - A miner working a mechanism sees the close-up across most of the screen, with sound and some peripheral vision. Only the operator gets the layout and the clicks of locks and meters. Other players can hear rummaging and individual pick strikes.
@@ -24,7 +24,8 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - Frightened hearts are sent to mimics only.
 - Only the sprayed hunter receives its ringing timer and false footpaths. A path uses open floor and the hunter's view, independent of real miners. The resulting figures have no name, grip, map marker, light or collision. The true sonar pulse is still public.
 - A hunter gets a grab prompt for a valid target in reach. A separate guard flag explains why it cannot set or grab a nearby miner facing it. A different miner can still leave their back open. The private “No room to set” message covers an obstructed fold. It gives no name or direction.
-- A violet bar on a hive name shows the progress of its snare or meal. The green [breakaway](14.2-mimics.md#hunting-together) timer shows only for the freed miner and hunters whose lunge would otherwise connect. If there is an eligible target in reach, Grab takes priority. The miner’s timer is independent of any other hunter, including a hidden one.
+- A hidden hunter sees how far a miner has moved its bolt and hears a muffled knock at each turn. If two are trying, only the furthest progress shows. The exterior lock looks and sounds the same as a real one.
+- A violet bar on a hive name shows the progress of its snare or meal. The green [breakaway](14.2-mimics.md#hunting-together) timer shows only for the freed miner and hunters whose lunge would otherwise connect. Hands on the latch take priority over the prompt to spring. The miner’s timer is independent of any other hunter, including a hidden one.
 - The recovery click after a spray is private. Seared skin is audible in the mine and visible on a bare body. A set mimic never shows or sounds it, whatever light it sits in.
 - Everyone sees which regions still have their cell, whose key is found and which machines have run. The lights and the noise give most of it away. No screen says which cradle is real.
 - Miners see how many sprays the [cabinet](14.4-lift-and-objectives.md#the-cabinet) holds. The sign on its door tells anyone who can read it, but a mimic gets no gauge.

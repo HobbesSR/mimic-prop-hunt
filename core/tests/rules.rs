@@ -204,10 +204,12 @@ fn a_mimic_in_a_cradle_answers_like_the_real_one() {
     assert_eq!(sim.offer(miner, fake), None);
     sim.actors[miner].core = true;
     assert_eq!(sim.offer(miner, fake), Some(Job::Seat(DISGUISED + hunter)));
-    sim.actors[miner].tool = Tool::Hands;
     aim_and(&mut sim, miner, btn::USE);
-    run(&mut sim, SEARCH + 1.0);
-    assert!(matches!(sim.actors[hunter].grip, Grip::Grapple { victim, .. } if victim == miner), "reaching in is reaching in");
+    sim.step();
+    assert_eq!(sim.actors[miner].job, Job::Seat(DISGUISED + hunter));
+    finish_latch(&mut sim, miner);
+    assert!(sim.actors[miner].core && sim.actors[miner].free());
+    assert!(!sim.actors[hunter].setting, "seating a cell wakes the hunter");
 }
 
 #[test]
@@ -484,15 +486,181 @@ fn mining_takes_real_strikes_and_stops_when_the_seam_runs_out() {
     assert_eq!(sim.actors[miner].ore, 1);
 }
 
-#[test]
-fn reaching_into_a_mimic_is_an_instant_grapple() {
-    let (mut sim, a, m) = stage();
-    face_off(&mut sim, a, m, 1.4);
-    aim_and(&mut sim, a, btn::USE);
+fn pull_latch(sim: &mut Sim, miner: usize) {
+    let a = &sim.actors[miner];
+    assert!(matches!(a.job, Job::Search(_) | Job::Seat(_)));
+    let pull = (a.work.track[a.work.stop + 1] - a.work.hand).norm();
+    sim.steer(miner, Input { buttons: btn::USE | btn::HAND, yaw: a.yaw, pitch: a.pitch, mx: pull.x, mz: pull.z, ..Input::default() });
     sim.step();
-    assert_eq!(sim.actors[a].held, Held::Grappled(m));
-    run(&mut sim, tuning_eat() + 0.5);
-    assert!(!sim.actors[a].alive);
+}
+
+fn approach_last_pull(sim: &mut Sim, miner: usize) {
+    for _ in 0..900 {
+        let work = &sim.actors[miner].work;
+        if work.stop + 1 == work.last { return; }
+        pull_latch(sim, miner);
+    }
+    panic!("latch did not reach its last pull");
+}
+
+/// Pull each remaining section of the current bolt until the job ends.
+fn finish_latch(sim: &mut Sim, miner: usize) {
+    for _ in 0..900 {
+        if sim.actors[miner].job == Job::None { return; }
+        pull_latch(sim, miner);
+    }
+    panic!("latch did not finish");
+}
+
+#[test]
+fn a_false_lid_waits_for_the_last_pull_and_can_be_abandoned() {
+    for kind in [CRATE, CRADLE] {
+        let (mut sim, miner, hunter) = stage();
+        face_off(&mut sim, miner, hunter, 1.3);
+        sim.actors[hunter].kind = kind;
+        let sector = sim.map.sector_at(sim.actors[hunter].pos);
+        sim.keys[sector] = true;
+        aim_and(&mut sim, miner, btn::USE);
+        sim.step();
+        assert_eq!(sim.actors[miner].job, Job::Search(DISGUISED + hunter));
+        assert_eq!(sim.actors[miner].tool, Tool::Hands);
+        let latch = sim.actors[miner].work;
+        assert_eq!(latch.stop, 0);
+        assert!(sim.actors[miner].free());
+        run(&mut sim, SEARCH + 0.5);
+        assert_eq!(sim.actors[miner].work.stop, 0, "holding use cannot pull the bolt");
+        approach_last_pull(&mut sim, miner);
+        assert!(sim.actors[miner].free());
+        let mut snapshot = vec![];
+        for slot in 0..sim.actors.len() {
+            mimic_core::snapshot::write(&sim, slot, 0, &mut snapshot);
+            let progress = snapshot[mimic_core::snapshot::FIXED_FIELDS - FATE - 4];
+            if slot == hunter {
+                assert!(progress > 0.0 && progress < 1.0);
+            } else {
+                assert_eq!(progress, -1.0);
+            }
+        }
+        aim_and(&mut sim, miner, 0);
+        sim.step();
+        assert_eq!(sim.actors[miner].job, Job::None);
+        assert!(sim.actors[miner].free() && sim.actors[hunter].hidden());
+        aim_and(&mut sim, miner, btn::USE);
+        sim.step();
+        assert_eq!(sim.actors[miner].work.track, latch.track);
+        finish_latch(&mut sim, miner);
+        assert_eq!(sim.actors[miner].held, Held::Grappled(hunter));
+        assert!(!sim.actors[miner].core);
+        run(&mut sim, tuning_eat() + 0.5);
+        assert!(!sim.actors[miner].alive);
+    }
+}
+
+#[test]
+fn a_false_lid_aborts_when_the_hunter_rises_or_is_sprayed() {
+    for sprayed in [false, true] {
+        let (mut sim, miner, hunter) = stage();
+        face_off(&mut sim, miner, hunter, 1.3);
+        aim_and(&mut sim, miner, btn::USE);
+        sim.step();
+        assert_eq!(sim.actors[miner].job, Job::Search(DISGUISED + hunter));
+        approach_last_pull(&mut sim, miner);
+        if sprayed { sim.repel(hunter, miner); } else { press(&mut sim, hunter, btn::SET); }
+        sim.step();
+        assert_eq!(sim.actors[miner].job, Job::None);
+        assert!(sim.actors[miner].free());
+    }
+}
+
+#[test]
+fn a_set_hunter_springs_only_at_an_unguarded_back() {
+    let (mut sim, miner, hunter) = stage();
+    face_off(&mut sim, miner, hunter, 1.6);
+    assert_eq!(sim.prey(hunter), None);
+    press(&mut sim, hunter, btn::FIRE);
+    sim.step();
+    assert_eq!(sim.actors[hunter].job, Job::None);
+    let yaw = std::f32::consts::PI;
+    sim.steer(miner, Input { yaw, ..Input::default() });
+    sim.step();
+    assert_eq!(sim.prey(hunter), Some(miner));
+    press(&mut sim, hunter, 0);
+    sim.step();
+    let (mut normal_rise, normal_miner, normal_hunter) = stage();
+    face_off(&mut normal_rise, normal_miner, normal_hunter, 1.6);
+    press(&mut normal_rise, normal_hunter, btn::SET);
+    normal_rise.step();
+    press(&mut sim, hunter, btn::FIRE);
+    sim.step();
+    assert!(matches!(sim.actors[hunter].job, Job::Spring { victim, .. } if victim == miner));
+    assert_eq!(sim.actors[hunter].set, normal_rise.actors[normal_hunter].set);
+    assert!(sim.actors[miner].free());
+    let mut last = sim.actors[hunter].set;
+    for _ in 0..300 {
+        sim.step();
+        let set = sim.actors[hunter].set;
+        assert!(set <= last);
+        if sim.actors[miner].held == Held::Snared(hunter) {
+            assert_eq!(set, 0.0);
+            return;
+        }
+        assert!(sim.actors[miner].free());
+        last = set;
+    }
+    panic!("spring did not finish");
+}
+
+#[test]
+fn a_spring_commits_to_one_back_and_one_direction() {
+    let (mut sim, miner, hunter) = stage();
+    face_off(&mut sim, miner, hunter, 2.1);
+    let start = sim.actors[hunter].pos;
+    let away = Input { yaw: std::f32::consts::PI, ..Input::default() };
+    sim.steer(miner, away);
+    sim.step();
+    press(&mut sim, hunter, btn::FIRE);
+    sim.step();
+    assert!(matches!(sim.actors[hunter].job, Job::Spring { victim, .. } if victim == miner));
+    // The intended victim turns and a different back becomes available.
+    aim_and(&mut sim, miner, 0);
+    sim.actors[1].pos = start + v2(0.8, 1.5);
+    sim.steer(1, away);
+    sim.steer(hunter, Input { mx: 1.0, mz: -1.0, buttons: btn::SET, ..Input::default() });
+    for _ in 0..180 {
+        sim.step();
+        assert!(sim.actors[miner].free() && sim.actors[1].free());
+        if sim.actors[hunter].job == Job::None {
+            let at = sim.actors[hunter].pos;
+            assert!(at.dist(start + v2(0.0, SPRING_STEP)) < 0.001);
+            assert!(sim.actors[hunter].cooldown > 0.0);
+            return;
+        }
+    }
+    panic!("spring did not finish");
+}
+
+#[test]
+fn a_miner_can_turn_to_block_a_spring_and_partial_fold_cannot_fire() {
+    let (mut sim, miner, hunter) = stage();
+    face_off(&mut sim, miner, hunter, 1.6);
+    let yaw = std::f32::consts::PI;
+    sim.steer(miner, Input { yaw, ..Input::default() });
+    sim.step();
+    press(&mut sim, hunter, btn::FIRE);
+    sim.step();
+    assert!(matches!(sim.actors[hunter].job, Job::Spring { victim, .. } if victim == miner));
+    aim_and(&mut sim, miner, 0);
+    run(&mut sim, 3.0);
+    assert!(sim.actors[miner].free());
+    sim.actors[hunter].set = 0.5;
+    sim.actors[hunter].setting = false;
+    sim.steer(miner, Input { yaw, ..Input::default() });
+    press(&mut sim, hunter, 0);
+    sim.step();
+    press(&mut sim, hunter, btn::FIRE);
+    sim.step();
+    assert!(sim.actors[miner].free());
+    assert_eq!(sim.actors[hunter].grip, Grip::Open);
 }
 
 /// The longest a meal can take, with every light in the mine on it.
@@ -506,7 +674,7 @@ fn face_a_hunter_to_stop_a_rush_but_keep_watching() {
     face_off(&mut sim, a, m, 1.6);
     sim.actors[a].lamp = true;
     assert!(!sim.guarding(a), "a settled disguise must not give a hint");
-    assert_eq!(sim.prey(m), Some(a));
+    assert_eq!(sim.prey(m), None);
 
     let yaw = std::f32::consts::PI;
     sim.actors[m].set = 0.0;
@@ -594,9 +762,7 @@ fn cage_gate_allows_a_snare_until_the_miner_rounds_the_post() {
 fn a_snared_miner_can_spray_free_but_a_grappled_one_cannot() {
     let (mut sim, a, m) = stage();
     face_off(&mut sim, a, m, 1.6);
-    press(&mut sim, m, btn::FIRE);
-    sim.step();
-    assert_eq!(sim.actors[a].held, Held::Snared(m));
+    sim.snare(m, a);
     aim_and(&mut sim, a, btn::FIRE);
     run(&mut sim, 0.3);
     assert_eq!(sim.actors[a].held, Held::No);
@@ -716,6 +882,7 @@ fn across_disguise(kind: u8) -> Sim {
 #[test]
 fn rounding_a_locker_cuts_a_snare_even_if_another_hunter_is_wearing_it() {
     let mut sim = across_disguise(LOCKER);
+    sim.actors[0].yaw = std::f32::consts::PI;
     sim.actors[3].pos.x += 0.35;
     assert_eq!(sim.prey(2), None);
     sim.actors[0].pos.x -= 0.5;
@@ -744,7 +911,7 @@ fn a_second_hunter_cannot_set_over_a_pinned_miner() {
     let mut snapshot = vec![];
     for slot in 0..4 {
         mimic_core::snapshot::write(&sim, slot, 0, &mut snapshot);
-        let flags = snapshot[mimic_core::snapshot::FIXED_FIELDS - FATE - 4] as u32;
+        let flags = snapshot[mimic_core::snapshot::FIXED_FIELDS - FATE - 5] as u32;
         assert_eq!(flags & 32 != 0, slot == 3);
     }
     press(&mut sim, 3, btn::SET);
@@ -759,6 +926,20 @@ fn a_second_hunter_cannot_set_over_a_pinned_miner() {
     press(&mut sim, 3, btn::SET);
     run(&mut sim, 2.0);
     assert!(sim.actors[3].hidden());
+}
+
+#[test]
+fn a_disguise_cannot_bury_a_dropped_cell() {
+    let mut sim = pincer();
+    let hunter = 3;
+    sim.actors[0].pos = sim.actors[1].pos;
+    sim.actors[hunter].set = 0.0;
+    sim.actors[hunter].setting = false;
+    let spot = sim.fold_site(hunter).expect("clear floor");
+    sim.cores.push(spot);
+    assert!(sim.fold_site(hunter).is_none());
+    sim.cores.clear();
+    assert_eq!(sim.fold_site(hunter), Some(spot));
 }
 
 #[test]
@@ -798,6 +979,7 @@ fn tucking_in_beside_a_disguise_never_moves_it() {
 fn arms_reach_over_a_cart_but_the_pinned_miner_stops_at_its_near_face() {
     let mut sim = across_disguise(CART);
     let cart = sim.actors[3].disguise().solid();
+    sim.actors[0].yaw = std::f32::consts::PI;
     assert_eq!(sim.prey(2), Some(0));
     sim.grapple(2, 0, false);
     for _ in 0..90 {
@@ -811,8 +993,7 @@ fn arms_reach_over_a_cart_but_the_pinned_miner_stops_at_its_near_face() {
 #[test]
 fn a_spray_breaks_the_pincer_for_one_step_but_the_rescuer_is_fair_game() {
     let mut sim = pincer();
-    press(&mut sim, 2, btn::FIRE);
-    sim.step();
+    sim.snare(2, 0);
     aim_and(&mut sim, 0, btn::FIRE);
     for _ in 1..(SPRAY_TRIGGER / DT).ceil() as u32 {
         sim.step();
@@ -831,6 +1012,7 @@ fn a_spray_breaks_the_pincer_for_one_step_but_the_rescuer_is_fair_game() {
     }
     let lift = sim.actors[1].pos;
     sim.actors[1].pos = sim.actors[0].pos + v2(0.0, 0.5);
+    sim.actors[1].yaw = 0.0;
     assert_eq!(sim.prey(3), Some(1));
     sim.actors[1].pos = lift;
     press(&mut sim, 3, 0);
@@ -838,16 +1020,16 @@ fn a_spray_breaks_the_pincer_for_one_step_but_the_rescuer_is_fair_game() {
         sim.step();
         assert_eq!(sim.prey(3), None);
     }
-    press(&mut sim, 3, btn::FIRE);
     sim.step();
+    assert_eq!(sim.prey(3), Some(0));
+    sim.snare(3, 0);
     assert_eq!(sim.actors[0].held, Held::Snared(3));
 }
 
 #[test]
 fn aiming_at_the_second_hunter_can_clear_both_with_one_charge() {
     let mut sim = pincer();
-    press(&mut sim, 2, btn::FIRE);
-    sim.step();
+    sim.snare(2, 0);
     let charges = sim.actors[0].charges;
     sim.steer(0, Input { yaw: std::f32::consts::PI, buttons: btn::FIRE, ..Input::default() });
     run(&mut sim, SPRAY_CAST);
@@ -882,6 +1064,8 @@ fn only_a_fresh_reach_can_open_a_trap_after_mist_breaks_a_grapple() {
     sim.step();
     aim_and(&mut sim, 0, btn::USE);
     sim.step();
+    assert_eq!(sim.actors[0].job, Job::Search(DISGUISED + 2));
+    finish_latch(&mut sim, 0);
     assert_eq!(sim.actors[0].held, Held::Grappled(2));
 }
 
@@ -1597,9 +1781,9 @@ fn ringing_creates_only_private_echoes_and_no_prey() {
     assert_eq!(sim.actors[hunter].ringing, RINGING);
     let mut out = vec![];
     mimic_core::snapshot::write(&sim, hunter, 0, &mut out);
-    assert_eq!(out[80], sim.actors[hunter].ringing);
+    assert_eq!(out[mimic_core::snapshot::FIXED_FIELDS - FATE - 3], sim.actors[hunter].ringing);
     mimic_core::snapshot::write(&sim, miner, 0, &mut out);
-    assert_eq!(out[80], 0.0);
+    assert_eq!(out[mimic_core::snapshot::FIXED_FIELDS - FATE - 3], 0.0);
 
     sim.actors[hunter].repelled = 0.0;
     sim.actors[hunter].vel = V2::default();
@@ -1691,7 +1875,9 @@ fn a_victim_learns_how_long_the_furniture_had_been_waiting() {
         out[end - FATE..end].to_vec()
     };
     aim_and(&mut sim, a, btn::USE);
-    run(&mut sim, 0.1);
+    sim.step();
+    assert_eq!(sim.actors[a].job, Job::Search(DISGUISED + m));
+    finish_latch(&mut sim, a);
     assert_eq!(sim.actors[a].held, Held::Grappled(m));
     assert_eq!(fate(&sim, a)[0], -1.0, "nothing is told while a rescue could still come");
     aim_and(&mut sim, a, 0);

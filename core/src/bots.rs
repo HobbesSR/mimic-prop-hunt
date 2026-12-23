@@ -575,7 +575,19 @@ impl Sim {
             }
             Goal::Mine(_) => input.buttons |= btn::USE,
             Goal::Visit(_) => input.buttons |= btn::USE,
-            Goal::Take(_) if self.tick % 2 == 0 => input.buttons |= btn::USE,
+            Goal::Take(_) if matches!(me.focus, Focus::Core(_)) => {
+                if self.tick % 2 == 0 {
+                    input.buttons |= btn::USE;
+                }
+            }
+            Goal::Take(_) => {
+                // The cell may be tucked behind a prop. Find a sightline
+                // instead of repeatedly rattling the nearest lock.
+                b.stuck += DT;
+                if b.stuck > 0.4 {
+                    Self::walk(input, V2::facing(input.yaw).perp() * 0.55);
+                }
+            }
             _ => {}
         }
     }
@@ -658,7 +670,7 @@ impl Sim {
             return input;
         }
         self.listen(i, b, &me);
-        if me.job.changing() {
+        if me.job.changing() || matches!(me.job, Job::Spring { .. }) || self.latch_progress(i).is_some() {
             return input;
         }
         let hidden = me.set >= 1.0;
@@ -681,7 +693,7 @@ impl Sim {
                 b.go(Goal::Slink(to), now + 9.0);
             }
         } else if let Some(v) = self.prey(i) {
-            if self.wants_to_strike(i, v, b, &me) {
+            if self.wants_to_strike(b, &me) {
                 self.look(i, &mut input, self.actors[v].pos, 1.0, 30.0);
                 input.yaw = (self.actors[v].pos - me.pos).yaw();
                 if me.cooldown <= 0.0 && self.tick % 2 == 0 {
@@ -1034,41 +1046,14 @@ impl Sim {
             .map(|(j, _)| j)
     }
 
-    /// Strike now, or let them come closer? Patience is what makes a mimic frightening.
-    fn wants_to_strike(&mut self, i: usize, v: usize, b: &mut Brain, me: &Actor) -> bool {
-        let victim = &self.actors[v];
+    /// The shell has been listening for these footsteps. Begin the rise
+    /// while the runner's back is close. On foot it takes longer to react.
+    fn wants_to_strike(&mut self, b: &mut Brain, me: &Actor) -> bool {
         if b.react == 0.0 {
-            b.react = self.time + self.rng.range(0.12, 0.45);
+            let delay = if me.hidden() { self.rng.range(SPRING_REACTION.0, SPRING_REACTION.1) } else { self.rng.range(0.12, 0.45) };
+            b.react = self.time + delay;
         }
-        // A back can turn for only a moment. Wait for a search only in a full disguise.
-        if !me.hidden() {
-            return self.time >= b.react;
-        }
-        if self.time < b.react || self.tick % 9 != 0 {
-            return false;
-        }
-        let looking = matches!(victim.focus, Focus::Prop(h) if h == DISGUISED + i);
-        let away = V2::facing(victim.yaw).dot((me.pos - victim.pos).norm()) < 0.2;
-        let working = !matches!(victim.job, Job::None | Job::Scan(_));
-        let guards = self
-            .actors
-            .iter()
-            .enumerate()
-            .filter(|(j, a)| *j != v && a.team == Team::Miner && a.alive && a.charges > 0 && a.pos.dist(me.pos) < 7.0)
-            .count();
-        let boldness = [0.7, 1.1, 1.6][self.act];
-        let bait = Self::tempting(&me.disguise()) && !away;
-        let p = if bait && self.time < b.react + if looking { 3.5 } else { 1.2 } {
-            // They might be reaching for it. Let them.
-            0.0
-        } else if working {
-            0.8
-        } else if away {
-            0.45
-        } else {
-            0.16
-        };
-        self.rng.chance(p * boldness / (1.0 + guards as f32 * 0.8))
+        self.time >= b.react
     }
 
     /// Unopened containers close enough to share a room with.

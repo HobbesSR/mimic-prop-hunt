@@ -134,7 +134,22 @@ export class Audio {
       }
       case 'phantom': { const o = near(2.6, 1); for (let i = 0; i < 6; i++) this.#noise(o, { t: i * 0.05 + r() * 0.03, dur: 0.025, from: 2300 + r() * 2000, q: 7, gain: 0.7 }); break; }
       case 'setDown': { const o = near(1.5, 0.4); this.#noise(o, { dur: 0.13, type: 'lowpass', from: 300, to: 70, gain: 1, brown: true }); this.#noise(o, { t: 0.03, dur: 0.02, from: 1800, q: 5, gain: 0.5 }); break; }
-      case 'getUp': { const o = near(1.8, 0.4); this.#noise(o, { dur: 0.22, from: 500, to: 1700, q: 3, gain: 0.5 }); break; }
+      case 'getUp': {
+        const o = near(1.8, 0.4);
+        this.#noise(o, { dur: 0.22, from: 500, to: 1700, q: 3, gain: 0.5 });
+        if (e.b === 1) {
+          // A hard crack to turn toward before the arms are free.
+          this.#noise(o, { dur: 0.065, from: 3900, to: 680, gain: 0.84, q: 2 });
+          this.#voice(o, { t: 0.035, dur: 0.26, type: 'triangle', from: 184, to: 48, gain: 0.31, wobble: 23, rate: 29 });
+        }
+        break;
+      }
+      case 'jolted': {
+        const o = near(1.6, 0.45);
+        this.#noise(o, { dur: 0.21, from: 4800, to: 430, gain: 0.7 });
+        this.#voice(o, { dur: 0.28, type: 'sawtooth', from: 900, to: 95, gain: 0.09, wobble: 110, rate: 50 });
+        break;
+      }
       case 'morph': {
         // The last seam catches or tears. This is the part the miners hear.
         const o = mine ? flat(0.93, 0.35) : near(0.9, 0.43);
@@ -354,6 +369,14 @@ export class Audio {
     const hive = me.mimic, blind = hive && snap.me.set > 0.8, fear = hive || !me.alive ? 0 : snap.me.fear / 100;
     const over = snap.outcome > 0;
     this.#molt(me);
+    // A muffled knock inside the shell at each turn, felt only by its owner.
+    const latch = snap.me.latch >= 0 ? Math.floor(snap.me.latch * 5) : -1;
+    if (latch >= 0 && latch !== this.latch) {
+      const o = this.#out(null, 0.86, 0.22);
+      this.#noise(o, { dur: 0.09, from: 1500, to: 340, q: 3, gain: 0.42 });
+      this.#voice(o, { dur: 0.19, from: 172 + 26 * latch, to: 52, gain: 0.31 });
+    }
+    this.latch = latch;
     to(this.air.g, blind ? 0.04 : 0.13); to(this.air.f, blind ? 90 : 190);
     to(this.vent.g, over ? 0 : 0.006 * snap.ambient);
     const buzz = clamp(snap.me.light, 0, 1) * 0.013;

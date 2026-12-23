@@ -225,6 +225,14 @@ pub const SNARE_DRAG: f32 = 0.35;
 pub const HAUL_GAP: f32 = 0.95;
 pub const HAUL_SPEED: f32 = 2.5;
 pub const GRAB_COOLDOWN: f32 = 3.0;
+/// The straight step a hunter can take as it springs from a settled shell.
+pub const SPRING_STEP: f32 = 1.20;
+/// Fold still left when the feet start to push.
+pub const SPRING_PUSH: f32 = 0.75;
+/// A waiting hunter bot can react as soon as it hears a back go by.
+pub const SPRING_REACTION: (f32, f32) = (0.06, 0.20);
+/// A miner who turns during the rise gets a moment before the next attempt.
+pub const SPRING_MISS: f32 = 0.6;
 /// Time to take a step after spray breaks a grip, before another lunge can land.
 pub const BREAKAWAY: f32 = 0.50;
 /// Spray wears off in stages. The jet throws the hunter, then its legs run backwards for all of

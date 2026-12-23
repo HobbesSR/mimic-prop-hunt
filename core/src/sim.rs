@@ -102,6 +102,8 @@ pub enum Job {
     Operate(usize),
     /// Discard the whole shell and run bare again.
     Shed,
+    /// Come out of cover towards one turned back. Check again on landing.
+    Spring { victim: usize, direction: V2 },
 }
 
 impl Job {
@@ -126,6 +128,7 @@ impl Job {
             Job::Seat(_) => 12.0,
             Job::Operate(_) => 13.0,
             Job::Shed => 14.0,
+            Job::Spring { .. } => 15.0,
         }
     }
 
@@ -212,6 +215,7 @@ pub enum What {
     /// A region's cell is unlocked, and its machine has done its job.
     KeyFound,
     Operated,
+    Jolted,
 }
 
 /// Who gets to know.
@@ -1133,6 +1137,7 @@ impl Sim {
         }
         match focus {
             // A disguise answers exactly as the real thing would, locked cradles included.
+            Focus::Prop(h) if h >= DISGUISED && !self.actors.get(h - DISGUISED).is_some_and(Actor::hidden) => None,
             Focus::Prop(h) => self.prop(h).filter(|p| !self.through_bars(a.pos, p.pos)).and_then(|p| {
                 if p.kind != CRADLE {
                     Self::tempting(&p).then_some(Job::Search(h))
@@ -1263,6 +1268,10 @@ impl Sim {
             }
         }
         self.run_job(i, down(btn::USE), down(btn::ALT));
+        if matches!(self.actors[i].held, Held::Grappled(_)) {
+            self.actors[i].vel = V2::default();
+            return;
+        }
 
         // Walking.
         let (walk, sprint) = self.speeds(i);
@@ -1301,12 +1310,9 @@ impl Sim {
     fn begin(&mut self, i: usize, job: Job) {
         let len = match job {
             Job::Search(h) | Job::Seat(h) => {
+                let Some(prop) = self.prop(h) else { return };
                 self.actors[i].tool = Tool::Hands;
-                if h >= DISGUISED {
-                    // The hand goes in, and the lid comes down.
-                    return self.grapple(h - DISGUISED, i, true);
-                }
-                let mut bolt = Work::latch(h, self.map.props[h].pos);
+                let mut bolt = Work::latch(h, prop.pos);
                 if matches!(job, Job::Seat(_)) {
                     bolt.track.reverse();
                     bolt.hand = bolt.track[0];
@@ -1416,6 +1422,23 @@ impl Sim {
         }
         self.actors[i].job = Job::None;
         match job {
+            Job::Search(h) if h >= DISGUISED => {
+                // Only the last pull puts a hand inside the lid.
+                self.actors[i].wait_release = true;
+                return self.grapple(h - DISGUISED, i, true);
+            }
+            Job::Seat(h) if h >= DISGUISED => {
+                // A live cell touches the false socket first. The carrier keeps it.
+                self.actors[i].wait_release = true;
+                let m = h - DISGUISED;
+                self.uncover(m);
+                let hunter = &mut self.actors[m];
+                hunter.setting = false;
+                hunter.set = 0.0;
+                let at = hunter.pos;
+                self.emit(What::Jolted, To::All, i as f32, m as f32, at);
+                return;
+            }
             Job::Search(h) => self.open(i, h),
             Job::Seat(h) => self.seat(i, h),
             Job::Operate(s) => self.run_machine(i, s),
@@ -1547,6 +1570,30 @@ impl Sim {
         }
     }
 
+    /// A hunter feels the furthest bolt being drawn on its own shell.
+    pub fn latch_progress(&self, m: usize) -> Option<f32> {
+        if !self.actors[m].hidden() {
+            return None;
+        }
+        self.actors.iter()
+            .filter(|a| a.job.mechanism() == Focus::Prop(DISGUISED + m))
+            .map(|a| a.work.latch_progress())
+            .max_by(f32::total_cmp)
+    }
+
+    /// Release every hand still on this shell on the very step it gets up.
+    /// A scan, unlike a bolt, can follow a hunter onto its feet.
+    fn uncover(&mut self, m: usize) {
+        let h = DISGUISED + m;
+        self.cleared.retain(|c| c.0 != h);
+        for a in &mut self.actors {
+            if a.job.mechanism() == Focus::Prop(h) {
+                a.job = Job::None;
+                a.wait_release = true;
+            }
+        }
+    }
+
     /// The next reading due on this disguise. A cancelled job leaves no lingering breath prompt.
     pub fn scan_progress(&self, m: usize) -> f32 {
         if !self.actors[m].hidden() {
@@ -1614,6 +1661,7 @@ impl Sim {
     }
 
     fn coat(&mut self, m: usize, by: usize, hit: What) {
+        self.uncover(m);
         if let Some(v) = self.release(m) {
             // Start here so even a second hunter acting later in this step has to wait.
             let miner = &mut self.actors[v];
@@ -1745,7 +1793,8 @@ impl Sim {
             }
         }
         let actor = &self.actors[i];
-        let busy = actor.grip != Grip::Open || actor.reeling() || actor.job.changing();
+        let busy = actor.grip != Grip::Open || actor.reeling() || actor.job.changing() || matches!(actor.job, Job::Spring { .. });
+        let strike = hit(btn::FIRE) && !busy && actor.cooldown <= 0.0;
 
         if hit(btn::SET) && !busy {
             let a = &mut self.actors[i];
@@ -1755,6 +1804,12 @@ impl Sim {
                 a.setting = true;
                 a.job = Job::None;
             }
+        } else if strike && actor.hidden() && let Some(victim) = self.prey(i) {
+            // The target is still free. Commit to this line even if they sidestep.
+            let direction = (self.actors[victim].pos - pos).norm();
+            let a = &mut self.actors[i];
+            a.setting = false;
+            a.job = Job::Spring { victim, direction };
         }
         // A miner can catch the transformation in reach by facing the hunter.
         let mut destination = pos;
@@ -1780,16 +1835,39 @@ impl Sim {
         if before < 1.0 && after >= 1.0 {
             self.emit(What::SetDown, To::All, i as f32, 0.0, pos);
         } else if before >= 1.0 && after < 1.0 {
-            self.cleared.retain(|c| c.0 != DISGUISED + i);
-            self.emit(What::GetUp, To::All, i as f32, 0.0, pos);
+            self.uncover(i);
+            let spring = matches!(self.actors[i].job, Job::Spring { .. });
+            self.emit(What::GetUp, To::All, i as f32, if spring { 1.0 } else { 0.0 }, pos);
         }
 
         self.actors[i].focus = self.covet(i);
-        if hit(btn::FIRE) && !busy && self.actors[i].cooldown <= 0.0 {
-            if let Some(v) = self.prey(i) {
-                self.snare(i, v);
-                return;
+        if let Job::Spring { victim, direction } = self.actors[i].job {
+            // Give the feet a moment to come out, then drive one straight
+            // step. Each part of it meets the same walls and boots as a walk.
+            let advance = |set: f32| {
+                let u = (1.0 - set / SPRING_PUSH).max(0.0);
+                SPRING_STEP * u * u * (3.0 - 2.0 * u)
+            };
+            let push = direction * ((advance(after) - advance(before)) / DT);
+            let (next, vel) = walk_step(&self.map, &self.solids(i), pos, push, push, 0.0, Team::Mimic);
+            let a = &mut self.actors[i];
+            a.pos = next;
+            a.stats[3] += next.dist(pos);
+            a.vel = vel;
+            if after <= 0.0 {
+                a.vel = V2::default();
+                if self.prey(i) == Some(victim) {
+                    self.snare(i, victim);
+                } else {
+                    self.actors[i].job = Job::None;
+                    self.actors[i].cooldown = SPRING_MISS;
+                }
             }
+            return;
+        }
+        if strike && before <= 0.0 && after <= 0.0 && let Some(v) = self.prey(i) {
+            self.snare(i, v);
+            return;
         }
         if hit(btn::ALT) && self.actors[i].set >= 1.0 && self.actors[i].sonar <= 0.0 {
             self.actors[i].sonar = act.sonar_cooldown;
@@ -1926,7 +2004,7 @@ impl Sim {
         best.1
     }
 
-    /// The miner a mimic could grab right now.
+    /// A back in reach. From a full disguise this starts the rise first.
     pub fn prey(&self, m: usize) -> Option<usize> {
         self.contact(m).prey
     }
@@ -1952,6 +2030,10 @@ impl Sim {
         let hunter = &self.actors[m];
         let mut shell = hunter.disguise().solid();
         shell.c = self.map.fit_shell(shell, &self.solids(m).walls, SET_SHIFT * (1.0 - hunter.set))?;
+        // The crew must be able to see and pick up a dropped power cell.
+        if self.cores.iter().any(|&cell| shell.push(cell).0 < FIXTURE_RADIUS) {
+            return None;
+        }
         for other in &self.actors {
             if !other.alive || other.escaped {
                 continue;
@@ -1976,19 +2058,26 @@ impl Sim {
         }
         let mut nearest = GRAB;
         for (j, miner) in self.actors.iter().enumerate().filter(|(_, a)| a.free_miner()) {
+            if let Job::Spring { victim, .. } = hunter.job && j != victim {
+                continue;
+            }
             let to = miner.pos - hunter.pos;
             let distance = to.len();
             if distance >= GRAB || !self.clear_grab(m, miner.pos, 0.0) {
                 continue;
             }
-            if !hunter.hidden() {
-                if V2::facing(miner.yaw).dot(to) <= 0.0 {
-                    result.guarded = true;
-                    continue;
-                }
-                if distance >= 1.0 && to.norm().dot(V2::facing(hunter.yaw)) <= 0.25 {
-                    continue;
-                }
+            if V2::facing(miner.yaw).dot(to) <= 0.0 {
+                result.guarded = true;
+                continue;
+            }
+            // A shell can open towards any back. A hunter already on its
+            // feet aims its own lunge. Neither can strike partway up.
+            if !hunter.hidden() && hunter.set > 0.0 {
+                continue;
+            }
+            if !hunter.hidden() && !matches!(hunter.job, Job::Spring { .. })
+                && distance >= 1.0 && to.norm().dot(V2::facing(hunter.yaw)) <= 0.25 {
+                continue;
             }
             let wait = miner.breakaway(self.tick);
             if wait > 0.0 {
@@ -2006,10 +2095,8 @@ impl Sim {
     }
 
     pub fn snare(&mut self, m: usize, v: usize) {
-        let a = &self.actors[m];
-        let mut len = self.tune().snare;
-        len -= if a.set > 0.9 { 0.2 } else { 0.0 };
-        let pos = a.pos;
+        let len = self.tune().snare;
+        let pos = self.actors[m].pos;
         let a = &mut self.actors[m];
         a.grip = Grip::Snare { victim: v, t: 0.0, len };
         (a.set, a.setting, a.job) = (0.0, false, Job::None);
@@ -2017,7 +2104,7 @@ impl Sim {
         if !matches!(self.actors[v].job, Job::Spray | Job::Draw) {
             self.actors[v].job = Job::None;
         }
-        self.cleared.retain(|c| c.0 != DISGUISED + m);
+        self.uncover(m);
         self.emit(What::Snare, To::All, v as f32, m as f32, pos);
     }
 
@@ -2032,7 +2119,7 @@ impl Sim {
         self.actors[v].held = Held::Grappled(m);
         self.actors[v].job = Job::None;
         self.actors[v].fear = 100.0;
-        self.cleared.retain(|c| c.0 != DISGUISED + m);
+        self.uncover(m);
         self.emit(What::Grapple, To::All, v as f32, m as f32 + if ambush { 100.0 } else { 0.0 }, pos);
     }
 

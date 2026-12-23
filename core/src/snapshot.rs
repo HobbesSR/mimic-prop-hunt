@@ -10,7 +10,7 @@ use crate::sim::*;
 use crate::tuning::*;
 
 /// Header and viewer, up to the optional close-up of a task.
-pub const FIXED_FIELDS: usize = 92;
+pub const FIXED_FIELDS: usize = 93;
 
 pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     out.clear();
@@ -102,7 +102,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     };
     let miner = !hive && me.alive;
     let offer = if me.alive { sim.offer(slot, me.focus).map_or(0.0, Job::code) } else { 0.0 };
-    let scan = match if miner { sim.aim(slot, SCAN_RANGE) } else { Focus::None } {
+    let scan = match if miner && me.fuel >= sim.tune().scan_fuel { sim.aim(slot, SCAN_RANGE) } else { Focus::None } {
         Focus::Prop(h) => h as f32,
         _ => -1.0,
     };
@@ -156,6 +156,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         sim.tune().charges as f32,
         flag(me.reeling()) + 2.0 * flag(contact.guarded) + 4.0 * flag(sim.guarding(slot))
             + 8.0 * flag(me.seized()) + 16.0 * flag(me.in_mist) + 32.0 * flag(no_room),
+        sim.latch_progress(slot).unwrap_or(-1.0),
         me.ringing,
         breakaway,
         daze(me.repelled),
@@ -264,6 +265,7 @@ fn flag(b: bool) -> f32 {
 fn progress(a: &Actor) -> f32 {
     match a.job {
         Job::None => 0.0,
+        Job::Spring { .. } => 1.0 - a.set,
         Job::Search(_) | Job::Seat(_) => a.work.stop as f32 / a.work.last as f32,
         Job::Mine(_) => (a.work.stop as f32 + a.work.bite / PICK_BITE) / a.work.last as f32,
         job if matches!(job.mechanism(), Focus::Station(_)) => (a.work.stop as f32 + a.work.hand.z) / a.work.last as f32,

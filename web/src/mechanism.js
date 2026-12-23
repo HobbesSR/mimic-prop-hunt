@@ -340,7 +340,9 @@ export class Mechanism {
     const steps = work.track.length - 1;
     const bite = mine ? work.track[0].z : 0;
     const notch = work.track[work.stop + 1];
-    let key = latch ? `lid-${job}-${work.id}` : part + '-' + notch.x;
+    // A prop handle can move to a new room and return with a different lid.
+    let key = part + '-' + notch.x;
+    if (latch) key = [part, job, work.id, ...work.track.map((p) => p.x + ',' + p.z)].join('/');
     if (mine) key = [part, work.id, work.stop, ...work.track.slice(1).map((p) => p.x + ',' + p.z)].join('/');
     key += canDraw ? '-draw' : '';
     if (this.key === key && this.x === work.x && this.z === work.z && this.bite === bite) return;

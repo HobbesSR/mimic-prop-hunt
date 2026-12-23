@@ -54,6 +54,10 @@ fn sweep(flare: bool, hide: bool) {
         sim.steer(MINER, Input { yaw, ..Input::default() });
         sim.steer(HUNTER, Input { yaw: std::f32::consts::PI, buttons: btn::FIRE, ..Input::default() });
         sim.step();
+        // A committed rise finishes before there can be a snare.
+        while matches!(sim.actors[HUNTER].job, Job::Spring { .. }) {
+            sim.step();
+        }
         if matches!(sim.actors[MINER].held, Held::Snared(_)) {
             if yaw.cos() > 0.0 {
                 front += 1;
@@ -225,8 +229,8 @@ fn steering_probe(sprayed: bool, forward: bool) {
 }
 
 /// Count whole ticks of reaction time left after the snare in a dark passage.
-fn draw_window(hidden: bool) {
-    let mut sim = stage(false, hidden);
+fn draw_window() {
+    let mut sim = stage(false, false);
     let actors = sim.actors.clone();
     assert!(actors[HUNTER].light < DARK);
     for act in 0..ACTS.len() {
@@ -254,14 +258,13 @@ fn draw_window(hidden: bool) {
                 latest = Some(delay as f32 * DT);
             }
             let time = latest.map_or("none".into(), |t| format!("{t:.3}s"));
-            println!("snare in dark, hidden {hidden}, act {}, {tool:?}: latest response {time}", act + 1);
+            println!("snare in dark, act {}, {tool:?}: latest response {time}", act + 1);
         }
     }
 }
 
 fn main() {
-    draw_window(false);
-    draw_window(true);
+    draw_window();
     sweep(false, false);
     sweep(false, true);
     sweep(true, false);

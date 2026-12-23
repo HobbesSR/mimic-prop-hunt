@@ -1,6 +1,7 @@
 //! Follow a grab from the hunter's choice of approach through rescue or a meal.
 use super::{Hunter, Match};
 use mimic_core::sim::*;
+use mimic_core::math::V2;
 use mimic_core::tuning::WALK_RADIUS;
 
 #[derive(Default)]
@@ -10,6 +11,9 @@ pub(super) struct Hive {
     last_jet: Option<(u32, usize)>,
     targets: usize,
     multi_hits: usize,
+    springs: usize,
+    turned: usize,
+    latches: usize,
 }
 
 #[derive(Default)]
@@ -50,7 +54,7 @@ struct Grab {
 }
 
 fn ready(actor: &Actor) -> bool {
-    actor.grip == Grip::Open && !actor.job.changing() && !actor.seized() && actor.cooldown <= 0.0
+    actor.grip == Grip::Open && !actor.job.changing() && !matches!(actor.job, Job::Spring { .. }) && !actor.seized() && actor.cooldown <= 0.0
 }
 
 impl Hive {
@@ -101,11 +105,30 @@ impl Hive {
         }
     }
 
+    pub(super) fn after_step(&mut self, sim: &Sim, before: &[Hunter], miners: usize) {
+        for miner in &sim.actors[..miners] {
+            if matches!(miner.job, Job::Search(h) if h >= DISGUISED) && miner.job_t <= DT {
+                self.latches += 1;
+            }
+        }
+        for (actor, was) in sim.actors.iter().zip(before).skip(miners) {
+            let Some(target) = was.spring else { continue };
+            if actor.job != Job::None || actor.grip != Grip::Open || actor.seized() {
+                continue;
+            }
+            let v = &sim.actors[target];
+            if v.alive && v.free() && V2::facing(v.yaw).dot(actor.pos - v.pos) >= 0.0 {
+                self.turned += 1;
+            }
+        }
+    }
+
     pub(super) fn observe(&mut self, sim: &Sim, event: &Event, before: &[Hunter]) {
         let (a, b) = (event.a as usize, event.b as usize);
         match event.what {
             What::Morph if b == 1 => self.acts[sim.act].sheds += 1,
-            What::Snare => self.start(sim, a, b, if before[b].hidden { Approach::Set } else { Approach::Roaming }),
+            What::GetUp if b == 1 => self.springs += 1,
+            What::Snare => self.start(sim, a, b, if before[b].spring.is_some() { Approach::Set } else { Approach::Roaming }),
             What::Grapple if b >= 100 => self.start(sim, a, b - 100, Approach::Lid),
             What::Grapple => self.latest(a).tight = true,
             What::Eaten => self.latest(a).eaten = true,
@@ -181,6 +204,11 @@ pub(super) fn report(all: &[Match], miners: usize, mimics: usize) {
         println!("  set lunges: {}", outcomes(attacks.clone().filter(|g| g.approach == Approach::Set)));
         println!("  roaming: {}", outcomes(attacks.filter(|g| g.approach == Approach::Roaming)));
     }
+    let springs = all.iter().map(|m| m.hive.springs).sum::<usize>();
+    let turned = all.iter().map(|m| m.hive.turned).sum::<usize>();
+    let latches = all.iter().map(|m| m.hive.latches).sum::<usize>();
+    let caught = grabs.clone().filter(|g| g.approach == Approach::Set).count();
+    println!("cover: {springs} springs, {caught} snares, {turned} misses facing the hunter, {latches} false lock starts");
     println!("without partner: {}", outcomes(grabs.clone().filter(|g| !g.partner)));
     println!("with partner: {}", outcomes(grabs.clone().filter(|g| g.partner)));
     let follow = grabs.clone().filter(|g| g.follow_up.is_some_and(|gap| gap as f32 * DT <= 2.0));

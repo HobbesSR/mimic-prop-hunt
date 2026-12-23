@@ -56,7 +56,7 @@ export class MimicBody {
     this.cutaway.value = cutaway;
     const form = this.molt.sample(dt, pose);
     const { hz, seam } = form;
-    // The core springs a trap or strips a disguise in one tick. Unpack
+    // The last bolt pull or a jet strips a disguise in one tick. Unpack
     // the shell over the first fraction of the catch, even on a new body.
     this.fold = Math.max(pose.set, (wasSet ? 1 : this.fold) - dt * 6.25);
     const out = 1 - THREE.MathUtils.smoothstep(this.fold, 0.03, 0.81);
@@ -68,12 +68,12 @@ export class MimicBody {
     this.bite += ((grabbing ? 1 : digest) - this.bite) * ease(grabbing ? 23 : 10, dt);
     const lift = (0.34 + 0.025 * Math.sin(t * 3.1) + this.steps.bob - (swallow?.weight ?? 0)) * out;
     this.root.position.set(pose.x, pose.y ?? 0, pose.z);
-    // A settled hunter can strike in every direction. Turn into the pull.
-    // Follow the movement of the shoulders as a corner squeezes the pair.
+    // Turn with the push as the legs come out. Follow the shoulders
+    // once the arms attach, including when a corner squeezes the pair.
     const sway = this.grasp.suit?.sway;
-    const angle = focus
-      ? Math.atan2(focus.x - pose.x + (sway?.x ?? 0), focus.z - pose.z + (sway?.z ?? 0)) - pose.body
-      : 0;
+    let angle = 0;
+    if (focus) angle = Math.atan2(focus.x - pose.x + (sway?.x ?? 0), focus.z - pose.z + (sway?.z ?? 0)) - pose.body;
+    else if (pose.job === JOB.spring) angle = speed > 0.25 ? Math.atan2(pose.vx, pose.vz) - pose.body : this.twist;
     if (swallow?.target) this.twist = wrap(this.root.rotation.y - pose.body);
     const yawStep = clamp(wrap(angle - this.twist) * ease(18, dt), -10 * dt, 10 * dt);
     this.twist = wrap(this.twist + yawStep * out);

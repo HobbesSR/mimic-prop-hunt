@@ -81,6 +81,10 @@ export class Hud {
       case 'scanMimic': if (!you) this.feed(hive ? (e.b === self ? 'A scan found you' : 'A scan found one of us') : `${who} scanned a mimic`, 'bad'); else this.trace = { t: 0, result: 'mimic' }; break;
       case 'scanClear': this.trace = { t: 0, result: 'clear', shiver: e.b === 1 }; break;
       case 'scanStart': if (you) this.trace = { t: 0, result: null }; break;
+      case 'jolted':
+        if (you) this.feed('False cradle! You still have the cell', 'bad');
+        if (self === e.b) this.feed('The cell forced you open', 'bad');
+        break;
       case 'blackout': this.feed(e.b ? 'The lift has drained the Shaft' : `${SECTORS[e.a]} is dark. Its cell is out`, hive ? 'good' : 'bad'); break;
       case 'sabotage': this.feed(`${SECTORS[e.a]}: power cut`, hive ? 'good' : 'bad'); break;
       case 'relight': this.feed(`${SECTORS[e.a]} is lit again`, hive ? 'bad' : 'good'); break;
@@ -115,11 +119,13 @@ export class Hud {
   /** The next action, its explanation and an optional destination. */
   #task(s, me) {
     if (me.mimic) {
-      if (s.me.grip !== GRIP.open || s.me.scanned) return ['', ''];
+      if (s.me.grip !== GRIP.open || s.me.scanned || s.me.latch >= 0) return ['', ''];
+      if (s.me.job === JOB.spring) return ['Opening for the catch', 'They can still turn or get away.'];
       if (s.me.reeling) return ['Your legs are running backwards', s.me.inMist ? 'Turn or strafe out of the mist. Crossing back in starts this again.' : 'Turn or strafe to steer them away from the crew.'];
       if (s.me.seized) return ['Your legs won’t hold a line', 'You can’t grab or change shape yet. Get out of sight.'];
       if (s.me.prey >= 0 && s.me.set < 1 && s.me.cooldown <= 0) return ['Their back is open', 'Grab before they turn around.'];
-      if (s.me.guarded && s.me.prey < 0) return ['They’re facing you', me.native ? 'Get behind them or run for shade.' : 'You can’t set this close. Get behind a miner or back off.'];
+      if (s.me.set >= 1 && s.me.prey >= 0) return ['Their back is open', 'Spring now or stay hidden. They might turn before you’re up.'];
+      if (s.me.set < 1 && s.me.guarded && s.me.prey < 0) return ['They’re facing you', me.native ? 'Get behind them or run for shade.' : 'You can’t set this close. Get behind a miner or back off.'];
       if (s.me.job === JOB.shed) return ['Slipping out of your shell', 'You’ll run faster in the dark. Keep out of their lamps.'];
       if (s.me.job === JOB.morph) return ['Your feet are planted', 'Look around. Once it clicks, press Space to hide.'];
       if (s.me.noRoom) return ['Give your shell room', 'Take a step clear, or turn the narrow end towards cover.'];
@@ -133,7 +139,7 @@ export class Hud {
       if (me.native) return ['Run bare or take a shell', 'Tap E to copy a prop. It roots you until the shell grows. A closed lid makes good bait.'];
       if (s.me.setting) {
         const tempting = KINDS[me.kind].opens && !me.used;
-        return ['Listen for footsteps', tempting ? 'Let a hand reach in for an instant hold, or grab first and risk a spray.' : 'Right mouse sharpens echoes. Miners can hear the pulse.'];
+        return ['Listen for footsteps', tempting ? 'Wait for the last pull of your bolt. Even a miner facing you is caught then.' : 'Right mouse sharpens echoes. Miners can hear the pulse.'];
       }
       return s.me.blend < 0.4 ? ['Find somewhere you belong', 'Stand beside others like you. Press Space to hide.'] : ['Set here, or stalk someone busy', 'Miners stand still while they mine and search.'];
     }
@@ -181,14 +187,16 @@ export class Hud {
         return ['', `Growing ${me.morph.used ? 'open ' : ''}${name}${slowed}`, m.jobT];
       }
       if (m.job === JOB.sabotage) return ['E', 'Cutting the power', m.jobT];
+      if (m.job === JOB.spring) return ['', 'Springing', m.jobT];
+      if (m.latch >= 0) return null;
       if (m.prey >= 0) {
         if (m.cooldown > 0) return ['', `Grab in ${(Math.ceil(m.cooldown * 10) / 10).toFixed(1)} s`, 0];
-        return ['Left mouse', 'Grab', 0];
+        return ['Left mouse', m.set >= 1 ? 'Spring at their back' : 'Grab', 0];
       }
       if (m.breakaway > 0) return ['', 'Wait to grab', m.breakaway];
-      if (m.guarded && m.prey < 0) return ['', 'Circle behind them', 0];
+      if (m.set >= 1) return null;
       if (m.set > 0 && m.set < 1) return m.setting ? ['', `Folding away${slowed}`, m.set] : ['', `Unfolding${slowed}`, 1 - m.set];
-      if (m.set > 0) return null;
+      if (m.guarded) return ['', 'Circle behind them', 0];
       if (m.offer === JOB.morph) {
         const p = this.scenery.props[m.focusId], used = !!s.used[m.focusId];
         return ['E', `Copy the ${used ? 'open ' : ''}${KINDS[p.kind].name}`, 0];
@@ -196,7 +204,8 @@ export class Hud {
       if (m.offer === JOB.sabotage) return ['E', 'Hold to cut the power', 0];
       return null;
     }
-    const busy = { [JOB.search]: this.#kind(s) === CRADLE ? 'Pulling the cell' : 'Searching', [JOB.seat]: 'Putting the cell back', [JOB.operate]: 'Running the machine', [JOB.mine]: 'Mining', [JOB.resupply]: 'Refilling', [JOB.feed]: 'Loading the cell', [JOB.deposit]: 'Banking', [JOB.callLift]: 'Calling the lift' }[m.job];
+    if (m.job === JOB.scan) return ['Right mouse', 'Keep facing it', m.jobT];
+    const busy = { [JOB.search]: this.#prop(s, m.work?.id)?.kind === CRADLE ? 'Pulling the cell' : 'Searching', [JOB.seat]: 'Putting the cell back', [JOB.operate]: 'Running the machine', [JOB.mine]: 'Mining', [JOB.resupply]: 'Refilling', [JOB.feed]: 'Loading the cell', [JOB.deposit]: 'Banking', [JOB.callLift]: 'Calling the lift' }[m.job];
     if (busy) return ['E', busy, m.jobT];
     if (m.job === JOB.draw) return ['', 'Drawing · Hold left mouse to spray', m.jobT];
     if (m.breakaway > 0) return null;
@@ -207,16 +216,21 @@ export class Hud {
     }
     if (m.focus === FOCUS.core) return m.core ? null : ['E', 'Pick up the cell', 0];
     if (m.focus === FOCUS.prop) {
-      const p = m.focusId >= DISGUISED ? s.disguised.find((d) => d.handle === m.focusId) : this.scenery.props[m.focusId];
+      const p = this.#prop(s, m.focusId);
       if (!p) return null;
       const used = m.focusId >= DISGUISED ? p.used : s.used[m.focusId];
       // The same words whatever is really standing there.
+      const canScan = m.scan === m.focusId && !s.cleared.some((c) => c.handle === m.focusId);
+      if (p.tag > 0) return ['', 'Mimic · Keep facing it', 0];
       if (p.kind === CRADLE) {
         if (m.offer === JOB.seat) return ['E', 'Put the cell back and relight this region', 0];
-        if (m.offer) return ['E', 'Pull the cell. The lights here go with it', 0];
+        if (m.offer) return ['E', canScan ? 'Pull cell & cut lights · Right mouse to scan' : 'Pull the cell. The lights here go with it', 0];
         return ['', used ? 'Empty cradle' : m.core ? 'Your hands are full' : 'Locked. Its key is in a box in this region', 0];
       }
-      if (m.offer) return ['E', `Search the ${KINDS[p.kind].name}`, 0];
+      if (m.offer) {
+        const hint = canScan ? ' · Right mouse to scan' : '';
+        return ['E', `Search the ${KINDS[p.kind].name}${hint}`, 0];
+      }
       return used && KINDS[p.kind].opens ? ['', 'Already empty', 0] : null;
     }
     if (m.focus === FOCUS.vein) return m.offer ? ['E', 'Hold to mine', 0] : ['', m.core ? 'Your hands are full' : 'You can’t carry more', 0];
@@ -248,7 +262,7 @@ export class Hud {
     const m = s.me, alive = me.alive && !me.escaped;
     const working = alive && m.work && !s.outcome;
     this.root.className = me.mimic ? 'mimic' : !me.alive ? 'miner dead' : working ? 'miner working' : 'miner';
-    if (working) this.mechanism.draw(m.work, this.#workName(m), m.charges > 0 && me.tool !== TOOL.spray && !m.core);
+    if (working) this.mechanism.draw(m.work, this.#workName(s), m.charges > 0 && me.tool !== TOOL.spray && !m.core);
 
     this.#say('#clock', s.lift === LIFT_STATE.called ? `Lift in ${Math.ceil(s.liftT)}` : s.lift === LIFT_STATE.open ? `Leaving in ${Math.ceil(s.liftT)}` : clockText(s.clock));
     this.#class('#clock', 'late', s.lift === LIFT_STATE.waiting ? s.clock < 60 : s.lift === LIFT_STATE.open);
@@ -291,6 +305,7 @@ export class Hud {
       if (m.tag > 0) state = `Marked for ${Math.ceil(m.tag)}s`;
       else if (m.seized) state = 'Can’t grab, copy or set';
       else if (m.grip !== GRIP.open) state = '';
+      else if (m.job === JOB.spring) state = 'Committed to the spring';
       else if (m.set >= 1) state = m.light > DIM ? 'Set. Your shell keeps the light out' : 'Set. Space to get up';
       else if (changingShape(m.job)) state = 'Rooted · Spray interrupts';
       else if (m.guarded) state = me.native ? 'Bare · Circle behind' : 'Too close to set';
@@ -337,14 +352,14 @@ export class Hud {
     if (this.mapOn) drawMap($('#map'), this.scenery, s, me, actors, (a) => this.name(a));
   }
 
-  /** The kind of prop under the player's hands or eyes, real or not. */
-  #kind(s) {
-    const id = s.me.focusId;
-    return s.me.focus === FOCUS.prop ? (id >= DISGUISED ? s.disguised.find((d) => d.handle === id) : this.scenery.props[id])?.kind : -1;
+  /** Eyes and hands can be on different props. Both see the same disguise. */
+  #prop(s, id) {
+    return id >= DISGUISED ? s.disguised.find((d) => d.handle === id) : this.scenery.props[id];
   }
 
-  #workName(m) {
-    if (m.job === JOB.search || m.job === JOB.seat) return KINDS[this.scenery.props[m.work.id].kind].name;
+  #workName(s) {
+    const m = s.me;
+    if (m.job === JOB.search || m.job === JOB.seat) return KINDS[this.#prop(s, m.work.id).kind].name;
     if (m.job === JOB.mine) return `Richium · ${m.ore} held`;
     if (m.job === JOB.deposit) return `Bank ${m.ore} richium`;
     if (m.job === JOB.resupply) return 'Resupply';
@@ -397,9 +412,13 @@ export class Hud {
     if (alive && m.grip === GRIP.snare) a = ['Pulling them in', '', m.gripT];
     if (alive && m.grip === GRIP.grapple) a = ['Feeding', 'Watch for rescuers', m.gripT];
     if (alive && m.grip === GRIP.digest) a = ['Digesting', '', m.gripT];
+    const touched = alive && me.mimic && m.latch >= 0;
+    if (touched) a = me.kind === CRADLE && me.used
+      ? ['Cell incoming', 'It’ll force you open', m.latch]
+      : ['Hands on the latch', m.latch >= 0.8 ? 'Last pull. Stay still!' : 'Wait for the bolt to slide free', m.latch];
     this.#class('#alarm', 'on', a);
     this.#class('#alarm', 'breakaway', escaping);
-    this.#class('#alarm', 'committed', m.grip !== GRIP.open || m.held === HELD.grappled);
+    this.#class('#alarm', 'committed', touched || m.grip !== GRIP.open || m.held === HELD.grappled);
     if (!a) return;
     this.#say('#alarm-main', a[0]);
     this.#say('#alarm-note', a[1]);
@@ -408,9 +427,8 @@ export class Hud {
 
   #scanner(dt, s, me) {
     const t = this.trace, busy = s.me.job === JOB.scan;
-    // A clean trace can turn into a catch on the very next tick.
-    $('#trace').hidden = !!s.me.held;
-    if (s.me.held) t.result = null;
+    $('#trace').hidden = !!s.me.held || !!s.me.work;
+    if (s.me.held || s.me.work) t.result = null;
     t.t += dt;
     const on = !me.mimic && me.alive && (busy || (t.result && t.t < 2.2));
     this.#class('#trace', 'on', on);

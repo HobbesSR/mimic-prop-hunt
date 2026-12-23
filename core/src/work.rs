@@ -35,6 +35,16 @@ impl Work {
         Self { track, hand: track[0], last: track.len() - 1, ..Self::default() }
     }
 
+    /// The fraction of the current slot travelled, plus all the finished pulls.
+    pub fn latch_progress(&self) -> f32 {
+        if self.stop == self.last {
+            return 1.0;
+        }
+        let from = self.track[self.stop];
+        let part = from.dist(self.hand) / from.dist(self.track[self.stop + 1]);
+        (self.stop as f32 + part) / self.last as f32
+    }
+
     /// The bolt can move only along the current slot. Each corner catches a ratchet.
     pub fn slide(&mut self, motion: V2) -> bool {
         let target = self.track[self.stop + 1];

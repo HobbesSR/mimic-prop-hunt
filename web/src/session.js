@@ -125,7 +125,9 @@ export class NetSession {
     let at = { x: mine.x, z: mine.z, vx: mine.vx, vz: mine.vz };
     this.pending = this.pending.filter((i) => i.seq > s.ack);
     for (const [n, input] of this.pending.entries()) at = this.#predict(at, input, s, mine, n + 1);
-    if (was) {
+    if (s.me.job === JOB.spring) {
+      this.error = { x: 0, z: 0 };
+    } else if (was) {
       const [dx, dz] = [was.x + this.error.x - at.x, was.z + this.error.z - at.z];
       this.error = Math.hypot(dx, dz) < 2 ? { x: dx, z: dz } : { x: 0, z: 0 };
     }
@@ -133,6 +135,8 @@ export class NetSession {
   }
   #predict(at, input, s, mine, ahead) {
     const m = s.me;
+    // Only the server knows which back the spring was aimed at.
+    if (m.job === JOB.spring) return at;
     // A folding hunter follows the short slide chosen by the server.
     // Once seated it stays on the same patch until the disguise breaks.
     if (mine.mimic && m.setting) {
@@ -209,7 +213,7 @@ export class NetSession {
       }
       const was = previous?.actors.find(p => p.slot === actor.slot);
       const pose = blend(was, actor, fraction);
-      if (actor === mine) {
+      if (actor === mine && actor.job !== JOB.spring) {
         const at = mine.alive && this.self ? { x: this.self.x + this.error.x, z: this.self.z + this.error.z, vx: this.self.vx, vz: this.self.vz } : {};
         actors.set(mine.slot, { ...mine, ...at, jobT: pose.jobT, gripT: pose.gripT, set: pose.set });
       } else {

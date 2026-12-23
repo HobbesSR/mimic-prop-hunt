@@ -10,7 +10,7 @@ const total = (list) => list.reduce((n, x) => n + x, 0);
 /** Every hiding place worth a mark, with who it caught. A shell that never settled is not one. */
 export function hidingPlaces(report) {
   const places = report.hides.map((h) => {
-    // A catch and the end of the wait land on the same step, so the two lengths agree to the tick.
+    // Both clocks stop when the shell opens, even if the arms only catch up later.
     const struck = h.end === END.sprang || h.end === END.opened;
     const caught = report.fates.findIndex((f, slot) => struck && f && f.by === h.slot && !f.native && f.kind === h.kind && Math.abs(f.waited - (h.to - h.from)) < TICK / 2
       && report.beats.some((b) => b.what === 'eaten' && b.a === slot && b.time >= h.to));
