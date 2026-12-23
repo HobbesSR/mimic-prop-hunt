@@ -35,6 +35,7 @@ fn stage(flare: bool, hide: bool) -> Sim {
     }
     let hunter = &mut sim.actors[HUNTER];
     hunter.kind = CRATE;
+    hunter.native = false;
     hunter.setting = hide;
     hunter.set = if hide { 1.0 } else { 0.0 };
     assert_eq!(hunter.light > BRIGHT, flare);

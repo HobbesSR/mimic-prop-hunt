@@ -70,8 +70,8 @@ const lineup = (poses) => async (page) => {
   await settle(page);
 };
 
-const mimicLineup = (kinds) => async (page) => {
-  await page.evaluate((kinds) => {
+const mimicLineup = (kinds, native = false) => async (page) => {
+  await page.evaluate(({ kinds, native }) => {
     const { game } = mh;
     game.mode = 'solo'; game.paused = false;
     const read = game.session.frame.bind(game.session);
@@ -83,12 +83,12 @@ const mimicLineup = (kinds) => async (page) => {
         const a = view.actors.get(slot);
         actors.set(slot + 100, { ...a, slot: slot + 100, x: 48 + (slot - (kinds.length - 1) / 2) * 2.5,
           z: 46.4, yaw: slot % 2 ? 0.6 : 0, body: slot % 2 ? 0.6 : 0, pitch: 0, vx: 0, vz: 0,
-          alive: true, escaped: false, mimic: true, set: 0, kind, name: slot,
+          alive: true, escaped: false, mimic: true, set: 0, kind, native, name: slot, strain: slot,
           lamp: false, job: 0, held: 0, grip: 0, used: false, scorched: false, repelled: false });
       });
       return { ...view, actors };
     };
-  }, kinds);
+  }, { kinds, native });
   await free(page, { x: 48, y: 1.5, z: 51, yaw: 0, pitch: -0.08, fov: 70, lamp: true });
   await settle(page, 700);
 };
@@ -103,7 +103,7 @@ const echoRange = (pulse) => (page) => page.evaluate((pulse) => {
   document.querySelector('#hud').hidden = true;
   const view = game.session.frame(1 / 60, input);
   const me = view.actors.get(view.snap.slot);
-  Object.assign(me, { x: 56, z: 40, kind: 0, set: 1, vx: 0, vz: 0 });
+  Object.assign(me, { x: 56, z: 40, kind: 0, native: false, set: 1, vx: 0, vz: 0 });
   Object.assign(view.snap.me, { set: 1, prey: -1, ringing: 0 });
   const walker = view.actors.get(0);
   view.actors = new Map([[me.slot, me]]);
@@ -122,6 +122,39 @@ const echoRange = (pulse) => (page) => page.evaluate((pulse) => {
   for (let i = 0; i < 9; i++) draw();
 }, pulse);
 
+// Freeze a genuine footfall while the hunter is still set. A fixed wait can
+// run past the footstep and show the ensuing lunge instead.
+const listening = (phantom) => (page) => page.evaluate((phantom) => {
+  for (let seed = 7; seed < 17; seed++) {
+    mh.solo('spectate', seed);
+    const { game, input } = mh, s = game.session;
+    s.slot = 6;
+    while (!s.now.outcome) {
+      s.events.length = 0;
+      s.step(input.sample());
+      if (s.now.me.set < 1 || (phantom && s.now.me.ringing < 1.5)) continue;
+      const e = s.events.find((e) => e.what === (phantom ? 'mirage' : 'footstep'));
+      if (!e) continue;
+      const me = s.now.actors.find((a) => a.slot === s.slot);
+      const x = phantom ? (e.x + e.a) / 2 : e.x;
+      const z = phantom ? (e.z + e.b) / 2 : e.z;
+      const gap = Math.hypot(me.x - x, me.z - z);
+      if (gap < 3 || gap > 7 || s.game.reach(me.x, me.z, x, z) < 1) continue;
+      input.yaw = Math.atan2(me.x - x, me.z - z);
+      input.pitch = -0.11;
+      // Skipping straight here bypassed the fade to black when it settled.
+      const actors = new Map(s.now.actors.map((a) => [a.slot, a]));
+      for (let i = 0; i < 8; i++) mh.renderer.draw(0.1, { snap: s.now, actors, events: [] }, input);
+      const frames = phantom ? 19 + 7 * (e.seq % 3) : 10;
+      for (let i = 0; i < frames; i++) mh.tick(1 / 60);
+      if (s.now.me.set < 1 || (phantom && !game.view.echoes?.some((f) => f.steps === 1))) continue;
+      game.paused = true;
+      return;
+    }
+  }
+  throw new Error('No footfall in the sample');
+}, phantom);
+
 const SCENES = {
   range: echoRange(false),
   sweep: echoRange(true),
@@ -134,6 +167,7 @@ const SCENES = {
     { yaw: 3.27, tool: TOOL.pick },
     { yaw: 2.85, tool: TOOL.spray },
   ]),
+  native: mimicLineup([0, 0, 0], true),
   shells1: mimicLineup([0, 1, 2]),
   shells2: mimicLineup([3, 4, 5]),
   shells3: mimicLineup([6, 7, 8]),
@@ -159,37 +193,14 @@ const SCENES = {
     await ride(page, (a) => a.mimic && a.repelled && a.stagger);
     await settle(page, 650);
   },
-  mirage: async (page) => {
-    await page.evaluate(() => {
-      // Watch an actual private return. Hold the frame before the second foot lands.
-      for (let seed = 7; seed < 17; seed++) {
-        mh.solo('spectate', seed);
-        const { game, input } = mh, s = game.session;
-        s.slot = 6;
-        while (!s.now.outcome) {
-          s.events.length = 0;
-          s.step(input.sample());
-          const e = s.events.find((e) => e.what === 'mirage');
-          if (!e || s.now.me.ringing < 1.5) continue;
-          const me = s.now.actors.find((a) => a.slot === s.slot);
-          input.yaw = Math.atan2(me.x - (e.x + e.a) / 2, me.z - (e.z + e.b) / 2);
-          input.pitch = -0.1;
-          for (let i = 0; i < 6; i++) mh.tick(0.1);
-          if (!game.view.echoes?.length) continue;
-          game.paused = true;
-          return;
-        }
-      }
-      throw new Error('No private return in the sample');
-    });
-  },
+  mirage: listening(true),
   mist: async (page) => {
     await page.evaluate(() => mh.solo('spectate', 7));
     await until(page, (s) => s.mists.some((m) => m.age > 0.25 && m.age < 0.4));
     await stare(page, (m) => m.age > 0.25, { list: 'mists', dist: 4.8, y: 1.8, pitch: -0.31, lamp: true });
     await settle(page, 400);
   },
-  echo: async (page) => { await until(page, (s) => s.disguised.some((a) => s.actors.some((m) => !m.mimic && m.alive && Math.hypot(m.x - a.x, m.z - a.z) < 6))); await page.evaluate(() => { const s = mh.game.session, all = s.now.actors; const d = s.now.disguised.find((p) => all.some((m) => !m.mimic && m.alive && Math.hypot(m.x - p.x, m.z - p.z) < 6)); s.slot = d.handle - 1000; s.step(mh.input.sample()); }); await ride(page, (a) => a.slot === mh.game.session.slot); await settle(page, 1500); },
+  echo: listening(false),
   dark: async (page) => { await until(page, (s) => s.act === 2 && s.actors.some((a) => !a.mimic && a.alive && a.lamp && a.sprint)); await ride(page, (a) => !a.mimic && a.alive && a.sprint); await settle(page, 700); },
   flare: async (page) => { await until(page, (s) => s.flares.length > 0 && s.flares[0].left > 10 && s.flares[0].left < 22); await ride(page, (a) => !a.mimic && a.alive); await page.evaluate(() => { const f = mh.game.session.now.flares[0]; mh.game.shot = { x: f.x + 3.5, y: 1.6, z: f.z + 2, yaw: Math.atan2(3.5, 2), pitch: -0.25 }; }); await settle(page, 700); },
   lit: async (page) => { await until(page, (s) => s.power[1] < 0.12 && s.act >= 1); await free(page, { x: 12, y: 1.62, z: 18, yaw: -0.9, pitch: -0.1, fov: 74, lamp: true }); await settle(page); },
@@ -241,7 +252,10 @@ try {
       await SCENES[name](page);
       await page.screenshot({ path: `${out}${name}.png` });
       console.log(`${name}.png`);
-    } catch (e) { console.log(`${name} failed: ${e.message.split('\n')[0]}`); }
+    } catch (e) {
+      console.error(`${name} failed: ${e.message.split('\n')[0]}`);
+      process.exitCode = 1;
+    }
     await page.close();
   }));
 } finally {

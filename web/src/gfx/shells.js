@@ -1,6 +1,7 @@
 // Each imitation comes apart along its own seams. Rigid plates pivot around
 // the soft body, carrying the paint, wear coordinates and hinges of the prop.
 import * as THREE from 'three';
+import { KINDS } from '../core.js';
 
 const plate = (shift, turn, pivot) => ({ shift, turn, pivot });
 const split = (plane, below, above) => ({ plane, below, above });
@@ -10,7 +11,7 @@ const atY = (y, base, top) => split([0, 1, 0, -y], base, top);
 // The colony grows to fill the opening it makes. Radii are for the resting
 // mantle. The same seam guides the victim's view during the pull.
 const form = (seam, wide, high, lobes, fringe) => ({ seam, wide, high, lobes, fringe });
-export const FORMS = [
+const FORMS = [
   form(0.53, 0.32, 0.33, 3, 0.9),  // crate
   form(0.52, 0.34, 0.22, 5, 0.74), // barrel
   form(0.98, 0.32, 0.52, 4, 1.13), // locker
@@ -25,7 +26,18 @@ export const FORMS = [
   form(0.64, 0.25, 0.22, 5, 0.94), // cradle
   form(0.56, 0.48, 0.28, 4, 1.12), // desk
   form(0.54, 0.29, 0.31, 3, 0.94), // drum
+].map((shape, i) => ({ ...shape, ...KINDS[i] }));
+
+// Soft bodies in the order of STRAINS. Dimensions guide the feet and camera.
+const HATCHLINGS = [
+  { ...form(0.29, 0.41, 0.23, 5, 0.77), hx: 0.51, hz: 0.48, h: 0.82 },
+  { ...form(0.51, 0.23, 0.38, 3, 0.97), hx: 0.3, hz: 0.39, h: 1.26 },
+  { ...form(0.53, 0.32, 0.29, 7, 0.67), hx: 0.39, hz: 0.4, h: 1.06 },
 ];
+
+export function formOf(pose) {
+  return pose.native ? HATCHLINGS[pose.strain] : FORMS[pose.kind];
+}
 
 const SHELLS = [
   // Crate. A diagonal fault runs through the yellow stencil.

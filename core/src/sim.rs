@@ -249,6 +249,8 @@ pub struct Actor {
     pub held: Held,
     pub beat: f32,
 
+    /// A new hunter has no shell. Kind and tint become meaningful on its first successful copy.
+    pub native: bool,
     pub kind: u8,
     pub tint: u8,
     pub used: bool,
@@ -294,7 +296,7 @@ impl Actor {
     }
     /// Passing for a prop: legs in, eyes shut.
     pub fn hidden(&self) -> bool {
-        self.team == Team::Mimic && self.alive && self.set >= 1.0
+        self.team == Team::Mimic && self.alive && !self.native && self.set >= 1.0
     }
     pub fn disguise(&self) -> Prop {
         Prop { kind: self.kind, tint: self.tint, pos: self.pos, yaw: self.body, loot: Loot::Empty, used: self.used }
@@ -366,6 +368,7 @@ pub enum Outcome {
 }
 
 pub struct Sim {
+    pub seed: u32,
     pub map: Map,
     pub light: Light,
     pub nav: Nav,
@@ -411,6 +414,7 @@ impl Sim {
         let light = Light::bake(&map);
         let nav = Nav::new(&map);
         let mut sim = Sim {
+            seed,
             map,
             light,
             nav,
@@ -487,6 +491,7 @@ impl Sim {
             core: false,
             held: Held::No,
             beat: 0.0,
+            native: team == Team::Mimic,
             kind: CRATE,
             tint: 0,
             used: false,
@@ -513,9 +518,30 @@ impl Sim {
         self.actors.len() - 1
     }
 
-    /// A new mimic, somewhere far from the miners and already wearing something local.
+    /// Face a local model at a comfortable distance, favouring an unopened lid.
+    fn first_model(&self, from: V2) -> (f32, Option<V2>) {
+        let mut best = (0.0, None);
+        self.map.near(from, MORPH_RANGE, |_, p| {
+            let dir = p.pos - from;
+            let mut score = HATCH_COPY - (dir.len() - MORPH_RANGE * 0.5).abs();
+            if !Self::tempting(p) {
+                score -= HATCH_LID;
+            }
+            if score > best.0 && self.map.sees(from, p.pos) {
+                if !self.map.sees(from, from - dir.norm() * HATCH_ROOM) {
+                    score *= 0.5;
+                }
+                if score > best.0 {
+                    best = (score, Some(dir));
+                }
+            }
+        });
+        best
+    }
+
+    /// Hatch far from the other team with a first copy in reach where possible.
     fn hatch(&mut self, name: u8) -> usize {
-        let mut best = (f32::MIN, v2(30.0, 66.0));
+        let mut best = (f32::MIN, v2(30.0, 66.0), None);
         for _ in 0..60 {
             let p = v2(self.rng.range(6.0, 90.0), self.rng.range(6.0, 76.0));
             if !self.nav.is_free(p) || self.map.sd(p) < 0.6 {
@@ -525,23 +551,17 @@ impl Sim {
             // Nobody should hatch where they cannot hide.
             let glare = (self.light_at(p) - BRIGHT * 0.7).max(0.0) * 60.0;
             let score = near.min(30.0) + self.rng.range(0.0, 8.0) - glare;
-            if near > 12.0 && score > best.0 {
-                best = (score, p);
+            if near > 12.0 && score + HATCH_COPY > best.0 {
+                let (bonus, model) = self.first_model(p);
+                if score + bonus > best.0 {
+                    best = (score + bonus, p, model);
+                }
             }
         }
-        let yaw = self.rng.range(-3.1, 3.1);
+        let yaw = best.2.map_or(self.rng.range(-3.1, 3.1), |dir| dir.yaw());
         let i = self.spawn(Team::Mimic, name, best.1, yaw);
         self.actors[i].light = self.light_at(best.1);
-        let mut look = None;
-        self.map.near(best.1, 12.0, |_, p| {
-            let d = p.pos.dist(best.1);
-            if p.kind != CRADLE && look.is_none_or(|(b, _, _)| d < b) {
-                look = Some((d, p.kind, p.tint));
-            }
-        });
-        if let Some((_, kind, tint)) = look {
-            (self.actors[i].kind, self.actors[i].tint) = (kind, tint);
-        }
+        self.actors[i].focus = self.covet(i);
         i
     }
 
@@ -606,7 +626,7 @@ impl Sim {
     /// The prop a handle names, whichever kind it really is.
     pub fn prop(&self, handle: usize) -> Option<Prop> {
         if handle >= DISGUISED {
-            self.actors.get(handle - DISGUISED).filter(|a| a.team == Team::Mimic).map(|a| a.disguise())
+            self.actors.get(handle - DISGUISED).filter(|a| a.team == Team::Mimic && !a.native).map(|a| a.disguise())
         } else {
             self.map.props.get(handle).cloned()
         }
@@ -871,6 +891,9 @@ impl Sim {
     /// How well a mimic's disguise belongs where it stands, 0..1. Also what bots judge a spot by.
     fn blend(&self, m: usize) -> f32 {
         let a = &self.actors[m];
+        if a.native {
+            return 0.0;
+        }
         let (mut twins, mut company, mut askew) = (0.0f32, 0.0f32, 1.0f32);
         self.map.near(a.pos, 4.5, |_, p| {
             company += 1.0;
@@ -1522,7 +1545,7 @@ impl Sim {
             let a = &mut self.actors[i];
             if a.setting {
                 a.setting = false;
-            } else if !bright && !a.burning() {
+            } else if !a.native && !bright && !a.burning() {
                 a.setting = true;
                 a.job = Job::None;
             } else if bright {
@@ -1596,6 +1619,7 @@ impl Sim {
                     Job::Morph(h) => {
                         if let Some(p) = self.prop(h) {
                             let a = &mut self.actors[i];
+                            a.native = false;
                             (a.kind, a.tint, a.used) = (p.kind, p.tint, p.used);
                             self.emit(What::Morph, To::All, i as f32, 0.0, pos);
                         }

@@ -10,6 +10,22 @@ const core = await loadCore(await read('web/dist/mimic.wasm'));
 const rust = async (p) => (await read(`core/src/${p}`)).toString();
 const still = { sample: () => ({ buttons: 0, mx: 0, mz: 0, yaw: 0, pitch: 0 }) };
 
+test('fresh mimic snapshots identify the native form', () => {
+  const game = core.newGame(42, 1, 3);
+  try {
+    const miner = game.join(0), mimic = game.join(1);
+    assert.equal(decode(game.snapshot(miner)).actors.find((a) => a.slot === miner).native, false);
+    const brood = decode(game.snapshot(mimic)).actors.filter((a) => a.mimic);
+    assert.deepEqual(brood.map((a) => a.strain), [0, 1, 2]);
+    for (const actor of brood) {
+      assert.equal(actor.native, true);
+      assert.ok(actor.kind >= 0 && actor.kind < KINDS.length);
+    }
+  } finally {
+    game.free();
+  }
+});
+
 test('names and numbers copied from Rust still match it', async () => {
   const sim = await rust('sim.rs');
   const variants = sim.match(/pub enum What \{([\s\S]*?)\n\}/)[1].replace(/\/\/.*$/gm, '').split(',').map((s) => s.trim()).filter(Boolean);

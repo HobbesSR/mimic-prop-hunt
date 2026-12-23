@@ -680,7 +680,7 @@ impl Sim {
         }
 
         // Caught walking: freeze if it might pass for scenery, otherwise get out of sight.
-        if me.seen && !me.burning() && me.tag <= 0.0 {
+        if me.seen && !me.native && !me.burning() && me.tag <= 0.0 {
             let watcher = self.actors.iter().filter(|a| a.team == Team::Miner && a.alive).map(|a| a.pos.dist(me.pos)).fold(99.0, f32::min);
             let nerve = if matches!(b.goal, Goal::Hunt(_)) { 3.6 } else { 7.0 };
             if watcher > nerve && me.light < BRIGHT && me.set <= 0.0 && self.tick % 2 == 0 {
@@ -710,7 +710,7 @@ impl Sim {
                     }
                 } else {
                     let prop = self.map.props[like].clone();
-                    let wearing = me.kind == prop.kind && me.tint == prop.tint && me.used == prop.used;
+                    let wearing = !me.native && me.kind == prop.kind && me.tint == prop.tint && me.used == prop.used;
                     if !wearing && me.job == Job::None {
                         input.yaw = (prop.pos - me.pos).yaw();
                         input.buttons |= if self.tick % 2 == 0 { btn::USE } else { 0 };
@@ -876,7 +876,7 @@ impl Sim {
         // Even a bold hunter will let the flare burn down before trying that lane again.
         let burned = me.tag <= 0.0 && b.shuns(me.pos, LIFT_RUNNER);
         let ambush = (patient || self.time < b.until) && (near || runner);
-        let can_wait = waiting && (burned || ambush);
+        let can_wait = !me.native && waiting && (burned || ambush);
         if me.setting {
             if (!can_wait || me.tag > 0.0) && self.tick % 2 == 0 {
                 input.buttons |= btn::SET;

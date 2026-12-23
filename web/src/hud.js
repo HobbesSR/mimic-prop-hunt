@@ -1,5 +1,5 @@
 // What the player reads: needs, prompts, warnings, the scanner's trace and the map.
-import { DISGUISED, FOCUS, GRIP, JOB, KINDS, LIFT, LIFT_STATE, LOOT, STATION, TOOL } from './core.js';
+import { DISGUISED, FOCUS, GRIP, JOB, KINDS, LIFT, LIFT_STATE, LOOT, STATION, STRAINS, TOOL } from './core.js';
 import { HIVE, SUITS } from './gfx/models.js';
 import { SECTORS } from './gfx/renderer.js';
 import { drawMap } from './map.js';
@@ -94,11 +94,12 @@ export class Hud {
       if (s.me.bright) return ['Slip out of the light', 'Heat slows your legs and shape changes. Grab before your tendrils seize.'];
       if (s.me.set >= 1 && s.me.ringing > 0) return ['Listen twice', 'A green second step is false. Trust the Grab prompt.'];
       if (s.lift !== LIFT_STATE.waiting) return ['The lift is coming. Don’t let them board', 'They have to stand close to the shaft and wait.'];
+      if (me.native) return ['Choose your first shell', 'Face a prop and tap E to copy it. A closed lid makes good bait.'];
       if (s.me.set >= 1) {
         const tempting = KINDS[me.kind].opens && !me.used;
         return ['Wait for footsteps', tempting ? 'Let a hand reach in, or grab whoever comes close.' : 'Right mouse sharpens echoes. Miners can hear the pulse.'];
       }
-      return s.me.blend < 0.4 ? ['Find somewhere you belong', 'Copy a prop, then stand beside others like it.'] : ['Set here, or stalk someone busy', 'Miners stand still while they mine and search.'];
+      return s.me.blend < 0.4 ? ['Find somewhere you belong', 'Stand beside others like you. Press Space to hide.'] : ['Set here, or stalk someone busy', 'Miners stand still while they mine and search.'];
     }
     const m = s.me;
     if (m.held) return ['', ''];
@@ -128,7 +129,11 @@ export class Hud {
       if (m.prey >= 0 && m.cooldown <= 0) return ['Left mouse', 'Grab', 0];
       if (m.guarded && m.prey < 0) return ['', 'Circle behind them', 0];
       if (m.set > 0) return null;
-      if (m.focus === FOCUS.prop) { const p = this.scenery.props[m.focusId]; return p.kind === me.kind && p.tint === me.tint ? null : ['E', `Copy the ${KINDS[p.kind].name}`, 0]; }
+      if (m.focus === FOCUS.prop) {
+        const p = this.scenery.props[m.focusId], used = !!s.used[m.focusId];
+        if (!me.native && p.kind === me.kind && p.tint === me.tint && used === me.used) return null;
+        return ['E', `Copy the ${used ? 'open ' : ''}${KINDS[p.kind].name}`, 0];
+      }
       if (m.focus === FOCUS.station) return ['E', 'Hold to cut the power', 0];
       return null;
     }
@@ -187,6 +192,7 @@ export class Hud {
 
     const p = alive && !m.held ? this.#prompt(s, me) : null;
     this.#class('#prompt', 'on', p);
+    this.#class('#prompt', 'copy', me.mimic && (m.job === JOB.morph || (m.focus === FOCUS.prop && p?.[0] === 'E')));
     if (p) {
       $('#prompt kbd').hidden = !p[0];
       this.#say('#prompt kbd', p[0]);
@@ -199,7 +205,8 @@ export class Hud {
     this.#burn(m, me, alive);
 
     if (me.mimic) {
-      this.#say('#shape', cap(KINDS[me.kind].name) + (me.used ? ', opened' : ''));
+      this.#say('#shape', me.native ? STRAINS[me.strain] : cap(KINDS[me.kind].name) + (me.used ? ', opened' : ''));
+      $('#blend').hidden = $('#sonar').hidden = me.native;
       $('#blend').style.setProperty('--v', m.blend);
       $('#sonar').style.setProperty('--v', 1 - m.sonar);
       const ringing = m.ringing > 0 && !m.repelled && m.grip === GRIP.open;
@@ -213,6 +220,7 @@ export class Hud {
       else if (m.set >= 1) state = 'Set. Space to get up';
       else if (m.bright) state = 'Too bright to set';
       else if (m.guarded) state = 'Too close to set';
+      else if (me.native && !m.seen) state = 'No shell. Grab from behind';
       this.#say('#state', state);
       const hold = m.scanned && alive;
       this.#class('#breath', 'on', hold);

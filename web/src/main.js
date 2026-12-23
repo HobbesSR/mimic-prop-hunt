@@ -1,5 +1,5 @@
 // Menus, the frame loop, and the socket.
-import { OUTCOME, KINDS, loadCore } from './core.js';
+import { OUTCOME, KINDS, STRAINS, loadCore } from './core.js';
 import { LocalSession, NetSession, clamp, wrap } from './session.js';
 import { Renderer } from './gfx/renderer.js';
 import { bitePitch } from './gfx/creatures.js';
@@ -50,7 +50,7 @@ function enter(session, mode) {
 function aimAsActor(a) {
   if (!a) return;
   input.yaw = a.yaw;
-  input.pitch = 0;
+  input.pitch = a.native ? -0.16 : 0;
 }
 function attract(as = seed()) { enter(new LocalSession(core, { seed: as, miners: 5, mimics: 3, team: 'spectate' }), 'menu'); }
 function solo(team, as = seed()) {
@@ -103,7 +103,7 @@ function finish(view) {
     row(['Miners', 'Cores', 'Richium', 'Rescues', 'Mimics driven off', ''], 'th'),
     ...all.filter((a) => !a.mimic).map((a) => row([hud.name(a), a.stats[0], a.stats[1], a.stats[2], a.stats[3], a.escaped ? 'Got out' : a.alive ? 'Left behind' : 'Eaten'], 'td', a.slot === snap.slot)),
     row(['Mimics', 'Eaten', 'Ambushes', 'Scans fooled', 'Metres crawled', ''], 'th'),
-    ...all.filter((a) => a.mimic).map((a) => row([hud.name(a), a.stats[0], a.stats[1], a.stats[2], Math.round(a.stats[3]), KINDS[a.kind].name], 'td', a.slot === snap.slot)),
+    ...all.filter((a) => a.mimic).map((a) => row([hud.name(a), a.stats[0], a.stats[1], a.stats[2], Math.round(a.stats[3]), a.native ? STRAINS[a.strain] : KINDS[a.kind].name], 'td', a.slot === snap.slot)),
   );
   $('#again').textContent = game.mode === 'net' ? 'Back to the lobby' : 'Play again';
   $('#swap').hidden = game.mode === 'net';

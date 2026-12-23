@@ -1,9 +1,9 @@
 // The things that move: miners, and mimics with their legs out.
 import * as THREE from 'three';
-import { GRIP, JOB, KINDS, TOOL } from '../core.js';
+import { GRIP, JOB, TOOL } from '../core.js';
 import { clamp, lerp, wrap } from '../session.js';
 import { SUITS } from './models.js';
-import { FORMS, shellParts } from './shells.js';
+import { formOf, shellParts } from './shells.js';
 import { Colony } from './colony.js';
 import { minerParts } from './crew.js';
 import { objectMaterial } from './shaders.js';
@@ -15,7 +15,7 @@ const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 export function bitePitch(hunter, miner, held) {
   const down = held === 2;
   const range = down ? 0.95 : Math.hypot(miner.x - hunter.x, miner.z - hunter.z);
-  return Math.atan2(FORMS[hunter.kind].seam + 0.43 - (down ? 1.07 : 1.62), Math.max(0.8, range));
+  return Math.atan2(formOf(hunter).seam + 0.43 - (down ? 1.07 : 1.62), Math.max(0.8, range));
 }
 
 export class MimicBody {
@@ -40,6 +40,8 @@ export class MimicBody {
     this.shell.add(this.ghost);
     this.plates = new THREE.Group();
     this.shell.add(this.plates);
+    this.joints = [];
+    this.growth = 1;
     this.twist = this.bite = this.sense = 0;
     this.tilt = new THREE.Vector2();
     this.pore = new THREE.Vector3();
@@ -61,18 +63,38 @@ export class MimicBody {
     });
   }
 
-  update(dt, time, pose, { prey, watch, tagged, cutaway }) {
+  #shape(dt, pose) {
+    const form = formOf(pose);
+    this.plates.visible = !pose.native;
+    if (pose.native) {
+      this.bare = form;
+      this.growth = 0;
+      return form;
+    }
     if (pose.kind !== this.kind) this.#dress(pose.kind);
+    if (this.growth === 1) return form;
+    // The first shell grows out from the mantle while the crest draws in.
+    this.growth = Math.min(1, this.growth + dt * 3.5);
+    const shape = { ...form };
+    for (const key of ['seam', 'wide', 'high', 'fringe', 'hx', 'hz']) {
+      shape[key] = lerp(this.bare[key], form[key], this.growth);
+    }
+    return shape;
+  }
+
+  update(dt, time, pose, { prey, watch, tagged, cutaway }) {
     this.cutaway.value = cutaway;
-    const { hx, hz } = KINDS[pose.kind], form = FORMS[pose.kind];
-    const { seam } = form;
+    const form = this.#shape(dt, pose);
+    const { hx, hz, seam } = form;
     const out = 1 - pose.set * pose.set * (3 - 2 * pose.set);
     const speed = Math.hypot(pose.vx, pose.vz);
     const t = time + pose.name * 1.78;
-    const skin = this.skin.uniforms;
-    skin.uTintIndex.value = pose.tint;
-    skin.uGlow.value = pose.used ? 0 : 1;
-    skin.uOpen.value = pose.used ? 1 - out : 0;
+    if (!pose.native) {
+      const skin = this.skin.uniforms;
+      skin.uTintIndex.value = pose.tint;
+      skin.uGlow.value = pose.used ? 0 : 1;
+      skin.uOpen.value = pose.used ? 1 - out : 0;
+    }
 
     const grabbing = pose.grip === GRIP.snare || pose.grip === GRIP.grapple;
     const digest = pose.grip === GRIP.digest ? 0.56 * Math.abs(Math.sin(t * 7)) : 0;
@@ -93,18 +115,27 @@ export class MimicBody {
     this.shell.rotation.set(this.tilt.x * out, 0, -this.tilt.y * out);
     if (pose.stagger) this.shell.rotation.z += Math.sin(t * 45) * 0.09;
 
-    this.joints.forEach(({ joint, pivot, shift, turn }, i) => {
+    const joints = pose.native ? [] : this.joints;
+    joints.forEach(({ joint, pivot, shift, turn }, i) => {
       const heave = Math.sin(t * 3.6 - i * 0.84) * 0.048;
       const amount = out * (0.82 + this.bite * 0.37 + heave + speed * 0.025);
       joint.position.set(pivot[0] + shift[0] * amount, pivot[1] + shift[1] * amount,
         pivot[2] + shift[2] * amount - out * (0.055 + this.bite * 0.14));
+      joint.scale.setScalar(this.growth);
+      joint.position.multiplyScalar(this.growth);
+      joint.position.y += seam * (1 - this.growth);
       joint.rotation.set(turn[0] * amount, turn[1] * amount, turn[2] * amount);
     });
 
     const listen = watch ? Math.atan2(watch.x - pose.x, watch.z - pose.z) - bearing : 0;
     this.sense += (Math.sin(listen) * 0.21 - this.sense) * ease(6, dt);
     const tilt = watch ? clamp((watch.held === 2 || watch.crouch ? 1.02 : 1.62) - seam - lift, -0.19, 0.26) : 0.06;
-    this.colony.update(dt, t, { hx, hz, form, joints: this.joints, lift, out, ahead, across, lean: this.shell.rotation, bite: this.bite,
+    if (pose.native) {
+      const size = pose.job === JOB.morph ? 1 - 0.55 * pose.jobT : 1;
+      this.crest = lerp(this.crest ?? size, size, ease(18, dt));
+    }
+    const crest = (1 - this.growth) * (this.crest ?? 0);
+    this.colony.update(dt, t, { hx, hz, form, joints, crest, strain: pose.strain, lift, out, ahead, across, lean: this.shell.rotation, bite: this.bite,
       sense: this.sense, tilt, sprayed: pose.repelled, burnt: pose.scorched });
     this.pore.set(0, seam + tilt * hz, hz * 0.72);
     if (prey) this.shell.localToWorld(this.pore);

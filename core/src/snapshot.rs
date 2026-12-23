@@ -156,8 +156,13 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
 
     for &j in &shown {
         let a = &sim.actors[j];
+        // Rotate the three hatchling bodies between matches without drawing from the gameplay RNG.
+        let strain = if a.team == Team::Mimic { (sim.seed % 3 + a.name as u32) % 3 } else { 0 };
         let bits = [a.crouch, a.sprint, a.lamp, a.core, a.seen, a.repelled > 0.0, a.stagger > 0.0, a.setting, a.escaped, a.scorched];
-        let flags = bits.iter().enumerate().map(|(k, &b)| (b as u32) << k).sum::<u32>() | ((a.tool as u32) << 10);
+        let flags = bits.iter().enumerate().map(|(k, &b)| (b as u32) << k).sum::<u32>()
+            | ((a.tool as u32) << 10)
+            | ((a.native as u32) << 12)
+            | (strain << 13);
         let (grip, squeeze, partner) = grip_on(a);
         let (held, by, _) = held_by(sim, a);
         out.extend_from_slice(&[

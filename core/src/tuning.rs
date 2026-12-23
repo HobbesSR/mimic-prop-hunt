@@ -160,6 +160,12 @@ pub const BACKPEDAL: f32 = 0.90;
 pub const DIGEST: f32 = 3.5;
 pub const MORPH: f32 = 0.55;
 pub const MORPH_RANGE: f32 = 7.0;
+/// Metres of separation a hatchling can trade for a visible first shell.
+pub const HATCH_COPY: f32 = 14.0;
+/// How much of that preference to reserve for a shell miners might open.
+pub const HATCH_LID: f32 = 2.0;
+/// Clear run for the chase camera behind a new hunter.
+pub const HATCH_ROOM: f32 = 3.5;
 pub const SONAR_RANGE: f32 = 11.0;
 /// After the coating dries, the first few seconds of echovision can still invent footsteps.
 pub const RINGING: f32 = 12.0;

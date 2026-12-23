@@ -89,6 +89,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #cross.prey { scale: 2.6; background: var(--raw); }
 #prompt { left: 50%; top: 58%; translate: -50%; display: flex; align-items: center; gap: 0.6rem; font-size: 1.15rem; padding: 0.35rem 0.8rem; opacity: 0; }
 #prompt.on { opacity: 1; }
+#prompt.copy { top: 32%; }
 #prompt i { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--amber); transform-origin: left; scale: 0 1; border-radius: 2px; }
 #trace { left: 50%; top: 66%; translate: -50%; text-align: center; opacity: 0; transition: opacity 0.2s; }
 #trace.on { opacity: 1; }

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { DISGUISED, FOCUS, GRIP, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, lerp, wrap } from '../session.js';
 import { MimicBody, MinerBody, Tendrils, bitePitch } from './creatures.js';
-import { FORMS } from './shells.js';
+import { formOf } from './shells.js';
 import { Particles, dust } from './fx.js';
 import { doorModel, flareStick, lampModel, liftParts, miningPick, powerCore, propGeometry, scanner, sprayer, stationModel, veinModel } from './models.js';
 import { Post } from './post.js';
@@ -71,6 +71,7 @@ export class Renderer {
     this.panels = [];
     this.shakes = new Map();
     this.bodies = new Map();
+    this.lastSlot = null;
     this.cam = { x: 48, y: 1.6, z: 45, bob: 0, crouch: 0, dist: 3, kick: 0, roll: 0, dead: 0, swing: 0 };
     this.headDir = new THREE.Vector3(0, 0, -1);
     this.flicker = Array(8).fill(1);
@@ -434,6 +435,8 @@ export class Renderer {
       c.swing = 0;
       c.sight = 0;
       c.bite = undefined;
+      c.height = me.mimic ? formOf(me).h : 0;
+      c.side = c.shoulder = c.toe = undefined;
     }
     let { yaw, pitch } = look;
     c.cutaway = 0;
@@ -505,7 +508,9 @@ export class Renderer {
   }
 
   #chase(dt, { snap, actors }, me, yaw, pitch) {
-    const c = this.cam, h = KINDS[me.kind].h;
+    const c = this.cam;
+    c.height += (formOf(me).h - c.height) * ease(10, dt);
+    const h = c.height;
     const py = clamp(h + 0.6 - me.set * 0.22, 1.38, 2.18);
     const want = 3.1 + h * 0.35, flat = Math.cos(pitch);
     const dy = clamp(-Math.sin(pitch), (0.2 - py) / want, (2.5 - py) / want);
@@ -535,14 +540,26 @@ export class Renderer {
     c.swing += ((c.bite ?? 0) - c.swing) * ease(5, dt);
     yaw += c.swing;
 
-    const dx = Math.sin(yaw) * flat, dz = Math.cos(yaw) * flat;
-    const clear = room(yaw);
+    // Choose a clear shoulder once. Re-centre to see by sound, during a
+    // grab or if a wall crowds that side. Aim at the middle of copy range.
+    if (c.side === undefined) {
+      c.side = room(yaw + 0.38) + 0.5 < room(yaw - 0.38) ? -0.38 : 0.38;
+    }
+    const roomAhead = room(yaw);
+    const open = clamp(1 + (room(yaw + c.side) - roomAhead) / 0.85, 0, 1);
+    const shoulder = me.grip === GRIP.open && !this.reducedMotion.matches ? c.side * open * (1 - me.set) : 0;
+    c.shoulder = lerp(c.shoulder ?? shoulder, shoulder, ease(9, dt));
+    const boom = yaw + c.shoulder;
+    const dx = Math.sin(boom) * flat, dz = Math.cos(boom) * flat;
+    const clear = c.shoulder === 0 ? roomAhead : room(boom);
     // Pull in immediately at a corner. Ease out only into space we know to be clear.
     c.dist = Math.min(clear, c.dist + (clear - c.dist) * ease(6, dt));
     const y = py + dy * c.dist;
     const lift = Math.min(0.54, Math.max(0, 2.3 - y)) * clamp(1.6 - c.dist, 0, 1);
     this.camera.position.set(me.x + dx * c.dist, y + lift, me.z + dz * c.dist);
-    this.camera.rotation.set(pitch - Math.min(0.12 * Math.abs(c.swing), Math.max(0, pitch + 0.23)), yaw, 0);
+    const toe = Math.atan2(flat * c.dist * Math.sin(c.shoulder), 3.5 + flat * c.dist * Math.cos(c.shoulder));
+    c.toe = lerp(c.toe ?? toe, toe, ease(17, dt));
+    this.camera.rotation.set(pitch - Math.min(0.12 * Math.abs(c.swing), Math.max(0, pitch + 0.23)), yaw + c.toe, 0);
     const near = clamp(1.9 + Math.max(0, h - 1.1) * 0.86 - flat * c.dist, 0, 1);
     // Even a short prop can cover the victim once the plates spread.
     const biting = me.grip === GRIP.snare || (me.grip === GRIP.grapple && Math.abs(c.swing) < 0.6);
@@ -687,7 +704,7 @@ export class Renderer {
           tagged: !me?.mimic && a.tag > 0, cutaway: a.slot === snap.slot ? this.cam.cutaway : crowd,
         });
         if ((a.repelled || a.scorched) && Math.random() < dt * 20) {
-          const y = FORMS[a.kind].seam + 0.32;
+          const y = formOf(a).seam + 0.32;
           if (a.repelled) this.particles.burst(2, { x: a.x, y, z: a.z, spread: 1.5, color: [0.16, 1.6, 0.89], size: 0.045, life: 0.55, gravity: 6 });
           else this.particles.burst(1, { x: a.x, y, z: a.z, spread: 1, vy: 0.9, color: [2.4, 0.4, 0.04], size: 0.033, life: 0.75, jitter: 0.3 });
         }
@@ -791,7 +808,7 @@ export class Renderer {
     for (const p of snap.disguised) if (p.kind === 11 && !p.used) cradle(p);
     for (const a of actors.values()) {
       if (a.alive && a.core) add(a.x - Math.sin(a.yaw) * 0.5, 0.95, a.z - Math.cos(a.yaw) * 0.5, 6.5, blue, 1.1);
-      if (a.alive && a.mimic && a.kind === 11 && !a.used && a.set < 1) add(a.x, 1.2, a.z, 5, blue, 0.9);
+      if (a.alive && a.mimic && !a.native && a.kind === 11 && !a.used && a.set < 1) add(a.x, 1.2, a.z, 5, blue, 0.9);
     }
     this.veins.forEach((v, i) => { if (snap.veins[i] > 0) add(v.x + Math.sin(v.yaw) * 0.5, 0.9, v.z + Math.cos(v.yaw) * 0.5, 3.6, [1.5, 0.85, 0.2], 0.25 + 0.2 * snap.veins[i]); });
     if (hive && me.alive) add(me.x, 1.5, me.z, 9, [0.34, 0.24, 0.5], 1.4);
@@ -801,7 +818,7 @@ export class Renderer {
     shared.uPoints.value = near.length;
 
     const feet = [...actors.values()].filter((a) => a.alive && !a.escaped && !(a.mimic && a.set >= 1)).slice(0, MAX_BLOBS);
-    feet.forEach((a, i) => shared.uBlob.value[i].set(a.x, a.z, a.mimic ? KINDS[a.kind].hx + 0.55 : 0.55, a.mimic ? 0.6 : 0.5));
+    feet.forEach((a, i) => shared.uBlob.value[i].set(a.x, a.z, a.mimic ? formOf(a).hx + 0.55 : 0.55, a.mimic ? 0.6 : 0.5));
     shared.uBlobs.value = feet.length;
   }
 

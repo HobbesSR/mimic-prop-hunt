@@ -39,11 +39,45 @@ fn face_off(sim: &mut Sim, miner: usize, mimic: usize, gap: f32) {
         .expect("an empty stretch of floor");
     run(sim, 1.0);
     let m = &mut sim.actors[mimic];
+    m.native = false;
     (m.pos, m.set, m.setting, m.kind, m.used, m.light) = (spot, 1.0, true, CRATE, false, 0.0);
     let a = &mut sim.actors[miner];
     a.pos = spot + v2(0.0, gap);
     (a.yaw, a.pitch, a.light) = (0.0, -0.45, 0.0);
     sim.steer(miner, Input { yaw: 0.0, pitch: -0.45, ..Input::default() });
+}
+
+#[test]
+fn a_native_mimic_must_copy_a_prop_before_setting() {
+    let (mut sim, miner, mimic) = stage();
+    assert!(!sim.actors[miner].native);
+    assert!(sim.actors[mimic].native);
+    assert!((sim.actors[mimic].kind as usize) < KINDS.len());
+    sim.dark.fill(true);
+    run(&mut sim, 1.0);
+    press(&mut sim, mimic, btn::SET);
+    sim.step();
+    assert!(!sim.actors[mimic].setting);
+    assert!(sim.actors[mimic].native);
+    press(&mut sim, mimic, 0);
+    sim.step();
+    let prop = sim.map.props.iter().find(|p| {
+        let from = p.pos + v2(0.0, 1.5);
+        sim.map.sd(from) > 0.5 && sim.light_at(from) < DARK && sim.map.sees(from, p.pos)
+    }).unwrap();
+    let from = prop.pos + v2(0.0, 1.5);
+    let expected = (prop.kind, prop.tint, prop.used);
+    let yaw = (prop.pos - from).yaw();
+    sim.actors[mimic].pos = from;
+    sim.steer(mimic, Input { yaw, buttons: btn::USE, ..Input::default() });
+    sim.step();
+    assert!(matches!(sim.actors[mimic].job, Job::Morph(_)));
+    run(&mut sim, MORPH + 0.2);
+    assert!(!sim.actors[mimic].native);
+    assert_eq!((sim.actors[mimic].kind, sim.actors[mimic].tint, sim.actors[mimic].used), expected);
+    press(&mut sim, mimic, btn::SET);
+    sim.step();
+    assert!(sim.actors[mimic].setting);
 }
 
 fn aim_and(sim: &mut Sim, miner: usize, buttons: u32) {

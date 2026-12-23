@@ -11,6 +11,7 @@ const { sin, cos } = Math;
 const INK = [0.011, 0.009, 0.021], OIL = [0.027, 0.036, 0.073];
 const FIN = [0.094, 0.091, 0.17], VIOLET = [0.155, 0.052, 0.13];
 const GILL = [0.49, 0.065, 0.041], RIM = [0.95, 0.31, 0.074];
+const TEAL = [0.045, 0.32, 0.37], PEARL = [0.21, 0.72, 0.66];
 const MANTLE = [
   [-1.24, 0.002, -0.4, INK, 0],
   [-1.18, 0.37, -0.35, FIN, 0.04],
@@ -39,6 +40,7 @@ const MANTLE = [
 ];
 
 const FOLDS = 72;
+const CREST = 19;
 const FEET = 8, ARM_ROWS = 15, ARM_SIDES = 8;
 const FRONDS = 11, FIN_ROWS = 12, FIN_SIDES = 6;
 const ROOTS = 3, ROOT_ROWS = 8;
@@ -60,6 +62,17 @@ function tissue() {
       }
     }
   }
+  // Keep the crest at one end of the draw range and the shell roots at
+  // the other. They can overlap briefly as a hatchling takes its first shape.
+  tube(CREST, FOLDS, (row, side) => {
+    const vein = side % 6 === 0;
+    if (row === CREST - 2) return vein ? [RIM, 1.12, 1] : [TEAL, 0.63, 0.9];
+    if (row === CREST - 4 && side % 6 === 3) return [PEARL, 0.82, 0.95];
+    if (vein) return [row % 5 === 3 ? GILL : VIOLET, 0.52, 0.94];
+    if (row < 4) return [row === 2 ? TEAL : OIL, 0.24, 0.83];
+    return [side % 3 === 0 ? TEAL : FIN, 0.11, 0.78 + 0.25 * cos(side * 1.047 + row * 0.77)];
+  });
+  const crestCount = indices.length;
   tube(MANTLE.length, FOLDS, (row, side) => {
     const [, , , color, glow] = MANTLE[row];
     const groove = side % 4 === 0;
@@ -92,6 +105,7 @@ function tissue() {
   }
   const g = new THREE.BufferGeometry();
   g.userData.counts = counts;
+  g.userData.crestCount = crestCount;
   g.setIndex(indices);
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   g.setAttribute('mat', new THREE.Float32BufferAttribute(surface, 4));
@@ -111,14 +125,14 @@ const folds = circle(FOLDS).map(([c, s], i) => {
 
 // The grid is continuous in both directions. Neighbours along and across
 // a fold give a smooth normal without accumulating the faces of every triangle.
-function mantleNormals(vertices, normals) {
+function foldNormals(vertices, normals, start, count) {
   const rowSize = FOLDS * 3;
-  const last = (MANTLE.length - 1) * rowSize;
-  for (let row = 0; row <= last; row += rowSize) {
+  const last = start + (count - 1) * rowSize;
+  for (let row = start; row <= last; row += rowSize) {
     for (let i = row; i < row + rowSize; i += 3) {
       const left = i === row ? i + rowSize - 3 : i - 3;
       const right = i === row + rowSize - 3 ? row : i + 3;
-      const back = row ? i - rowSize : i;
+      const back = row === start ? i : i - rowSize;
       const front = row === last ? i : i + rowSize;
       const ax = vertices[right] - vertices[left], bx = vertices[front] - vertices[back];
       const ay = vertices[right + 1] - vertices[left + 1], by = vertices[front + 1] - vertices[back + 1];
@@ -165,12 +179,57 @@ export class Colony {
     }
   }
 
-  update(dt, t, { hx, hz, form, joints, lift, out, ahead, across, lean, bite, sense, tilt, sprayed, burnt }) {
+  // The same fluted membrane grows outwards, into three spires or down
+  // around the crawler. Pull it back from the feeding rim during a strike.
+  #crest(t, strain, size, ahead, across, bite) {
+    const breath = sin(t * 3.6);
+    for (let row = 0; row < CREST; row++) {
+      const u = row / (CREST - 1);
+      const bend = u * u;
+      const flare = sin(u * 1.95);
+      for (let side = 0; side < FOLDS; side++) {
+        const a = side * TAU / FOLDS;
+        const { c, s, edge } = folds[side];
+        const ripple = sin(4 * a + 4 * u - 3.4 * t);
+        const wave = cos(12 * a + 2 * u + 0.8 * t);
+        const flute = 1 + edge + 0.058 * wave;
+        let x, y, z;
+        if (strain === 0) {
+          // Veil. Two swimming fins and a divided train trailing behind.
+          const span = (0.015 + 0.99 * u) * flute;
+          const tail = Math.max(0, -s) * (0.66 + 0.23 * cos(6 * a + 2.75));
+          x = c * span * (0.95 - s * 0.22);
+          y = 0.24 - 0.43 * bend + (0.17 * ripple + 0.1 * wave) * bend + breath * 0.06;
+          z = span * (0.38 * s - tail) - 0.09;
+        } else if (strain === 1) {
+          // Spindle. A tall, three-lipped organ that folds into itself.
+          const tip = (0.5 + 0.5 * sin(3 * a + 0.27 * breath)) ** 3;
+          const span = (0.11 + 0.09 * flare + 0.34 * bend * tip) * flute;
+          x = c * span + 0.09 * bend * sin(t * 2.3 + u * 3);
+          y = -0.05 + u * (0.57 + 0.54 * tip) + 0.057 * ripple + 0.07 * wave * u;
+          z = s * span - 0.12 - bend * (0.23 + 0.13 * breath);
+        } else {
+          // Bell. The lip contracts as the dome rises, exposing the arms.
+          const span = (0.005 + 0.63 * flare) * flute * (1 - 0.09 * breath);
+          x = c * span;
+          y = 0.59 + 0.07 * breath - bend * (0.76 - 0.21 * s - 0.12 * ripple + 0.09 * wave);
+          z = s * span - 0.13;
+        }
+        this.vertices.setXYZ(this.next++, (x - across * 0.045 * bend) * size,
+          y * size, (z - (ahead * 0.055 + bite * 0.17) * bend) * size);
+      }
+    }
+    foldNormals(this.vertices.array, this.normals.array, 0, CREST);
+  }
+
+  update(dt, t, { hx, hz, form, joints, crest, strain, lift, out, ahead, across, lean, bite, sense, tilt, sprayed, burnt }) {
     const { seam, wide, high, lobes, fringe } = form;
     const g = this.mesh.geometry;
     this.vertices = g.attributes.position;
     this.normals = g.attributes.normal;
     this.next = 0;
+    if (crest > 0) this.#crest(t, strain, crest, ahead, across, bite);
+    else this.next = CREST * FOLDS;
     const pace = Math.min(4, Math.hypot(ahead, across));
     this.stride += dt * (pace * 6.9 + 1.2);
     const breath = 0.04 * sin(t * 3.6) + bite * 0.18;
@@ -206,7 +265,7 @@ export class Colony {
       }
     }
 
-    mantleNormals(this.vertices.array, this.normals.array);
+    foldNormals(this.vertices.array, this.normals.array, CREST * FOLDS * 3, MANTLE.length);
     const slopeX = Math.tan(lean.z);
     const slopeZ = Math.tan(lean.x) / cos(lean.z);
     const floor = -seam - lift / (cos(lean.x) * cos(lean.z));
@@ -264,7 +323,8 @@ export class Colony {
       }
     }
 
-    g.setDrawRange(0, g.userData.counts[joints.length]);
+    const start = crest > 0 ? 0 : g.userData.crestCount;
+    g.setDrawRange(start, g.userData.counts[joints.length] - start);
     this.vertices.needsUpdate = this.normals.needsUpdate = true;
     this.mesh.scale.setScalar(out);
     this.mesh.position.y = seam;
