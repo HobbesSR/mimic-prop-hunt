@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 14;
+export const VERSION = 15;
 export const TICK = 1 / 60;
 export const DISGUISED = 1000;
 export const SIZE = { width: 96, depth: 80, gx: 384, gz: 320, tx: 192, ty: 8, tz: 160, layer: 0.85, peak: 1.6 };
@@ -110,6 +110,7 @@ export class Game {
       lamps: rows(5, ['x', 'y', 'z', 'sector', 'ceiling']),
       doors: rows(6, ['x', 'z', 'half', 'alongX']),
       sectors: this.table(7),
+      machinery: this.table(8),
       light: [this.volume(0), this.volume(1), this.volume(2)],
     };
   }

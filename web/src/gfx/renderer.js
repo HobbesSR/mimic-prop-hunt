@@ -111,6 +111,10 @@ export class Renderer {
 
     const plain = objectMaterial();
     const add = (g, x, y, z, yaw = 0, material = plain) => { const m = new THREE.Mesh(g, material); m.position.set(x, y, z); m.rotation.y = yaw; return solid(m); };
+    const [presses, tanks] = scenery.machinery;
+    add(model('services'), 0, 0, 0);
+    add(model(`press.${presses}`), 0, 0, 0);
+    add(model(`tank.${tanks}`), 0, 0, 0);
     this.stations = scenery.stations.map((s) => ({ ...s, mesh: add(model(`station.${s.what}`), s.x, 0, s.z, s.yaw, objectMaterial()) }));
     this.#consoleSign(this.stations.find((s) => s.what === STATION.lift));
     this.veins = scenery.veins.map((v, i) => ({ ...v, mesh: add(model(`vein.${i}`), v.x, 0, v.z, v.yaw, objectMaterial()) }));

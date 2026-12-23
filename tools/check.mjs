@@ -19,7 +19,7 @@ const results = await Promise.all([
   run('rules', 'cargo', ['test', '--release', '--tests', '--manifest-path', 'core/Cargo.toml']),
   // A second build with overflow checks and debug assertions on.
   run('rules, debug build', 'cargo', ['test', '--tests', '--manifest-path', 'core/Cargo.toml']),
-  ...['core', 'morph', 'server', 'browser'].map((f) => run(f, ...node(f))),
+  ...['core', 'art', 'morph', 'server', 'browser'].map((f) => run(f, ...node(f))),
   run('licences', process.execPath, ['tools/notices.mjs', '--check']),
   run('docs', process.execPath, ['tools/docs.mjs', '--check']),
 ]);

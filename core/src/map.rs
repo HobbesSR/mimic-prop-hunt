@@ -8,6 +8,7 @@ use crate::nav::Nav;
 use crate::tuning::*;
 
 mod layout;
+mod plan;
 use layout::{Layout, Room};
 
 pub const WIDTH: f32 = 96.0;
@@ -243,6 +244,8 @@ pub struct Map {
     pub veins: Vec<Vein>,
     pub lamps: Vec<Lamp>,
     pub doors: Vec<Door>,
+    /// The art and solid volumes share these two layout choices, presses first.
+    pub machinery: [usize; 2],
     /// The lift cage's walls, and its gate last.
     pub cage: Vec<Obb>,
     /// Prop indices by 4 m square, so collision and aiming only look nearby.
@@ -287,6 +290,7 @@ impl Map {
         let mut map = Map {
             sdf: distance_field(&layout),
             doors: layout.doors,
+            machinery: layout.machinery,
             sector: vec![255; TX * TZ],
             rock: vec![0.0; TX * TZ],
             ceiling: vec![3.0; TX * TZ],
@@ -515,15 +519,7 @@ impl Map {
 
     fn place_fixtures(&mut self) {
         self.stations.push(Fixture { what: Station::Lift, pos: LIFT + v2(3.3, 3.2), yaw: 0.45, sector: BASE });
-        for (what, x, z, sector) in [
-            (Station::Manifold, 54.6, 33.4, BASE),
-            (Station::Resupply, 41.4, 46.6, BASE),
-            (Station::Node, 10.6, 17.0, 1),
-            (Station::Node, 85.4, 11.5, 2),
-            (Station::Node, 8.6, 41.5, 3),
-            (Station::Node, 89.4, 40.0, 4),
-            (Station::Node, 48.0, 73.6, 5),
-        ] {
+        for &(what, x, z, sector) in plan::STATIONS {
             let (pos, yaw) = self.against_wall(v2(x, z), 0.34);
             self.stations.push(Fixture { what, pos, yaw, sector });
         }

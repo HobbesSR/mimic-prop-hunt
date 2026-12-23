@@ -20,7 +20,7 @@ use math::*;
 use sim::*;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 14;
+pub const VERSION: u32 = 15;
 
 pub struct Game {
     sim: Sim,
@@ -129,6 +129,7 @@ pub unsafe extern "C" fn game_table(game: *mut Game, which: u32) -> usize {
         5 => snapshot::lamps(map),
         6 => snapshot::doors(map),
         7 => map.sector.iter().map(|&s| s as f32).collect(),
+        8 => map.machinery.map(|index| index as f32).to_vec(),
         _ => vec![],
     };
     g.out.len()

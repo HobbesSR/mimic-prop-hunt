@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KINDS } from '../core.js';
 
-const libraries = ['props', 'mine', 'crew'];
+const libraries = ['props', 'mine', 'crew', 'level'];
 let models;
 
 async function download(name) {

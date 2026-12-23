@@ -3,12 +3,9 @@
 //! way around still connects every wing even with a hunter guarding one spoke.
 
 use super::Shape::*;
-use super::{Door, Shape};
+use super::{Door, Shape, plan};
 use crate::math::Rng;
 use crate::tuning::{FORKED_BORE, SHAFT_BYPASS};
-
-#[path = "plan.rs"]
-mod plan;
 
 /// Shape, sector, ceiling height, fraction of raw rock.
 pub(super) type Room = (Shape, u8, f32, f32);
@@ -17,6 +14,7 @@ pub(super) struct Layout {
     pub(super) rooms: Vec<Room>,
     pub(super) solids: Vec<Shape>,
     pub(super) doors: Vec<Door>,
+    pub(super) machinery: [usize; 2],
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -30,12 +28,17 @@ enum Link {
 impl Layout {
     pub(super) fn carve(rng: &mut Rng) -> Self {
         // Keep the gate, three services and four main arches as landmarks.
+        let presses = rng.below(plan::PRESSES.len());
+        let tanks = rng.below(plan::TANKS.len());
         let mut mine = Self {
             rooms: plan::rooms(),
-            solids: vec![],
+            solids: [plan::PRESSES[presses], plan::TANKS[tanks]].concat(),
             doors: plan::doors(),
+            machinery: [presses, tanks],
         };
-        mine.machinery(rng);
+        // Split the south chamber without obstructing the sector node.
+        let turn = if rng.below(2) == 0 { -1.0 } else { 1.0 };
+        mine.solids.extend([Disc(48.0 + turn, 63.0, 1.2), Disc(48.0 - turn * 4.0, 67.0, 1.7), Disc(48.0 + turn * 4.0, 69.5, 1.5)]);
         let break_west = rng.below(2) == 0;
         let broken = [Link::Gallery, Link::Annex, Link::Descent, Link::Caves][rng.below(4)];
         for west in [true, false] {
@@ -49,23 +52,6 @@ impl Layout {
             mine.rooms.push((Bore(41.0, 33.0, 32.0, 22.5, 1.9), 1, 2.7, 1.0));
         }
         mine
-    }
-
-    fn machinery(&mut self, rng: &mut Rng) {
-        // Turning the presses changes the long sights from the two entrances.
-        self.solids.extend(match rng.below(3) {
-            0 => [Rect(15.0, 12.5, 24.0, 14.5), Rect(15.0, 18.0, 21.0, 20.0), Rect(27.0, 12.0, 29.0, 19.0)],
-            1 => [Rect(15.0, 14.0, 17.0, 20.0), Rect(21.0, 11.0, 23.0, 17.0), Rect(26.0, 16.0, 28.0, 21.0)],
-            _ => [Rect(14.0, 12.0, 20.0, 14.0), Rect(18.0, 17.5, 26.0, 20.0), Rect(24.0, 11.0, 30.0, 13.5)],
-        });
-        match rng.below(3) {
-            0 => self.solids.extend([Disc(68.0, 14.5, 2.0), Disc(74.0, 15.5, 2.0), Disc(80.0, 14.5, 2.0)]),
-            1 => self.solids.extend([Disc(68.5, 16.5, 2.3), Disc(74.0, 12.5, 1.7), Disc(79.5, 16.5, 2.3)]),
-            _ => self.solids.extend([Disc(69.0, 15.0, 3.0), Disc(79.0, 15.0, 3.0)]),
-        }
-        // Split the south chamber without obstructing the sector node.
-        let turn = if rng.below(2) == 0 { -1.0 } else { 1.0 };
-        self.solids.extend([Disc(48.0 + turn, 63.0, 1.2), Disc(48.0 - turn * 4.0, 67.0, 1.7), Disc(48.0 + turn * 4.0, 69.5, 1.5)]);
     }
 
     fn plant(&mut self, rng: &mut Rng, west: bool, gap: Option<Link>) {

@@ -236,7 +236,9 @@ test('mine layout varies by seed and is independent of the roster', () => {
       for (let z = 4; z < SIZE.gz; z += 8) {
         for (let x = 4; x < SIZE.gx; x += 8) floor.push(sdf[z * SIZE.gx + x] > 0);
       }
-      return { floor, frames: Array.from(game.table(6)), sectors: Array.from(game.table(7)) };
+      const machinery = Array.from(game.table(8));
+      assert.equal(machinery.length, 2);
+      return { floor, frames: Array.from(game.table(6)), sectors: Array.from(game.table(7)), machinery };
     } finally {
       game.free();
     }
@@ -249,6 +251,9 @@ test('mine layout varies by seed and is independent of the roster', () => {
   const floorDifferences = layouts.slice(1).map((mine) =>
     mine.floor.filter((open, i) => open !== layouts[0].floor[i]).length);
   assert.ok(Math.max(...floorDifferences) >= 10, 'seeds change the broad floor mask');
+  for (const i of [0, 1]) {
+    assert.ok(layouts.some(mine => mine.machinery[i] !== layouts[0].machinery[i]), 'seeds change the plant');
+  }
   assert.ok(layouts.slice(1).some((mine) =>
     JSON.stringify(mine.frames) !== JSON.stringify(layouts[0].frames)), 'seeds change doorway frames');
 });
