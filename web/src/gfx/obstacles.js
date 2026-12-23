@@ -1,6 +1,7 @@
 // A moving grip can cross a second prop. Fit each rigid piece of the
 // Blender model once, then carry its contact surface with the lid.
 import { Box3, MathUtils, Vector3 } from 'three';
+import { Compression } from './compression.js';
 import { wallDistance } from './surfaces.js';
 
 const { abs, cos, sin, min, max, hypot } = Math;
@@ -96,7 +97,7 @@ class Panel {
     let nx = (az - bz) / span, nz = (bx - ax) / span;
     const dot = nx * ax + nz * az;
     if (dot < 0) { nx = -nx; nz = -nz; }
-    const side = abs(dot) - abs(nx) * this.hx - abs(nz) * this.hz;
+    const side = hunter === suit ? -Infinity : abs(dot) - abs(nx) * this.hx - abs(nz) * this.hz;
     const gap = max(gx, gz, side);
     if (gap > 1.32) return false;
     // A foot needs the side facing its own body even when the two
@@ -108,7 +109,7 @@ class Panel {
     const corner = smoothstep(side, gap - 0.14, gap);
     nx = nx * corner + sx * smoothstep(gx, gap - 0.14, gap);
     nz = nz * corner + sz * smoothstep(gz, gap - 0.14, gap);
-    const vault = (1 - smoothstep(gap, -0.035, 0.27)) * (1 - smoothstep(this.top, 1.22, 1.54));
+    const vault = hunter === suit ? 0 : (1 - smoothstep(gap, -0.035, 0.27)) * (1 - smoothstep(this.top, 1.22, 1.54));
     const width = (1 - vault) / max(hypot(nx, nz), 0.0001);
     this.dx = nx * width;
     this.dz = nz * width;
@@ -151,6 +152,7 @@ export class GripSpace {
   constructor(props) {
     this.shapes = props;
     this.panels = [];
+    this.compression = new Compression();
     this.count = 0;
   }
 
@@ -158,21 +160,26 @@ export class GripSpace {
     return this.count > 0 || !!this.rock;
   }
 
-  prepare(hunter, suit, scenery, snap, opened) {
+  prepare(hunter, suit, scenery, snap, opened, fold) {
     this.count = 0;
     this.rise = 0;
     this.rock = null;
-    if (!suit || !scenery) return;
-    const x = (suit.x + hunter.x) / 2, z = (suit.z + hunter.z) / 2;
+    this.reaching = !!suit;
+    this.compression.begin(hunter, scenery?.sdf, fold);
+    if (!scenery) return;
+    const target = suit ?? hunter;
+    const x = (target.x + hunter.x) / 2, z = (target.z + hunter.z) / 2;
     const span = hypot(x - hunter.x, z - hunter.z);
     const reach = span + 2.6;
-    if (wallDistance(scenery.sdf, x, z) < span + 1.32) this.rock = scenery.sdf;
+    if (scenery.sdf && wallDistance(scenery.sdf, x, z) < span + 1.32) this.rock = scenery.sdf;
     const include = (prop, fraction) => {
       if ((x - prop.x) ** 2 + (z - prop.z) ** 2 > reach * reach) return;
       for (const part of panels(this.shapes[prop.kind])) {
         const box = this.panels[this.count] ??= new Panel();
-        if (!box.pose(prop, part, fraction) || !box.route(hunter, suit)) continue;
-        this.rise = max(this.rise, (box.top - 0.54) * box.up);
+        if (!box.pose(prop, part, fraction)) continue;
+        this.compression.box(hunter, box);
+        if (!box.route(hunter, target)) continue;
+        if (suit) this.rise = max(this.rise, (box.top - 0.54) * box.up);
         this.count++;
       }
     };

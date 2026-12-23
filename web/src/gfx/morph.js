@@ -45,7 +45,11 @@ function measure({ geometry, pivot, shift, turn }, rig) {
   const delay = 0.14 * pivot[1] / height + 0.06 * (pivot[0] + 0.5);
   const seat = clamp(0.22 * bottom / height + 0.04 * (pivot[0] + 0.5), 0, 0.24);
   const web = webPattern(geometry.attributes);
-  return { pivot, shift, turn, delay, seat, distance, pull, far, rest: geometry.attributes, web };
+  // Share the unfurled shape. A plate sliding along a locker needs a
+  // clean starting surface on every frame, even when growth is over.
+  const opened = rest.array.map((v, i) => v + pull[i]);
+  const bounds = new THREE.Box3().setFromArray(opened).union(new THREE.Box3().setFromBufferAttribute(rest));
+  return { pivot, shift, turn, delay, seat, distance, pull, far, rest: geometry.attributes, web, opened, bounds };
 }
 
 const patterns = new WeakMap();
@@ -91,7 +95,8 @@ function bud(part, skin, tissue) {
 }
 
 function unfurl(part, phase, repaint, exposure) {
-  if (phase === part.phase && repaint === part.repaint && exposure === part.exposure) return;
+  if (!part.compressed && phase === part.phase && repaint === part.repaint && exposure === part.exposure) return;
+  part.compressed = false;
   part.phase = phase;
   part.repaint = repaint;
   part.exposure = exposure;
@@ -101,8 +106,11 @@ function unfurl(part, phase, repaint, exposure) {
   const { position, normal, growth } = mesh.geometry.attributes;
   const reach = part.reach = ease(phase * 1.28);
   if (phase === 1) {
-    const p = rest.position.array;
-    for (let i = 0; i < p.length; i++) position.array[i] = p[i] + exposure * pull[i];
+    if (exposure === 1) position.array.set(part.opened);
+    else {
+      const p = rest.position.array;
+      for (let i = 0; i < p.length; i++) position.array[i] = p[i] + exposure * pull[i];
+    }
     normal.array.set(rest.normal.array);
     growth.array.fill(1 - repaint);
   } else {
@@ -219,7 +227,8 @@ export class Molt {
     return this.form;
   }
 
-  pose(fold, bite, speed, time) {
+  pose(fold, bite, speed, time, compression) {
+    this.compression = compression;
     this.joints.length = 0;
     this.light = 0;
     for (const child of this.group.children) child.visible = false;
@@ -263,7 +272,10 @@ export class Molt {
       joint.position.multiplyScalar(part.reach);
       joint.position.y += this.form.seam * (1 - part.reach);
       joint.rotation.set(turn[0] * amount, turn[1] * amount, turn[2] * amount);
+      const bounds = part.phase === 1 ? part.bounds : undefined;
+      part.compressed = this.compression.fit(part.mesh, { weight: part.reach, bounds });
       part.web.update(part, this.form, exposure, time);
+      if (part.web.mesh.visible) this.compression.fit(part.web.mesh, { weight: part.reach, band: 0.053 });
       this.joints.push(part);
     });
   }

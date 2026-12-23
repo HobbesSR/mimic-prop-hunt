@@ -104,7 +104,7 @@ class Limb {
     }
   }
 
-  step(dt, pose, bearing, turn, gait, molt, space) {
+  step(dt, pose, bearing, turn, gait, molt, compression) {
     const { speed, rate, pivot } = gait;
     const phase = (gait.clock + offset[this.site]) % 1;
     // While copying in place each diagonal makes one deliberate step
@@ -123,7 +123,7 @@ class Limb {
     this.phase = phase;
     if (!this.active) {
       this.ground.set(x, 0, z);
-      if (space.active) space.clear(this.ground, this.width * 0.88, 0.19, 'hunter');
+      if (compression.count) compression.plant(this.ground, this.width, bearing + angle);
       this.progress = 1;
       this.active = true;
       this.azimuth = bearing + angle;
@@ -140,6 +140,14 @@ class Limb {
       if (!this.ready || gait.supports <= gait.anchor) return;
       this.ready = false;
       if (error <= 0.035 && speed <= 0.08) return;
+      // A leg braced against a wall has already found its resting
+      // place. Measuring from the unconstrained pose makes it dance.
+      if (compression.count && speed <= 0.08 && Math.abs(turn) < 0.08) {
+        this.landing.set(x, 0, z);
+        this.reserve(gait.limbs);
+        compression.plant(this.landing, this.width, bearing + angle);
+        if (this.landing.distanceTo(this.ground) <= 0.035) return;
+      }
       gait.supports--;
       this.duration = changing ? 1 / 5.2 : swing / rate;
       this.progress = 0;
@@ -154,7 +162,7 @@ class Limb {
       this.landing.set(pose.x + localX * cos(yaw) + localZ * sin(yaw) + pose.vx * lead,
         0, pose.z + localZ * cos(yaw) - localX * sin(yaw) + pose.vz * lead);
       this.reserve(gait.limbs);
-      if (space.active) space.clear(this.landing, this.width * 0.88, 0.19, 'hunter');
+      if (compression.count) compression.plant(this.landing, this.width, this.aim);
       this.sweep = 0.64 * clamp(turn / 9, -1, 1);
     }
     const dx = this.landing.x - this.ground.x, dz = this.landing.z - this.ground.z;
@@ -207,17 +215,25 @@ class Limb {
     bend.lerp(pole, 0.9 * pull);
   }
 
-  pose(dt, time, pose, bearing, turn, gait, molt, fold, bite, space) {
+  pose(dt, time, pose, bearing, turn, gait, molt, fold, bite, compression) {
     const grown = this.fit(molt);
     if (!grown) return;
     const { form } = molt;
     const spread = 1 + bite * 0.08 + (form.brace ?? 0) * 0.11;
     this.x *= spread;
     this.z *= spread;
-    this.step(dt, pose, bearing, turn, gait, molt, space);
+    this.step(dt, pose, bearing, turn, gait, molt, compression);
     this.load = lerp(this.load, this.progress === 1 ? 1 : 0, 1 - Math.exp(-33 * dt));
     this.curl = smoothstep(sin(Math.PI * this.progress), 0.19, 0.98) * (1 - this.load);
-    this.toe.copy(this.ground).applyMatrix4(gait.inverse);
+    // A good landing does not guarantee a clear swing round a corner.
+    // Steer the raised pad without walking its anchor along the wall.
+    support.copy(this.ground);
+    if (compression.count && this.progress < 1) {
+      compression.plant(support, this.width, this.azimuth);
+      support.sub(this.ground).clampLength(0, 0.117)
+        .multiplyScalar(smoothstep(this.ground.y, 0.047, 0.141)).add(this.ground);
+    }
+    this.toe.copy(support).applyMatrix4(gait.inverse);
     this.toe.y -= form.seam;
     // Sweep back to this socket in waves, lifting only as the base lands.
     const delay = 0.057 * cos(this.site * 2.4);
@@ -233,7 +249,7 @@ class Limb {
     const c = cos(this.azimuth), s = sin(this.azimuth);
     this.sole.set(c, 0, -s).transformDirection(gait.inverse);
     this.heel.set(-1.54 * s, 0.54 + this.curl * 0.55, -1.54 * c).multiplyScalar(this.width)
-      .add(this.ground).applyMatrix4(gait.inverse);
+      .add(support).applyMatrix4(gait.inverse);
     this.heel.y -= form.seam;
     this.bend.y += 0.019 * sin(time * 4 + this.site) + this.ground.y * 0.35;
     this.flex(form);
@@ -341,7 +357,7 @@ export class Footwork {
     shell.updateWorldMatrix(true, false);
     this.world = shell.matrixWorld;
     this.inverse.copy(this.world).invert();
-    for (const leg of this.limbs) leg.pose(dt, time, pose, bearing, turn, this, molt, fold, bite, space);
+    for (const leg of this.limbs) leg.pose(dt, time, pose, bearing, turn, this, molt, fold, bite, space.compression);
     this.spread(space, molt.form.seam);
     this.balance(dt);
   }

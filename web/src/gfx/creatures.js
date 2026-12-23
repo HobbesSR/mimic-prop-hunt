@@ -74,8 +74,9 @@ export class MimicBody {
     const ahead = pose.vx * s + pose.vz * c, across = pose.vx * c - pose.vz * s;
     const room = prey ? Math.hypot(prey.x - pose.x, prey.z - pose.z) - hz : 0;
     const lunge = prey ? clamp((room - 0.55) / 0.48, 0, 1) : 0;
-    this.grasp.space.prepare(pose, prey, scenery, snap, opened);
-    const rise = this.grasp.space.rise * (0.42 + 0.58 * lunge);
+    const { space } = this.grasp;
+    space.prepare(pose, prey, scenery, snap, opened, this.fold);
+    const rise = space.rise * (0.42 + 0.58 * lunge);
     this.arch += (rise - this.arch) * ease(15, dt);
     this.tilt.lerp(new THREE.Vector2(ahead * 0.03 + lunge * 0.1, across * 0.032), ease(8, dt));
     // Unwind the last stretch along with the tissue on release.
@@ -88,14 +89,14 @@ export class MimicBody {
       this.shell.rotation.x += Math.sin(t * 2.1 + pose.slot * 2) * 0.11 * out;
     }
 
-    const joints = this.molt.pose(this.fold, this.bite, speed, t);
-    this.steps.update(dt, t, pose, bearing, this.shell, this.molt, this.fold, this.bite, this.grasp.space);
+    const joints = this.molt.pose(this.fold, this.bite, speed, t, space.compression);
+    this.steps.update(dt, t, pose, bearing, this.shell, this.molt, this.fold, this.bite, space);
     const listen = watch ? Math.atan2(watch.x - pose.x, watch.z - pose.z) - bearing : 0;
     this.sense += (Math.sin(listen) * 0.21 - this.sense) * ease(6, dt);
     const down = watch?.held === HELD.grappled ? kneel(pose, watch) : Number(!!watch?.crouch);
     const tilt = watch ? clamp(1.62 - 0.6 * down - seam - lift - this.arch, -0.19, 0.26) : 0.06;
     this.colony.update(t, { molt: this.molt, joints, limbs: this.steps.limbs, lift, arch: this.arch,
-      space: this.grasp.space, fold: this.fold, extension,
+      space, fold: this.fold, extension,
       ahead, across, lean: this.shell.rotation, bite: this.bite, sense: this.sense, tilt, sprayed: pose.repelled, exposure: pose.exposure });
   }
 

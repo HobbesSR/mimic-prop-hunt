@@ -226,6 +226,42 @@ test('grasp skin follows real suit surfaces through a moving catch and peels on 
   miner.dispose();
 });
 
+test('a cart yields to a locker without sliding in place or denting the finished copy', () => {
+  const hunter = new MimicBody(props);
+  const cart = { ...pose, kind: 4, body: -1.2 };
+  const locker = { kind: 2, x: 0.06, z: -0.83, yaw: 0 };
+  const scene = { ...view, scenery: { props: [locker] }, snap: { used: [0], disguised: [] } };
+  props[locker.kind].computeBoundingBox();
+  const solid = props[locker.kind].boundingBox.clone().translate(new Vector3(locker.x, 0, locker.z));
+  const point = new Vector3();
+  function outside(mesh) {
+    const p = mesh.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      point.fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld);
+      assert.ok(!solid.containsPoint(point), 'tissue entered the locker');
+    }
+  }
+
+  for (let i = 0; i < 80; i++) {
+    hunter.update(frame, i * frame, cart, scene);
+    if (i > 20) for (const leg of hunter.steps.limbs) {
+      if (leg.active) assert.equal(leg.progress, 1, 'step repeated at rest');
+    }
+  }
+  hunter.root.updateMatrixWorld(true);
+  outside(hunter.colony.mesh);
+  for (const { mesh, web } of hunter.molt.joints) {
+    outside(mesh);
+    if (web.mesh.visible) outside(web.mesh);
+  }
+
+  hunter.update(frame, 2, { ...cart, set: 1 }, scene);
+  for (const { mesh, rest } of hunter.molt.joints) {
+    for (const key of ['position', 'normal']) assert.deepEqual(mesh.geometry.attributes[key].array, rest[key].array);
+  }
+  hunter.dispose();
+});
+
 test('a loaded cart props up the catch, even when a second hunter is wearing it', () => {
   // The blocked haul at index 52006. The victim and all four sleeves
   // used to pass through the ore as soon as the knees buckled.

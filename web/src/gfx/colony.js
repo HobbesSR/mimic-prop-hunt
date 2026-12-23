@@ -130,7 +130,7 @@ export class Colony {
       heel.fromBufferAttribute(vertices, i).applyMatrix4(mesh.matrixWorld);
       const row = Math.floor((i - first) / FOLDS);
       const roots = 1 - THREE.MathUtils.smoothstep(Math.abs(row - 19), 2, 8);
-      space.clear(heel, 0.018 + 0.056 * roots, 0.28);
+      space.clear(heel, 0.061 + 0.013 * roots, 0.28);
       heel.applyMatrix4(inverse);
       vertices.setXYZ(i, heel.x, heel.y, heel.z);
     }
@@ -151,7 +151,7 @@ export class Colony {
 
   // Transport the cross-section over the knee. Projecting each row separately
   // would flip the skin whenever the shank passes through vertical.
-  #sweep({ rings, sides, xyz }, scale, jointed = false, leg = null) {
+  #sweep({ rings, sides, xyz }, scale, jointed = false, leg = null, compression) {
     const { path, tangent, width, normal } = this;
     const start = this.next;
     let index = 0;
@@ -194,11 +194,21 @@ export class Colony {
         const ground = y + this.vertices.getZ(i) * z - this.vertices.getX(i) * x;
         this.vertices.setY(i, Math.max(ground, this.vertices.getY(i)));
       }
+      if (compression.count) {
+        // Give the wall the knee, the floor the sole. Move the bend
+        // down towards the ankle as the foot swings clear of the floor.
+        const swing = THREE.MathUtils.smoothstep(leg.ground.y, 0.026, 0.135);
+        const mobility = index => {
+          const row = Math.floor(index / sides);
+          return 1 - this.planted * THREE.MathUtils.smoothstep(row, 7 + 4 * swing, 15 + 6 * swing);
+        };
+        compression.fit(this.mesh, { first: start, last: this.next, band: 0.06, mobility });
+      }
     }
     foldNormals(this.vertices.array, this.normals.array, start * 3, rings, sides);
   }
 
-  #legs(limbs, arm, floor, slopeX, slopeZ) {
+  #legs(limbs, arm, floor, slopeX, slopeZ, compression) {
     const { path, flexed } = this;
     const { tendon: sinew, plant, curl } = anatomy;
     this.floor.set(slopeX, floor, slopeZ);
@@ -223,7 +233,7 @@ export class Colony {
         }
         if (row < 12) p.y = Math.max(p.y, floor + p.z * slopeZ - p.x * slopeX + width * arm.height[row]);
       }
-      this.#sweep(flexed, width, true, leg);
+      this.#sweep(flexed, width, true, leg, compression);
     }
 
     // A second, thinner strand pulls the cuticle back up the shell.
@@ -363,8 +373,10 @@ export class Colony {
     const slopeX = Math.tan(lean.z);
     const slopeZ = Math.tan(lean.x) / cos(lean.z);
     const floor = -seam - lift / (cos(lean.x) * cos(lean.z));
-    this.#legs(limbs, this.#arm(molt), floor, slopeX, slopeZ);
+    this.planted = 1 - THREE.MathUtils.smoothstep(fold, 0.36, 0.61);
+    this.#legs(limbs, this.#arm(molt), floor, slopeX, slopeZ, space.compression);
 
+    const cilia = this.next;
     // Cilia stream forwards to test the air, then flare away from the cords.
     for (let i = 0; i < FRONDS; i++) {
       const base = i * TAU / FRONDS + 0.17 * sin(i * 7.3);
@@ -379,7 +391,7 @@ export class Colony {
         const dx = (x + sense * reach) * extension, dz = (reach - tilt * y - sense * x) * extension;
         const ground = floor + dz * slopeZ - dx * slopeX;
         this.path[row].set(dx, Math.max(ground + feeler.height[row] * extension, (y + tilt * reach - 0.06 * u) * extension), dz);
-        if (space.active) {
+        if (space.active && space.reaching) {
           const p = this.path[row].applyMatrix4(this.mesh.matrixWorld);
           space.clear(p, 2 * feeler.height[row] + 0.017, 0.28);
           p.applyMatrix4(this.inverse);
@@ -388,6 +400,7 @@ export class Colony {
       this.#sweep(feeler, extension);
     }
 
+    const fibres = this.next;
     for (const { joint, reach } of joints) {
       const { x, y, z } = joint.position;
       for (let i = 0; i < ROOTS; i++) {
@@ -402,6 +415,13 @@ export class Colony {
       }
     }
 
+    const { compression, reaching } = space;
+    const first = crest > 0 ? 0 : mantleStart / 3;
+    const feet = g.userData.feet.start;
+    compression.fit(this.mesh, { first, last: reaching ? mantleStart / 3 : feet, band: 0.19 });
+    const { rows, sides, count } = g.userData.feet;
+    compression.fit(this.mesh, { first: feet + count * rows * sides, last: cilia, band: 0.06 });
+    compression.fit(this.mesh, { first: reaching ? fibres : cilia, last: this.next, band: 0.17 });
     const start = crest > 0 ? 0 : g.userData.crestCount;
     g.setDrawRange(start, g.userData.counts[joints.length] - start);
     this.vertices.needsUpdate = this.normals.needsUpdate = true;
