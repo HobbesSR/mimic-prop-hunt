@@ -241,7 +241,8 @@ export class Hud {
       this.#say('#prompt span', p[1] ?? '');
       $('#prompt i').style.scale = `${p[2]} 1`;
     }
-    $('#cross').hidden = !alive || (me.mimic && m.set > 0.5 && m.prey < 0);
+    $('#cross').hidden = !alive || m.held === HELD.grappled || holding(m)
+      || (me.mimic && m.set > 0.5 && m.prey < 0);
     this.#class('#cross', 'hot', p?.[0] && !me.mimic);
     this.#class('#cross', 'prey', me.mimic && m.prey >= 0 && m.cooldown <= 0 && m.grip === GRIP.open);
     this.#burn(m, me, alive);
@@ -320,6 +321,7 @@ export class Hud {
     if (gauge.hidden) return;
     let label;
     if (sprayed) label = m.reeling ? 'Sprayed · Reeling' : m.seized ? 'Sprayed · Stumbling' : 'Spray wearing off';
+    else if (holding(m)) label = 'Light slows your grip';
     else if (m.setting) label = 'Folding out of the light';
     else label = light > SEARING ? 'Searing light' : light > DIM ? 'In the light · Slowed' : 'Dim light';
     this.#say('#burn span', label);
@@ -352,11 +354,12 @@ export class Hud {
       else if (me.tool !== TOOL.spray) a = ['Draw spray!', 'R + hold left mouse', left];
       else a = ['Spray it!', 'Left mouse, before it pulls you in', left];
     }
-    if (alive && m.held === HELD.grappled) a = ['Held fast', 'Someone has to spray it off you', 1 - m.squeeze];
+    if (alive && m.held === HELD.grappled) a = ['Held fast', 'A teammate can spray it off', 1 - m.squeeze];
     if (alive && m.grip === GRIP.snare) a = ['Pulling them in', '', m.gripT];
-    if (alive && m.grip === GRIP.grapple) a = ['Eating', 'Their friends will be coming', m.gripT];
+    if (alive && m.grip === GRIP.grapple) a = ['Feeding', 'Watch for rescuers', m.gripT];
     this.#class('#alarm', 'on', a);
     this.#class('#alarm', 'breakaway', escaping);
+    this.#class('#alarm', 'committed', holding(m) || m.held === HELD.grappled);
     if (!a) return;
     this.#say('#alarm-main', a[0]);
     this.#say('#alarm-note', a[1]);

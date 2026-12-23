@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { Float32BufferAttribute } from 'three';
+import { DoubleSide, Float32BufferAttribute, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import '../tools/load-models.mjs';
-import { KINDS, SIZE, loadCore } from '../web/src/core.js';
+import { GRIP, KINDS, loadCore } from '../web/src/core.js';
+import { Chase } from '../web/src/gfx/chase.js';
+import { wallDistance } from '../web/src/gfx/surfaces.js';
 import { anatomy, model, propGeometry } from '../web/src/gfx/models.js';
 import { sculpt } from '../web/src/gfx/shells.js';
 import { SITES } from '../web/src/gfx/sockets.js';
@@ -92,15 +94,50 @@ test('loaded props fit their game extents and have usable rig data', () => {
   }
 });
 
-// Sample the same cell centres as Map::sd. A wall fitting in a variable
-// passage can look solid to a player while a bot walks straight through.
-function wallDistance(grid, x, z) {
-  const u = x * SIZE.gx / SIZE.width - 0.5, v = z * SIZE.gz / SIZE.depth - 0.5;
-  const col = Math.floor(u), row = Math.floor(v), i = row * SIZE.gx + col;
-  const across = u - col, along = v - row;
-  const sample = start => grid[start] * (1 - across) + grid[start + 1] * across;
-  return sample(i) * (1 - along) + sample(i + SIZE.gx) * along;
-}
+test('the hunter sees both sides of a catch between a second locker and a wall fixture', async () => {
+  const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
+  const game = core.newGame(2, 4, 3);
+  try {
+    // Freeze the positions from a sprung locker. Two bad angles look
+    // clear above the adjacent cabinet or just inside the wall panelling.
+    const hunter = { slot: 4, x: 68.946, z: 50.996, grip: GRIP.grapple, set: 0 };
+    const miner = { slot: 3, x: 69.453, z: 50.212 };
+    const snap = { me: { prey: -1 }, disguised: [] };
+    const scenery = game.scenery();
+    const chase = new Chase(game, scenery), camera = new PerspectiveCamera(80, 16 / 9, 0.05, 120);
+    const yaw = -0.762;
+    const step = (aim, reduced = false) =>
+      chase.follow(camera, 1 / 60, 0, snap, hunter, miner, 1.95, aim, -0.18, reduced);
+    chase.reset(1.95);
+    for (let i = 0; i < 60; i++) step(yaw);
+    assert.ok(step(yaw) < 0.05, 'the hunter should be solid from the side');
+    const material = new MeshBasicMaterial({ side: DoubleSide });
+    const obstacles = [new Mesh(model('services'), material)];
+    for (const p of scenery.props) {
+      if (Math.hypot(p.x - hunter.x, p.z - hunter.z) > 5) continue;
+      const mesh = new Mesh(props[p.kind], material);
+      mesh.position.set(p.x, 0, p.z);
+      mesh.rotation.y = p.yaw;
+      mesh.updateMatrixWorld();
+      obstacles.push(mesh);
+    }
+    for (const actor of [hunter, miner]) {
+      const dir = new Vector3(actor.x, 0.94, actor.z).sub(camera.position);
+      const length = dir.length();
+      const ray = new Raycaster(camera.position, dir.normalize(), 0, length);
+      assert.equal(ray.intersectObjects(obstacles).length, 0);
+    }
+    const turned = camera.rotation.y;
+    step(yaw + 0.4);
+    assert.ok(Math.abs(camera.rotation.y - turned - 0.4) < 0.001, 'mouse still turns freely');
+    chase.reset(1.95);
+    step(yaw, true);
+    assert.equal(camera.rotation.y, yaw, 'reduced motion keeps the original bearing');
+    material.dispose();
+  } finally {
+    game.free();
+  }
+});
 
 test('fitted plant and wall fixtures leave seeded passages clear', async () => {
   const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));

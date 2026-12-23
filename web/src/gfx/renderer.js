@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { DISGUISED, FOCUS, GRIP, HELD, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, lerp, wrap } from '../session.js';
 import { MimicBody, MinerBody, bitePitch } from './creatures.js';
+import { Chase } from './chase.js';
 import { prepareShells } from './morph.js';
 import { formOf } from './shells.js';
 import { Particles, dust } from './fx.js';
@@ -109,7 +110,7 @@ export class Renderer {
     this.bodies = new Map();
     this.previousDisguises = [];
     this.lastSlot = null;
-    this.cam = { x: 48, y: 1.6, z: 45, bob: 0, crouch: 0, dist: 3, kick: 0, roll: 0, dead: 0, swing: 0 };
+    this.cam = { x: 48, y: 1.6, z: 45, bob: 0, crouch: 0, kick: 0, roll: 0, dead: 0 };
     this.headDir = new THREE.Vector3(0, 0, -1);
     this.flicker = Array(8).fill(1);
     this.#textures();
@@ -155,14 +156,7 @@ export class Renderer {
     this.veins = scenery.veins.map((v, i) => ({ ...v, mesh: add(model(`vein.${i}`), v.x, 0, v.z, v.yaw, objectMaterial()) }));
     for (const d of scenery.doors) { add(model(`portal.${d.half}`), d.x, 0, d.z, d.alongX ? Math.PI / 2 : 0); this.#signs(d); }
 
-    this.boxes = [
-      ...scenery.props.map((p) => ({ x: p.x, z: p.z, yaw: p.yaw, hx: KINDS[p.kind].hx, hz: KINDS[p.kind].hz, h: KINDS[p.kind].h })),
-      ...scenery.doors.flatMap((d) => [-1, 1].map((k) => ({ x: d.x + (d.alongX ? 0 : k * (d.half + 0.05)), z: d.z + (d.alongX ? k * (d.half + 0.05) : 0), yaw: 0, hx: 0.32, hz: 0.32, h: 3 }))),
-      ...scenery.doors.map((d) => ({ x: d.x, z: d.z, yaw: d.alongX ? Math.PI / 2 : 0, hx: d.half + 0.2, hz: 0.32, from: 2.45, h: 3 })),
-      ...[-1, 1].map((side) => ({ x: LIFT.x + side * LIFT.half, z: LIFT.z, yaw: 0, hx: 0.13, hz: LIFT.half, h: 3 })),
-      { x: LIFT.x, z: LIFT.z - LIFT.half, yaw: 0, hx: LIFT.half, hz: 0.13, h: 3 },
-      { x: LIFT.x, z: LIFT.z + LIFT.half, yaw: 0, hx: LIFT.half, hz: 0.05, h: 3, gate: true },
-    ];
+    this.chase = new Chase(game, scenery);
 
     this.lampSkins = Array.from({ length: 7 }, (_, s) => { const m = objectMaterial(); m.uniforms.uTint.value.setRGB(...LAMP_LIGHT[s], THREE.LinearSRGBColorSpace); return m; });
     const [tube, bulb] = [model('lamp.main'), model('lamp.emergency')];
@@ -526,11 +520,7 @@ export class Renderer {
       this.lastSlot = snap.slot;
       shared.uEcho.value = 0;
       c.x = me.x; c.z = me.z; c.dead = 0;
-      c.swing = 0;
-      c.sight = 0;
-      c.bite = undefined;
-      c.height = me.mimic ? formOf(me).h : 0;
-      c.side = c.shoulder = c.toe = undefined;
+      this.chase.reset(me.mimic ? formOf(me).h : 0);
     }
     let { yaw, pitch } = look;
     c.cutaway = 0;
@@ -550,7 +540,10 @@ export class Renderer {
       cam.position.set(lerp(me.x, x, reach), lerp(1.2, 2.45, c.dead), lerp(me.z, z, reach));
       cam.lookAt(me.x, 0.4, me.z);
     } else if (me.mimic) {
-      this.#chase(dt, view, me, yaw, pitch);
+      const body = this.bodies.get(`${me.slot}`);
+      const shape = body?.root.visible ? body.molt.form : formOf(me);
+      c.cutaway = this.chase.follow(cam, dt, this.time, snap, me, view.actors.get(me.partner), shape.h,
+        yaw, pitch, this.reducedMotion.matches);
       fov = this.fov + 6;
     } else {
       c.crouch += ((me.crouch ? 1 : 0) - c.crouch) * ease(11, dt);
@@ -601,94 +594,6 @@ export class Renderer {
     }
   }
 
-  #chase(dt, { snap, actors }, me, yaw, pitch) {
-    const c = this.cam;
-    const body = this.bodies.get(`${me.slot}`);
-    const shape = body?.root.visible ? body.molt.form : formOf(me);
-    c.height += (shape.h - c.height) * ease(10, dt);
-    const h = c.height;
-    const py = clamp(h + 0.6 - me.set * 0.22, 1.38, 2.18);
-    const want = 3.1 + h * 0.35, flat = Math.cos(pitch);
-    const dy = clamp(-Math.sin(pitch), (0.2 - py) / want, (2.5 - py) / want);
-    const room = (angle) => {
-      const dx = Math.sin(angle) * flat, dz = Math.cos(angle) * flat;
-      const reach = this.game.reach(me.x, me.z, me.x + dx * want, me.z + dz * want);
-      const wall = reach < 1 ? Math.max(0, want * reach - 0.24 / flat) : want;
-      return Math.min(wall, this.#boom([me.x, py, me.z], [dx, dy, dz], want, snap));
-    };
-
-    // A straight view over the shell hides the whole grapple. Pick a side once,
-    // then let the player keep looking around for rescuers.
-    const prey = me.grip === GRIP.grapple && !this.reducedMotion.matches && actors.get(me.partner);
-    if (prey && c.bite === undefined) {
-      const bearing = Math.atan2(me.x - prey.x, me.z - prey.z);
-      const angle = wrap(yaw - bearing);
-      c.bite = 0;
-      let best = -Infinity;
-      for (const side of [-1.22, 1.22]) {
-        const turn = side - angle;
-        if (Math.abs(angle) > 1.22 || Math.abs(turn) > 1.65) continue;
-        const score = Math.min(2.6, room(bearing + side)) - Math.abs(turn) * 0.6;
-        if (score > best) { best = score; c.bite = turn; }
-      }
-    }
-    if (!prey) c.bite = undefined;
-    c.swing += ((c.bite ?? 0) - c.swing) * ease(5, dt);
-    yaw += c.swing;
-
-    // Choose a clear shoulder once. Re-centre to see by sound, during a
-    // grab or if a wall crowds that side. Aim at the middle of copy range.
-    if (c.side === undefined) {
-      c.side = room(yaw + 0.38) + 0.5 < room(yaw - 0.38) ? -0.38 : 0.38;
-    }
-    const roomAhead = room(yaw);
-    const open = clamp(1 + (room(yaw + c.side) - roomAhead) / 0.85, 0, 1);
-    const shoulder = me.grip === GRIP.open && !this.reducedMotion.matches ? c.side * open * (1 - me.set) : 0;
-    c.shoulder = lerp(c.shoulder ?? shoulder, shoulder, ease(9, dt));
-    const boom = yaw + c.shoulder;
-    const dx = Math.sin(boom) * flat, dz = Math.cos(boom) * flat;
-    const clear = c.shoulder === 0 ? roomAhead : room(boom);
-    // Pull in immediately at a corner. Ease out only into space we know to be clear.
-    c.dist = Math.min(clear, c.dist + (clear - c.dist) * ease(6, dt));
-    const y = py + dy * c.dist;
-    const lift = Math.min(0.54, Math.max(0, 2.3 - y)) * clamp(1.6 - c.dist, 0, 1);
-    this.camera.position.set(me.x + dx * c.dist, y + lift, me.z + dz * c.dist);
-    const toe = Math.atan2(flat * c.dist * Math.sin(c.shoulder), 3.5 + flat * c.dist * Math.cos(c.shoulder));
-    c.toe = lerp(c.toe ?? toe, toe, ease(17, dt));
-    // Sprayed, the floor will not stay level.
-    const lurch = this.reducedMotion.matches ? 0 : (snap.me.daze ?? 0) * (0.11 * Math.sin(this.time * 1.9) + 0.05 * Math.sin(this.time * 3.1 + 1));
-    c.lurch = lerp(c.lurch ?? 0, lurch, ease(6, dt));
-    this.camera.rotation.set(pitch - Math.min(0.12 * Math.abs(c.swing), Math.max(0, pitch + 0.23)), yaw + c.toe, c.lurch);
-    const near = clamp(1.9 + Math.max(0, h - 1.1) * 0.86 - flat * c.dist, 0, 1);
-    // Even a short prop can cover the victim once the plates spread.
-    const biting = me.grip === GRIP.snare || (me.grip === GRIP.grapple && Math.abs(c.swing) < 0.6);
-    const tall = clamp((h - 1.05) / 0.65, 0, 1);
-    const sight = biting ? 1 : snap.me.prey >= 0 || snap.me.guarded ? tall : 0;
-    c.sight += (sight - c.sight) * ease(18, dt);
-    c.cutaway = Math.max(near * near * (3 - 2 * near), 0.27 * c.sight);
-  }
-
-  /** How far a camera can back away from a mimic before furniture or a door frame gets between them. */
-  #boom([x, y, z], [dx, dy, dz], want, snap) {
-    let clear = want;
-    const others = snap.disguised.filter((p) => p.handle !== DISGUISED + snap.slot).map((p) => ({ x: p.x, z: p.z, yaw: p.yaw, hx: KINDS[p.kind].hx, hz: KINDS[p.kind].hz, h: KINDS[p.kind].h }));
-    for (const b of this.boxes.concat(others)) {
-      if (b.gate && snap.lift === LIFT_STATE.open) continue;
-      const [ox, oz] = [x - b.x, z - b.z];
-      if (Math.hypot(ox, oz) > want + 1.2) continue;
-      const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
-      let [near, far] = [-Infinity, Infinity];
-      for (const [o, d, lo, hi] of [[ox * c - oz * s, dx * c - dz * s, -b.hx - 0.14, b.hx + 0.14], [ox * s + oz * c, dx * s + dz * c, -b.hz - 0.14, b.hz + 0.14], [y, dy, (b.from ?? 0) - 0.14, b.h + 0.14]]) {
-        if (Math.abs(d) < 1e-5) { if (o < lo || o > hi) near = Infinity; continue; }
-        const [p, q] = [(lo - o) / d, (hi - o) / d];
-        near = Math.max(near, Math.min(p, q));
-        far = Math.min(far, Math.max(p, q));
-      }
-      // A box that already holds the mimic cannot be backed out of, so it does not count.
-      if (near < far && near > 0.05 && near < clear) clear = near;
-    }
-    return clear;
-  }
 
   #hands(dt, snap, me, stride) {
     const h = this.hands, cam = this.camera, s = snap.me;
