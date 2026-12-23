@@ -1,6 +1,91 @@
-// Loose particles, and the dust that hangs in every beam.
+// Loose particles, suspended dust and the shadows cast by moving feet.
 import * as THREE from 'three';
-import { LIGHT_GLSL, shared } from './shaders.js';
+import { LIGHT_GLSL, MAX_BLOBS, shared } from './shaders.js';
+import { SITES } from './sockets.js';
+
+// The broad silhouette under an actor cannot follow the pressure at a
+// single ankle. Draw all the short, soft shadows in one floor pass.
+export class FootShadows {
+  constructor() {
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([
+      -1, -1, 0, -1, 1, 0, 1, 1, 0, 1, -1, 0,
+    ], 3));
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    const capacity = MAX_BLOBS * SITES;
+    this.span = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.shade = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('span', this.span);
+    g.setAttribute('shade', this.shade);
+    g.instanceCount = 0;
+    this.mesh = new THREE.Mesh(g, new THREE.RawShaderMaterial({
+      transparent: true, depthWrite: false, glslVersion: THREE.GLSL3,
+      uniforms: { uEcho: shared.uEcho },
+      vertexShader: /* glsl */ `
+        precision highp float;
+        uniform mat4 viewMatrix, projectionMatrix;
+        in vec3 position;
+        in vec4 span;
+        in vec2 shade;
+        out vec4 vFoot;
+        void main() {
+          vec2 d = (span.zw - span.xy) * 0.5;
+          float reach = max(0.0001, length(d));
+          vec2 along = d / reach;
+          vec2 side = vec2(-along.y, along.x);
+          vec2 p = vec2(reach + shade.x, shade.x) * position.xy;
+          vec2 ground = span.xy + d + p.x * along + p.y * side;
+          vFoot = vec4(p / shade.x, reach / shade.x, shade.y);
+          gl_Position = projectionMatrix * viewMatrix * vec4(ground.x, 0.001, ground.y, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        precision highp float;
+        uniform float uEcho;
+        in vec4 vFoot;
+        out vec4 outColor;
+        void main() {
+          vec2 d = vec2(max(0.0, abs(vFoot.x) - vFoot.z), vFoot.y);
+          float blot = exp(-5.6 * dot(d, d));
+          outColor = vec4(0.0, 0.0, 0.0, blot * vFoot.w * (1.0 - uEcho));
+        }`,
+    }));
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = -1;
+    this.heel = new THREE.Vector3();
+    this.toe = new THREE.Vector3();
+  }
+
+  update(actors, bodies) {
+    const { heel, toe } = this;
+    let count = 0;
+    for (const actor of actors) {
+      const body = bodies.get(String(actor.slot));
+      if (actor.mimic) body.colony.mesh.updateWorldMatrix(true, false);
+      for (const leg of actor.mimic ? body.steps.limbs : body.legs) {
+        let width = 0.13;
+        if (actor.mimic) {
+          if (!leg.active || leg.width < 0.005) continue;
+          const muscle = body.colony.mesh;
+          heel.copy(leg.heel).applyMatrix4(muscle.matrixWorld);
+          toe.copy(leg.toe).applyMatrix4(muscle.matrixWorld);
+          width = leg.width;
+        } else {
+          if (!leg.thigh.visible) continue;
+          leg.boot.updateWorldMatrix(true, false);
+          heel.set(0, -0.12, 0.044).applyMatrix4(leg.boot.matrixWorld);
+          toe.set(0, -0.12, -0.143).applyMatrix4(leg.boot.matrixWorld);
+        }
+        const height = Math.max(0, toe.y);
+        const strength = THREE.MathUtils.smoothstep(width, 0, 0.077) * 0.82 * Math.exp(-height * 13);
+        this.span.setXYZW(count, heel.x, heel.z, toe.x, toe.z);
+        this.shade.setXY(count, width * 1.65 + height * 0.63, strength);
+        count++;
+      }
+    }
+    this.span.needsUpdate = this.shade.needsUpdate = true;
+    this.mesh.geometry.instanceCount = count;
+  }
+}
 
 const POINT_FRAGMENT = /* glsl */ `
 precision highp float;

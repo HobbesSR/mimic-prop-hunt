@@ -55,18 +55,19 @@ export class MimicBody {
     // The core springs a trap or strips a disguise in one tick. Unpack
     // the shell over the first fraction of the catch, even on a new body.
     this.fold = Math.max(pose.set, (wasSet ? 1 : this.fold) - dt * 6.25);
-    const out = 1 - THREE.MathUtils.smoothstep(this.fold, 0.03, 0.84);
+    const out = 1 - THREE.MathUtils.smoothstep(this.fold, 0.03, 0.81);
     const extension = 1 - THREE.MathUtils.smoothstep(this.fold, 0.07, 0.9);
     const speed = Math.hypot(pose.vx, pose.vz);
     const t = time + pose.name * 1.78;
     const grabbing = pose.grip === GRIP.snare || pose.grip === GRIP.grapple;
     const digest = pose.grip === GRIP.digest ? 0.56 * Math.abs(Math.sin(t * 7)) : 0;
     this.bite += ((grabbing ? 1 : digest) - this.bite) * ease(grabbing ? 23 : 10, dt);
-    const lift = (0.34 + 0.025 * Math.sin(t * 3.1) + Math.min(speed, 3) * 0.014 * Math.sin(t * 19)) * out;
+    const lift = (0.34 + 0.025 * Math.sin(t * 3.1) + this.steps.bob) * out;
     this.root.position.set(pose.x, pose.y ?? 0, pose.z);
     // A settled hunter can strike in every direction. Turn into the pull.
     const angle = prey ? Math.atan2(prey.x - pose.x, prey.z - pose.z) - pose.body : 0;
-    this.twist = wrap(this.twist + wrap(angle - this.twist) * ease(18, dt) * out);
+    const yawStep = clamp(wrap(angle - this.twist) * ease(18, dt), -10 * dt, 10 * dt);
+    this.twist = wrap(this.twist + yawStep * out);
     const bearing = pose.body + this.twist;
     this.root.rotation.y = bearing;
     const c = Math.cos(bearing), s = Math.sin(bearing);
@@ -80,7 +81,7 @@ export class MimicBody {
     // Unwind the last stretch along with the tissue on release.
     const reach = prey ? clamp(room - 0.78, -0.42, 0.04) : this.shell.position.z * Math.exp(-11 * dt);
     this.shell.position.set(0, lift, reach * out);
-    this.shell.rotation.set(this.tilt.x * out, 0, -this.tilt.y * out);
+    this.shell.rotation.set((this.tilt.x + this.steps.pitch) * out, 0, (this.steps.roll - this.tilt.y) * out);
     if (pose.reeling) {
       // It rolls like a drunk, with a shudder on top.
       this.shell.rotation.z += (Math.sin(t * 2.8 + pose.slot) * 0.2 + Math.sin(t * 45) * 0.035) * out;

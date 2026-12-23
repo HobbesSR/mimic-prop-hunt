@@ -99,10 +99,12 @@ export class Colony {
     const { rings, sides } = anatomy.arm;
     this.path = Array.from({ length: rings }, () => new THREE.Vector3());
     this.growing = { rings, sides, height: new Float32Array(rings), xyz: new Float32Array(rings * sides * 3) };
+    this.flexed = { rings, sides, xyz: new Float32Array(rings * sides * 3) };
     this.tangent = new THREE.Vector3();
     this.width = new THREE.Vector3();
     this.normal = new THREE.Vector3();
     this.heel = new THREE.Vector3();
+    this.floor = new THREE.Vector3();
     this.inverse = new THREE.Matrix4();
   }
 
@@ -149,7 +151,7 @@ export class Colony {
 
   // Transport the cross-section over the knee. Projecting each row separately
   // would flip the skin whenever the shank passes through vertical.
-  #sweep({ rings, sides, xyz }, scale, jointed = false, cuff = null) {
+  #sweep({ rings, sides, xyz }, scale, jointed = false, leg = null) {
     const { path, tangent, width, normal } = this;
     const start = this.next;
     let index = 0;
@@ -161,6 +163,12 @@ export class Colony {
       tangent.normalize();
       if (jointed && row) width.addScaledVector(tangent, -width.dot(tangent)).normalize();
       else width.set(tangent.z, 0, -tangent.x).normalize();
+      // Spread the turn into the planted sole along the lower leg.
+      if (leg && row > 8) {
+        normal.crossVectors(tangent, width);
+        const twist = Math.atan2(normal.dot(leg.sole), width.dot(leg.sole));
+        width.applyAxisAngle(tangent, twist / Math.max(1, 16 - row));
+      }
       normal.crossVectors(tangent, width);
       for (let side = 0; side < sides; side++) {
         const x = scale * xyz[index++], y = scale * xyz[index++], z = spacing * xyz[index++];
@@ -171,38 +179,51 @@ export class Colony {
       }
     }
     // Spread the shoulder over the metal before computing the normals.
-    if (cuff) {
+    if (leg) {
       const point = this.heel;
       for (let row = 0; row < collar.length; row++) {
         for (let side = 0; side < sides; side++) {
           const i = start + row * sides + side;
-          point.fromBufferAttribute(this.vertices, i).lerp(cuff[side], collar[row]);
+          point.fromBufferAttribute(this.vertices, i).lerp(leg.cuff[side], collar[row]);
           this.vertices.setXYZ(i, point.x, point.y, point.z);
         }
+      }
+      // Flatten the underside against the floor as the two lobes splay.
+      const { x, y, z } = this.floor;
+      for (let i = start + 10 * sides; i < this.next; i++) {
+        const ground = y + this.vertices.getZ(i) * z - this.vertices.getX(i) * x;
+        this.vertices.setY(i, Math.max(ground, this.vertices.getY(i)));
       }
     }
     foldNormals(this.vertices.array, this.normals.array, start * 3, rings, sides);
   }
 
   #legs(limbs, arm, floor, slopeX, slopeZ) {
-    const { path, heel } = this;
-    const { tendon: sinew } = anatomy;
+    const { path, flexed } = this;
+    const { tendon: sinew, plant, curl } = anatomy;
+    this.floor.set(slopeX, floor, slopeZ);
     for (const leg of limbs) {
       if (!leg.active) {
         this.#skip(arm.rings * arm.sides);
         continue;
       }
-      const { joint, bend, toe, width } = leg;
-      heel.set(joint.x - toe.x, 0, joint.z - toe.z).setLength(width * 1.54).add(toe);
-      heel.y += width * 0.54;
+      const { joint, bend, heel, toe, width } = leg;
+      const grip = leg.load + leg.impact * 0.28;
+      for (let i = 0; i < arm.xyz.length; i++) {
+        flexed.xyz[i] = arm.xyz[i] + plant[i] * grip + curl[i] * leg.curl;
+      }
       for (let row = 0; row < arm.rings; row++) {
         const p = path[row];
         if (row <= 7) segment(p, joint, joint, bend, heel, row / 7);
         else if (row <= 15) segment(p, joint, bend, heel, toe, (row - 7) / 8);
-        else segment(p, bend, heel, toe, toe, (row - 15) / 4);
-        p.y = Math.max(p.y, floor + p.z * slopeZ - p.x * slopeX + width * arm.height[row]);
+        else {
+          const u = (row - 15) / (arm.rings - 16);
+          p.lerpVectors(heel, toe, u);
+          p.y -= 0.15 * grip * width * sin(Math.PI * u);
+        }
+        if (row < 12) p.y = Math.max(p.y, floor + p.z * slopeZ - p.x * slopeX + width * arm.height[row]);
       }
-      this.#sweep(arm, width, true, leg.cuff);
+      this.#sweep(flexed, width, true, leg);
     }
 
     // A second, thinner strand pulls the cuticle back up the shell.

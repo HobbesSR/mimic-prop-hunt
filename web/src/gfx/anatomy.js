@@ -109,14 +109,20 @@ export function readAnatomy(scene) {
     mantle.depth[Math.floor(i / mantle.sides)] += mantle.rest[i * 3 + 2] / mantle.sides;
     mantle.radius[i] = Math.hypot(mantle.rest[i * 3], mantle.rest[i * 3 + 1]);
   }
-  const arm = read('arm', 20, CUFF, KINDS.map(kind => kind.name));
-  const legs = KINDS.map(kind => profile(arm, kind.name));
+  const names = KINDS.map(kind => kind.name);
+  const arm = read('arm', 25, CUFF, [...names, 'Plant', 'Curl']);
+  const legs = names.map(name => profile(arm, name));
+  // These two poses are additive with every shell, in the units of profile().
+  function flex(key) {
+    return arm.shapes[key].map((delta, i) => i % 3 === 2 ? delta * (arm.rings - 1) : delta / arm.girth);
+  }
   function swept(name, rings) {
     const skin = read(name, rings, 6);
     return { ...skin, ...profile(skin) };
   }
   return {
     crests, mantle, arm, legs, hatchling: profile(arm),
+    plant: flex('Plant'), curl: flex('Curl'),
     grasp: read('grasp', 49, 16, ['Seal', 'Haul']),
     tendon: swept('tendon', 9), feeler: swept('feeler', 12),
     fibre: swept('fibre', 8), filament: swept('filament', 8),

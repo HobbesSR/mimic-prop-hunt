@@ -10,7 +10,25 @@ const support = new THREE.Vector3();
 // Stagger the two supporting diagonals. Even the cradle's three feet
 // (0, 3, 6) have at least one grounded throughout the stride.
 const offset = [0, 0.54, 0.11, 0.57, 0.04, 0.56, 0.17, 0.62];
-const swing = 0.46;
+const swing = 0.46, commit = 0.64;
+const direction = new THREE.Vector3();
+const pole = new THREE.Vector3();
+const swingPlane = new THREE.Quaternion();
+
+function heelAt(heel, joint, toe, width) {
+  const x = joint.x - toe.x, z = joint.z - toe.z;
+  const stride = Math.min(0.86, 1.54 * width / Math.max(0.001, Math.hypot(x, z)));
+  heel.set(toe.x + x * stride, toe.y + width * 0.54, toe.z + z * stride);
+}
+
+// Roll up to speed, carry the foot through the middle, then ease into
+// contact. A long stride needs room to travel without a faster toe flick.
+function flight(t) {
+  const ramp = 0.2;
+  if (t < ramp) return t * t / (2 * ramp * (1 - ramp));
+  if (t > 1 - ramp) return 1 - (1 - t) ** 2 / (2 * ramp * (1 - ramp));
+  return (t - 0.5 * ramp) / (1 - ramp);
+}
 
 class Limb {
   constructor(site) {
@@ -20,8 +38,9 @@ class Limb {
     this.tendon = new THREE.Vector3();
     this.bend = new THREE.Vector3();
     this.toe = new THREE.Vector3();
+    this.heel = new THREE.Vector3();
+    this.sole = new THREE.Vector3();
     this.ground = new THREE.Vector3();
-    this.start = new THREE.Vector3();
     this.landing = new THREE.Vector3();
     this.active = false;
   }
@@ -69,39 +88,123 @@ class Limb {
     return grown;
   }
 
-  step(dt, pose, bearing, turn, gait, molt) {
-    const { speed } = gait;
+  // Other committed landings already own their patch of floor. Make
+  // space before the toe comes down so neither planted pad has to slide.
+  reserve(limbs) {
+    for (const other of limbs) {
+      if (other === this || !other.active || other.progress < commit) continue;
+      const foot = other.progress === 1 ? other.ground : other.landing;
+      const x = this.landing.x - foot.x, z = this.landing.z - foot.z;
+      const gap = (this.width + other.width) * 0.9;
+      const d2 = x * x + z * z;
+      if (d2 >= gap * gap) continue;
+      const pressure = gap / Math.max(0.001, Math.sqrt(d2)) - 1;
+      this.landing.x += x * pressure;
+      this.landing.z += z * pressure;
+    }
+  }
+
+  step(dt, pose, bearing, turn, gait, molt, space) {
+    const { speed, rate, pivot } = gait;
     const phase = (gait.clock + offset[this.site]) % 1;
     // While copying in place each diagonal makes one deliberate step
     // into the new stance. Finish before the last plate turns to paint.
     const foot = molt.nextShell?.limbs[this.site];
     const changing = pose.morph && foot && molt.baseShell !== molt.nextShell && speed < 0.01 && Math.abs(turn) < 0.05;
-    const localX = changing ? foot.toe[0] : this.x, localZ = changing ? foot.toe[1] : this.z;
+    // Thread the fast-turning diagonal around the planted feet.
+    const stride = 1 - (offset[this.site] < 0.5 ? 0.06 : 0.45) * pivot;
+    const localX = changing ? foot.toe[0] : this.x * stride;
+    const localZ = changing ? foot.toe[1] : this.z * stride;
     const x = pose.x + localX * cos(bearing) + localZ * sin(bearing);
     const z = pose.z + localZ * cos(bearing) - localX * sin(bearing);
     const error = Math.hypot(x - this.ground.x, z - this.ground.z);
+    const angle = Math.atan2(this.x - this.joint.x * 0.68, this.z - this.joint.z * 0.68);
     const lift = changing ? molt.phase > (offset[this.site] < 0.5 ? 0.06 : 0.45) : phase < this.phase;
     this.phase = phase;
-    if (!this.active || error > 1.6) {
+    if (!this.active) {
       this.ground.set(x, 0, z);
+      if (space.active) space.clear(this.ground, this.width * 0.88, 0.19, 'hunter');
       this.progress = 1;
       this.active = true;
+      this.azimuth = bearing + angle;
+      this.ready = false;
+      this.impact = 0;
+      this.load = 1;
       return;
     }
+    this.impact *= Math.exp(-23 * dt);
     if (this.progress >= 1) {
-      if (!lift || (error <= 0.035 && speed <= 0.08)) return;
-      // Land ahead of the body so the next support stroke straddles the hip.
-      const lead = 0.72 / gait.rate;
-      const yaw = bearing + clamp(turn * lead, -0.79, 0.79);
-      this.start.copy(this.ground);
+      // Unweight an overextended leg early, but never lift the last
+      // support. Keep the request until another foot touches down.
+      this.ready ||= lift || (gait.launch && offset[this.site] < 0.5) || error > 0.84;
+      if (!this.ready || gait.supports <= gait.anchor) return;
+      this.ready = false;
+      if (error <= 0.035 && speed <= 0.08) return;
+      gait.supports--;
+      this.duration = changing ? 1 / 5.2 : swing / rate;
+      this.progress = 0;
+    }
+
+    // Aim for the middle of the next support stroke. A lunge or reversal
+    // can change the destination in mid-air. Commit just before contact.
+    if (this.progress < commit) {
+      const lead = (0.72 - swing * this.progress) / rate;
+      const yaw = bearing + clamp(turn * lead, -1.04, 1.04);
+      this.aim = yaw + angle;
       this.landing.set(pose.x + localX * cos(yaw) + localZ * sin(yaw) + pose.vx * lead,
         0, pose.z + localZ * cos(yaw) - localX * sin(yaw) + pose.vz * lead);
-      this.progress = changing ? 0 : Math.min(1, phase / swing);
-    } else {
-      this.progress = Math.min(1, this.progress + dt * (changing ? 5.2 : gait.rate / swing));
+      this.reserve(gait.limbs);
+      if (space.active) space.clear(this.landing, this.width * 0.88, 0.19, 'hunter');
+      this.sweep = 0.64 * clamp(turn / 9, -1, 1);
     }
-    this.ground.lerpVectors(this.start, this.landing, smoothstep(this.progress, 0.06, 0.94));
-    this.ground.y = (0.116 + 0.018 * speed) * sin(this.progress * Math.PI);
+    const dx = this.landing.x - this.ground.x, dz = this.landing.z - this.ground.z;
+    const distance = Math.hypot(dx, dz);
+    const remaining = Math.max(this.duration * (1 - this.progress), 0.08 * distance);
+    const from = flight(this.progress);
+    this.progress += (1 - this.progress) * Math.min(1, dt / remaining);
+    if (this.progress > 0.999999) {
+      this.progress = 1;
+      this.impact = 1;
+      gait.supports++;
+    }
+    const to = flight(this.progress);
+    const move = (to - from) / (1 - from);
+    // Keep the swinging foot outside the hip as it rounds the turn.
+    const arc = this.sweep * (1 - to) * move;
+    this.azimuth = wrap(this.azimuth + wrap(this.aim - this.azimuth) * move);
+    this.ground.x += dx * move - dz * arc;
+    this.ground.z += dz * move + dx * arc;
+    const height = sin(this.progress * Math.PI);
+    this.ground.y = (0.134 + 0.018 * speed + 0.046 * pivot) * height * (1.28 - 0.28 * height);
+  }
+
+  // Carry the sculpted knee plane with the heel as it passes under the
+  // hip. Work at the authored lengths near rest. At the limits let soft
+  // tissue give along the line of pull instead of locking straight.
+  flex(form) {
+    const { joint, bend, heel, width } = this;
+    const rest = support.set(this.x, -form.seam - 0.34, this.z);
+    heelAt(rest, joint, rest, width);
+    const length = rest.sub(joint).length();
+    const upper = bend.length(), lower = rest.distanceTo(bend);
+    const axis = direction.subVectors(heel, joint);
+    const span = axis.length();
+    if (span < 0.001 || length < 0.001 || upper < 0.001) return;
+    rest.divideScalar(length);
+    axis.divideScalar(span);
+    pole.copy(bend);
+    const pull = 1 - smoothstep(rest.dot(axis), 0.61, 0.995);
+    bend.projectOnPlane(rest).applyQuaternion(swingPlane.setFromUnitVectors(rest, axis));
+
+    const margin = span > length ? upper + lower - length : length - Math.abs(upper - lower);
+    const limit = Math.max(0.001, 0.86 * margin);
+    const distance = length + limit * Math.tanh((span - length) / limit);
+    const along = (upper * upper - lower * lower + distance * distance) / (2 * distance);
+    bend.setLength(Math.sqrt(Math.max(0, upper * upper - along * along)));
+    bend.addScaledVector(axis, along * span / distance);
+    // At a sharp turn the long shin gives before the shoulder. Keep the
+    // knee on its side of the body even as the ankle passes underneath.
+    bend.lerp(pole, 0.9 * pull);
   }
 
   pose(dt, time, pose, bearing, turn, gait, molt, fold, bite, space) {
@@ -111,33 +214,40 @@ class Limb {
     const spread = 1 + bite * 0.08 + (form.brace ?? 0) * 0.11;
     this.x *= spread;
     this.z *= spread;
-    this.step(dt, pose, bearing, turn, gait, molt);
-    this.toe.copy(this.ground);
-    if (space.active) space.clear(this.toe, this.width * 0.88, 0.19, 'hunter');
-    this.toe.applyMatrix4(gait.inverse);
+    this.step(dt, pose, bearing, turn, gait, molt, space);
+    this.load = lerp(this.load, this.progress === 1 ? 1 : 0, 1 - Math.exp(-33 * dt));
+    this.curl = smoothstep(sin(Math.PI * this.progress), 0.19, 0.98) * (1 - this.load);
+    this.toe.copy(this.ground).applyMatrix4(gait.inverse);
     this.toe.y -= form.seam;
     // Sweep back to this socket in waves, lifting only as the base lands.
     const delay = 0.057 * cos(this.site * 2.4);
-    const tuck = grown * (1 - smoothstep(fold - delay, 0.73, 0.94));
+    const tuck = grown * (1 - smoothstep(fold - delay, 0.72, 0.94));
+    const pad = grown * (1 - smoothstep(fold - delay, 0.6, 0.94));
     const reach = grown * (1 - smoothstep(fold - delay, 0.15, 0.87));
-    const flex = 0.019 * sin(time * 4 + this.site) + this.ground.y * 0.78;
-    const skin = grown * (1 - smoothstep(fold - 0.4 * delay, 0.59, 0.91));
+    const coil = Math.sin((1 - reach) * Math.PI);
+    const skin = grown * (1 - smoothstep(fold - 0.4 * delay, 0.65, 0.94));
     this.width *= skin;
     for (const point of this.cuff) point.lerp(this.joint, 1 - skin);
-    this.bend.y += flex;
-    this.bend.x += (this.toe.x - this.x) * 0.23;
-    this.bend.z += (this.toe.z - this.z) * 0.23;
-    this.bend.multiplyScalar(reach).add(this.joint);
-    if (space.active) {
-      this.bend.y += form.seam;
-      this.bend.applyMatrix4(gait.world);
-      space.clear(this.bend, this.width, 0.19, 'hunter');
-      this.bend.applyMatrix4(gait.inverse);
-      this.bend.y -= form.seam;
-    }
+    // A landed pad keeps both its point and its bearing. The ankle bends
+    // independently as the shoulders turn and the body rides over it.
+    const c = cos(this.azimuth), s = sin(this.azimuth);
+    this.sole.set(c, 0, -s).transformDirection(gait.inverse);
+    this.heel.set(-1.54 * s, 0.54 + this.curl * 0.55, -1.54 * c).multiplyScalar(this.width)
+      .add(this.ground).applyMatrix4(gait.inverse);
+    this.heel.y -= form.seam;
+    this.bend.y += 0.019 * sin(time * 4 + this.site) + this.ground.y * 0.35;
+    this.flex(form);
+    this.bend.multiplyScalar(reach * (1.85 - 0.85 * reach)).add(this.joint);
     this.toe.x = lerp(this.joint.x, this.toe.x, reach);
     this.toe.z = lerp(this.joint.z, this.toe.z, reach);
-    this.toe.y = lerp(this.joint.y, this.toe.y + 0.0018, tuck);
+    const lift = 0.0018 + coil * 0.152 + this.curl * this.width * 0.81;
+    this.toe.y = lerp(this.joint.y, this.toe.y + lift, pad);
+    // Curl the tip up first and transfer the load to the heel while
+    // the lower shell is still settling onto the ground.
+    this.heel.x = lerp(this.joint.x, this.heel.x, reach);
+    this.heel.z = lerp(this.joint.z, this.heel.z, reach);
+    const roll = smoothstep(fold - delay, 0.08, 0.35);
+    this.heel.y = lerp(this.joint.y, this.heel.y - this.width * 0.52 * roll, tuck);
     this.tendon.lerp(this.joint, 1 - tuck);
   }
 }
@@ -146,23 +256,93 @@ export class Footwork {
   constructor() {
     this.limbs = Array.from({ length: SITES }, (_, i) => new Limb(i));
     this.inverse = new THREE.Matrix4();
-    this.clock = 0;
+    this.reset();
   }
 
   reset() {
     this.heading = undefined;
+    this.clock = this.bob = this.pitch = this.roll = 0;
+    this.anchor = 1;
+    this.pivot = 0;
     for (const leg of this.limbs) leg.active = false;
   }
 
+  // Neighbouring knees share the load when they brush past each other.
+  // Solve in shell space first, then let the walls have the last word.
+  spread(space, seam) {
+    for (const leg of this.limbs) {
+      if (!leg.active) continue;
+      for (let i = 0; i < leg.site; i++) {
+        const other = this.limbs[i];
+        if (!other.active) continue;
+        const gap = leg.width + other.width;
+        const apart = direction.subVectors(leg.bend, other.bend);
+        if (apart.lengthSq() >= gap * gap) continue;
+        const distance = apart.length();
+        const press = Math.min(0.82, 0.48 * (gap - distance) / Math.max(0.001, distance));
+        leg.bend.addScaledVector(apart, press);
+        other.bend.addScaledVector(apart, -press);
+      }
+    }
+    if (!space.active) return;
+    for (const leg of this.limbs) {
+      if (!leg.active) continue;
+      leg.bend.y += seam;
+      leg.bend.applyMatrix4(this.world);
+      space.clear(leg.bend, leg.width, 0.19, 'hunter');
+      leg.bend.applyMatrix4(this.inverse);
+      leg.bend.y -= seam;
+    }
+  }
+
+  // The shell rides on the last set of contacts. As toes land the hips
+  // yield, then push back up while the other diagonal leaves the floor.
+  balance(dt) {
+    let impacts = 0, up = 0, roll = 0, pitch = 0, feet = 0;
+    for (const leg of this.limbs) {
+      if (!leg.active) continue;
+      const lift = sin(Math.PI * leg.progress);
+      feet++;
+      up += lift;
+      impacts += leg.impact;
+      roll += (lift - leg.impact) * leg.x;
+      pitch += (lift - leg.impact) * leg.z;
+    }
+    const spring = 1 - Math.exp(-25 * dt);
+    const mean = smoothstep(this.speed + this.pivot, 0.03, 0.86) / Math.max(1, feet);
+    this.bob += ((up * 0.092 - impacts * 0.16) * mean - this.bob) * spring;
+    this.roll += (roll * -0.29 * mean - this.roll) * spring;
+    this.pitch += (pitch * 0.23 * mean - this.pitch) * spring;
+  }
+
   update(dt, time, pose, bearing, shell, molt, fold, bite, space) {
+    if (this.heading !== undefined && Math.hypot(pose.x - this.x, pose.z - this.z) > 2) this.reset();
+    this.x = pose.x;
+    this.z = pose.z;
     const turn = dt > 0 ? wrap(bearing - (this.heading ?? bearing)) / dt : 0;
     this.heading = bearing;
+    const pivot = smoothstep(Math.abs(turn), 2.3, 8);
+    this.launch = pivot > 0.7 && this.pivot < 0.22;
+    if (this.launch) this.clock = 0;
+    this.pivot += (pivot - this.pivot) * (1 - Math.exp(-(pivot > this.pivot ? 26 : 8) * dt));
+    this.supports = 0;
+    let active = 0;
+    for (const leg of this.limbs) {
+      if (!leg.active) continue;
+      active++;
+      if (leg.progress === 1) this.supports++;
+    }
+    this.anchor = Math.max(1, Math.min(this.anchor, Math.floor(active / 2)));
+    if (this.launch) this.anchor = Math.max(1, Math.floor(this.supports / 2));
+    if (this.pivot < 0.3) this.anchor = 1;
     this.speed = Math.hypot(pose.vx, pose.vz);
-    this.rate = Math.min(5.5, 1.7 + this.speed * 0.91 + Math.abs(turn) * 0.3);
+    this.rate = Math.min(5.9, 1.7 + this.speed * 0.91 + Math.abs(turn) * 0.5);
     this.clock = (this.clock + dt * this.rate) % 1;
     shell.updateWorldMatrix(true, false);
     this.world = shell.matrixWorld;
     this.inverse.copy(this.world).invert();
     for (const leg of this.limbs) leg.pose(dt, time, pose, bearing, turn, this, molt, fold, bite, space);
+    this.spread(space, molt.form.seam);
+    this.balance(dt);
   }
 }

@@ -89,6 +89,45 @@ function distanceToSurface(part, point) {
   return distance;
 }
 
+test('a pivot and a rear strike keep a supporting pad on the same patch of ground', () => {
+  const hunter = new MimicBody(props);
+  for (const kind of [4, 11]) {
+    const shell = { ...pose, kind };
+    const feet = [];
+    let steps = 0;
+    for (let tick = 0; tick < 90; tick++) {
+      shell.body = Math.min(tick, 21, Math.max(0, 52 - tick)) * 0.15;
+      const prey = tick >= 55 ? { x: 0.04, z: -1.7, held: HELD.snared } : null;
+      shell.grip = prey ? GRIP.snare : GRIP.open;
+      hunter.update(frame, tick * frame, shell, { ...view, prey });
+      const muscle = hunter.colony.mesh;
+      muscle.updateWorldMatrix(true, false);
+      let grounded = 0;
+      for (const leg of hunter.steps.limbs) {
+        if (!leg.active) continue;
+        const toe = leg.toe.clone().applyMatrix4(muscle.matrixWorld);
+        const heel = leg.heel.clone().applyMatrix4(muscle.matrixWorld);
+        const previous = feet[leg.site];
+        const down = toe.y <= 0.025;
+        if (down) grounded++;
+        if (previous) {
+          assert.ok(previous.toe.distanceTo(toe) < 0.45);
+          if (down && previous.down) {
+            assert.ok(previous.toe.distanceTo(toe) < 0.025);
+            assert.ok(previous.heel.distanceTo(heel) < 0.035);
+          } else if (down) steps++;
+        }
+        feet[leg.site] = { toe, heel, down };
+      }
+      assert.ok(grounded > 0);
+    }
+    assert.ok(steps > 0);
+    hunter.show(false);
+    hunter.show(true);
+  }
+  hunter.dispose();
+});
+
 test('both gloves brace on the tall moving lip and the dents relax after a rescue', () => {
   const hunter = new MimicBody(props), miner = new MinerBody(1);
   const shell = { ...pose, kind: KINDS.findIndex(k => k.name === 'locker'), grip: GRIP.grapple, gripT: 0, slot: 4 };

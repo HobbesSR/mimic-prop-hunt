@@ -32,6 +32,9 @@ test('the living skins have usable sculpts in the exported libraries', () => {
       assert.ok(shape.every(Number.isFinite) && shape.some(x => x !== 0), name);
     }
   }
+  for (const shape of [anatomy.plant, anatomy.curl]) {
+    assert.ok(shape.every(Number.isFinite) && shape.some(x => x !== 0));
+  }
   for (const crest of anatomy.crests) {
     for (const [label, delta] of Object.entries(crest.shapes)) {
       assert.ok(delta.every(Number.isFinite) && delta.some(x => x !== 0), label);

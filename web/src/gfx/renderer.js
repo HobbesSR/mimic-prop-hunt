@@ -6,7 +6,7 @@ import { MimicBody, MinerBody, bitePitch, kneel } from './creatures.js';
 import { Chase } from './chase.js';
 import { prepareShells } from './morph.js';
 import { formOf } from './shells.js';
-import { Particles, dust } from './fx.js';
+import { FootShadows, Particles, dust } from './fx.js';
 import { model, propGeometry } from './models.js';
 import { Post } from './post.js';
 import { Outlines } from './outlines.js';
@@ -172,6 +172,9 @@ export class Renderer {
     this.platform = add(model('lift.platform'), LIFT.x, 9, LIFT.z);
     this.#board();
 
+    this.soles = new FootShadows();
+    this.mineResources.add(this.soles.mesh.geometry);
+    this.scene.add(this.soles.mesh);
     this.particles = new Particles();
     this.particles.resize(this.gl.domElement.height);
     const motes = dust();
@@ -860,6 +863,7 @@ export class Renderer {
       shared.uBlob.value[i].set(a.x, a.z, width + 0.55, a.mimic ? 0.6 : 0.5);
     });
     shared.uBlobs.value = feet.length;
+    this.soles.update(feet, this.bodies);
   }
 
   #echo(dt, me, snap, hive, stage) {
