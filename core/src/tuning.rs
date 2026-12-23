@@ -117,6 +117,8 @@ pub const BREATH_SPEED: f32 = 5.6;
 /// A small unsteady pull while trying to hold still.
 pub const BREATH_TREMOR: f32 = 1.5;
 pub const SPRAY_RANGE: f32 = 3.5;
+/// Within the splash even when outside the cone, including at a braced shoulder.
+pub const SPRAY_SPLASH: f32 = 0.9;
 /// Cosine of the spray cone's half angle.
 pub const SPRAY_CONE: f32 = 0.86;
 pub const DRAW_SPRAY: f32 = 0.28;
@@ -163,8 +165,11 @@ pub const LIGHT_SHAPE: f32 = 2.6;
 pub const SEAR: f32 = 0.60;
 pub const SOOTHE: f32 = 0.30;
 pub const GRAB: f32 = 2.5;
+pub const HUNTER_RADIUS: f32 = 0.4;
 /// A roaming mimic has to go round a miner's boots.
 pub const MINER_RADIUS: f32 = 0.24;
+/// How close a rescuer can run to the centre of a hunter braced over a catch.
+pub const BRACE_GAP: f32 = 0.86;
 /// How much room a bot leaves to circle a miner while keeping its claws in reach.
 pub const FLANK_RADIUS: f32 = 1.25;
 /// Extra path cost under a lamp and how far a stalking bot can cut a corner.

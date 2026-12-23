@@ -114,9 +114,11 @@ export class NetSession {
   #reconcile(s) {
     const mine = s.actors.find((a) => a.slot === s.slot);
     if (!mine) return;
-    const roaming = mine.mimic && mine.set < 1 && mine.grip === GRIP.open;
-    const miners = roaming ? s.actors.filter((a) => !a.mimic && a.alive && !a.escaped && !a.held) : [];
-    this.game.walls(s.lift === LIFT_STATE.open, s.disguised.filter((p) => p.handle !== DISGUISED + s.slot), miners);
+    const freeMiner = a => !a.mimic && a.alive && !a.escaped && !a.held;
+    let players = [];
+    if (mine.mimic && mine.set < 1 && mine.grip === GRIP.open) players = s.actors.filter(freeMiner);
+    else if (freeMiner(mine)) players = s.actors.filter(a => a.grip === GRIP.snare || a.grip === GRIP.grapple);
+    this.game.walls(s.lift === LIFT_STATE.open, s.disguised.filter(p => p.handle !== DISGUISED + s.slot), players);
     const was = this.self;
     let at = { x: mine.x, z: mine.z, vx: mine.vx, vz: mine.vz };
     this.pending = this.pending.filter((i) => i.seq > s.ack);

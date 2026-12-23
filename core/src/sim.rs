@@ -61,7 +61,7 @@ pub struct Contact {
 #[derive(Default)]
 pub struct Solids {
     pub walls: Vec<Obb>,
-    pub miners: Vec<V2>,
+    pub players: Vec<V2>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -750,12 +750,14 @@ impl Sim {
     pub fn solids(&self, except: usize) -> Solids {
         let mut walls = self.cage_walls().to_vec();
         walls.extend(self.actors.iter().enumerate().filter(|(j, a)| *j != except && a.hidden()).map(|(_, a)| a.disguise().solid()));
-        let mut miners = Vec::new();
+        let mut players = Vec::new();
         let me = &self.actors[except];
         if me.team == Team::Mimic && !me.hidden() && me.grip == Grip::Open {
-            miners.extend(self.actors.iter().filter(|a| a.free_miner()).map(|a| a.pos));
+            players.extend(self.actors.iter().filter(|a| a.free_miner()).map(|a| a.pos));
+        } else if me.free_miner() {
+            players.extend(self.actors.iter().filter(|a| a.victim().is_some()).map(|a| a.pos));
         }
-        Solids { walls, miners }
+        Solids { walls, players }
     }
 
     /// Walking and sprinting speeds, with the act, the load and the snare counted in.
@@ -1224,7 +1226,7 @@ impl Sim {
         let solids = self.solids(i);
         let a = &mut self.actors[i];
         let from = a.pos;
-        (a.pos, a.vel) = walk_step(&self.map, &solids, a.pos, a.vel, wish, 13.0, WALK_RADIUS);
+        (a.pos, a.vel) = walk_step(&self.map, &solids, a.pos, a.vel, wish, 13.0, Team::Miner);
         a.stride += a.pos.dist(from);
         let (stride, loud) = if a.sprint { (2.1, 1.0) } else { (1.65, 0.55) };
         if a.stride > stride {
@@ -1499,7 +1501,7 @@ impl Sim {
             let d = to.len();
             // A snared miner cannot miss what has hold of them.
             let mine = held == Held::Snared(m);
-            let cone = d < SPRAY_RANGE && (d < 0.9 || to.norm().dot(f) > SPRAY_CONE) && self.map.cast(pos, to.norm(), d) >= d - 0.1;
+            let cone = d < SPRAY_RANGE && (d < SPRAY_SPLASH || to.norm().dot(f) > SPRAY_CONE) && self.map.cast(pos, to.norm(), d) >= d - 0.1;
             if mine || cone {
                 self.repel(m, i);
             }
@@ -1741,7 +1743,7 @@ impl Sim {
         let solids = self.solids(i);
         let a = &mut self.actors[i];
         let from = a.pos;
-        (a.pos, a.vel) = walk_step(&self.map, &solids, a.pos, a.vel, push, accel, 0.4);
+        (a.pos, a.vel) = walk_step(&self.map, &solids, a.pos, a.vel, push, accel, Team::Mimic);
         let moved = a.pos.dist(from);
         a.stride += moved;
         a.stats[3] += moved;
@@ -1966,13 +1968,20 @@ pub(crate) fn hunter_motion(input: &Input, speed: f32, sprayed: f32, stagger: f3
 }
 
 /// One step of walking. The client predicts its own movement with this same function.
-pub fn walk_step(map: &Map, solids: &Solids, pos: V2, vel: V2, wish: V2, accel: f32, r: f32) -> (V2, V2) {
+pub fn walk_step(map: &Map, solids: &Solids, pos: V2, vel: V2, wish: V2, accel: f32, team: Team) -> (V2, V2) {
     let vel = vel + (wish - vel) * (accel * DT).min(1.0);
     let mut next = pos + vel * DT;
-    for &miner in &solids.miners {
-        let delta = next - miner;
-        if delta.len() < r + MINER_RADIUS {
-            next = miner + delta.norm() * (r + MINER_RADIUS);
+    let r = if team == Team::Miner { WALK_RADIUS } else { HUNTER_RADIUS };
+    for &other in &solids.players {
+        // A lunge can start with another miner already at the hunter's side.
+        // Let them slide along the shoulder without knocking them backwards.
+        let gap = match team {
+            Team::Miner => BRACE_GAP.min(pos.dist(other)),
+            Team::Mimic => r + MINER_RADIUS,
+        };
+        let delta = next - other;
+        if delta.len() < gap {
+            next = other + delta.norm() * gap;
         }
     }
     let next = map.resolve(next, r, &solids.walls);

@@ -14,7 +14,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Light sears bare skin in proportion to what lands on it: slower legs, weaker grip, slower shape changes. A finished disguise is safe | Built | [14.3](14.3-light-and-acts.md#bright-and-dark) |
 | Spray costs a charge as the jet leaves the can, sends a hunter reeling and leaves a spreading cloud | Built | [14.1](14.1-miners.md#repellent), [14.2](14.2-mimics.md#sprayed) |
 | Banked richium stocks a spray cabinet the whole crew shares | Built | [14.4](14.4-lift-and-objectives.md#the-cabinet) |
-| Hunt in pairs, cover a rescue and take a step after being sprayed free | Built | [14.2](14.2-mimics.md#hunting-together) |
+| Hunt in pairs, cover a rescue and take a step after being sprayed free | Built. A feeding hunter blocks the rescuer’s path | [14.2](14.2-mimics.md#hunting-together) |
 | A close-up task that splits a miner's attention | Built. Slide a bolt, aim a pick or steady a needle while listening for danger | [14.1](14.1-miners.md#searching), [14.4](14.4-lift-and-objectives.md#station-controls) |
 | Searches holster the spray, mining equips a pick and R draws the can | Built. Drawing takes time and can start during work or a snare | [14.1](14.1-miners.md#repellent) |
 | Fuel and repellent that need trips back to base | Built | [14.1](14.1-miners.md) |

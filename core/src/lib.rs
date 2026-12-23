@@ -21,7 +21,7 @@ use math::*;
 use sim::*;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 18;
+pub const VERSION: u32 = 19;
 
 pub struct Game {
     sim: Sim,
@@ -38,7 +38,7 @@ pub extern "C" fn version() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn game_new(seed: u32, miners: u32, mimics: u32) -> *mut Game {
     let sim = Sim::new(seed, miners.clamp(1, 8) as usize, mimics.clamp(1, 4) as usize);
-    let solids = Solids { walls: sim.map.cage.clone(), miners: vec![] };
+    let solids = Solids { walls: sim.map.cage.clone(), players: vec![] };
     Box::into_raw(Box::new(Game { sim, out: vec![], solids }))
 }
 
@@ -188,7 +188,7 @@ pub unsafe extern "C" fn game_reach(game: *mut Game, ax: f32, az: f32, bx: f32, 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn walls_reset(game: *mut Game, gate_open: u32) {
     let g = game!(game);
-    g.solids.miners.clear();
+    g.solids.players.clear();
     g.solids.walls.clear();
     g.solids.walls.extend_from_slice(g.sim.map.cage_walls(gate_open == 1));
 }
@@ -201,13 +201,13 @@ pub unsafe extern "C" fn walls_add(game: *mut Game, kind: u32, x: f32, z: f32, y
     game!(game).solids.walls.push(Obb::new(v2(x, z), k.hx, k.hz, yaw, k.h));
 }
 
-/// Predict an exposed hunter moving around a free miner.
+/// Predict walking around a free miner or a hunter braced over its catch.
 ///
 /// # Safety
 /// See `game!`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn walls_miner(game: *mut Game, x: f32, z: f32) {
-    game!(game).solids.miners.push(v2(x, z));
+pub unsafe extern "C" fn walls_player(game: *mut Game, x: f32, z: f32) {
+    game!(game).solids.players.push(v2(x, z));
 }
 
 /// Walk one step exactly as the simulation would. Leaves x, z, vx, vz in the output buffer.
@@ -221,15 +221,15 @@ pub unsafe extern "C" fn walk(
 ) {
     let g = game!(game);
     let input = Input { mx, mz, yaw, ..Input::default() };
-    let (wish, accel, r) = if mimic == 1 {
+    let (wish, accel, team) = if mimic == 1 {
         // Extrapolate from the last server sample until the next correction.
         let elapsed = ahead as f32 * DT;
         let (push, accel) = hunter_motion(&input, speed, sprayed * tuning::REPELLED - elapsed, stagger - elapsed);
-        (push, accel, 0.4)
+        (push, accel, Team::Mimic)
     } else {
-        (predict_wish(&input, speed), 13.0, tuning::WALK_RADIUS)
+        (predict_wish(&input, speed), 13.0, Team::Miner)
     };
-    let (p, v) = walk_step(&g.sim.map, &g.solids, v2(x, z), v2(vx, vz), wish, accel, r);
+    let (p, v) = walk_step(&g.sim.map, &g.solids, v2(x, z), v2(vx, vz), wish, accel, team);
     g.out.clear();
     g.out.extend_from_slice(&[p.x, p.z, v.x, v.z]);
 }

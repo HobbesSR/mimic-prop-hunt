@@ -43,6 +43,7 @@ struct Grab {
     samples: u32,
     clearance: Option<(f32, u32)>,
     separation: Option<(f32, u32)>,
+    bystander: Option<(f32, u32, usize)>,
 }
 
 fn ready(actor: &Actor) -> bool {
@@ -60,8 +61,17 @@ impl Hive {
             for other in sim.actors.iter().filter(|a| a.hidden()) {
                 clearance = clearance.min(other.disguise().solid().push(actor.pos).0);
             }
+            let bystander = sim.actors.iter().enumerate()
+                .filter(|(_, a)| a.team == Team::Miner && a.alive && !a.escaped && a.free())
+                .map(|(slot, a)| (a.pos.dist(sim.actors[hunter].pos), slot))
+                .min_by(|a, b| a.0.total_cmp(&b.0));
             let grab = self.latest(miner);
             grab.samples += 1;
+            if let Some((distance, slot)) = bystander
+                && grab.bystander.is_none_or(|(best, _, _)| distance < best)
+            {
+                grab.bystander = Some((distance, sim.tick, slot));
+            }
             if grab.clearance.is_none_or(|(best, _)| clearance < best) {
                 grab.clearance = Some((clearance, sim.tick));
             }
@@ -188,6 +198,16 @@ pub(super) fn report(all: &[Match], miners: usize, mimics: usize) {
     println!("pinned clearance: {count} sampled grapples, {short} short by >1 mm, {inside} centre inside, biggest shortfall {shortfall:.1} mm");
     if let Some((d, tick, seed, g)) = worst.filter(|(d, _, _, _)| *d < WALK_RADIUS - 0.001) {
         println!("worst clearance {d:.3} m: node tools/replay.mjs {seed} {miners} {mimics} {tick} {} {}", g.miner, g.hunter);
+    }
+    let crowded = grabs.clone().filter_map(|g| g.bystander.map(|(d, _, _)| d));
+    let near = crowded.clone().filter(|&d| d < 0.6).count();
+    let very_near = crowded.filter(|&d| d < 0.3).count();
+    println!("pinned hunter crowding: {count} sampled grapples, {near} under 0.6 m, {very_near} under 0.3 m");
+    let closest = pins.clone().filter_map(|(seed, g)| {
+        g.bystander.map(|(d, tick, slot)| (d, tick, slot, seed, g.hunter))
+    }).min_by(|a, b| a.0.total_cmp(&b.0));
+    if let Some((d, tick, slot, seed, hunter)) = closest.filter(|(d, _, _, _, _)| *d < 0.6) {
+        println!("closest bystander {d:.3} m: node tools/replay.mjs {seed} {miners} {mimics} {tick} {slot} {hunter}");
     }
     let longest = pins.filter_map(|(seed, g)| {
         g.separation.map(|(d, tick)| (d, tick, seed, g))

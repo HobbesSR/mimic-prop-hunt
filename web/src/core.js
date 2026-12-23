@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 18;
+export const VERSION = 19;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
@@ -86,10 +86,10 @@ export class Game {
   reach(ax, az, bx, bz) { return this.wasm.game_reach(this.ptr, ax, az, bx, bz); }
 
   /** Tell a predicting copy what the server says is solid. */
-  walls(gateOpen, disguised, miners = []) {
+  walls(gateOpen, disguised, players = []) {
     this.wasm.walls_reset(this.ptr, gateOpen ? 1 : 0);
     for (const p of disguised) this.wasm.walls_add(this.ptr, p.kind, p.x, p.z, p.yaw);
-    for (const a of miners) this.wasm.walls_miner(this.ptr, a.x, a.z);
+    for (const a of players) this.wasm.walls_player(this.ptr, a.x, a.z);
   }
   walk(s, input, speed, mimic, effects, ahead = 1) {
     this.wasm.walk(this.ptr, s.x, s.z, s.vx, s.vz, input.mx, input.mz, input.yaw, speed, mimic ? 1 : 0,

@@ -151,17 +151,22 @@ test('a hunter is told how much light is on it, and a miner how bright the room 
   }
 });
 
-test('a predicted hunter has to go around the miner until the next clear snapshot', () => {
+test('predicted hunters and rescuers have to go around each other until the next clear snapshot', () => {
   const game = core.newGame(42, 1, 1);
   const walk = { ...still.sample(), mz: 1, yaw: Math.PI };
-  let at = { x: LIFT.x, z: LIFT.z - 1.5, vx: 0, vz: 0 };
-  game.walls(true, [], [LIFT]);
-  for (let i = 0; i < 60; i++) at = game.walk(at, walk, 3, true);
-  assert.ok(at.z > LIFT.z - 1.5 && at.z < LIFT.z - 0.4);
-  game.walls(true, []);
-  for (let i = 0; i < 30; i++) at = game.walk(at, walk, 3, true);
-  assert.ok(at.z > LIFT.z);
-  game.free();
+  try {
+    for (const mimic of [true, false]) {
+      let at = { x: LIFT.x, z: LIFT.z - 1.5, vx: 0, vz: 0 };
+      game.walls(true, [], [LIFT]);
+      for (let i = 0; i < 60; i++) at = game.walk(at, walk, 3, mimic);
+      assert.ok(at.z > LIFT.z - 1.5 && at.z < LIFT.z - 0.4);
+      game.walls(true, []);
+      for (let i = 0; i < 30; i++) at = game.walk(at, walk, 3, mimic);
+      assert.ok(at.z > LIFT.z);
+    }
+  } finally {
+    game.free();
+  }
 });
 
 test('a sprayed stride runs backwards, then swerves both ways, and never moves the aim', () => {

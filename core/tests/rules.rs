@@ -480,6 +480,43 @@ fn the_jet_must_leave_the_can_before_the_grip_closes() {
 }
 
 #[test]
+fn a_rescuer_meets_the_hunters_shoulder_until_the_jet_lands() {
+    let (mut sim, victim, hunter) = stage();
+    face_off(&mut sim, victim, hunter, 1.6);
+    let at = sim.actors[hunter].pos;
+    sim.actors[1].pos = at + v2(0.0, 1.6);
+    sim.snare(hunter, victim);
+    let rush = Input { mz: 1.0, buttons: btn::SPRINT, ..Input::default() };
+    sim.steer(1, rush);
+    run(&mut sim, 0.5);
+    assert!((sim.actors[1].pos.dist(at) - BRACE_GAP).abs() < 0.001);
+    sim.grapple(hunter, victim, false);
+    run(&mut sim, 0.3);
+    assert!((sim.actors[1].pos.dist(at) - BRACE_GAP).abs() < 0.001);
+    // Turn to cover the room. The hunter touching your shoulder still takes the splash.
+    sim.steer(1, Input { yaw: std::f32::consts::PI, mz: -1.0, buttons: btn::FIRE, ..rush });
+    run(&mut sim, 0.6);
+    assert!(sim.actors[victim].free());
+    assert!(sim.actors[1].pos.z < at.z, "the path opens on release");
+}
+
+#[test]
+fn a_new_grip_leaves_a_close_bystander_room_to_back_out() {
+    let (mut sim, victim, hunter) = stage();
+    face_off(&mut sim, victim, hunter, 1.6);
+    let at = sim.actors[hunter].pos;
+    let shoulder = at + v2(0.0, BRACE_GAP * 0.7);
+    sim.actors[1].pos = shoulder;
+    sim.grapple(hunter, victim, false);
+    sim.steer(1, Input { mz: 1.0, ..Input::default() });
+    run(&mut sim, 0.15);
+    assert!(sim.actors[1].pos.dist(shoulder) < 0.001);
+    sim.steer(1, Input { mz: -1.0, ..Input::default() });
+    run(&mut sim, 0.4);
+    assert!(sim.actors[1].pos.dist(at) > BRACE_GAP);
+}
+
+#[test]
 fn a_teammate_can_spray_a_victim_free() {
     let (mut sim, a, m) = stage();
     face_off(&mut sim, a, m, 1.4);
