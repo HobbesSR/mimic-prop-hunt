@@ -41,6 +41,7 @@ class Limb {
     this.heel = new THREE.Vector3();
     this.sole = new THREE.Vector3();
     this.ground = new THREE.Vector3();
+    this.thrust = new THREE.Vector3();
     this.landing = new THREE.Vector3();
     this.active = false;
   }
@@ -129,7 +130,8 @@ class Limb {
       this.azimuth = bearing + angle;
       this.ready = false;
       this.impact = 0;
-      this.load = 1;
+      this.load = this.echo = 1;
+      this.thrust.set(0, 1, 0);
       return;
     }
     this.impact *= Math.exp(-23 * dt);
@@ -251,6 +253,12 @@ class Limb {
     this.heel.set(-1.54 * s, 0.54 + this.curl * 0.55, -1.54 * c).multiplyScalar(this.width)
       .add(support).applyMatrix4(gait.inverse);
     this.heel.y -= form.seam;
+    // Shear at the foot pulls on the plate while it takes the weight.
+    support.set(this.toe.x - this.x, 0, this.toe.z - this.z)
+      .clampLength(0, 0.42).multiplyScalar(this.load);
+    support.y = this.load + 0.84 * this.impact;
+    this.thrust.lerp(support, 1 - Math.exp(-23 * dt));
+    this.echo = lerp(this.echo, this.thrust.y, 1 - Math.exp(-15 * dt));
     this.bend.y += 0.019 * sin(time * 4 + this.site) + this.ground.y * 0.35;
     this.flex(form);
     this.bend.multiplyScalar(reach * (1.85 - 0.85 * reach)).add(this.joint);

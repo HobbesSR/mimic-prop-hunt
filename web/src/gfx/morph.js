@@ -4,9 +4,10 @@
 import * as THREE from 'three';
 import { clamp, lerp } from '../session.js';
 import { formOf, shellParts, sculpt } from './shells.js';
+import { bindFascia, flexPlate } from './fascia.js';
 import { bindSockets, SITES } from './sockets.js';
 import { Webbing, webPattern } from './webbing.js';
-import { ContactFilm } from './contact.js';
+import { ContactFilm, dyeWeights } from './contact.js';
 import { objectMaterial, VEIN_AXIS } from './shaders.js';
 
 function ease(t) {
@@ -48,18 +49,21 @@ function measure({ geometry, pivot, shift, turn, stride, tilt, pads }, rig) {
   const delay = 0.14 * pivot[1] / height + 0.06 * (pivot[0] + 0.5);
   const seat = clamp(0.22 * bottom / height + 0.04 * (pivot[0] + 0.5), 0, 0.24);
   const web = webPattern(geometry.attributes);
+  const dyes = dyeWeights(geometry.attributes);
   // Share the unfurled shape. A plate sliding along a locker needs a
   // clean starting surface on every frame, even when growth is over.
   const opened = rest.array.map((v, i) => v + pull[i]);
   const bounds = new THREE.Box3().setFromArray(opened).union(new THREE.Box3().setFromBufferAttribute(rest));
-  return { pivot, shift, turn, stride, tilt, pads, delay, seat, distance, pull, far, rest: geometry.attributes, web, opened, bounds };
+  return { pivot, shift, turn, stride, tilt, pads, delay, seat, distance, pull, far, rest: geometry.attributes, web, dyes, opened, bounds };
 }
 
 const patterns = new WeakMap();
 function pattern(prop) {
   if (!patterns.has(prop)) {
     const parts = shellParts(prop).map(p => measure(p, prop.userData));
-    patterns.set(prop, bindSockets(prop.userData.limbs, parts));
+    const copy = bindSockets(prop.userData.limbs, parts);
+    bindFascia(copy);
+    patterns.set(prop, copy);
   }
   return patterns.get(prop);
 }
@@ -98,8 +102,20 @@ function bud(part, skin, tissue) {
 }
 
 function unfurl(part, phase, repaint, exposure) {
-  if (!part.compressed && phase === part.phase && repaint === part.repaint && exposure === part.exposure) return;
-  part.compressed = false;
+  if (phase === part.phase && repaint === part.repaint && exposure === part.exposure) {
+    if (!part.deformed) return;
+    if (phase === 1 && exposure === 1) {
+      const { position, normal } = part.mesh.geometry.attributes;
+      position.array.set(part.opened);
+      if (part.compressed) {
+        normal.array.set(part.rest.normal.array);
+        normal.needsUpdate = true;
+      }
+      position.needsUpdate = true;
+      return;
+    }
+  }
+  part.deformed = false;
   part.phase = phase;
   part.repaint = repaint;
   part.exposure = exposure;
@@ -156,14 +172,15 @@ function blendForm(from, to, phase) {
 }
 
 export class Molt {
-  constructor(props, cutaway, body) {
+  constructor(props, cutaway, body, limbs) {
+    this.limbs = limbs;
     this.props = props;
     this.tissue = body.material;
-    this.film = new ContactFilm(body);
     this.cutaway = cutaway;
     this.group = new THREE.Group();
     this.shells = new Map();
     this.joints = [];
+    this.film = new ContactFilm(body, this.joints);
     this.reset();
   }
 
@@ -197,20 +214,31 @@ export class Molt {
     for (const part of parts) {
       group.add(part.joint, part.web.mesh);
     }
-    const shell = { group, parts, skin, limbs: copy.limbs };
-    const roots = [], tendons = [];
+    const pulses = [];
+    const shell = { group, parts, skin, pulses, limbs: copy.limbs };
+    const roots = [], tendons = [], veins = [], across = [];
     for (const limb of shell.limbs) {
       if (!limb) continue;
       roots.push(new THREE.Vector4(...limb.joint.point, limb.girth));
-      tendons.push(limb.tendon.point);
+      const { vein, side, inverseLength } = limb.vessel;
+      const root = new THREE.Vector4(...limb.tendon.point, 1);
+      const tip = new THREE.Vector4(...vein, 1);
+      tendons.push(root);
+      veins.push(tip);
+      across.push(new THREE.Vector4(...side, inverseLength));
+      pulses.push({ leg: this.limbs[limb.site], root, tip });
     }
     skin.uniforms.uSockets = { value: roots.length };
     while (roots.length < SITES) {
       roots.push(new THREE.Vector4());
-      tendons.push(new THREE.Vector3());
+      tendons.push(new THREE.Vector4());
+      veins.push(new THREE.Vector4());
+      across.push(new THREE.Vector4());
     }
     skin.uniforms.uRoots = { value: roots };
     skin.uniforms.uTendons = { value: tendons };
+    skin.uniforms.uVeins = { value: veins };
+    skin.uniforms.uAcross = { value: across };
     skin.uniforms.uExposure = { value: 1 };
     this.shells.set(kind, shell);
     this.group.add(group);
@@ -250,14 +278,19 @@ export class Molt {
       if (!source.native) this.#wear(source, 1 - phase, fold, bite, speed, time);
       if (target) this.#wear(target, phase + 0.43 * phase * (1 - phase), fold, bite, speed, time);
     }
+    this.tissue.uniforms.uTransfer.value = this.joints.length ? 1 - ease((fold - 0.6) / 0.35) : 0;
     return this.joints;
   }
 
   #wear(copy, age, fold, bite, speed, time, repaint = 0) {
     if (age <= 0) return;
-    const { group, parts, skin } = this.#shell(copy.kind);
+    const { group, parts, skin, pulses } = this.#shell(copy.kind);
+    for (const { leg, root, tip } of pulses) {
+      root.w = leg.active ? leg.thrust.y : 1;
+      tip.w = leg.active ? leg.echo : 1;
+    }
     group.visible = true;
-    skin.uniforms.uTintIndex.value = copy.tint;
+    skin.uniforms.uTintIndex.value = copy.tint ?? 0;
     skin.uniforms.uGlow.value = copy.used ? 0 : ease(age) * (1 - repaint);
     skin.uniforms.uOpen.value = copy.used ? ease((fold - 0.38) / 0.62) : 0;
     const exposure = 1 - ease((fold - 0.28) / 0.69);
@@ -287,8 +320,10 @@ export class Molt {
         tilt.y * walk + turn[1] * pull,
         tilt.z * walk + turn[2] * pull,
       );
-      const bounds = part.phase === 1 ? part.bounds : undefined;
+      const bent = flexPlate(part, this.limbs, part.reach * out);
+      const bounds = !bent && part.phase === 1 ? part.bounds : undefined;
       part.compressed = this.compression.fit(part.mesh, { weight: part.reach, bounds });
+      part.deformed = part.compressed || bent;
       part.web.update(part, this.form, exposure, time);
       if (part.web.mesh.visible) {
         // The lip starts on the already compressed plate.

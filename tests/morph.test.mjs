@@ -57,6 +57,36 @@ test('the moving back reaches each holdfast on the shell', () => {
   body.dispose();
 });
 
+test('each foot pulls on the cable drum as the hunter runs', () => {
+  const body = new MimicBody(props);
+  const runner = { ...pose, kind: 13, vz: 3.4 };
+  const travel = new Map();
+  for (let step = 0; step < 75; step++) {
+    runner.z += runner.vz / 60;
+    body.update(1 / 60, step / 60, runner, view);
+    const { parts, limbs } = body.molt.baseShell;
+    for (const limb of limbs) {
+      if (!limb) continue;
+      const part = parts[limb.joint.plate];
+      // Remove the rocking of the whole plate. The metal beneath each
+      // hip must flex even in the local frame of its panel.
+      const hip = onPlate(new Vector3(), limb.joint, part, 0)
+        .sub(part.joint.position).applyQuaternion(part.joint.quaternion.clone().invert());
+      if (step === 0) travel.set(limb.site, { rest: hip, span: 0 });
+      const data = travel.get(limb.site);
+      data.span = Math.max(data.span, hip.distanceTo(data.rest));
+    }
+  }
+  for (const [site, { span }] of travel) {
+    assert.ok(span > 0.01 && span < 0.09, `hip ${site} moved ${span} m`);
+  }
+  body.root.updateMatrixWorld();
+  body.colony.mesh.material.onBeforeRender();
+  const dye = body.molt.film.dye.image.data;
+  assert.ok(dye.some((value, i) => i % 4 === 3 && value > 128), 'the shoulder picks up colour');
+  body.dispose();
+});
+
 test('closing each shell restores its panels even while another hunter wears it', () => {
   const closing = new MimicBody(props), moving = new MimicBody(props);
   for (const [kind, { name }] of KINDS.entries()) {
@@ -68,6 +98,7 @@ test('closing each shell restores its panels even while another hunter wears it'
     const { skin, parts } = closing.molt.baseShell;
     assert.equal(skin.uniforms.uExposure.value, 0, name);
     assert.equal(skin.uniforms.uOpen.value, 1, name);
+    assert.equal(closing.colony.mesh.material.uniforms.uTransfer.value, 0, name);
     assert.equal(closing.colony.mesh.visible, false, name);
     for (const { joint, mesh, rest, web } of parts) {
       assert.equal(web.mesh.visible, false, name);

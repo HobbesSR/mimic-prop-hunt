@@ -56,7 +56,7 @@ function seams(node, faces) {
 function panel(a, b, c, triangles) {
   const ab = span(a, b), bc = span(b, c), ca = span(c, a);
   const longest = Math.max(ab, bc, ca);
-  if (longest <= 0.29 ** 2) {
+  if (longest <= 0.222 ** 2) {
     triangles.push(a, b, c);
     return;
   }

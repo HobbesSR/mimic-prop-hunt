@@ -9,6 +9,7 @@ import { SIZE } from '../core.js';
 import { SITES } from './sockets.js';
 
 // Shared by the plate sculpt, its rolled lip and the vessels in the paint.
+export const TINTS = [[1, 0.92, 0.8], [0.72, 0.88, 1], [1, 0.74, 0.55], [0.8, 1, 0.82]];
 export const VEIN_AXIS = new THREE.Vector3(12.1, 8.1, -16.2);
 export const MAX_SPOTS = 6;
 export const MAX_POINTS = 10;
@@ -26,7 +27,7 @@ export const shared = {
   uLampColor: { value: vec(8, () => new THREE.Color()) },
   tSdf: { value: null }, tFloorAo: { value: null }, tSector: { value: null },
   tRock: { value: null }, tPanel: { value: null }, tPlate: { value: null }, tWear: { value: null },
-  tSinew: { value: null },
+  tSinew: { value: null }, tVeins: { value: null },
   uHead: { value: new THREE.Vector3() }, uHeadDir: { value: new THREE.Vector3(0, 0, -1) }, uHeadOn: { value: 0 },
   uHeadMatrix: { value: new THREE.Matrix4() }, tHeadShadow: { value: null },
   uSpotPos: { value: vec(MAX_SPOTS, () => new THREE.Vector4()) }, uSpotDir: { value: vec(MAX_SPOTS, () => new THREE.Vector3()) }, uSpots: { value: 0 },
@@ -464,6 +465,20 @@ in vec4 vMat;
 in vec4 vState;
 #if defined(LIVING) || defined(SHELL)
 uniform sampler2D tSinew;
+uniform float uTransfer, uDyeScale;
+uniform mat4 uFilmFrame;
+uniform sampler3D tColour;
+
+// Both faces of a join see the same paint, even on a cut through a
+// raised letter or stripe. Tint the adjacent film as well as the flesh.
+void stain(inout Surface s, vec3 at, float amount) {
+  vec4 wash = texture(tColour, at * uDyeScale + 0.5);
+  vec3 enamel = wash.rgb / max(wash.a, 0.025);
+  float cover = smoothstep(0.12, 0.79, wash.a) * amount * uTransfer;
+  s.albedo = mix(s.albedo, enamel * (0.57 - 0.22 * enamel), cover);
+  s.rough = mix(s.rough, 0.29, cover);
+  s.glow = mix(s.glow, enamel * vec3(0.066, 0.073, 0.079), cover);
+}
 
 // Wrap in the material's own coordinates. At the cut the two samples
 // may be on opposite edges of the sheet but only a texel apart.
@@ -489,25 +504,55 @@ in float vGrowth;
 in vec2 vSeam;
 uniform float uExposure;
 uniform sampler3D tFilm;
-uniform mat4 uFilmFrame;
 uniform float uFilmScale;
 uniform int uSockets;
 uniform vec4 uRoots[SITES];
-uniform vec3 uTendons[SITES];
+uniform vec4 uTendons[SITES];
+uniform sampler2D tVeins;
+uniform vec4 uVeins[SITES];
+uniform vec4 uAcross[SITES];
 
 // The cuticle spreads further along a vein. Both the veins and the
 // boundary stay in the surface coordinates of this particular copy.
 void cuticle(inout Surface s, vec3 n, float grain) {
   if (uExposure <= 0.0) return;
   float depth = min(vSeam.x, vSeam.y);
+  vec3 p = vObject * 10.0;
+  vec3 fibre = sin(p.zyx + 1.35 * sin(p.yxz + 0.78 * sin(p * 3.21)));
+  float rake = dot(fibre, vec3(0.57, 0.39, -0.28));
   float socket = 2.0;
+  vec3 vessels = vec3(0.0);
+  float beat = 0.0;
+  vec3 dx = dFdx(vObject), dy = dFdy(vObject);
   for (int i = 0; i < SITES; i++) {
     if (i >= uSockets) break;
-    vec3 along = uTendons[i] - uRoots[i].xyz;
+    vec3 along = uTendons[i].xyz - uRoots[i].xyz;
     vec3 delta = vObject - uRoots[i].xyz;
     float f = clamp(dot(delta, along) / max(0.0001, dot(along, along)), 0.0, 1.0);
     float radius = uRoots[i].w * (2.54 - 1.31 * f);
     socket = min(socket, length(delta - along * f) / radius);
+
+    // A vein leads from the hip to a landmark on this copy. As a heel
+    // comes down the base fills before the branches further up the plate.
+    vec3 run = uVeins[i].xyz;
+    vec3 axis = run * uAcross[i].w;
+    float t = dot(delta, axis);
+    float radiusFromLine = length(delta - run * t) / uRoots[i].w;
+    if (t <= -0.12 || t >= 1.18 || radiusFromLine >= 3.3) continue;
+    float pressure = mix(uTendons[i].w, uVeins[i].w, clamp(t, 0.0, 1.0));
+    vec3 side = uAcross[i].xyz;
+    vec2 uv = vec2(dot(delta, side), -0.844 * t) + vec2(0.5, 0.914);
+    uv += vec2(fibre.z, rake) * 0.019;
+    if (uv.x <= 0.0 || uv.x >= 1.0 || uv.y <= 0.0 || uv.y >= 1.0) continue;
+    vec2 gx = vec2(dot(side, dx), -0.844 * dot(axis, dx));
+    vec2 gy = vec2(dot(side, dy), -0.844 * dot(axis, dy));
+    vec3 ink = textureGrad(tVeins, uv, gx, gy).rgb;
+    float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+    ink *= smoothstep(0.0, 0.086, edge) * (1.0 - smoothstep(1.44, 3.03, radiusFromLine));
+    ink.r *= 0.49 + 0.51 * pressure;
+    ink.b *= 0.71 + 0.29 * pressure;
+    vessels = max(vessels, ink);
+    beat = max(beat, ink.g * (0.27 * pressure + 2.2 * abs(uTendons[i].w - uVeins[i].w)));
   }
   depth = min(depth, socket);
   // The folds bring their pigment and a shared normal through the panel.
@@ -521,9 +566,6 @@ void cuticle(inout Surface s, vec3 n, float grain) {
   // The relief falls away before the last traces of pigment.
   float phase = dot(vObject, vec3(${VEIN_AXIS.toArray().join(', ')}));
   vec3 dye = circulation(vec2(0.5 + phase / 6.2831853, 0.72 + depth * 0.31));
-  vec3 p = vObject * 10.0;
-  vec3 fibre = sin(p.zyx + 1.35 * sin(p.yxz + 0.78 * sin(p * 3.21)));
-  float rake = dot(fibre, vec3(0.57, 0.39, -0.28));
   float turn = 0.71 * phase + 1.61 * rake + 0.89 * fibre.x;
   float centre = abs(sin(turn));
   float footprint = fwidth(turn);
@@ -538,16 +580,20 @@ void cuticle(inout Surface s, vec3 n, float grain) {
   float seep = field.w * (0.77 + 0.38 * cord + 0.14 * vein);
   float join = uExposure * smoothstep(0.136, 0.69, seep);
   wet = mix(wet, 1.0, join);
+  float graft = uExposure * smoothstep(0.0, 1.0, vessels.b * (0.93 + 0.14 * rake));
+  wet = max(wet, graft);
   float swell = 1.0 - smoothstep(0.04, 0.97, depth + 0.17 * rake - 0.31 * cord + 1.18 * (1.0 - uExposure));
   float pulse = sin(uTime * 5.5 - depth * 7.0 + vObject.y * 3.2);
   float light = smoothstep(0.3, 1.0, pulse);
   float load = (0.014 + 0.013 * cord) * (1.0 + 0.09 * pulse);
   float height = swell * (load + dot(dye, vec3(0.0011, 0.001, 0.00078)));
+  height += uExposure * (0.005 * vessels.r + 0.016 * vessels.b);
   vec3 film = mix(vec3(0.012, 0.009, 0.027), vec3(0.067, 0.016, 0.038), cord);
   film = mix(film, vec3(0.021, 0.059, 0.073), cuff * (0.37 + 0.21 * rake));
   vec3 pigment = mix(vec3(0.017, 0.009, 0.024), vec3(0.16, 0.105, 0.109), tint * tint);
   film = mix(film, pigment, join);
   film += vec3(0.11, 0.019, 0.012) * vein + vec3(0.05, 0.19, 0.24) * dye.g;
+  film += vessels.r * vec3(0.131, 0.025, 0.021);
   s.albedo = mix(s.albedo, film, wet);
   s.metal *= 1.0 - wet;
   s.ao *= 1.0 - wet * (0.61 - 0.29 * cord - join * (0.56 * tint - 0.12));
@@ -563,7 +609,9 @@ void cuticle(inout Surface s, vec3 n, float grain) {
   vec3 flow = mix(vec3(0.47, 0.056, 0.027), vec3(0.054, 0.28, 0.32), cuff);
   vec3 glow = vec3(0.018, 0.067, 0.091) * rim * rim + flow * (0.013 + vein * (0.1 + 0.37 * light));
   glow += vec3(0.09, 0.31, 0.39) * dye.g * (0.34 + 0.66 * light);
+  glow += mix(vec3(0.36, 0.058, 0.025), vec3(0.07, 0.18, 0.29), cuff) * beat * (0.33 + 0.68 * light);
   s.glow = mix(s.glow, glow, wet);
+  if (uTransfer > 0.0) stain(s, local, 0.4 * join);
   // The wet rim casts a little of its colour back into the enamel.
   vec3 bounce = mix(vec3(0.16, 0.078, 0.061), vec3(0.045, 0.115, 0.158), 0.5 + 0.5 * bed.y);
   s.glow += uExposure * (1.0 - wet) * s.albedo * bounce * (0.54 + 0.41 * rim + 0.21 * cord);
@@ -602,7 +650,7 @@ uniform float uCutaway;
 uniform mat4 viewMatrix;
 uniform int uTintIndex;
 
-const vec3 TINTS[4] = vec3[4](vec3(1.0, 0.92, 0.80), vec3(0.72, 0.88, 1.0), vec3(1.0, 0.74, 0.55), vec3(0.80, 1.0, 0.82));
+const vec3 TINTS[4] = vec3[4](${TINTS.map(c => `vec3(${c.join(', ')})`).join(', ')});
 
 void main() {
   // All parts drop the same pixels, including the inner folds.
@@ -676,7 +724,6 @@ void main() {
   float blood = dye.r * (0.28 + 0.72 * smoothstep(-0.5, 1.0, pulse));
   float bead = dye.g * (0.33 + 0.54 * veinLight);
   float muscle = dot(dye, vec3(0.0011, 0.001, 0.00078)) + 0.0008 * wear.w;
-  s.normal = relief(N, muscle);
   s.rough = 0.34 + 0.2 * wear.w - 0.17 * dye.b;
   s.albedo *= 0.5 + 0.31 * wear.x;
   s.albedo *= 1.0 - 0.53 * dye.r;
@@ -686,6 +733,15 @@ void main() {
   s.glow += vec3(0.9, 0.28, 0.088) * smoothstep(0.88, 1.0, pulse) * veinLight * glow;
   vec3 flow = vec3(0.51, 0.052, 0.022) * blood + vec3(0.1, 0.63, 0.78) * bead;
   s.glow += flow * (0.41 + 0.45 * veinLight + 0.42 * throat * uSeal) * glow;
+  // Pick up pigment from the real surfaces touching the shoulder.
+  // The same lobes of the skin carry the pattern as the foot lifts.
+  if (uTransfer > 0.0) {
+    vec3 at = (uFilmFrame * vec4(vWorld, 1.0)).xyz;
+    float striae = sin(19.0 * vPattern.x + 33.0 * vMat.w + 3.2 * dye.b);
+    float cover = (0.45 + 0.17 * dye.b + 0.076 * striae) * (1.0 - throat);
+    stain(s, at, cover * (1.0 - 0.64 * veinLight - 0.32 * dye.r));
+  }
+  s.normal = relief(N, muscle);
   // The film on the inside is thin enough to see the capillaries on
   // its far side. The light dies at the bend beyond the feeding folds.
   float crest = throat * smoothstep(0.6, 0.79, vMat.w) * uSeal;
@@ -808,6 +864,8 @@ export function objectMaterial({ hinged = false, instanced = false, inHand = fal
   if (living) {
     defines.LIVING = '';
     uniforms.uSeal = { value: 0 };
+    uniforms.uTransfer = { value: 0 };
+    uniforms.tColour = { value: null };
     uniforms.uPalm = { value: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0)] };
     uniforms.uFingers = { value: [new THREE.Vector3(), new THREE.Vector3()] };
   }
@@ -896,16 +954,17 @@ export class Pass {
 
 export async function loadSurfaces() {
   const loader = new THREE.TextureLoader();
-  return Promise.all(['panel', 'plate', 'sinew'].map(async name => {
+  return Promise.all(['panel', 'plate', 'sinew', 'veins'].map(async name => {
     const relief = await loader.loadAsync(`assets/${name}.svg`);
     relief.wrapS = relief.wrapT = THREE.RepeatWrapping;
     return relief;
   }));
 }
 
-export function bakeTextures(renderer, [panel, plate, sinew]) {
+export function bakeTextures(renderer, [panel, plate, sinew, veins]) {
   const surfaces = [panel, plate];
   shared.tSinew.value = sinew;
+  shared.tVeins.value = veins;
   const pass = new Pass(BAKE, { uKind: { value: 0 }, tRelief: { value: null } });
   ['tRock', 'tPanel', 'tPlate', 'tWear'].forEach((name, kind) => {
     const target = new THREE.WebGLRenderTarget(1024, 1024, {

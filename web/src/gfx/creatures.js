@@ -39,8 +39,8 @@ export class MimicBody {
     this.shell.add(this.colony.mesh);
     this.cutaway = { value: 0 };
     this.colony.mesh.material.uniforms.uCutaway = this.cutaway;
-    this.molt = new Molt(props, this.cutaway, this.colony.mesh);
     this.steps = new Footwork();
+    this.molt = new Molt(props, this.cutaway, this.colony.mesh, this.steps.limbs);
     this.shell.add(this.molt.group);
     this.fold = 0;
     this.twist = this.bite = this.sense = 0;

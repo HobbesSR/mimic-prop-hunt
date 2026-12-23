@@ -87,7 +87,7 @@ test('loaded props fit their game extents and have usable rig data', () => {
       assert.ok(Number.isInteger(limb.site) && limb.site >= 0 && limb.site < SITES, `${name} site`);
       assert.ok(!sites.has(limb.site), `${name} duplicate site ${limb.site}`);
       sites.add(limb.site);
-      for (const [key, length] of [['joint', 3], ['tendon', 3], ['bend', 3], ['toe', 2]]) {
+      for (const [key, length] of [['joint', 3], ['tendon', 3], ['vein', 3], ['bend', 3], ['toe', 2]]) {
         assert.equal(limb[key].length, length, `${name} ${key}`);
         assert.ok(limb[key].every(Number.isFinite), `${name} ${key}`);
       }

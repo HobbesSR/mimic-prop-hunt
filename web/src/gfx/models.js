@@ -46,14 +46,14 @@ export async function loadModels(read = download) {
   anatomy = tissue;
 }
 
-// Each leg is controlled by four points in the same frame as the prop.
+// Each leg and the vein climbing out of it use the same frame as the prop.
 // The solver uses a knee offset so the whole joint rides its moving plate.
 function sockets(sites, name) {
-  return [...sites.entries()].map(([site, { hip, tendon, knee, toe, girth }]) => {
-    if (!hip || !tendon || !knee || !toe || !(girth > 0)) {
+  return [...sites.entries()].map(([site, { hip, tendon, knee, toe, vein, girth }]) => {
+    if (!hip || !tendon || !knee || !toe || !vein || !(girth > 0)) {
       throw new Error(`${name}: incomplete leg ${site}`);
     }
-    return { site, joint: hip.toArray(), tendon: tendon.toArray(),
+    return { site, joint: hip.toArray(), tendon: tendon.toArray(), vein: vein.toArray(),
       bend: knee.sub(hip).toArray(), toe: [toe.x, toe.z], girth };
   });
 }
