@@ -31,6 +31,7 @@ export const shared = {
   uEcho: { value: 0 },
   uPing: { value: vec(MAX_PINGS, () => new THREE.Vector4()) }, uPingColor: { value: vec(MAX_PINGS, () => new THREE.Vector4()) }, uPings: { value: 0 },
   uSelf: { value: new THREE.Vector3() },
+  uSweep: { value: new THREE.Vector4() },
 };
 
 const f = (x) => Number(x).toFixed(4);
@@ -97,10 +98,27 @@ float headShadow(vec3 p, float bias) {
 }
 `;
 
+// Measure from the disguise, even when the chase camera is against a wall.
+export const ECHO_GLSL = /* glsl */ `
+uniform vec3 uSelf;
+uniform vec4 uSweep;
+float echoLoss(vec3 point) {
+  float loss = smoothstep(2.7, 14.5, distance(point.xz, uSelf.xz));
+  // A deliberate pulse resolves more of a shape for a moment after the
+  // front reaches it. The improvement recedes with the same moving wave.
+  float radial = distance(point.xz, uSweep.xy);
+  float behind = uSweep.z - radial;
+  float focus = smoothstep(-0.15, 1.65, behind) * (1.0 - smoothstep(1.7, 6.5, behind));
+  focus *= 1.0 - smoothstep(uSweep.w - 0.5, uSweep.w + 0.1, radial);
+  return loss * (1.0 - 0.56 * focus);
+}
+`;
+
 const FRAGMENT = /* glsl */ `
 precision highp float;
 precision highp sampler3D;
 ${LIGHT_GLSL}
+${ECHO_GLSL}
 uniform float uTime;
 uniform vec3 uEye;
 uniform sampler2D tFloorAo, tSector, tRock, tPanel, tPlate, tWear;
@@ -116,7 +134,6 @@ uniform float uEcho;
 uniform vec4 uPing[${MAX_PINGS}];
 uniform vec4 uPingColor[${MAX_PINGS}];
 uniform int uPings;
-uniform vec3 uSelf;
 
 in vec3 vWorld;
 in vec3 vNormal;
@@ -177,18 +194,20 @@ float line(float x) {
 
 // What a set mimic perceives: contours, lit by the sounds passing over them.
 vec3 echo(vec3 n) {
+  float loss = echoLoss(vWorld);
   vec3 g = vWorld * vec3(2.0, 2.5, 2.0);
   vec3 use = 1.0 - smoothstep(0.55, 0.9, abs(n));
   float mesh = max(max(line(g.x) * use.x, line(g.y) * use.y), line(g.z) * use.z);
   float rim = pow(1.0 - abs(dot(n, normalize(uEye - vWorld))), 3.0);
-  float form = 0.10 + 0.75 * mesh + 0.55 * rim;
+  float form = mix(0.10 + 0.75 * mesh + 0.55 * rim, 0.17 + 0.25 * rim, loss);
   vec3 c = vec3(0.0);
   for (int i = 0; i < uPings; i++) {
     float d = distance(vWorld, vec3(uPing[i].x, 0.6, uPing[i].y));
     float behind = uPing[i].z - d;
-    float wave = smoothstep(-0.35, 0.0, behind) * exp(-max(behind, 0.0) * uPingColor[i].w);
-    float front = smoothstep(-0.35, 0.0, behind) * (1.0 - smoothstep(0.0, 0.35, behind));
-    c += uPingColor[i].rgb * uPing[i].w * (wave * form + front * 0.55);
+    float arrival = smoothstep(-0.35, 0.0, behind);
+    float wave = arrival * exp(-max(behind, 0.0) * uPingColor[i].w);
+    float front = arrival * (1.0 - smoothstep(0.0, 0.35 + 0.8 * loss, behind));
+    c += uPingColor[i].rgb * uPing[i].w * (wave * form + front * (0.55 - 0.32 * loss));
   }
   float near = exp(-pow(distance(vWorld, uSelf) / 1.7, 2.0));
   return c + vec3(0.16, 0.10, 0.24) * form * near;

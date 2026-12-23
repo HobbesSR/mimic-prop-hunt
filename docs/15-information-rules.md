@@ -17,7 +17,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 
 - The screen shows where the rest of the hive is, at any distance. It names miners only when they are close and in view, and the map never shows them.
 - The snapshot does carry every miner's position, so a modified client could show them.
-- Set, a mimic's screen shows only surfaces that sound has touched. This is how it is drawn, not a limit on what is sent ([22.4](22.4-rendering.md#echovision)).
+- Set, a mimic's screen shows surfaces that sound has touched. Detail and bearing accuracy decline with distance. A sonar wave briefly sharpens the return for the sender. This is how it is drawn, and the [renderer](22.4-rendering.md#echovision) receives the full geometry.
 - Frightened hearts are sent to mimics only.
 - Only the sprayed hunter receives its ringing timer and false footpaths. A path uses open floor and the hunter's view, independent of real miners. The resulting figures have no name, grip, map marker, light or collision. The true sonar pulse is still public.
 - A hunter gets a grab prompt for a valid target in reach. A separate guard flag explains why it cannot set or grab a nearby miner facing it. A different miner can still leave their back open.

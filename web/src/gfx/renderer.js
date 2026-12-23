@@ -313,9 +313,12 @@ export class Renderer {
 
   // ---- Events ----
 
-  ping(x, z, { range, speed = 10, strength = 1, color, tail = 1.1, privateTo }) {
-    this.pings.push({ x, z, t: 0, range, speed, strength, color, tail, privateTo });
-    if (this.pings.length > MAX_PINGS) this.pings.shift();
+  ping(x, z, { range, speed = 10, strength = 1, color, tail = 1.1, privateTo, sonar }) {
+    this.pings.push({ x, z, t: 0, range, speed, strength, color, tail, privateTo, sonar });
+    if (this.pings.length > MAX_PINGS) {
+      const expendable = this.pings.findIndex((p) => p.sonar == null);
+      this.pings.splice(Math.max(0, expendable), 1);
+    }
   }
 
   react(e, view) {
@@ -340,7 +343,7 @@ export class Renderer {
         break;
       }
       case 'skitter': if (e.a !== self) this.ping(e.x, e.z, { range: 3, color: [0.5, 0.2, 0.7], strength: 0.4 }); break;
-      case 'sonar': this.ping(e.x, e.z, { range: e.b, speed: 13, color: [0.62, 0.36, 1.0], strength: 1.5, tail: 0.28 }); break;
+      case 'sonar': this.ping(e.x, e.z, { range: e.b, speed: 13, color: [0.62, 0.36, 1.0], strength: 1.5, tail: 0.28, sonar: e.a }); break;
       case 'spray': {
         this.ping(e.x, e.z, { range: 7, color: [0.3, 1.0, 0.6], strength: 1 });
         if (!who) break;
@@ -838,8 +841,10 @@ export class Renderer {
       p.t += dt;
       return p.t * p.speed < p.range + 2.5 / p.tail;
     });
+    shared.uSweep.value.set(0, 0, 0, 0);
     this.pings.forEach((p, i) => {
       const radius = p.t * p.speed, fade = clamp(1 - (radius - p.range * 0.4) / (p.range * 0.6 + 2.5 / p.tail), 0, 1);
+      if (p.sonar === snap.slot) shared.uSweep.value.set(p.x, p.z, radius, p.range);
       // Rock muffles: a sound from the next room is a smudge, not a map.
       p.clear ??= me ? (this.game.reach(p.x, p.z, me.x, me.z) > 0.95 ? 1 : 0.4) : 1;
       shared.uPing.value[i].set(p.x, p.z, Math.min(radius, p.range), p.strength * fade * p.clear);

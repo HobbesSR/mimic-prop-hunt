@@ -96,7 +96,7 @@ export class Hud {
       if (s.lift !== LIFT_STATE.waiting) return ['The lift is coming. Don’t let them board', 'They have to stand close to the shaft and wait.'];
       if (s.me.set >= 1) {
         const tempting = KINDS[me.kind].opens && !me.used;
-        return ['Wait for footsteps', tempting ? 'Let a hand reach in, or grab whoever comes close.' : 'Listen for a pick or a lock. Grab when they get close.'];
+        return ['Wait for footsteps', tempting ? 'Let a hand reach in, or grab whoever comes close.' : 'Right mouse sharpens echoes. Miners can hear the pulse.'];
       }
       return s.me.blend < 0.4 ? ['Find somewhere you belong', 'Copy a prop, then stand beside others like it.'] : ['Set here, or stalk someone busy', 'Miners stand still while they mine and search.'];
     }

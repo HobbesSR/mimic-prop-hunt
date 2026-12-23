@@ -93,7 +93,38 @@ const mimicLineup = (kinds) => async (page) => {
   await settle(page, 700);
 };
 
+// Equal-strength footsteps in the eastern shaft passage. Freeze the fronts
+// at shoulder height so all three walkers see the same part of the wave.
+const echoRange = (pulse) => (page) => page.evaluate((pulse) => {
+  const { game, input, renderer } = mh;
+  mh.solo('mimic', 33);
+  mh.show(null);
+  game.paused = true;
+  document.querySelector('#hud').hidden = true;
+  const view = game.session.frame(1 / 60, input);
+  const me = view.actors.get(view.snap.slot);
+  Object.assign(me, { x: 56, z: 40, kind: 0, set: 1, vx: 0, vz: 0 });
+  Object.assign(view.snap.me, { set: 1, prey: -1, ringing: 0 });
+  const walker = view.actors.get(0);
+  view.actors = new Map([[me.slot, me]]);
+  const positions = [[59, 38.85], [64, 40], [70, 41.55]];
+  positions.forEach(([x, z], i) => {
+    const slot = 100 + i;
+    view.actors.set(slot, { ...walker, slot, x, z, yaw: Math.PI / 2, vx: -2.6, vz: 0, lamp: false });
+  });
+  view.events = [];
+  const draw = () => renderer.draw(1 / 60, view, { yaw: -Math.PI / 2, pitch: -0.045 });
+  for (let i = 0; i < 35; i++) draw();
+  renderer.pings.length = 0;
+  if (pulse) renderer.react({ what: 'sonar', a: me.slot, b: 11, x: me.x, z: me.z }, view);
+  for (let i = 0; i < 35; i++) draw();
+  for (const [x, z] of positions) renderer.ping(x, z, { range: 7, color: [0.22, 0.75, 1], strength: 0.8 });
+  for (let i = 0; i < 9; i++) draw();
+}, pulse);
+
 const SCENES = {
+  range: echoRange(false),
+  sweep: echoRange(true),
   menu: async (page) => { await settle(page, 2500); },
   start: async (page) => { await page.evaluate(() => mh.solo('miner')); await settle(page, 1200); },
   crew: lineup([{ yaw: Math.PI, lamp: true }, { yaw: 2.55, core: true }, { yaw: -0.4 }, { yaw: 1.92, crouch: true, job: JOB.scan }]),

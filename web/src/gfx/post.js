@@ -1,6 +1,6 @@
 // After the scene is drawn: haze in the lamplight, bloom, and the lens.
 import * as THREE from 'three';
-import { LIGHT_GLSL, MAX_POINTS, Pass, shared } from './shaders.js';
+import { ECHO_GLSL, LIGHT_GLSL, MAX_POINTS, Pass, shared } from './shaders.js';
 
 const HAZE = /* glsl */ `
 precision highp float;
@@ -137,15 +137,56 @@ void main() {
   outColor = vec4(c / 16.0, 1.0);
 }`;
 
+// Store the spread beside the signal. Filtering both keeps an exactly sharp
+// silhouette from being cut out of a blurred background at a depth edge.
+const RETURNS = /* glsl */ `
+precision highp float;
+${ECHO_GLSL}
+uniform sampler2D tScene, tDepth;
+uniform mat4 uUnproject;
+in vec2 vUv;
+out vec4 outColor;
+void main() {
+  float depth = texture(tDepth, vUv).r;
+  vec4 p = uUnproject * vec4(vec3(vUv, depth) * 2.0 - 1.0, 1.0);
+  outColor = vec4(texture(tScene, vUv).rgb, echoLoss(p.xyz / p.w));
+}`;
+
 const LENS = /* glsl */ `
 precision highp float;
+${ECHO_GLSL}
 uniform sampler2D tScene, tHaze, tBloom;
+uniform sampler2D tReturns, tDepth;
+uniform mat4 uUnproject;
 uniform float uTime, uFear, uHurt, uEcho, uExposure, uFlash, uGray, uBurn, uDaze;
 uniform vec2 uSize;
 in vec2 vUv;
 out vec4 outColor;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + uTime * 61.7) * 43758.5453); }
 vec3 film(vec3 x) { x = max(x, 0.0); return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+// A spreading return spans successively coarser levels of the same image.
+// Fractional levels blend both ways as a walker crosses the passage.
+vec3 listen(vec3 sharp, vec2 uv) {
+  if (uEcho <= 0.0) return sharp;
+  float depth = textureLod(tDepth, uv, 0.0).r;
+  vec4 p = uUnproject * vec4(vec3(uv, depth) * 2.0 - 1.0, 1.0);
+  vec3 point = p.xyz / p.w;
+  float loss = echoLoss(point);
+  float nearby = textureLod(tReturns, uv, log2(max(1.0, uSize.y * 0.006))).a;
+  loss = mix(loss, nearby, smoothstep(0.01, 0.27, loss));
+  // Keep the small bearing error fixed to the passage as the camera pans.
+  // Adjacent footsteps bend together and come back into line at close range.
+  vec2 ray = point.xz - uSelf.xz;
+  float bearing = dot(ray / max(length(ray), 0.01), vec2(3.18, -5.9));
+  uv.x += sin(bearing + dot(uSelf.xz, vec2(0.62, 0.36))) * 0.014 * loss * uSize.y / uSize.x;
+  float diameter = uSize.y * 0.024 * loss;
+  float level = log2(max(1.0, diameter * 0.25));
+  vec2 d = diameter * 0.26 / uSize;
+  vec3 field = textureLod(tReturns, uv + d, level).rgb + textureLod(tReturns, uv - d, level).rgb;
+  field += textureLod(tReturns, uv + vec2(d.x, -d.y), level).rgb;
+  field += textureLod(tReturns, uv + vec2(-d.x, d.y), level).rgb;
+  return mix(sharp, field * 0.25, uEcho * smoothstep(0.0, 0.25, loss));
+}
 void main() {
   vec2 q = vUv - 0.5;
   float r2 = dot(q, q);
@@ -160,9 +201,10 @@ void main() {
     split += uDaze * r2 * 0.035;
   }
   vec3 c = vec3(texture(tScene, uv + q * split).r, texture(tScene, uv).g, texture(tScene, uv - q * split).b);
+  c = listen(c, uv);
   if (uDaze > 0.0) {
     vec2 offset = (slip + vec2(0.52, 0.0)) * vec2(0.044, 0.025) * uDaze;
-    vec3 ghost = texture(tScene, uv + offset).rgb * vec3(0.25, 1.45, 1.18);
+    vec3 ghost = listen(texture(tScene, uv + offset).rgb, uv + offset) * vec3(0.25, 1.45, 1.18);
     c = mix(c, ghost, 0.36 * uDaze);
   }
   vec4 haze = texture(tHaze, uv);
@@ -199,8 +241,13 @@ export class Post {
     this.blur = new Pass(BLUR, { tSource: { value: null }, uStep: { value: new THREE.Vector2() } });
     this.down = new Pass(DOWN, { tSource: { value: null }, uTexel: { value: new THREE.Vector2() }, uFirst: { value: 0 } });
     this.up = new Pass(UP, { tSource: { value: null }, uTexel: { value: new THREE.Vector2() } }, { blending: THREE.AdditiveBlending, transparent: true });
+    const signals = {
+      tScene: { value: null }, tDepth: this.haze.material.uniforms.tDepth, uSelf: shared.uSelf, uSweep: shared.uSweep,
+      uUnproject: this.haze.material.uniforms.uUnproject,
+    };
+    this.receive = new Pass(RETURNS, signals);
     this.lens = new Pass(LENS, {
-      tScene: { value: null }, tHaze: { value: null }, tBloom: { value: null }, uTime: shared.uTime, uEcho: shared.uEcho,
+      ...signals, tReturns: { value: null }, tHaze: { value: null }, tBloom: { value: null }, uTime: shared.uTime, uEcho: shared.uEcho,
       uFear: { value: 0 }, uHurt: { value: 0 }, uBurn: { value: 0 }, uDaze: { value: 0 },
       uExposure: { value: 1.25 }, uFlash: { value: 0 }, uGray: { value: 0 }, uSize: { value: new THREE.Vector2() },
     });
@@ -216,6 +263,7 @@ export class Post {
     this.targets = [];
     const depthTexture = new THREE.DepthTexture(w, h, THREE.FloatType);
     this.scene = make(w, h, { depthBuffer: true, samples, depthTexture });
+    this.returns = make(w / 2, h / 2, { minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true });
     this.fog = [make(w / 2, h / 2), make(w / 2, h / 2)];
     this.mips = Array.from({ length: 6 }, (_, i) => make(w / 2 ** (i + 1), h / 2 ** (i + 1)));
     this.useHaze = haze;
@@ -228,12 +276,15 @@ export class Post {
       r.setRenderTarget(this.fog[0]);
       r.clear();
     }
-    if ((this.useHaze || mists.length) && !echo) {
+    const haze = (this.useHaze || mists.length) && !echo;
+    if (haze || shared.uEcho.value > 0) {
       const u = this.haze.material.uniforms;
       u.tDepth.value = this.scene.depthTexture;
       u.uUnproject.value.copy(camera.projectionMatrix).multiply(camera.matrixWorldInverse);
       if (mists.length) this.frustum.setFromProjectionMatrix(u.uUnproject.value);
       u.uUnproject.value.invert();
+    }
+    if (haze) {
       if (this.useHaze) this.haze.render(r, this.fog[0]);
       r.autoClear = false;
       for (const m of mists) {
@@ -251,6 +302,8 @@ export class Post {
         this.blur.render(r, this.fog[1 - i]);
       }
     }
+    this.receive.material.uniforms.tScene.value = this.scene.texture;
+    if (shared.uEcho.value > 0) this.receive.render(r, this.returns);
     let source = this.scene;
     this.mips.forEach((mip, i) => {
       const u = this.down.material.uniforms;
@@ -269,7 +322,7 @@ export class Post {
     }
     r.autoClear = true;
     const u = this.lens.material.uniforms;
-    u.tScene.value = this.scene.texture;
+    u.tReturns.value = this.returns.texture;
     u.tHaze.value = this.fog[0].texture;
     u.tBloom.value = this.mips[0].texture;
     this.lens.render(r, null);
