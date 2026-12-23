@@ -453,6 +453,8 @@ void cuticle(inout Surface s, vec3 n, float grain) {
 #endif
 #ifdef LIVING
 uniform float uMolt, uSear;
+uniform vec4 uPalm[2];
+uniform vec3 uFingers[2];
 
 // White light landing on this very patch of skin. Core glow and the hive's own violet do no harm.
 float falling(vec3 at, vec3 n) {
@@ -556,6 +558,19 @@ void main() {
   s.rough = mix(s.rough, 0.42 + 0.43 * scab, blister);
   float crack = smoothstep(0.35, 0.95, veinLight + 0.42 * wear.w + 0.12 * sin(uTime * 7.0 + vObject.y * 13.0));
   s.glow = mix(s.glow, vec3(1.35, 0.36, 0.06) * (0.05 + crack), blister * blister);
+  // Pressure squeezes the light out from under the glove. The raised
+  // rim around the fingertips still catches a line of cold light.
+  for (int i = 0; i < 2; i++) {
+    if (uPalm[i].w <= 0.0) continue;
+    vec3 d = vWorld - uPalm[i].xyz;
+    d -= uFingers[i] * clamp(dot(d, uFingers[i]), -0.032, 0.08);
+    float seal = 1.0 - smoothstep(0.038, 0.105, length(d));
+    float pressure = seal * uPalm[i].w;
+    s.ao *= 1.0 - pressure * 0.88;
+    s.albedo *= 1.0 - pressure * 0.68;
+    s.glow *= 1.0 - pressure * 0.98;
+    s.glow += vec3(0.075, 0.48, 0.61) * pressure * (1.0 - seal);
+  }
   if (uMolt > 0.0) {
     // The same colour rises from the feet into the new shell.
     float trail = 2.85 * uMolt - 1.38 - vObject.y + vObject.z * 0.24;
@@ -625,17 +640,22 @@ export function worldMaterial() {
 
 export function objectMaterial({ hinged = false, instanced = false, inHand = false, twoSided = false, living = false, shell = false } = {}) {
   const defines = {};
+  const uniforms = { ...shared, ...own() };
   if (hinged) defines.HINGED = '';
   if (instanced) defines.INSTANCED = '';
   if (inHand) defines.IN_HAND = '';
-  if (living) defines.LIVING = '';
+  if (living) {
+    defines.LIVING = '';
+    uniforms.uPalm = { value: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0)] };
+    uniforms.uFingers = { value: [new THREE.Vector3(), new THREE.Vector3()] };
+  }
   if (shell) Object.assign(defines, { SHELL: '', SITES });
   return new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3,
     defines,
     vertexShader: OBJECT_VERTEX,
     fragmentShader: OBJECT_FRAGMENT,
-    uniforms: { ...shared, ...own() },
+    uniforms,
     side: twoSided ? THREE.DoubleSide : THREE.FrontSide,
   });
 }

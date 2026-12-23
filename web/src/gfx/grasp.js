@@ -4,6 +4,7 @@ import { CatmullRomCurve3, MathUtils, Vector3 } from 'three';
 import { GRIP } from '../core.js';
 import { clamp } from '../session.js';
 import { anatomy } from './models.js';
+import { Handprint, resist } from './pressure.js';
 import { reach, smoothAxis } from './spine.js';
 import { TendrilSkin } from './tendril.js';
 import { Wrap } from './wrap.js';
@@ -65,8 +66,11 @@ class Arm {
       this.guide.set(0, site.height, 0).applyMatrix4(part.matrixWorld);
       if (this.inked) {
         this.band.follow(part, this.root, dt);
+        // When the sleeve turns the mark to face us, the band rolls
+        // flat against its tip. A full coil here would fold in half.
+        this.wrap = smoothstep(this.band.length, 0.035, 0.105);
         const clearance = Math.min(0.016, this.band.length * 0.22);
-        this.band.sample(0, clearance * this.curl, this.aim, this.pad);
+        this.band.sample(this.curl * (1 - this.wrap), clearance * this.curl * this.wrap, this.aim, this.pad);
         this.aim.lerp(this.guide, 1 - smoothstep(this.extension, 0.55, 0.98));
       } else {
         this.aim.copy(this.guide);
@@ -111,7 +115,7 @@ class Arm {
 
   drape(length, scale) {
     const { axis, band, curl, curve, pad } = this;
-    const bound = curl ? band.length * curl : 0;
+    const bound = curl ? band.length * curl * this.wrap : 0;
     const total = length + bound;
     for (let i = 0; i < axis.length; i++) {
       const u = i / (axis.length - 1);
@@ -120,8 +124,8 @@ class Arm {
       else if (!bound || d <= length) curve.getPoint(d / Math.max(1e-8, length), axis[i]);
       else {
         const surface = (d - length) / bound;
-        const radius = scale * 0.017 * smoothstep(1 - u, 0, 0.05);
-        band.sample(Math.min(1, surface * curl), radius, axis[i], pad);
+        const radius = Math.min(scale * 0.017, bound * 0.22) * smoothstep(1 - u, 0, 0.05);
+        band.sample(curl * (1 - (1 - surface) * this.wrap), radius, axis[i], pad);
       }
     }
     smoothAxis(axis);
@@ -133,6 +137,7 @@ export class Grasp {
     this.colony = colony;
     this.skin = new TendrilSkin(colony, throat, holds);
     this.arms = holds.map(site => new Arm(site));
+    this.prints = [new Handprint(0), new Handprint(1)];
     this.head = new Vector3();
     this.chest = new Vector3();
     this.constrain = (point, u) => {
@@ -150,11 +155,13 @@ export class Grasp {
     this.suit = null;
     this.age = 0;
     this.phase = 0;
+    this.pressed = false;
+    for (const palm of this.colony.mesh.material.uniforms.uPalm.value) palm.w = 0;
     for (const arm of this.arms) arm.reset();
   }
 
   update(dt, pose, fold, suit) {
-    if (!suit && !this.skin.mesh.visible) {
+    if (!suit && !this.skin.mesh.visible && !this.pressed) {
       this.suit = null;
       return;
     }
@@ -167,8 +174,10 @@ export class Grasp {
     this.suit = suit;
     this.age += dt;
     this.colony.mesh.updateWorldMatrix(true, false);
+    if ((eating && suit) || this.pressed) {
+      this.pressed = resist(this.prints, this.colony, eating ? suit : null, fold, dt);
+    }
     if (suit) {
-      if (eating) suit.pushAgainst(this.colony, fold);
       suit.root.updateWorldMatrix(true, true);
       this.head.set(0, 0.17, -0.02).applyMatrix4(suit.head.matrixWorld);
       this.chest.set(0, 0.31, 0.02).applyMatrix4(suit.torso.matrixWorld);

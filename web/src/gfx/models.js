@@ -35,6 +35,9 @@ export async function loadModels(read = download) {
       if (!key || loaded.has(key)) throw new Error(`Invalid or duplicate model origin: ${root.name}`);
       const prop = name === 'props' ? KINDS.find(kind => kind.name === key) : null;
       loaded.set(key, collect(root, prop));
+      if (key === 'glove') {
+        for (const pose of ['Cup', 'Grip']) loaded.set(`glove.${pose}`, collect(root, null, pose));
+      }
     }
   }
   models = loaded;
@@ -78,7 +81,7 @@ function breakaway(branches, name) {
   return split;
 }
 
-function collect(root, prop) {
+function collect(root, prop, pose) {
   const inverse = root.matrixWorld.clone().invert();
   const sites = new Map(), branches = new Map(), pieces = [];
   let count = 0, hinged = false;
@@ -101,7 +104,9 @@ function collect(root, prop) {
     hinge = node.userData.hinge ?? hinge;
     if (node.isMesh) {
       const { geometry, material } = node;
-      pieces.push({ geometry, material, local, hinge });
+      const key = pose && node.morphTargetDictionary?.[pose];
+      if (pose && key == null) throw new Error(`${node.name} needs the ${pose} shape key`);
+      pieces.push({ geometry, material, local, hinge, key });
       count += geometry.index?.count ?? geometry.attributes.position.count;
       if (hinge) hinged = true;
     }
@@ -119,10 +124,10 @@ function collect(root, prop) {
   const position = attribute('position', 3), normal = attribute('normal', 3);
   const color = attribute('color', 3), mat = attribute('mat', 4);
   const hinges = hinged ? attribute('hinge', 4) : null;
-  const point = new THREE.Vector3(), transform = new THREE.Matrix3();
+  const point = new THREE.Vector3(), delta = new THREE.Vector3(), transform = new THREE.Matrix3();
   const cloth = [];
   let next = 0;
-  for (const { geometry, material, local, hinge } of pieces) {
+  for (const { geometry, material, local, hinge, key } of pieces) {
     const { attributes, index } = geometry;
     const { metalness, roughness, color: base, userData } = material;
     const length = index?.count ?? attributes.position.count;
@@ -132,9 +137,13 @@ function collect(root, prop) {
     for (let i = 0; i < length; i++) {
       const vertex = flipped ? i + 2 - 2 * (i % 3) : i;
       const source = index ? index.getX(vertex) : vertex;
-      point.fromBufferAttribute(attributes.position, source).applyMatrix4(local);
+      point.fromBufferAttribute(attributes.position, source);
+      if (pose) point.add(delta.fromBufferAttribute(geometry.morphAttributes.position[key], source));
+      point.applyMatrix4(local);
       position.setXYZ(next, point.x, point.y, point.z);
-      point.fromBufferAttribute(attributes.normal, source).applyNormalMatrix(transform);
+      point.fromBufferAttribute(attributes.normal, source);
+      if (pose) point.add(delta.fromBufferAttribute(geometry.morphAttributes.normal[key], source));
+      point.applyNormalMatrix(transform);
       normal.setXYZ(next, point.x, point.y, point.z);
       color.setXYZ(next, base.r, base.g, base.b);
       mat.setXYZW(next, metalness, roughness, userData.glow ?? 0, userData.tint ?? 0);

@@ -73,13 +73,14 @@ def export(allowed):
     with TemporaryDirectory(dir=target.parent) as folder:
         temporary = Path(folder) / target.name
         living = source.stem == 'mimic'
+        keyed = living or source.stem == 'crew'
         result = bpy.ops.export_scene.gltf(
             filepath=str(temporary), export_format='GLB', use_selection=True,
-            export_apply=not living, export_extras=True, export_yup=True,
+            export_apply=not keyed, export_extras=True, export_yup=True,
             export_animations=False, export_texcoords=False, export_image_format='NONE',
             export_normals=not living, export_materials='NONE' if living else 'EXPORT',
             export_attributes=living, export_vertex_color='ACTIVE' if living else 'MATERIAL',
-            export_morph=living, export_morph_normal=False,
+            export_morph=keyed, export_morph_normal=source.stem == 'crew',
         )
         if result != {'FINISHED'}:
             raise RuntimeError(f'GLB export failed: {result}')

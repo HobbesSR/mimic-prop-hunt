@@ -89,6 +89,33 @@ function distanceToSurface(part, point) {
   return distance;
 }
 
+test('both gloves brace on the tall moving lip and the dents relax after a rescue', () => {
+  const hunter = new MimicBody(props), miner = new MinerBody(1);
+  const shell = { ...pose, kind: KINDS.findIndex(k => k.name === 'locker'), grip: GRIP.grapple, gripT: 0, slot: 4 };
+  const target = { ...minerPose, held: HELD.grappled, z: 0.94 };
+  const palms = hunter.colony.mesh.material.uniforms.uPalm.value;
+  for (let i = 0; i < 100; i++) {
+    shell.gripT = i / 400;
+    updateCatch(hunter, miner, shell, target, i * frame, i === 0);
+    if (i < 30 || i % 5) continue;
+    for (const [j, { hand }] of miner.arms.entries()) {
+      const point = hunter.colony.rim(15, j === 0 ? 32 : 67, new Vector3());
+      hand.worldToLocal(point);
+      assert.ok(distanceToSurface(hand, point) < 0.002, 'lip touches the glove mesh');
+      assert.ok(point.distanceTo(new Vector3(0, 0.064, -0.027)) < 0.002, 'contact stays on the palm pad');
+      assert.ok(palms[j].w > 0.9);
+    }
+  }
+  shell.grip = GRIP.open;
+  target.held = HELD.no;
+  updateCatch(hunter, miner, shell, target, 100 * frame);
+  assert.ok(palms.every(mark => mark.w > 0 && mark.w < 1));
+  for (let i = 101; i <= 128; i++) updateCatch(hunter, miner, shell, target, i * frame);
+  assert.ok(palms.every(mark => mark.w === 0));
+  hunter.dispose();
+  miner.dispose();
+});
+
 test('grasp skin follows real suit surfaces through a moving catch and peels on release', () => {
   const hunter = new MimicBody(props), miner = new MinerBody(1);
   const shell = { ...pose, grip: GRIP.snare, gripT: 0, slot: 4 };

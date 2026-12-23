@@ -37,7 +37,9 @@ void main() {
     float b = dot(d, o), c = dot(o, o), s = 1.0 / sqrt(max(c - b * b, 0.02));
     float glow = s * (atan((len + b) * s) - atan(b * s));
     vec3 near = uEye + d * clamp(-b, 0.0, len);
-    sum += uPointColor[i] * glow * 0.007 * rockShadow(uPointPos[i].xz, near.xz);
+    // A glint in the throat lights much less dust than a flare.
+    float radius = min(1.0, uPointPos[i].w / 3.0);
+    sum += uPointColor[i] * glow * 0.007 * radius * radius * rockShadow(uPointPos[i].xz, near.xz);
   }
   outColor = vec4(sum, 1.0);
 }`;

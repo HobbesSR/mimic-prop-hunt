@@ -8,7 +8,7 @@ import { Molt } from './morph.js';
 import { Footwork } from './footwork.js';
 import { Colony } from './colony.js';
 import { Grasp } from './grasp.js';
-import { brace, minerParts } from './crew.js';
+import { curl, glove, minerParts } from './crew.js';
 import { objectMaterial } from './shaders.js';
 
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -123,7 +123,11 @@ export class MinerBody {
     this.arms = [-1, 1].map((side) => {
       const upper = mesh(parts.upperArm, this.chest, side * 0.282, 0.447, 0);
       const lower = mesh(parts.forearm, upper, 0, -0.29, 0);
-      return { upper, lower };
+      const hand = mesh(glove(), lower, 0, -0.256, 0);
+      hand.scale.x = side;
+      const rest = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(side, 0, 1).normalize(), Math.PI);
+      hand.quaternion.copy(rest);
+      return { upper, lower, hand, rest, flex: 0.32 };
     });
     this.legs = [-1, 1].map((side) => {
       const thigh = mesh(parts.thigh, this.hips, side * 0.113, 0, 0);
@@ -133,20 +137,20 @@ export class MinerBody {
       return { thigh, shin, boot };
     });
     this.core = mesh(parts.core, this.torso, 0, -0.015, -0.414);
-    this.spray = mesh(parts.sprayer, this.arms[1].lower, 0, -0.338, -0.086);
-    this.pick = mesh(parts.pick, this.arms[1].lower, 0, -0.338, -0.086);
-    this.scan = mesh(parts.scanner, this.arms[0].lower, 0, -0.355, -0.079);
+    this.spray = mesh(parts.sprayer, this.arms[1].lower, -0.04, -0.372, -0.086);
+    this.pick = mesh(parts.pick, this.arms[1].lower, -0.055, -0.363, -0.024);
+    this.scan = mesh(parts.scanner, this.arms[0].lower, 0.05, -0.36, -0.079);
     this.spray.rotation.x = this.scan.rotation.x = -Math.PI / 2;
     this.stride = 0;
     this.crouch = 0;
     this.fall = 0;
-    this.palm = new THREE.Vector3();
     this.armAngle = new THREE.Euler(0, 0, 0, 'YXZ');
     this.armGoal = new THREE.Quaternion();
   }
   dispose() {
     this.material.dispose();
     this.head.material.dispose();
+    for (const { hand } of this.arms) hand.geometry.dispose();
   }
   update(dt, time, pose, { cutaway = 0, threat, sleeves = false }) {
     this.torso.visible = !sleeves;
@@ -170,8 +174,9 @@ export class MinerBody {
     const dip = (pose.sprint ? 0.107 : 0.073) * swing * swing * (1 - side * side * 0.7);
     const crouch = this.crouch * (1 - this.fall);
     const fight = Math.sin(time * 5.8 + pose.name) * this.fall;
+    this.effort = fight;
     this.hips.position.y = 0.879 - 0.35 * crouch - 0.43 * this.fall - dip + fight * 0.021;
-    const stoop = -0.12 * pace - crouch * 0.34 + this.fall * 0.24 + 0.11 * fight;
+    const stoop = -0.12 * pace - crouch * 0.34 + 0.11 * fight;
     this.chest.rotation.set(stoop + 0.009 * Math.sin(time * 2.4 + pose.name), swing * 0.083 + 0.115 * fight,
       -side * pace * 0.08 + 0.067 * fight);
     this.head.rotation.x = clamp(pose.pitch - stoop * 0.8, -0.72, 0.8);
@@ -185,15 +190,6 @@ export class MinerBody {
       this.#plant(leg, ahead, across, rise);
     });
     this.#work(dt, time, pose, swing * forward);
-  }
-  pushAgainst(colony, fold) {
-    const pressure = THREE.MathUtils.smoothstep(this.fall, 0.09, 0.79) * (1 - fold);
-    if (!pressure) return;
-    for (let i = 0; i < 2; i++) {
-      colony.rim(14, i === 0 ? 29 : 67, this.palm);
-      this.chest.worldToLocal(this.palm);
-      brace(this.arms[i], this.palm, i === 0 ? -1 : 1, pressure);
-    }
   }
   /** Solve two equal leg segments from hip to ankle. Keep each sole level as the knee bends. */
   #plant({ thigh, shin, boot }, forward, across, rise) {
@@ -247,5 +243,14 @@ export class MinerBody {
     this.pick.visible = !pinned && pose.tool === TOOL.pick && (!work || digging) && !scan;
     this.pick.rotation.set(-Math.PI / 2, digging ? -Math.PI / 2 : -0.28, 0);
     this.scan.visible = scan;
+    for (let i = 0; i < 2; i++) {
+      const arm = this.arms[i];
+      const holding = i === 0 ? this.scan.visible : this.pick.visible || this.spray.visible;
+      const tension = 0.13 + (i === 0 ? 1 : -1) * this.effort * 0.11;
+      const target = pinned ? tension : holding ? 1 : pose.core ? 0.52 : 0.29;
+      arm.flex += (target - arm.flex) * ease(21, dt);
+      curl(arm.hand, arm.flex);
+      arm.hand.quaternion.slerp(arm.rest, ease(18, dt));
+    }
   }
 }

@@ -822,6 +822,13 @@ export class Renderer {
       if (a.alive && a.mimic && !a.escaped && a.set < 1) {
         const body = this.bodies.get(`${a.slot}`);
         if (body.molt.light > 0) add(a.x, 1.2 - 0.2 * body.fold, a.z, 5, blue, 0.9 * body.molt.light);
+        if (body.grasp.skin.mesh.visible) {
+          // A pulse inside the open mouth catches the gloves in a dark seam.
+          const [top, bottom] = body.grasp.arms;
+          const mouth = top.root.clone().lerp(bottom.root, 0.5);
+          const pulse = 0.64 + 0.26 * Math.sin(body.grasp.phase);
+          add(mouth.x, mouth.y, mouth.z, 1.28, [0.94, 0.33, 1.02], pulse * body.bite);
+        }
       }
     }
     this.veins.forEach((v, i) => { if (snap.veins[i] > 0) add(v.x + Math.sin(v.yaw) * 0.5, 0.9, v.z + Math.cos(v.yaw) * 0.5, 3.6, [1.5, 0.85, 0.2], 0.25 + 0.2 * snap.veins[i]); });

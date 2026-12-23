@@ -1,16 +1,18 @@
-// Load the real Blender assets and move a suit through three deliberately
+// Load the real Blender assets and move a suit through deliberately
 // different ranges of motion. These include twists beyond a legal grab.
 import './load-models.mjs';
-import { Vector3 } from 'three';
+import { Matrix4, Ray, Triangle, Vector3 } from 'three';
 import { GRIP, HELD, JOB, KINDS, STRAINS, TOOL } from '../web/src/core.js';
 import { MimicBody, MinerBody } from '../web/src/gfx/creatures.js';
 import { anatomy, propGeometry } from '../web/src/gfx/models.js';
 
 const frame = 1 / 60;
+const sideways = i => 0.42 * Math.sin(i * 0.06);
 const scenarios = [
   { name: 'snare', distance: i => 1.22 + 0.4 * Math.cos(i * 0.052), catchAt: 54 },
   { name: 'trap', distance: i => 0.74 + 0.3 * Math.sin(i * 0.058), catchAt: 0 },
   { name: 'turn', distance: i => 2.85 - 0.8 * Math.sin(i * 0.048), catchAt: 54, yaw: Math.PI },
+  { name: 'brace', distance: i => Math.sqrt(0.94 ** 2 - sideways(i) ** 2), catchAt: 0, hands: true },
 ];
 const props = propGeometry();
 const point = new Vector3(), centre = new Vector3(), before = new Vector3(), after = new Vector3();
@@ -39,6 +41,45 @@ function measure(grasp, results) {
   }
 }
 
+// Sample three strips across the curled fingertips. From just outside
+// the glove, cast through its innermost vertex towards the mantle alone.
+const probes = [[-0.047, 0.16], [-0.005, 0.17], [0.03, 0.16]];
+const toMantle = new Matrix4(), ray = new Ray(), triangle = new Triangle();
+const tip = new Vector3(), hit = new Vector3();
+function measureHands(colony, suit, results) {
+  const first = anatomy.crests[0].rest.length / 3;
+  const index = anatomy.mantle.indices;
+  for (const [i, { hand }] of suit.arms.entries()) {
+    colony.rim(15, i === 0 ? 32 : 67, point);
+    centre.set(0, 0.064, -0.027).applyMatrix4(hand.matrixWorld);
+    results.padMM.push(point.distanceTo(centre) * 1000);
+
+    const p = hand.geometry.attributes.position;
+    toMantle.copy(colony.mesh.matrixWorld).invert().multiply(hand.matrixWorld);
+    ray.direction.set(0, 0, -1).transformDirection(toMantle);
+    for (const [x, y] of probes) {
+      tip.z = Infinity;
+      for (let j = 0; j < p.count; j++) {
+        if (p.getZ(j) >= tip.z) continue;
+        if ((p.getX(j) - x) ** 2 + (p.getY(j) - y) ** 2 < 0.014 ** 2) tip.fromBufferAttribute(p, j);
+      }
+      if (!Number.isFinite(tip.z)) throw new Error('Missing fingertip');
+      ray.origin.set(tip.x, tip.y, 0.18).applyMatrix4(toMantle);
+      let distance = Infinity;
+      for (let j = 0; j < index.length; j += 3) {
+        triangle.a.fromBufferAttribute(colony.vertices, first + index[j]);
+        triangle.b.fromBufferAttribute(colony.vertices, first + index[j + 1]);
+        triangle.c.fromBufferAttribute(colony.vertices, first + index[j + 2]);
+        if (ray.intersectTriangle(triangle.a, triangle.b, triangle.c, false, hit)) {
+          distance = Math.min(distance, ray.origin.distanceTo(hit));
+        }
+      }
+      const overlap = Math.max(0, 0.18 - tip.z - distance);
+      results.overlapMM.push(overlap * 1000);
+    }
+  }
+}
+
 function sample(scenario, form, results) {
   const hunter = new MimicBody(props), suit = new MinerBody(1);
   const source = { kind: form % KINDS.length, native: form >= KINDS.length, strain: form % STRAINS.length,
@@ -50,7 +91,7 @@ function sample(scenario, form, results) {
     source.grip = !held ? GRIP.open : pinned ? GRIP.grapple : GRIP.snare;
     source.gripT = !held ? 0 : pinned ? (i - scenario.catchAt) / 320 : i / scenario.catchAt;
     prey.held = !held ? HELD.no : pinned ? HELD.grappled : HELD.snared;
-    prey.x = source.x + 0.42 * Math.sin(i * 0.06);
+    prey.x = source.x + sideways(i);
     prey.z = source.z + scenario.distance(i);
     prey.yaw = (scenario.yaw ?? 0) + 0.6 * Math.sin(i * 0.062);
     prey.pitch = 0.55 * Math.sin(i * 0.073);
@@ -61,6 +102,7 @@ function sample(scenario, form, results) {
     hunter.grasp.update(frame, source, hunter.fold, held ? suit : null);
     results.solveMS.push(performance.now() - start);
     if (held && i >= 37) measure(hunter.grasp, results);
+    if (scenario.hands && held && i >= 40 && i % 5 === 0) measureHands(hunter.colony, suit, results);
   }
   if (hunter.grasp.skin.mesh.visible) throw new Error('Arm left behind on release');
   hunter.dispose();
@@ -74,8 +116,11 @@ function summary(samples) {
 }
 
 for (const scenario of scenarios) {
-  const results = { missMM: [], turnRad: [], solveMS: [] };
+  const results = { missMM: [], turnRad: [], solveMS: [], padMM: [], overlapMM: [] };
   for (let kind = 0; kind < KINDS.length + STRAINS.length; kind++) sample(scenario, kind, results);
-  console.log(JSON.stringify({ scenario: scenario.name, pads: results.missMM.length,
-    missMM: summary(results.missMM), turnRad: summary(results.turnRad), solveMS: summary(results.solveMS) }));
+  const report = { scenario: scenario.name, pads: results.missMM.length };
+  for (const [metric, samples] of Object.entries(results)) {
+    if (samples.length) report[metric] = summary(samples);
+  }
+  console.log(JSON.stringify(report));
 }

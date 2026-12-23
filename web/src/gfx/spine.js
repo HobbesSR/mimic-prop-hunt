@@ -63,15 +63,20 @@ export function smoothAxis(axis) {
   // A long reach leaves very few rings to round a small cuff. Keep each
   // centre inside a disc about its neighbours' midpoint. Work from both
   // ends so any compression spreads away from the bonded pad.
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 12; pass++) {
+    let bent = false;
     for (let i = 1; i < last; i++) {
       const j = pass % 2 ? last - i : i;
       const a = axis[j - 1], b = axis[j + 1];
       current.lerpVectors(a, b, 0.5);
       const limit = 0.195 ** 2 * a.distanceToSquared(b);
       const bend = axis[j].distanceToSquared(current);
-      if (bend > limit) axis[j].lerp(current, 1 - Math.sqrt(limit / bend));
+      if (bend > limit) {
+        axis[j].lerp(current, 1 - Math.sqrt(limit / bend));
+        if (bend > limit * 1.04) bent = true;
+      }
     }
+    if (!bent) break;
   }
 }
 
