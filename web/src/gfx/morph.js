@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import { clamp, lerp } from '../session.js';
 import { formOf, shellParts } from './shells.js';
+import { bindLimbs, SITES } from './sockets.js';
+import { Webbing, webPattern } from './webbing.js';
 import { objectMaterial } from './shaders.js';
 
 function ease(t) {
@@ -11,10 +13,27 @@ function ease(t) {
   return t * t * (3 - 2 * t);
 }
 
-function bud({ geometry, pivot, shift, turn }, skin, height) {
-  const joint = new THREE.Group();
-  const moving = geometry.clone();
+// Pull the cut faces into the mantle. Duplicate vertices on adjacent
+// triangles must bend together, including the bevels around a panel.
+function soften({ position, depthToSeam }, { hx, hz, h, seam }) {
+  const pull = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i++) {
+    const d = Math.min(depthToSeam.getX(i), depthToSeam.getY(i));
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+    const lobe = Math.sin(5 * x + 8 * z + 9 * y + 0.9 * Math.sin(11 * x + 6 * y - 4 * z));
+    const soft = (1 - ease(d / 0.34)) * (0.125 + 0.046 * lobe);
+    const side = (x / hx) ** 2, top = ((y - seam) / h) ** 2, end = (z / hz) ** 2;
+    pull[3 * i] = -x * (soft + 0.15 * end + 0.33 * top);
+    pull[3 * i + 1] = (seam - y) * (soft + 0.085 * (side + end)) * ease(y / 0.14);
+    pull[3 * i + 2] = -z * (soft + 0.13 * side + 0.27 * top);
+  }
+  return pull;
+}
+
+function measure({ geometry, pivot, shift, turn }, form) {
+  const height = form.h;
   const rest = geometry.attributes.position;
+  const pull = soften(geometry.attributes, form);
   const distance = new Float32Array(rest.count);
   let far = 0, bottom = height;
   for (let i = 0; i < rest.count; i++) {
@@ -23,33 +42,69 @@ function bud({ geometry, pivot, shift, turn }, skin, height) {
     far = Math.max(far, distance[i]);
   }
   for (let i = 0; i < rest.count; i++) distance[i] /= far;
-  const growth = new THREE.BufferAttribute(new Float32Array(rest.count).fill(1), 1);
+  // On a cart the wheels arrive first, then the two sides of the hopper.
+  const delay = 0.14 * pivot[1] / height + 0.06 * (pivot[0] + 0.5);
+  const seat = clamp(0.22 * bottom / height + 0.04 * (pivot[0] + 0.5), 0, 0.24);
+  const web = webPattern(geometry.attributes);
+  return { pivot, shift, turn, delay, seat, distance, pull, far, rest: geometry.attributes, web };
+}
+
+const patterns = new WeakMap();
+function pattern(kind, prop) {
+  if (!patterns.has(prop)) {
+    const form = formOf({ kind });
+    const parts = shellParts(kind, prop).map(p => measure(p, form));
+    patterns.set(prop, { parts, limbs: bindLimbs(kind, parts) });
+  }
+  return patterns.get(prop);
+}
+
+// A first cut can take a whole frame. Use spare time on the title
+// screen when available. An early copy can always cut its own shell.
+export function prepareShells(props) {
+  let kind = 0;
+  function prepare() {
+    pattern(kind, props[kind]);
+    if (++kind < props.length) requestIdleCallback(prepare);
+  }
+  globalThis.requestIdleCallback?.(prepare);
+}
+
+function bud(part, skin, tissue) {
+  const { rest, pivot, far } = part;
+  const joint = new THREE.Group();
+  const moving = new THREE.BufferGeometry();
+  for (const [name, attribute] of Object.entries(rest)) {
+    const dynamic = name === 'position' || name === 'normal';
+    moving.setAttribute(name, dynamic ? attribute.clone() : attribute);
+  }
+  moving.setAttribute('intact', rest.position);
+  const growth = new THREE.BufferAttribute(new Float32Array(rest.position.count).fill(1), 1);
   moving.setAttribute('growth', growth);
   for (const name of ['position', 'normal', 'growth']) moving.attributes[name].setUsage(THREE.DynamicDrawUsage);
   const mesh = new THREE.Mesh(moving, skin);
   mesh.layers.enable(1);
   mesh.position.fromArray(pivot).negate();
   // A bounding sphere first sampled on a tiny bud would cull the grown plate.
-  moving.computeBoundingSphere();
-  moving.boundingSphere.radius += far;
+  moving.boundingSphere = new THREE.Sphere(new THREE.Vector3(...pivot), far + 0.56);
   joint.add(mesh);
-  // On a cart the wheels arrive first, then the two sides of the hopper.
-  const delay = 0.14 * pivot[1] / height + 0.06 * (pivot[0] + 0.5);
-  const seat = clamp(0.22 * bottom / height + 0.04 * (pivot[0] + 0.5), 0, 0.24);
-  return { joint, mesh, pivot, shift, turn, delay, seat, distance, rest: geometry.attributes, phase: 1, reach: 1, repaint: 0 };
+  const web = new Webbing(part.web, tissue);
+  return { ...part, joint, mesh, web, phase: 1, reach: 1, repaint: 0, exposure: 0 };
 }
 
-function unfurl(part, phase, repaint) {
-  if (phase === part.phase && repaint === part.repaint) return;
+function unfurl(part, phase, repaint, exposure) {
+  if (phase === part.phase && repaint === part.repaint && exposure === part.exposure) return;
   part.phase = phase;
   part.repaint = repaint;
+  part.exposure = exposure;
   part.joint.visible = phase > 0;
   if (!phase) return;
-  const { rest, mesh, distance, pivot, shift } = part;
+  const { rest, mesh, distance, pivot, shift, pull } = part;
   const { position, normal, growth } = mesh.geometry.attributes;
   const reach = part.reach = ease(phase * 1.28);
   if (phase === 1) {
-    position.array.set(rest.position.array);
+    const p = rest.position.array;
+    for (let i = 0; i < p.length; i++) position.array[i] = p[i] + exposure * pull[i];
     normal.array.set(rest.normal.array);
     growth.array.fill(1 - repaint);
   } else {
@@ -63,7 +118,9 @@ function unfurl(part, phase, repaint) {
       const scale = 0.59 * reach + 0.41 * spread;
       const bend = (1 - spread) * d;
       const c = Math.cos(bend * twist), s = Math.sin(bend * twist);
-      const x = p[j] - pivot[0], y = p[j + 1] - pivot[1], z = p[j + 2] - pivot[2];
+      const x = p[j] + exposure * pull[j] - pivot[0];
+      const y = p[j + 1] + exposure * pull[j + 1] - pivot[1];
+      const z = p[j + 2] + exposure * pull[j + 2] - pivot[2];
       position.setXYZ(i, pivot[0] + scale * (x * c - z * s),
         pivot[1] + scale * (y + 0.32 * bend), pivot[2] + scale * (z * c + x * s));
       normal.setXYZ(i, n[j] * c - n[j + 2] * s, n[j + 1], n[j + 2] * c + n[j] * s);
@@ -89,8 +146,9 @@ function blendForm(from, to, phase) {
 }
 
 export class Molt {
-  constructor(props, cutaway) {
+  constructor(props, cutaway, tissue) {
     this.props = props;
+    this.tissue = tissue;
     this.cutaway = cutaway;
     this.group = new THREE.Group();
     this.shells = new Map();
@@ -106,7 +164,10 @@ export class Molt {
   dispose() {
     for (const { skin, parts } of this.shells.values()) {
       skin.dispose();
-      for (const { mesh } of parts) mesh.geometry.dispose();
+      for (const { mesh, web } of parts) {
+        mesh.geometry.dispose();
+        web.mesh.geometry.dispose();
+      }
     }
   }
 
@@ -114,11 +175,30 @@ export class Molt {
     if (this.shells.has(kind)) return this.shells.get(kind);
     const prop = this.props[kind];
     const skin = objectMaterial({ twoSided: true, hinged: !!prop.attributes.hinge, shell: true });
+    skin.defines.SITES = SITES;
     skin.uniforms.uCutaway = this.cutaway;
     const group = new THREE.Group();
-    const parts = shellParts(kind, prop).map(p => bud(p, skin, formOf({ kind }).h));
-    for (const part of parts) group.add(part.joint);
-    const shell = { group, parts, skin };
+    group.visible = false;
+    const copy = pattern(kind, prop);
+    const parts = copy.parts.map(p => bud(p, skin, this.tissue));
+    for (const part of parts) {
+      group.add(part.joint, part.web.mesh);
+    }
+    const shell = { group, parts, skin, limbs: copy.limbs };
+    const roots = [], tendons = [];
+    for (const limb of shell.limbs) {
+      if (!limb) continue;
+      roots.push(new THREE.Vector4(...limb.joint.point, limb.girth));
+      tendons.push(limb.tendon.point);
+    }
+    skin.uniforms.uSockets = { value: roots.length };
+    while (roots.length < SITES) {
+      roots.push(new THREE.Vector4());
+      tendons.push(new THREE.Vector3());
+    }
+    skin.uniforms.uRoots = { value: roots };
+    skin.uniforms.uTendons = { value: tendons };
+    skin.uniforms.uExposure = { value: 1 };
     this.shells.set(kind, shell);
     this.group.add(group);
     return shell;
@@ -146,6 +226,8 @@ export class Molt {
     this.light = 0;
     for (const child of this.group.children) child.visible = false;
     const { source, target, phase } = this;
+    this.baseShell = source.native ? null : this.#shell(source.kind);
+    this.nextShell = target ? this.#shell(target.kind) : null;
     if (target && !source.native && source.kind === target.kind) {
       // A change of paint or contents can share the same physical plates.
       const wave = Math.sin(Math.PI * phase) ** 2;
@@ -164,20 +246,26 @@ export class Molt {
     skin.uniforms.uTintIndex.value = copy.tint;
     skin.uniforms.uGlow.value = copy.used ? 0 : ease(age) * (1 - repaint);
     skin.uniforms.uOpen.value = copy.used ? ease((fold - 0.38) / 0.62) : 0;
+    const exposure = 1 - ease((fold - 0.28) / 0.69);
+    skin.uniforms.uExposure.value = exposure;
     if (copy.kind === 11) this.light = skin.uniforms.uGlow.value;
     parts.forEach((part, i) => {
       const { joint, pivot, shift, turn, delay } = part;
-      unfurl(part, clamp((age - delay) / (1 - delay), 0, 1), repaint);
-      if (!joint.visible) return;
+      unfurl(part, clamp((age - delay) / (1 - delay), 0, 1), repaint, exposure);
+      if (!joint.visible) {
+        part.web.mesh.visible = false;
+        return;
+      }
       // Seat the floor plates first. A loose lid is the last thing to stop.
       const out = 1 - ease((fold - part.seat) / 0.76);
       const heave = Math.sin(time * 3.6 - i * 0.84) * 0.048;
-      const amount = out * (0.82 + bite * 0.37 + heave + speed * 0.025);
+      const amount = out * (0.68 + bite * 0.46 + heave + speed * 0.025);
       joint.position.set(pivot[0] + shift[0] * amount, pivot[1] + shift[1] * amount,
         pivot[2] + shift[2] * amount - out * (0.055 + bite * 0.14));
       joint.position.multiplyScalar(part.reach);
       joint.position.y += this.form.seam * (1 - part.reach);
       joint.rotation.set(turn[0] * amount, turn[1] * amount, turn[2] * amount);
+      part.web.update(part, this.form, exposure, time);
       this.joints.push(part);
     });
   }

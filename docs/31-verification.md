@@ -20,6 +20,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | Snapshot or exports | [22.2](22.2-core-boundary.md) | `node --test tests/core.test.mjs` |
 | The mine or its light | [22.6](22.6-mine-and-light.md) | The rules tests, then `npm run shots -- above shaft` |
 | Anything drawn | [22.4](22.4-rendering.md) | `npm run shots` with the scenes it touches, and look at them |
+| Mimic meshes | [22.4.1](22.4.1-morphing.md) | `node --test tests/morph.test.mjs`, then [motion probes](31.1-tools.md#shell-changes) |
 | Menus, HUD, input, sound | [22.3](22.3-client.md) | `node --test tests/browser.test.mjs` |
 | Server or netcode | [22.5](22.5-server.md) | `node --test tests/server.test.mjs` |
 | A dependency | [21.1](21.1-licences.md) | `npm run notices` |
@@ -31,6 +32,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | --- | --- |
 | rules | The rules in Rust, in release and again with overflow checks |
 | core | The JavaScript wrapper agrees with the WASM |
+| morph | A new copy starts invisible and a closing shell recovers the prop while a second hunter wears it |
 | server | Rooms, events, bad input and file serving, over real sockets |
 | browser | Real key presses, two browsers in one match, a whole match on each side, and no console warnings |
 | licences | Every dependency is declared, and the notices are current |

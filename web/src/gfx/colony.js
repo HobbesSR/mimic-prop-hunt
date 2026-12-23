@@ -1,7 +1,8 @@
 // A colony of pressure-fed folds. The outer skin rolls into a dark siphon.
-// All the soft tissue, including the crawling arms, shares one indexed mesh.
+// The mouth, mantle, gills and crawling arms share one indexed mesh.
 import * as THREE from 'three';
 import { objectMaterial } from './shaders.js';
+import { CUFF, SITES } from './sockets.js';
 
 const TAU = Math.PI * 2;
 const { sin, cos } = Math;
@@ -13,11 +14,11 @@ const FIN = [0.094, 0.091, 0.17], VIOLET = [0.155, 0.052, 0.13];
 const GILL = [0.49, 0.065, 0.041], RIM = [0.95, 0.31, 0.074];
 const TEAL = [0.045, 0.32, 0.37], PEARL = [0.21, 0.72, 0.66];
 const MANTLE = [
-  [-1.24, 0.002, -0.4, INK, 0],
-  [-1.18, 0.37, -0.35, FIN, 0.04],
-  [-1.12, 0.48, -0.33, GILL, 0.68],
-  [-1.1, 0.52, -0.32, INK, 0],
-  [-0.9, 0.8, -0.26, OIL, 0.01],
+  [-1.22, 0.002, 0, FIN, 0.04],
+  [-1.21, 0.42, 0, FIN, 0.05],
+  [-1.14, 0.62, 0, INK, 0],
+  [-1.17, 0.75, 0, VIOLET, 0.08],
+  [-0.92, 0.88, -0.05, OIL, 0.02],
   [-0.5, 1, -0.19, FIN, 0.03],
   [-0.03, 1.06, -0.09, OIL, 0.04],
   [0.38, 1.02, 0, OIL, 0],
@@ -41,7 +42,10 @@ const MANTLE = [
 
 const FOLDS = 72;
 const CREST = 19;
-const FEET = 8, ARM_ROWS = 15, ARM_SIDES = 8;
+// Shoulder, knee, shank, pad and the hooked tip of a foot.
+const PROFILE = [0, 1.19, 1.05, 0.92, 0.75, 0.64, 0.77, 0.88, 0.82, 0.62,
+  0.49, 0.43, 0.34, 0.29, 0.25, 0.27, 0.34, 0.27, 0.13, 0.013];
+const ARM_ROWS = PROFILE.length, ARM_SIDES = CUFF, TENDON_ROWS = 9;
 const FRONDS = 11, FIN_ROWS = 12, FIN_SIDES = 6;
 const ROOTS = 3, ROOT_ROWS = 8;
 
@@ -75,16 +79,37 @@ function tissue() {
   const crestCount = indices.length;
   tube(MANTLE.length, FOLDS, (row, side) => {
     const [, , , color, glow] = MANTLE[row];
+    if (row < 5) {
+      // Rows of paired slits flank a closed keel on the hunter's back.
+      const vane = Math.abs((side + 18) % 36 - 18);
+      if (vane < 15 && vane % 4 === 0) {
+        if (row === 1) return [TEAL, 0.31, 0.85];
+        if (row === 2) return [PEARL, 0.73, 0.88];
+        if (row === 3) return [GILL, 0.47, 1];
+      }
+      if (vane % 4 === 2 && row > 1) return [INK, 0, 0.75];
+      return [color, glow, 0.83];
+    }
     const groove = side % 4 === 0;
     if (groove && row > 1 && row < 16) return [row % 4 ? VIOLET : GILL, 0.46, 0.76];
     const shade = 0.74 + 0.17 * cos(side * TAU / 4) + 0.15 * sin(side * 0.43);
     return [color, glow, shade];
   });
-  for (let i = 0; i < FEET; i++) {
+  const feet = { start: colors.length / 3, count: SITES, rows: ARM_ROWS, sides: ARM_SIDES };
+  for (let i = 0; i < SITES; i++) {
     tube(ARM_ROWS, ARM_SIDES, (row, side) => {
-      if (side === 1 && row < 11) return [GILL, 0.48, 0.74];
-      if (side === 3 && row % 3 === 2) return [RIM, 0.52, 0.82];
-      return [side === 2 ? FIN : OIL, 0.035, 0.74 + 0.22 * cos(row * 2.3)];
+      if (row > 16) return [row === 18 ? GILL : INK, 0.34, 0.9];
+      if (row === 5 || row === 9) return [side === 2 ? RIM : VIOLET, 0.34, 0.78];
+      if (side === 2 && row < 14) return [row === 7 ? RIM : GILL, 0.5, 0.79];
+      if (side === 7 && row < 9) return [row < 4 ? GILL : VIOLET, 0.25, 0.64];
+      if (row < 4) return [side % 3 === 0 ? VIOLET : OIL, 0.13, 0.85];
+      return [side % 3 === 0 ? FIN : OIL, 0.028, 0.83 + 0.16 * cos(row * 2.3)];
+    });
+  }
+  for (let i = 0; i < SITES; i++) {
+    tube(TENDON_ROWS, FIN_SIDES, (row, side) => {
+      if (side === 2) return [GILL, 0.44, 0.86];
+      return [row < 3 ? VIOLET : FIN, 0.11, 0.74];
     });
   }
   for (let i = 0; i < FRONDS; i++) {
@@ -105,6 +130,7 @@ function tissue() {
     if ((i + 1) % ROOTS === 0) counts.push(indices.length);
   }
   const g = new THREE.BufferGeometry();
+  g.userData.feet = feet;
   g.userData.counts = counts;
   g.userData.crestCount = crestCount;
   g.setIndex(indices);
@@ -126,13 +152,13 @@ const folds = circle(FOLDS).map(([c, s], i) => {
 
 // The grid is continuous in both directions. Neighbours along and across
 // a fold give a smooth normal without accumulating the faces of every triangle.
-function foldNormals(vertices, normals, start, count) {
-  const rowSize = FOLDS * 3;
+export function foldNormals(vertices, normals, start, count, sides = FOLDS, edges = null) {
+  const rowSize = sides * 3;
   const last = start + (count - 1) * rowSize;
   for (let row = start; row <= last; row += rowSize) {
-    for (let i = row; i < row + rowSize; i += 3) {
-      const left = i === row ? i + rowSize - 3 : i - 3;
-      const right = i === row + rowSize - 3 ? row : i + 3;
+    for (let i = row, j = 0; i < row + rowSize; i += 3, j += 2) {
+      const left = edges ? row + edges[j] : (i === row ? i + rowSize - 3 : i - 3);
+      const right = edges ? row + edges[j + 1] : (i === row + rowSize - 3 ? row : i + 3);
       const back = row === start ? i : i - rowSize;
       const front = row === last ? i : i + rowSize;
       const ax = vertices[right] - vertices[left], bx = vertices[front] - vertices[back];
@@ -147,6 +173,15 @@ function foldNormals(vertices, normals, start, count) {
   }
 }
 
+// A cardinal spline keeps a continuous tangent through knee and ankle.
+function segment(point, a, b, c, d, t) {
+  const mix = t * t * (3 - 2 * t);
+  const shoulder = 0.42 * t * (1 - t) * (1 - t);
+  const heel = 0.42 * t * t * (1 - t);
+  point.copy(b).multiplyScalar(1 - mix + heel).addScaledVector(c, mix + shoulder)
+    .addScaledVector(a, -shoulder).addScaledVector(d, -heel);
+}
+
 export class Colony {
   constructor() {
     this.mesh = new THREE.Mesh(tissue(), objectMaterial({ twoSided: true, living: true }));
@@ -156,28 +191,93 @@ export class Colony {
     this.tangent = new THREE.Vector3();
     this.width = new THREE.Vector3();
     this.normal = new THREE.Vector3();
-    this.stride = 0;
+    this.heel = new THREE.Vector3();
   }
 
   // Parallel rows around a bent centreline. Keep the walking surface flat and
   // the sensory fronds thin enough to ripple in profile.
-  #sweep(length, ring, flat) {
+  #sweep(length, ring, flat, jointed = false) {
     const { path, tangent, width, normal } = this;
     for (let row = 0; row < length; row++) {
       const p = path[row];
-      tangent.subVectors(path[Math.min(length - 1, row + 1)], path[Math.max(0, row - 1)]).normalize();
-      width.set(tangent.z, 0, -tangent.x).normalize();
+      const prev = Math.max(0, row - 1), next = Math.min(length - 1, row + 1);
+      tangent.subVectors(path[next], path[prev]);
+      const taper = jointed ? (this.radii[prev] - this.radii[next]) / Math.max(0.001, tangent.length()) : 0;
+      tangent.normalize();
+      // Transport the ridge over the knee. Projecting each row separately
+      // would flip the skin whenever the shank passes through vertical.
+      if (jointed && row) width.addScaledVector(tangent, -width.dot(tangent)).normalize();
+      else width.set(tangent.z, 0, -tangent.x).normalize();
       normal.crossVectors(tangent, width);
       const r = this.radii[row];
       for (let i = 0; i < ring.length; i++) {
         const c = ring[i][0], s = ring[i][1];
-        this.normals.setXYZ(this.next, flat * c * width.x + s * normal.x, s * normal.y, flat * c * width.z + s * normal.z);
+        this.normals.setXYZ(this.next,
+          flat * c * width.x + s * normal.x + taper * tangent.x,
+          flat * c * width.y + s * normal.y + taper * tangent.y,
+          flat * c * width.z + s * normal.z + taper * tangent.z);
         this.vertices.setXYZ(this.next++,
           p.x + r * (c * width.x + flat * s * normal.x),
-          p.y + r * flat * s * normal.y,
+          p.y + r * (c * width.y + flat * s * normal.y),
           p.z + r * (c * width.z + flat * s * normal.z));
       }
     }
+  }
+
+  #legs(limbs, floor, slopeX, slopeZ) {
+    const { path, radii, heel } = this;
+    for (const leg of limbs) {
+      if (!leg.active) {
+        this.#skip(ARM_ROWS * ARM_SIDES);
+        continue;
+      }
+      const { joint, bend, toe, width } = leg;
+      heel.set(joint.x - toe.x, 0, joint.z - toe.z).setLength(width * 1.54).add(toe);
+      heel.y += width * 0.54;
+      for (let row = 0; row < ARM_ROWS; row++) {
+        const p = path[row];
+        if (row <= 7) segment(p, joint, joint, bend, heel, row / 7);
+        else if (row <= 15) segment(p, joint, bend, heel, toe, (row - 7) / 8);
+        else segment(p, bend, heel, toe, toe, (row - 15) / 4);
+        radii[row] = width * PROFILE[row];
+        p.y = Math.max(p.y, floor + p.z * slopeZ - p.x * slopeX + radii[row] * 0.77);
+      }
+      const start = this.next;
+      this.#sweep(ARM_ROWS, armRing, 0.78, true);
+      // Draw the skin out of the panel, easing each anchored point into
+      // the round muscle. This works across an axle as well as a flat wall.
+      for (let i = 0; i < CUFF; i++) {
+        const point = leg.cuff[i];
+        for (let row = 0; row < 3; row++) {
+          const j = start + row * CUFF + i;
+          heel.fromBufferAttribute(this.vertices, j).lerp(point, [1, 0.49, 0.13][row]);
+          this.vertices.setXYZ(j, heel.x, heel.y, heel.z);
+        }
+      }
+      foldNormals(this.vertices.array, this.normals.array, start * 3, 5, CUFF);
+    }
+
+    // A second, thinner strand pulls the cuticle back up the shell.
+    for (const leg of limbs) {
+      if (!leg.active) {
+        this.#skip(TENDON_ROWS * FIN_SIDES);
+        continue;
+      }
+      const { joint, tendon, bend, width } = leg;
+      for (let row = 0; row < TENDON_ROWS; row++) {
+        const u = row / (TENDON_ROWS - 1);
+        const p = path[row].lerpVectors(tendon, joint, u * u);
+        p.lerp(bend, u * (0.92 - 0.32 * u));
+        radii[row] = width * (0.045 + 0.39 * u + 0.29 * sin(u * Math.PI));
+        p.y = Math.max(p.y, floor + p.z * slopeZ - p.x * slopeX + radii[row] * 0.73);
+      }
+      this.#sweep(TENDON_ROWS, finRing, 0.72, true);
+    }
+  }
+
+  #skip(count) {
+    this.vertices.array.fill(0, this.next * 3, (this.next + count) * 3);
+    this.next += count;
   }
 
   // The same fluted membrane grows outwards, into three spires or down
@@ -223,7 +323,7 @@ export class Colony {
     foldNormals(this.vertices.array, this.normals.array, 0, CREST);
   }
 
-  update(dt, t, { hx, hz, form, joints, crest, strain, lift, fold, extension, ahead, across, lean, bite, sense, tilt, sprayed, burnt }) {
+  update(t, { hz, form, joints, limbs, crest, strain, lift, fold, extension, ahead, across, lean, bite, sense, tilt, sprayed, burnt }) {
     const { seam, wide, high, lobes, fringe, phase: molt = 0, brace = 0 } = form;
     const g = this.mesh.geometry;
     this.vertices = g.attributes.position;
@@ -231,8 +331,6 @@ export class Colony {
     this.next = 0;
     if (crest > 0) this.#crest(t, strain, crest, ahead, across, bite);
     else this.next = CREST * FOLDS;
-    const pace = Math.min(4, Math.hypot(ahead, across));
-    this.stride += dt * (pace * 6.9 + 1.2);
     const breath = 0.04 * sin(t * 3.6) + bite * 0.18;
     const depth = hz + 0.105;
     const pulse = sin(t * (3.6 + bite * 10));
@@ -249,6 +347,8 @@ export class Colony {
       if (form.blend) wave += (sin(a * form.nextLobes + t * 0.8) - wave) * form.blend;
       folds[i].lobe = 0.15 * wave + folds[i].crease;
     }
+    const span = strain === 0 ? 1.15 : strain === 1 ? 0.73 : 0.98;
+    const trail = strain === 2 ? -0.23 : 0.14;
     for (let row = 0; row < MANTLE.length; row++) {
       const [z, radius, twist] = MANTLE[row];
       const lip = Math.max(0, (row - 7) / 16);
@@ -262,10 +362,21 @@ export class Colony {
       for (let side = 0; side < FOLDS; side++) {
         const { c, s, rib, lobe } = folds[side];
         const r = size * (1 + lobe * (0.6 + lip * 0.8) + rib);
-        const x = (c * ct - s * st) * wide * r, y = (s * ct + c * st) * high * r;
+        let x = (c * ct - s * st) * wide * r, y = (s * ct + c * st) * high * r;
+        let back = 0;
+        if (row < 5) {
+          // The three larval profiles survive under every coat. Take the
+          // gills up a tall spine, spread them wide or let them hang.
+          const comb = 1 - row / 5;
+          const fin = cos(side * Math.PI / 2) * Math.abs(c);
+          x *= row < 2 ? 0.19 : row === 2 ? 0.54 : span + 0.14 * fin;
+          y *= 1.8 - 0.76 * span;
+          y += high * (trail * comb + 0.18 * Math.abs(c) * pulse * radius);
+          back = (0.13 * fin - 0.17 * Math.abs(s)) * radius * depth;
+        }
         this.vertices.setXYZ(this.next++,
           (x + dx) * extension, (y + dy) * extension,
-          (reach + (rib + 0.55 * lobe) * radius * 0.47 - tilt * y - sense * x) * extension);
+          (reach - back + (rib + 0.55 * lobe) * radius * 0.47 - tilt * y - sense * x) * extension);
       }
     }
 
@@ -273,32 +384,7 @@ export class Colony {
     const slopeX = Math.tan(lean.z);
     const slopeZ = Math.tan(lean.x) / cos(lean.z);
     const floor = -seam - lift / (cos(lean.x) * cos(lean.z));
-    for (let i = 0; i < FEET; i++) {
-      // Brace as the shell drops. Sweep the feet underneath in waves,
-      // then lift the tips only once the base can carry the weight.
-      const delay = 0.065 * cos(i * 2.4);
-      const sweep = THREE.MathUtils.smoothstep(fold - delay, 0.18, 0.87);
-      const planted = 1 - THREE.MathUtils.smoothstep(fold - delay, 0.75, 0.93);
-      const angle = (i + 0.47) * TAU / FEET + sweep * 0.96;
-      const x = cos(angle), z = sin(angle), phase = i * 2.51 + this.stride;
-      const step = Math.max(0, sin(phase)) * pace * 0.047;
-      const toe = 0.32 + 0.1 * cos(i * 7.5) + bite * 0.095 + 0.09 * brace;
-      for (let row = 0; row < ARM_ROWS; row++) {
-        const u = row / (ARM_ROWS - 1);
-        const wave = sin(u * 7 - t * 3.3 + i * 1.8);
-        const curl = u * 0.13 * wave + u * u * (0.09 * sin(phase * 0.5) + 0.64 * sweep);
-        const drag = u * (0.035 + 0.045 * cos(phase));
-        const dx = (x * (0.11 + (hx + toe) * u) - z * curl - across * drag) * (1 - sweep);
-        const dz = (z * (0.08 + (hz + toe) * u) + x * curl - ahead * drag) * (1 - sweep);
-        const land = Math.min(1, u * 1.24);
-        const ground = floor + dz * slopeZ - dx * slopeX;
-        const r = (0.16 * (1 - u) + 0.028) * (1 + 0.18 * wave) * (1 - 0.61 * sweep);
-        const y = land * land * (3 - 2 * land) * (ground + 0.7 * r);
-        this.path[row].set(dx, (Math.max(ground + 0.63 * r, y + 0.06 * wave * sin(u * Math.PI)) + step * u) * planted, dz);
-        this.radii[row] = (row === ARM_ROWS - 1 ? 0.003 : r) * planted;
-      }
-      this.#sweep(ARM_ROWS, armRing, 0.72);
-    }
+    this.#legs(limbs, floor, slopeX, slopeZ);
 
     // Cilia stream forwards to test the air, then flare away from the cords.
     for (let i = 0; i < FRONDS; i++) {

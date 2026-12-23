@@ -5,6 +5,7 @@ import { clamp, lerp, wrap } from '../session.js';
 import { SUITS } from './models.js';
 import { formOf } from './shells.js';
 import { Molt } from './morph.js';
+import { Footwork } from './footwork.js';
 import { Colony } from './colony.js';
 import { minerParts } from './crew.js';
 import { objectMaterial } from './shaders.js';
@@ -28,7 +29,8 @@ export class MimicBody {
     this.shell.add(this.colony.mesh);
     this.cutaway = { value: 0 };
     this.colony.mesh.material.uniforms.uCutaway = this.cutaway;
-    this.molt = new Molt(props, this.cutaway);
+    this.molt = new Molt(props, this.cutaway, this.colony.mesh.material);
+    this.steps = new Footwork();
     this.shell.add(this.molt.group);
     this.fold = 0;
     this.twist = this.bite = this.sense = 0;
@@ -39,7 +41,7 @@ export class MimicBody {
   update(dt, time, pose, { prey, watch, cutaway, wasSet }) {
     this.cutaway.value = cutaway;
     const form = this.molt.sample(dt, pose);
-    const { hx, hz, seam } = form;
+    const { hz, seam } = form;
     // The core springs a trap or strips a disguise in one tick. Unpack
     // the shell over the first fraction of the catch, even on a new body.
     this.fold = Math.max(pose.set, (wasSet ? 1 : this.fold) - dt * 6.25);
@@ -67,11 +69,12 @@ export class MimicBody {
     if (pose.stagger) this.shell.rotation.z += Math.sin(t * 45) * 0.09 * out;
 
     const joints = this.molt.pose(this.fold, this.bite, speed, t);
+    this.steps.update(dt, t, pose, bearing, this.shell, this.molt, this.fold, this.bite);
     const listen = watch ? Math.atan2(watch.x - pose.x, watch.z - pose.z) - bearing : 0;
     this.sense += (Math.sin(listen) * 0.21 - this.sense) * ease(6, dt);
     const tilt = watch ? clamp((watch.held === 2 || watch.crouch ? 1.02 : 1.62) - seam - lift, -0.19, 0.26) : 0.06;
     const crest = this.molt.crest;
-    this.colony.update(dt, t, { hx, hz, form, joints, crest, strain: pose.strain, lift, fold: this.fold, extension,
+    this.colony.update(t, { hz, form, joints, limbs: this.steps.limbs, crest, strain: pose.strain, lift, fold: this.fold, extension,
       ahead, across, lean: this.shell.rotation, bite: this.bite, sense: this.sense, tilt, sprayed: pose.repelled, burnt: pose.scorched });
     this.pore.set(0, seam + tilt * hz * extension, hz * 0.72 * extension);
     if (prey) this.shell.localToWorld(this.pore);
@@ -81,6 +84,7 @@ export class MimicBody {
   show(on) {
     if (this.root.visible && !on) {
       this.molt.reset();
+      this.steps.reset();
       this.fold = this.twist = this.bite = this.sense = 0;
       this.tilt.set(0, 0);
     }

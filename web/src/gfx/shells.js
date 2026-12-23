@@ -64,8 +64,8 @@ const SHELLS = [
   atY(0.265,
     plate([0, -0.14, 0], [0.03, -0.16, 0], [0, 0.15, 0]),
     atX(0.14,
-      plate([-0.1, 0.13, -0.07], [-0.56, -0.16, 0.29], [-0.48, 0.55, 0]),
-      plate([0.08, 0.03, 0], [0.05, 0.27, -0.84], [0.52, 0.44, 0]))),
+      plate([-0.075, 0.12, -0.045], [-0.26, -0.14, 0.56], [-0.48, 0.55, 0]),
+      plate([0.07, 0.13, 0], [-0.18, 0.21, -0.69], [0.52, 0.44, 0]))),
   // Gas bottles. The rack gives way and the centre bottle falls backwards.
   atX(-0.125,
     plate([-0.1, -0.1, -0.02], [0.07, 0, 0.39], [-0.27, 0.2, 0]),
@@ -78,9 +78,9 @@ const SHELLS = [
       plate([-0.12, -0.06, -0.04], [0.29, -0.21, -0.07], [-0.36, 0.4, 0]),
       plate([0.1, 0.02, 0.05], [-0.31, 0.36, -0.56], [0.39, 0.4, 0])),
     plate([-0.03, 0.24, -0.06], [-0.35, 0, 0.23], [0, 0.73, 0])),
-  // Chair. A backwards swivel, the wheels curled underneath.
+  // Chair. Swivel above the five weight-bearing castors.
   atY(0.42,
-    plate([-0.36, -0.05, 0.28], [1.06, 0, 0.67], [0, 0.15, 0]),
+    plate([0, -0.08, 0.02], [0.18, 0.21, -0.08], [0, 0.15, 0]),
     plate([0.12, 0.3, -0.03], [-0.24, 0.7, -0.43], [0, 0.45, 0])),
   // Vending machine. The coin return shears off in one long strip.
   atX(0.23,
@@ -118,11 +118,42 @@ const SHELLS = [
       plate([-0.49, -0.12, -0.14], [0.12, -1.04, 0.33], [0, 0.52, 0.35]))),
 ];
 
+// Keep the actual cutting planes on each plate, with the normal pointing
+// into the opening. Distances interpolate exactly across large panel faces.
+function seams(node, faces) {
+  if (!node.plane) {
+    node.faces = faces;
+    return;
+  }
+  const plane = new THREE.Plane().setComponents(...node.plane).normalize();
+  seams(node.below, [...faces, plane]);
+  seams(node.above, [...faces, plane.clone().negate()]);
+}
+for (const shell of SHELLS) seams(shell, []);
+
+// Long panels need intermediate points to bow around the soft body.
+// Bisect the longest edge so both faces at a bevel acquire matching cuts.
+function panel(a, b, c, triangles) {
+  const ab = span(a, b), bc = span(b, c), ca = span(c, a);
+  const longest = Math.max(ab, bc, ca);
+  if (longest <= 0.29 ** 2) {
+    triangles.push(a, b, c);
+    return;
+  }
+  if (longest === bc) [a, b, c] = [b, c, a];
+  else if (longest === ca) [a, b, c] = [c, a, b];
+  const mid = a.map((v, i) => (v + b[i]) * 0.5);
+  panel(a, mid, c, triangles);
+  panel(mid, b, c, triangles);
+}
+
+function span(a, b) {
+  return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+}
+
 // Split the unindexed triangles once per prop, before any animation. Lighting
 // and the headlamp shadow then see the very same pieces, from either side.
-const cache = new WeakMap();
 export function shellParts(kind, geometry) {
-  if (cache.has(geometry)) return cache.get(geometry);
   const attributes = Object.entries(geometry.attributes);
   const vertex = (i) => {
     const v = [];
@@ -136,7 +167,7 @@ export function shellParts(kind, geometry) {
     if (!node.plane) {
       if (!pieces.has(node)) pieces.set(node, []);
       const triangles = pieces.get(node);
-      for (let i = 2; i < polygon.length; i++) triangles.push(polygon[0], polygon[i - 1], polygon[i]);
+      for (let i = 2; i < polygon.length; i++) panel(polygon[0], polygon[i - 1], polygon[i], triangles);
       return;
     }
     const [x, y, z, w] = node.plane;
@@ -184,8 +215,15 @@ export function shellParts(kind, geometry) {
       g.setAttribute(key, new THREE.BufferAttribute(data, itemSize));
       offset += itemSize;
     }
+    const vertex = new THREE.Vector3();
+    const depth = new THREE.BufferAttribute(new Float32Array(triangles.length * 2).fill(10), 2);
+    for (let i = 0; i < triangles.length; i++) {
+      vertex.fromBufferAttribute(g.attributes.position, i);
+      depth.setX(i, -joint.faces[0].distanceToPoint(vertex));
+      if (joint.faces.length > 1) depth.setY(i, -joint.faces[1].distanceToPoint(vertex));
+    }
+    g.setAttribute('depthToSeam', depth);
     parts.push({ ...joint, geometry: g });
   }
-  cache.set(geometry, parts);
   return parts;
 }

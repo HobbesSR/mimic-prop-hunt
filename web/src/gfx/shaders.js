@@ -349,6 +349,9 @@ in vec4 hinge;
 #endif
 #ifdef SHELL
 in float growth;
+in vec3 intact;
+in vec2 depthToSeam;
+out vec2 vSeam;
 out float vGrowth;
 #endif
 out vec3 vWorld;
@@ -362,6 +365,7 @@ void main() {
   vec3 p = position, n = normal;
 #ifdef SHELL
   vGrowth = growth;
+  vSeam = depthToSeam;
 #endif
 #ifdef INSTANCED
   float opened = state.y;
@@ -398,6 +402,9 @@ void main() {
   vWorld = w.xyz;
   vNormal = mat3(m) * n;
   vObject = position; vObjectNormal = normal; vColor = color; vMat = mat;
+#ifdef SHELL
+  vObject = intact;
+#endif
   gl_Position = projectionMatrix * viewMatrix * w;
 #ifdef IN_HAND
   // Held things draw in a sliver at the front of the depth range, so walls never cut into them.
@@ -413,6 +420,44 @@ in vec4 vMat;
 in vec4 vState;
 #ifdef SHELL
 in float vGrowth;
+in vec2 vSeam;
+uniform float uExposure;
+uniform int uSockets;
+uniform vec4 uRoots[SITES];
+uniform vec3 uTendons[SITES];
+
+// The cuticle spreads further along a vein. Both the veins and the
+// boundary stay in the surface coordinates of this particular copy.
+void cuticle(inout Surface s, vec3 n, float grain) {
+  float depth = min(vSeam.x, vSeam.y) / 0.224;
+  for (int i = 0; i < SITES; i++) {
+    if (i >= uSockets) break;
+    vec3 along = uTendons[i] - uRoots[i].xyz;
+    vec3 delta = vObject - uRoots[i].xyz;
+    float f = clamp(dot(delta, along) / max(0.0001, dot(along, along)), 0.0, 1.0);
+    float radius = uRoots[i].w * (2.14 - 1.05 * f);
+    depth = min(depth, length(delta - along * f) / radius);
+  }
+  vec3 p = vObject * 10.0;
+  vec3 fibre = sin(p.zyx + 1.35 * sin(p.yxz + 0.78 * sin(p * 3.21)));
+  float fold = sin(1.94 * p.x + 2.15 * p.y - 2.51 * p.z + 2.3 * fibre.x + fibre.z);
+  float rake = dot(fibre, vec3(0.57, 0.39, -0.28));
+  float channel = abs(fold + 0.44 * rake + 0.13 * sin(p.z * 6.0));
+  float thread = 1.0 - smoothstep(0.0, 0.24 + fwidth(channel), channel);
+  float vein = thread * smoothstep(-0.5, 0.56, rake);
+  float edge = depth + 0.35 * rake + 0.27 * (grain - 0.46) - 0.46 * vein;
+  float wet = uExposure * (1.0 - smoothstep(0.46, 1.04, edge + 0.95 * (1.0 - uExposure)));
+  vec3 film = mix(vec3(0.016, 0.018, 0.042), vec3(0.096, 0.031, 0.057), 0.54 + 0.38 * fold);
+  vec3 ridge = vec3(0.44, 0.071, 0.045);
+  s.albedo = mix(s.albedo, mix(film, ridge, vein * 0.67), wet);
+  s.metal *= 1.0 - wet;
+  s.rough = mix(s.rough, 0.26 + 0.05 * fold, wet);
+  vec3 bent = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+  s.normal = normalize(s.normal + 0.68 * uExposure * (bent - n) + wet * (0.1 * fibre + 0.18 * fold * vec3(1.0, 0.5, -1.0)));
+  float rim = 1.0 - abs(dot(n, normalize(uEye - vWorld)));
+  float light = 0.67 + 0.33 * sin(uTime * 3.6 - depth * 3.5 + p.y);
+  s.glow = mix(s.glow, vec3(0.016, 0.064, 0.093) * rim * rim + ridge * (0.015 + 0.63 * vein * light), wet);
+}
 #endif
 #ifdef LIVING
 uniform float uMolt;
@@ -465,6 +510,7 @@ void main() {
 #endif
   s.glow = vColor * vMat.z * glow;
 #ifdef SHELL
+  cuticle(s, N, wear.w);
   // A wet meniscus runs ahead of the paint. The intact shell uses the
   // same wear, tint and metal as its model.
   if (vGrowth < 1.0) {

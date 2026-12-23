@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { DISGUISED, FOCUS, GRIP, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, lerp, wrap } from '../session.js';
 import { MimicBody, MinerBody, Tendrils, bitePitch } from './creatures.js';
+import { prepareShells } from './morph.js';
 import { formOf } from './shells.js';
 import { Particles, dust } from './fx.js';
 import { doorModel, flareStick, lampModel, liftParts, miningPick, powerCore, propGeometry, scanner, sprayer, stationModel, veinModel } from './models.js';
@@ -38,6 +39,7 @@ export class Renderer {
     this.post = new Post(this.gl);
     this.outlines = new Outlines();
     this.shapes = propGeometry();
+    prepareShells(this.shapes);
     bakeTextures(this.gl);
     LAMP_LIGHT.forEach((c, i) => shared.uLampColor.value[i].setRGB(...c, THREE.LinearSRGBColorSpace));
     this.setQuality(quality);
