@@ -16,11 +16,12 @@ const FRONDS = 11, ROOTS = 3;
 const collar = [1, 0.49, 0.13];
 
 function tissue() {
-  const colors = [], surface = [], indices = [];
+  const colors = [], surface = [], pattern = [], indices = [];
   function add(skin) {
     const start = colors.length / 3;
     colors.push(...skin.pigment);
     surface.push(...skin.surface);
+    pattern.push(...skin.pattern);
     for (const index of skin.indices) indices.push(start + index);
   }
   const { crests, mantle, arm, tendon, feeler, fibre, filament } = anatomy;
@@ -45,6 +46,7 @@ function tissue() {
   g.setIndex(indices);
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   g.setAttribute('mat', new THREE.Float32BufferAttribute(surface, 4));
+  g.setAttribute('pattern', new THREE.Float32BufferAttribute(pattern, 3));
   for (const name of ['position', 'normal']) {
     g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(colors.length), 3).setUsage(THREE.DynamicDrawUsage));
   }
@@ -109,6 +111,10 @@ export class Colony {
     const start = anatomy.crests[0].rest.length / 3;
     return point.fromBufferAttribute(this.vertices, start + row * FOLDS + side)
       .applyMatrix4(this.mesh.matrixWorld);
+  }
+
+  refreshMantleNormals() {
+    foldNormals(this.vertices.array, this.normals.array, anatomy.crests[0].rest.length, anatomy.mantle.rings);
   }
 
   // A single muscle pattern feeds every socket. Blend it in step with the
@@ -229,7 +235,10 @@ export class Colony {
         }
         vertices[i - 3] = (vertices[i - 3] - dx) * size;
         vertices[i - 2] *= size;
-        vertices[i - 1] = (vertices[i - 1] - dz) * size;
+        // Draw the front of a deep hood back into the animal. Bell's
+        // last folds otherwise swing through the open passage.
+        const z = vertices[i - 1] - dz;
+        vertices[i - 1] = (z - 0.58 * bite * Math.max(0, z)) * size;
       }
     }
     foldNormals(vertices, this.normals.array, 0, rings, sides);
@@ -265,22 +274,30 @@ export class Colony {
     }
     const span = strain === 0 ? 1.15 : strain === 1 ? 0.73 : 0.98;
     const trail = strain === 2 ? -0.23 : 0.14;
+    const { Flare } = mantle.shapes;
     let vertex = 0;
     for (let row = 0; row < mantle.rings; row++) {
       const z = mantle.depth[row];
-      const lip = Math.max(0, (row - 7) / 16);
+      const lip = THREE.MathUtils.clamp((row - 7) / 16, 0, 1);
       const throat = Math.max(0, Math.min(1, (row - 13) / 5));
-      const size = 1 + breath - throat * (1 - spread);
+      const inside = THREE.MathUtils.smoothstep(row, 19, 31);
+      const wave = lerp(sin(t * 4.6 - row * 0.41), sin(t * 6.9 - row * 0.41), bite);
+      const flare = 0.13 + bite * 0.73 + 0.13 * wave;
+      const size = 1 + breath - throat * (1 - spread) + inside * 0.12 * wave;
       const reach = z * depth + Math.max(z, 0) * bite * 0.058;
       const turn = corkscrew * lip + brace * 0.72 * sin(z * 2.2 + phase * TAU);
       const ct = cos(turn), st = sin(turn);
       const dx = sense * reach + 0.032 * sin(t * 2.1 + z * 2.3);
       const dy = tilt * reach + 0.026 * cos(t * 3.5 + z * 3);
+      const relief = 1 - 0.84 * inside;
       for (let side = 0; side < FOLDS; side++) {
         const { c, s, rib, lobe } = folds[side];
         const radius = mantle.radius[vertex / 3];
-        const u = mantle.rest[vertex++], v = mantle.rest[vertex++], w = mantle.rest[vertex++];
-        const r = size * (1 + lobe * (0.6 + lip * 0.8) + rib);
+        const u = mantle.rest[vertex] + Flare[vertex] * flare;
+        const v = mantle.rest[vertex + 1] + Flare[vertex + 1] * flare;
+        const w = mantle.rest[vertex + 2] + Flare[vertex + 2] * flare;
+        vertex += 3;
+        const r = size * (1 + (lobe * (0.6 + lip * 0.8) + rib) * relief);
         let x = (u * ct - v * st) * wide * r, y = (v * ct + u * st) * high * r;
         let back = 0;
         if (row < 5) {
@@ -295,11 +312,11 @@ export class Colony {
         }
         this.vertices.setXYZ(this.next++,
           (x + dx) * extension, (y + dy) * extension,
-          (reach + (w - z) * depth - back + (rib + 0.55 * lobe) * radius * 0.47 - tilt * y - sense * x) * extension);
+          (reach + (w - z) * depth - back + (rib + 0.55 * lobe) * radius * 0.47 * relief - tilt * y - sense * x) * extension);
       }
     }
 
-    foldNormals(this.vertices.array, this.normals.array, mantleStart, mantle.rings);
+    this.refreshMantleNormals();
     const slopeX = Math.tan(lean.z);
     const slopeZ = Math.tan(lean.x) / cos(lean.z);
     const floor = -seam - lift / (cos(lean.x) * cos(lean.z));

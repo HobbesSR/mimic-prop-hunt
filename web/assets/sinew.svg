@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="512" height="1024" viewBox="0 0 256 512">
+  <title>Vessels, light organs and muscle fibres</title>
+  <desc>The tissue shader reads red for the circulation, green for the organs and blue for the grain. Top is the root. The visor touches the row of large organs.</desc>
+  <defs>
+    <radialGradient id="bead">
+      <stop offset="0" stop-color="#170008"/>
+      <stop offset=".22" stop-color="#2e002c"/>
+      <stop offset=".42" stop-color="#104774"/>
+      <stop offset=".6" stop-color="#41b4ae"/>
+      <stop offset=".7" stop-color="#063044"/>
+      <stop offset=".9" stop-color="#190014"/>
+      <stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="needle" x1="0" x2="0.25" y1="0" y2="1">
+      <stop offset="0" stop-color="#000"/>
+      <stop offset=".57" stop-color="#57162e"/>
+      <stop offset=".85" stop-color="#caa771"/>
+      <stop offset=".97" stop-color="#78f1b2"/>
+      <stop offset="1" stop-color="#42206a"/>
+    </linearGradient>
+    <path id="trunks" d="
+      M38 -9 C44 39 26 54 39 83 S52 138 44 166 S30 205 47 231
+      C61 255 42 281 50 295 S87 329 88 363 S90 403 110 432
+      M172 -8 C153 30 137 50 152 86 S167 142 151 166
+      C135 191 187 215 176 250 S154 291 174 306
+      C207 332 186 366 199 391 S218 434 211 473"/>
+    <path id="branches" d="
+      M32 39 Q58 55 65 93 T95 144 Q107 167 115 193
+      M47 156 C57 128 86 137 89 93 Q89 73 108 67
+      M40 218 C34 203 15 200 13 165
+      M54 253 Q56 229 75 219 C92 208 77 177 103 168
+      M46 285 Q28 274 21 261 T-5 244 M251 244 Q259 246 264 251
+      M77 329 C64 315 46 326 39 344 S24 390 4 391
+      M88 364 C97 339 100 328 113 326 Q123 326 131 307
+      M156 97 Q129 91 120 120 T103 154
+      M156 53 C161 22 213 31 203 86 Q200 101 210 111
+      M149 179 C154 158 190 150 187 117 T211 71
+      M172 220 C179 195 200 191 210 183 S223 146 246 149
+      M174 260 Q172 244 153 231 T137 193
+      M166 280 C198 248 224 252 230 217
+      M189 325 Q214 319 222 293 C228 273 218 265 240 258
+      M195 359 Q183 339 160 349 T143 391 M218 435 Q220 391 242 378"/>
+    <g id="organ">
+      <path fill="#290b12" d="M-12 -35 C-5 -12 21 -22 7 17 Q5 7 -11 0 T-12 -35"/>
+      <path fill="#4e1238" d="M-13 -29 Q-7 -15 -2 -16 C5 -15 16 -10 6 12 Q5 0 -4 -1 T-13 -29"/>
+      <path fill="#370429" d="M-11 -21 Q-9 -17 0 -13 T6 8 Q4 1 -2 0 T-11 -21"/>
+      <ellipse cx="-1" cy="-5" rx="6" ry="16" transform="rotate(-25)" fill="url(#bead)"/>
+      <path fill="#86eea1" d="M-5 -12 Q0 -14 3 -6 Q0 -10 -3 -8Z"/>
+      <ellipse cx="-7" cy="-17" rx="3" ry="4" fill="url(#bead)"/>
+      <ellipse cx="11" cy="-8" rx="3" ry="6" transform="rotate(18)" fill="url(#bead)"/>
+      <circle cx="10" cy="4" r="1.1" fill="#319167"/>
+      <circle cx="-8" cy="-23" r="1.4" fill="#497696"/>
+      <path fill="none" stroke="#820b2b" stroke-width="1.2" d="M-16 -13 Q-15 3 -4 5 T11 24 M-13 -3 Q-13 5 -5 8 T8 29 M10 -21 Q18 -14 16 -6 T19 12"/>
+    </g>
+    <g id="fibres" fill="none" stroke-linecap="round">
+      <path stroke="#000046" stroke-width="4" d="M12 -2 C43 66 -4 123 26 178 S0 288 33 347 S16 445 37 519"/>
+      <path stroke="#0000aa" d="M17 3 C48 63 1 117 31 175 S8 282 38 344 S22 441 42 507"/>
+      <path stroke="#000071" d="M22 34 C35 77 10 131 37 172 S14 276 43 328 M25 310 Q62 395 34 464"/>
+    </g>
+    <g id="rake">
+      <path fill="url(#needle)" d="M0 -58 C5 -32 14 -5 1 5 C2 -13 -8 -31 0 -58"/>
+      <path fill="url(#needle)" d="M10 -48 C18 -29 22 -12 10 -2 Q14 -15 10 -48"/>
+      <path fill="url(#needle)" d="M20 -28 Q30 -13 20 -6Z"/>
+    </g>
+  </defs>
+  <rect width="256" height="512" fill="#000"/>
+  <use xlink:href="#fibres"/>
+  <use xlink:href="#fibres" transform="translate(64 0) scale(.68 1)"/>
+  <use xlink:href="#fibres" transform="translate(142 0) scale(-1 1)"/>
+  <use xlink:href="#fibres" transform="translate(178 0) scale(-.73 1)"/>
+  <use xlink:href="#fibres" transform="translate(191 0) scale(1.17 1)"/>
+  <use xlink:href="#fibres" transform="translate(257 0) scale(-.58 1)"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <use xlink:href="#trunks" stroke="#35000f" stroke-width="12"/>
+    <use xlink:href="#branches" stroke="#35000f" stroke-width="6"/>
+    <use xlink:href="#trunks" stroke="#780041" stroke-width="6"/>
+    <use xlink:href="#branches" stroke="#8d0032" stroke-width="2.8"/>
+    <use xlink:href="#trunks" stroke="#db0654" stroke-width="1.55"/>
+    <use xlink:href="#branches" stroke="#ec0d42" stroke-width=".97"/>
+    <path stroke="#82002a" stroke-width="1" d="
+      M95 142 Q85 149 77 145 T65 151 M89 102 Q109 98 112 80 M80 204 Q74 193 81 188 T76 170
+      M57 244 Q71 217 107 232 M66 214 Q64 231 80 229 M99 237 Q110 241 108 252 T124 269
+      M33 360 Q49 350 52 365 T65 377 M17 202 Q27 201 21 182 M117 319 Q101 306 115 282
+      M149 213 Q138 212 127 221 T119 249 M108 42 Q110 62 130 68 M195 138 Q185 152 182 138 T167 108
+      M181 68 Q191 83 189 99 M235 99 Q244 118 231 147 T236 183 M207 242 Q218 209 203 205
+      M197 253 Q187 228 194 226 T205 216 M200 366 Q209 354 224 357 T247 333 M137 371 Q132 358 142 345"/>
+  </g>
+  <use xlink:href="#organ" transform="translate(40 86) scale(.48)"/>
+  <use xlink:href="#organ" transform="translate(151 86) rotate(-19) scale(.75)"/>
+  <use xlink:href="#organ" transform="translate(91 142) scale(.39)"/>
+  <use xlink:href="#organ" transform="translate(44 167) rotate(12) scale(.69)"/>
+  <use xlink:href="#organ" transform="translate(211 181) rotate(25) scale(.5)"/>
+  <use xlink:href="#organ" transform="translate(171 219) scale(.51)"/>
+  <use xlink:href="#organ" transform="translate(73 221) rotate(13) scale(.42)"/>
+  <use xlink:href="#organ" transform="translate(57 304) rotate(-26) scale(1.14)"/>
+  <use xlink:href="#organ" transform="translate(123 316) rotate(32) scale(.52)"/>
+  <use xlink:href="#organ" transform="translate(183 312) rotate(-25) scale(.95)"/>
+  <use xlink:href="#organ" transform="translate(217 302) rotate(26) scale(.59)"/>
+  <use xlink:href="#rake" transform="translate(72 370) rotate(-21)"/>
+  <use xlink:href="#rake" transform="translate(154 349) rotate(12) scale(-.73 .56)"/>
+  <use xlink:href="#rake" transform="translate(204 362) rotate(-12) scale(.9 .83)"/>
+  <use xlink:href="#rake" transform="translate(14 382) rotate(-9) scale(.55 .74)"/>
+</svg>

@@ -116,6 +116,40 @@ test('both gloves brace on the tall moving lip and the dents relax after a rescu
   miner.dispose();
 });
 
+test('the turning lip finds the visor and stays on the same glass as the miner struggles', () => {
+  const hunter = new MimicBody(props), miner = new MinerBody(1);
+  const shell = { ...pose, kind: KINDS.findIndex(k => k.name === 'locker'), grip: GRIP.grapple, slot: 4 };
+  const target = { ...minerPose, held: HELD.grappled, z: 0.95, pitch: -0.72 };
+  const { uSeal } = hunter.colony.mesh.material.uniforms;
+  const marks = [];
+  for (let i = 0; i < 60; i++) {
+    target.x = Math.sin(i * 0.05) * 0.12;
+    shell.gripT = 0.85 + i * 0.0025;
+    updateCatch(hunter, miner, shell, target, i * frame);
+    if (shell.gripT < 0.98) continue;
+    for (let j = 0; j < anatomy.mantle.sides; j++) {
+      const edge = hunter.colony.rim(30, j, new Vector3());
+      miner.head.worldToLocal(edge);
+      if (!marks[j]) {
+        assert.ok(distanceToSurface(miner.head, edge) < 0.001, 'touches the actual visor');
+        marks.push(edge);
+      } else {
+        assert.ok(marks[j].distanceTo(edge) < 0.001, 'stays on the original mark');
+      }
+    }
+  }
+  assert.equal(marks.length, anatomy.mantle.sides);
+  assert.ok(uSeal.value > 0.98);
+  shell.grip = GRIP.open;
+  target.held = HELD.no;
+  updateCatch(hunter, miner, shell, target, 60 * frame);
+  assert.ok(uSeal.value > 0 && uSeal.value < 0.9);
+  hunter.show(false);
+  assert.equal(uSeal.value, 0);
+  hunter.dispose();
+  miner.dispose();
+});
+
 test('grasp skin follows real suit surfaces through a moving catch and peels on release', () => {
   const hunter = new MimicBody(props), miner = new MinerBody(1);
   const shell = { ...pose, grip: GRIP.snare, gripT: 0, slot: 4 };

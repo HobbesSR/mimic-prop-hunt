@@ -17,27 +17,30 @@ const rim = [
 
 function sleeves(seams) {
   const count = seams.length;
-  const { indices, pigment, surface, rings, sides } = anatomy.grasp;
+  const { indices, pigment, surface, pattern, rings, sides } = anatomy.grasp;
   const g = new THREE.BufferGeometry();
   const points = count * rings * sides;
   for (const name of ['position', 'normal']) {
     g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(points * 3), 3).setUsage(THREE.DynamicDrawUsage));
   }
   const color = new Float32Array(points * 3), mat = new Float32Array(points * 4);
+  const markings = new Float32Array(points * 3);
   const index = new Uint16Array(count * indices.length);
   for (let i = 0; i < count; i++) {
     color.set(pigment, i * pigment.length);
     mat.set(surface, i * surface.length);
+    markings.set(pattern, i * pattern.length);
     for (const [side, cell] of seams[i].entries()) {
       const id = rings * sides * i + side;
       const { mantle } = anatomy;
       color.set(mantle.pigment.subarray(cell * 3, cell * 3 + 3), id * 3);
-      mat.set(mantle.surface.subarray(cell * 4, cell * 4 + 4), id * 4);
+      mat[id * 4 + 2] = mantle.surface[cell * 4 + 2];
     }
     for (let j = 0; j < indices.length; j++) index[indices.length * i + j] = rings * sides * i + indices[j];
   }
   g.setAttribute('color', new THREE.BufferAttribute(color, 3));
   g.setAttribute('mat', new THREE.BufferAttribute(mat, 4));
+  g.setAttribute('pattern', new THREE.BufferAttribute(markings, 3));
   g.setIndex(new THREE.BufferAttribute(index, 1));
   return g;
 }

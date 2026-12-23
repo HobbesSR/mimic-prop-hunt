@@ -23,6 +23,7 @@ export const shared = {
   uLampColor: { value: vec(8, () => new THREE.Color()) },
   tSdf: { value: null }, tFloorAo: { value: null }, tSector: { value: null },
   tRock: { value: null }, tPanel: { value: null }, tPlate: { value: null }, tWear: { value: null },
+  tSinew: { value: null },
   uHead: { value: new THREE.Vector3() }, uHeadDir: { value: new THREE.Vector3(0, 0, -1) }, uHeadOn: { value: 0 },
   uHeadMatrix: { value: new THREE.Matrix4() }, tHeadShadow: { value: null },
   uSpotPos: { value: vec(MAX_SPOTS, () => new THREE.Vector4()) }, uSpotDir: { value: vec(MAX_SPOTS, () => new THREE.Vector3()) }, uSpots: { value: 0 },
@@ -328,6 +329,10 @@ uniform float uOpen;
 #ifdef HINGED
 in vec4 hinge;
 #endif
+#ifdef LIVING
+in vec3 pattern;
+out vec3 vPattern;
+#endif
 #ifdef SHELL
 in float growth;
 in vec3 intact;
@@ -389,6 +394,9 @@ void main() {
   vWorld = w.xyz;
   vNormal = mat3(m) * n;
   vObject = position; vObjectNormal = normal; vColor = color; vMat = mat;
+#ifdef LIVING
+  vPattern = pattern;
+#endif
 #ifdef SHELL
   vObject = intact;
 #endif
@@ -452,9 +460,31 @@ void cuticle(inout Surface s, vec3 n, float grain) {
 }
 #endif
 #ifdef LIVING
-uniform float uMolt, uSear;
+in vec3 vPattern;
+uniform sampler2D tSinew;
+uniform float uMolt, uSear, uSeal;
 uniform vec4 uPalm[2];
 uniform vec3 uFingers[2];
+
+// Wrap in the material's own coordinates. At the cut the two samples
+// may be on opposite edges of the sheet but only a texel apart.
+vec3 circulation() {
+  vec2 uv = vec2(0.5 + atan(vPattern.y, vPattern.x) / 6.2831853, 1.0 - vMat.w);
+  vec2 dx = dFdx(uv), dy = dFdy(uv);
+  dx.x -= round(dx.x);
+  dy.x -= round(dy.x);
+  return textureGrad(tSinew, uv, dx, dy).rgb;
+}
+
+// Solve for a surface gradient whose projections along the two pixel
+// steps are the changes in relief. Grazing and collapsed folds stay finite.
+vec3 relief(vec3 N, float height) {
+  vec3 x = dFdx(vWorld), y = dFdy(vWorld);
+  vec3 a = cross(y, N), b = cross(N, x);
+  float area = dot(x, a);
+  vec3 slope = dFdx(height) * a + dFdy(height) * b;
+  return normalize(N - slope * sign(area) / max(abs(area), 1e-7));
+}
 
 // White light landing on this very patch of skin. Core glow and the hive's own violet do no harm.
 float falling(vec3 at, vec3 n) {
@@ -496,9 +526,14 @@ void main() {
   vec3 N = normalize(vNormal);
   if (!gl_FrontFacing) N = -N;
   // Wear, mapped in the object's own space so that a copy is scuffed exactly like the original.
+#ifdef LIVING
+  vec2 uv = vPattern.xy * 0.16 + vec2(0.41, 1.9) * vMat.w;
+  vec4 wear = texture(tWear, uv);
+#else
   vec3 w = abs(vObjectNormal);
   vec2 uv = w.y > 0.6 ? vObject.xz : (w.x > w.z ? vObject.zy : vObject.xy);
   vec4 wear = texture(tWear, uv * 0.9 + vColor.xy);
+#endif
   Surface s;
   vec3 tint = uTint;
 #ifdef INSTANCED
@@ -542,15 +577,33 @@ void main() {
   float film = pow(1.0 - abs(dot(N, normalize(uEye - vWorld))), 2.4);
   float pulse = sin(39.0 * vMat.w + 5.5 * uTime + wear.w * 1.5);
   float veinLight = smoothstep(0.28, 0.86, vMat.z);
-  s.albedo *= 0.76 + 0.18 * wear.x;
+  vec3 dye = circulation();
+  float throat = vPattern.z;
+  float deep = throat * smoothstep(0.73, 0.93, vMat.w);
+  float blood = dye.r * (0.28 + 0.72 * smoothstep(-0.5, 1.0, pulse));
+  float bead = dye.g * (0.33 + 0.54 * veinLight);
+  float muscle = dot(dye, vec3(0.0011, 0.001, 0.00078)) + 0.0008 * wear.w;
+  s.normal = relief(N, muscle);
+  s.rough = 0.34 + 0.2 * wear.w - 0.17 * dye.b;
+  s.albedo *= 0.5 + 0.31 * wear.x;
+  s.albedo *= 1.0 - 0.53 * dye.r;
+  s.albedo += vec3(0.17, 0.014, 0.023) * blood + vec3(0.08, 0.21, 0.31) * bead;
   s.glow *= 0.4 + veinLight * (0.69 + 0.37 * pulse);
   s.glow += vec3(0.033, 0.111, 0.145) * film * (0.31 + 0.69 * wear.z) * glow;
   s.glow += vec3(0.9, 0.28, 0.088) * smoothstep(0.88, 1.0, pulse) * veinLight * glow;
+  vec3 flow = vec3(0.51, 0.052, 0.022) * blood + vec3(0.1, 0.63, 0.78) * bead;
+  s.glow += flow * (0.41 + 0.45 * veinLight + 0.42 * throat * uSeal) * glow;
+  // The film on the inside is thin enough to see the capillaries on
+  // its far side. The light dies at the bend beyond the feeding folds.
+  float crest = throat * smoothstep(0.6, 0.79, vMat.w) * uSeal;
+  s.glow += vec3(0.026, 0.27, 0.31) * crest * (dye.b + 0.48 * film) * glow;
+  s.glow *= 1.0 - 0.95 * deep;
   // Where light falls the skin blisters to ash, and the veins under it burn through.
   // The deep siphon and the roots of the gills are dark in the painted
   // skin. Preserve that depth even with a helmet lamp against the rim.
   float exposed = smoothstep(0.015, 0.105, dot(vColor, vec3(0.35, 0.45, 0.2)));
-  s.ao *= mix(0.12, 1.0, exposed);
+  s.ao *= mix(0.12, 1.0, exposed) * (1.0 - 0.93 * deep);
+  s.rough = mix(s.rough, 0.96, deep);
   float blister = falling(vWorld, N) * (0.3 + 0.7 * uSear) * exposed;
   float scab = smoothstep(0.12, 0.75, wear.w * wear.z + 0.14 * veinLight);
   vec3 ash = mix(vec3(0.058, 0.015, 0.031), vec3(0.38, 0.24, 0.16), scab);
@@ -646,6 +699,7 @@ export function objectMaterial({ hinged = false, instanced = false, inHand = fal
   if (inHand) defines.IN_HAND = '';
   if (living) {
     defines.LIVING = '';
+    uniforms.uSeal = { value: 0 };
     uniforms.uPalm = { value: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0)] };
     uniforms.uFingers = { value: [new THREE.Vector3(), new THREE.Vector3()] };
   }
@@ -734,14 +788,16 @@ export class Pass {
 
 export async function loadSurfaces() {
   const loader = new THREE.TextureLoader();
-  return Promise.all(['panel', 'plate'].map(async name => {
+  return Promise.all(['panel', 'plate', 'sinew'].map(async name => {
     const relief = await loader.loadAsync(`assets/${name}.svg`);
     relief.wrapS = relief.wrapT = THREE.RepeatWrapping;
     return relief;
   }));
 }
 
-export function bakeTextures(renderer, surfaces) {
+export function bakeTextures(renderer, [panel, plate, sinew]) {
+  const surfaces = [panel, plate];
+  shared.tSinew.value = sinew;
   const pass = new Pass(BAKE, { uKind: { value: 0 }, tRelief: { value: null } });
   ['tRock', 'tPanel', 'tPlate', 'tWear'].forEach((name, kind) => {
     const target = new THREE.WebGLRenderTarget(1024, 1024, {

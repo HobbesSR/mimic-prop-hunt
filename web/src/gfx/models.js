@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KINDS } from '../core.js';
 import { bodyForm, readAnatomy } from './anatomy.js';
+import { fitVisor } from './siphon.js';
 
 const libraries = ['props', 'mine', 'crew', 'level', 'mimic'];
 let models;
@@ -40,6 +41,7 @@ export async function loadModels(read = download) {
       }
     }
   }
+  tissue.visor = fitVisor(tissue.mantle, loaded.get('head'));
   models = loaded;
   anatomy = tissue;
 }

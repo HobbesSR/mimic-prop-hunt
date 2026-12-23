@@ -29,6 +29,7 @@ function sleeve(root, rings, sides, keys) {
   }
 
   const pigment = new Float32Array(count * 3), surface = new Float32Array(count * 4);
+  const pattern = new Float32Array(count * 3);
   const seen = new Set();
   for (let i = 0; i < count; i++) {
     const id = cell.getX(i);
@@ -37,7 +38,13 @@ function sleeve(root, rings, sides, keys) {
     }
     seen.add(id);
     pigment.set([color.getX(i), color.getY(i), color.getZ(i)], id * 3);
-    surface.set([0.12, 0.23, glow.getX(i), Math.floor(id / sides) / (rings - 1)], id * 4);
+    const row = Math.floor(id / sides);
+    surface.set([0.12, 0.23, glow.getX(i), row / (rings - 1)], id * 4);
+    // A unit direction crosses the seam continuously. Wide sleeves
+    // carry three repeats of the vascular pattern around each ring.
+    const angle = (id % sides) * (sides === 72 ? 6 : 2) * Math.PI / sides;
+    const inside = asset === 'mantle' ? THREE.MathUtils.smoothstep(row, 19, 27) : 0;
+    pattern.set([Math.cos(angle), Math.sin(angle), inside], id * 3);
   }
 
   const point = new THREE.Vector3();
@@ -60,7 +67,7 @@ function sleeve(root, rings, sides, keys) {
     if (slot === undefined) throw new Error(`${asset}: missing shape key ${name}`);
     shapes[name] = points(morphAttributes.position[slot], true);
   }
-  return { rings, sides, girth, indices, rest, pigment, surface, shapes };
+  return { rings, sides, girth, indices, rest, pigment, surface, pattern, shapes };
 }
 
 // In the source the leg runs one metre along local +z in game coordinates.
@@ -94,7 +101,7 @@ export function readAnatomy(scene) {
     crest.form = bodyForm(roots.get(key));
     return crest;
   });
-  const mantle = read('mantle', 24, 72);
+  const mantle = read('mantle', 50, 72, ['Flare', 'Evert']);
   // Twist around each ring's centre depth while keeping the sculpted relief.
   mantle.depth = new Float32Array(mantle.rings);
   mantle.radius = new Float32Array(mantle.rings * mantle.sides);

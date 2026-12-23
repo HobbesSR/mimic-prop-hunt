@@ -2,7 +2,6 @@
 // movement locally, so the skin rises around the edges of the hand.
 import { MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import { clamp } from '../session.js';
-import { foldNormals } from './colony.js';
 import { brace } from './crew.js';
 import { anatomy } from './models.js';
 
@@ -17,8 +16,8 @@ const offset = new Vector3(), facing = new Quaternion();
 // past the edges of the glove so a passing knuckle cannot cut the skin.
 function indent(x, y, z, flex) {
   const thumb = 1 - smoothstep(Math.abs(y) + Math.abs(x + 0.078), 0.028, 0.073);
-  const tips = smoothstep(y, 0.02, 0.1);
-  const limit = -Math.max(thumb * (0.01 + flex * 0.074), tips * (flex * 0.112 + 0.002), 0);
+  const tips = smoothstep(y, 0.02, 0.09);
+  const limit = -Math.max(thumb * (0.01 + flex * 0.074), tips * (flex * 0.112 + 0.007), 0);
   const dx = Math.max(0, x - 0.072, -x - 0.072 - thumb * 0.045);
   const dy = Math.max(0, y - 0.149, -y - 0.046);
   const border = Math.sqrt(dx * dx + dy * dy);
@@ -47,6 +46,11 @@ export class Handprint {
     const effort = 0.5 + side * suit.effort * 0.5;
     // Work in chest space. Keep the thumbs inwards as each wrist turns.
     anchor.fromBufferAttribute(vertices, centre).applyMatrix4(toChest);
+    // The turning sleeve parts the two hands. Carry the handprint
+    // along with the palm, even on a jaw narrower than the visor.
+    const part = weight * smoothstep(suit.squeeze, 0.18, 0.66);
+    const spread = side * part * Math.max(0, 0.204 - side * anchor.x);
+    anchor.x += spread;
     outward.set(0, 0, 1).transformDirection(toChest);
     outward.lerp(offset.subVectors(arm.upper.position, anchor).normalize(), 0.42).normalize();
     up.set(side * (0.23 + effort * 0.18), 1, 0);
@@ -68,7 +72,9 @@ export class Handprint {
     this.pressure = weight * (1 - smoothstep(excess, 0.23, 0.29));
     this.depth = this.pressure * (0.015 + effort * 0.027);
     this.flex = arm.flex;
-    pull.transformDirection(toSkin).multiplyScalar(distance);
+    pull.x += spread;
+    const travel = pull.length();
+    pull.transformDirection(toSkin).multiplyScalar(travel);
     outward.transformDirection(toSkin);
     across.transformDirection(toSkin);
     up.transformDirection(toSkin);
@@ -129,6 +135,5 @@ export function resist(prints, colony, suit, fold, dt) {
   for (const print of prints) {
     if (print.press(colony, start, suit, fold, dt)) changed = true;
   }
-  if (changed) foldNormals(colony.vertices.array, colony.normals.array, start * 3, anatomy.mantle.rings);
   return changed;
 }

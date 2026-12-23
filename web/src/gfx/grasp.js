@@ -5,6 +5,7 @@ import { GRIP } from '../core.js';
 import { clamp } from '../session.js';
 import { anatomy } from './models.js';
 import { Handprint, resist } from './pressure.js';
+import { Siphon } from './siphon.js';
 import { reach, smoothAxis } from './spine.js';
 import { TendrilSkin } from './tendril.js';
 import { Wrap } from './wrap.js';
@@ -110,6 +111,8 @@ class Arm {
     const neck = Math.min(0.115, span * 0.24);
     points[1].lerp(guide.copy(root).addScaledVector(this.out, neck), 0.74);
     points[2].lerp(guide.copy(root).addScaledVector(this.out, neck * 1.6), 0.35);
+    constrain(points[1], 1 / last);
+    constrain(points[2], 2 / last);
     return length;
   }
 
@@ -138,12 +141,14 @@ export class Grasp {
     this.skin = new TendrilSkin(colony, throat, holds);
     this.arms = holds.map(site => new Arm(site));
     this.prints = [new Handprint(0), new Handprint(1)];
+    this.siphon = new Siphon(colony, anatomy);
     this.head = new Vector3();
     this.chest = new Vector3();
     this.constrain = (point, u) => {
       if (this.suit) {
         avoid(point, this.head, 0.297);
         avoid(point, this.chest, 0.238 * smoothstep(1 - u, 0, 0.19));
+        avoid(point, this.siphon.bulge, this.siphon.radius);
       }
       point.y = Math.max(0.05, point.y);
     };
@@ -156,12 +161,14 @@ export class Grasp {
     this.age = 0;
     this.phase = 0;
     this.pressed = false;
+    this.drawn = false;
+    this.siphon.reset();
     for (const palm of this.colony.mesh.material.uniforms.uPalm.value) palm.w = 0;
     for (const arm of this.arms) arm.reset();
   }
 
   update(dt, pose, fold, suit) {
-    if (!suit && !this.skin.mesh.visible && !this.pressed) {
+    if (!suit && !this.skin.mesh.visible && !this.pressed && !this.drawn) {
       this.suit = null;
       return;
     }
@@ -174,16 +181,19 @@ export class Grasp {
     this.suit = suit;
     this.age += dt;
     this.colony.mesh.updateWorldMatrix(true, false);
+    if (suit) suit.head.updateWorldMatrix(true, false);
+    this.phase += dt * (eating ? 8 + 4 * pose.gripT : 10);
+    const pulse = this.phase;
+    this.drawn = this.siphon.pull(eating && suit?.head, pose.gripT, pulse, dt);
     if ((eating && suit) || this.pressed) {
       this.pressed = resist(this.prints, this.colony, eating ? suit : null, fold, dt);
     }
+    if (this.drawn || this.pressed) this.colony.refreshMantleNormals();
     if (suit) {
       suit.root.updateWorldMatrix(true, true);
       this.head.set(0, 0.17, -0.02).applyMatrix4(suit.head.matrixWorld);
       this.chest.set(0, 0.31, 0.02).applyMatrix4(suit.torso.matrixWorld);
     }
-    this.phase += dt * (eating ? 8 + 4 * pose.gripT : 10);
-    const pulse = this.phase;
     const tension = eating ? 0.75 + 0.23 * Math.cos(pulse) : 0.64 * smoothstep(this.age, 0.15, 0.52);
     let active = 0;
     for (const [i, arm] of this.arms.entries()) {

@@ -18,6 +18,8 @@ function blend(a, b, t) {
     // At either edge the disguise and the body must swap on the same frame.
     set: b.set > 0 && b.set < 1 && a.set < 1 ? lerp(a.set, b.set, t) : b.set,
     jobT: b.morph ? lerp(a.morph ? a.jobT : 0, b.jobT, t) : b.jobT,
+    gripT: b.grip === GRIP.grapple && a.grip === b.grip && a.partner === b.partner
+      ? lerp(a.gripT, b.gripT, t) : b.gripT,
   };
 }
 
@@ -172,7 +174,7 @@ export class NetSession {
     for (const actor of last.actors) {
       const past = delayed.get(actor.slot);
       if (actor !== mine && past && past.mimic === actor.mimic && !past.set && !actor.set &&
-          past.grip === actor.grip && past.held === actor.held) {
+          past.grip === actor.grip && past.held === actor.held && past.partner === actor.partner) {
         past.tag = actor.tag;
         actors.set(actor.slot, past);
         continue;
@@ -181,7 +183,7 @@ export class NetSession {
       const pose = blend(was, actor, fraction);
       if (actor === mine) {
         const at = mine.alive && this.self ? { x: this.self.x + this.error.x, z: this.self.z + this.error.z, vx: this.self.vx, vz: this.self.vz } : {};
-        actors.set(mine.slot, { ...mine, ...at, jobT: pose.jobT, set: pose.set });
+        actors.set(mine.slot, { ...mine, ...at, jobT: pose.jobT, gripT: pose.gripT, set: pose.set });
       } else {
         actors.set(actor.slot, pose);
       }

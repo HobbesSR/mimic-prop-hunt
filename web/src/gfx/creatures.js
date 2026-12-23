@@ -64,7 +64,9 @@ export class MimicBody {
     const room = prey ? Math.hypot(prey.x - pose.x, prey.z - pose.z) - hz : 0;
     const lunge = prey ? clamp((room - 0.55) / 0.48, 0, 1) : 0;
     this.tilt.lerp(new THREE.Vector2(ahead * 0.03 + lunge * 0.1, across * 0.032), ease(8, dt));
-    this.shell.position.set(0, lift, prey ? clamp(room - 0.78, -0.42, 0.04) * out : 0);
+    // Unwind the last stretch along with the tissue on release.
+    const reach = prey ? clamp(room - 0.78, -0.42, 0.04) : this.shell.position.z * Math.exp(-11 * dt);
+    this.shell.position.set(0, lift, reach * out);
     this.shell.rotation.set(this.tilt.x * out, 0, -this.tilt.y * out);
     if (pose.reeling) {
       // It rolls like a drunk, with a shudder on top.
@@ -88,6 +90,7 @@ export class MimicBody {
       this.molt.reset();
       this.steps.reset();
       this.fold = this.twist = this.bite = this.sense = 0;
+      this.shell.position.z = 0;
       this.tilt.set(0, 0);
     }
     this.root.visible = on;
@@ -144,6 +147,7 @@ export class MinerBody {
     this.stride = 0;
     this.crouch = 0;
     this.fall = 0;
+    this.neck = 0;
     this.armAngle = new THREE.Euler(0, 0, 0, 'YXZ');
     this.armGoal = new THREE.Quaternion();
   }
@@ -173,13 +177,19 @@ export class MinerBody {
     else this.root.rotation.y += clamp(wrap(face - this.root.rotation.y) * ease(15, dt), -16 * dt, 16 * dt);
     const dip = (pose.sprint ? 0.107 : 0.073) * swing * swing * (1 - side * side * 0.7);
     const crouch = this.crouch * (1 - this.fall);
-    const fight = Math.sin(time * 5.8 + pose.name) * this.fall;
+    this.squeeze = threat?.gripT ?? 0;
+    const pressure = THREE.MathUtils.smoothstep(this.squeeze, 0.34, 0.94);
+    const fight = Math.sin(time * 5.8 + pose.name) * this.fall * (1 - pressure * 0.73);
     this.effort = fight;
     this.hips.position.y = 0.879 - 0.35 * crouch - 0.43 * this.fall - dip + fight * 0.021;
     const stoop = -0.12 * pace - crouch * 0.34 + 0.11 * fight;
     this.chest.rotation.set(stoop + 0.009 * Math.sin(time * 2.4 + pose.name), swing * 0.083 + 0.115 * fight,
       -side * pace * 0.08 + 0.067 * fight);
-    this.head.rotation.x = clamp(pose.pitch - stoop * 0.8, -0.72, 0.8);
+    // The captive can still look around. The helmet is pinned, visor
+    // centre above the neck joint, even when a bot looks at the floor.
+    if (threat) this.neck = bitePitch(threat, pose, HELD.grappled) - 0.3;
+    const pitch = THREE.MathUtils.lerp(pose.pitch, this.neck, this.fall);
+    this.head.rotation.x = clamp(pitch - stoop * 0.8, -0.72, 0.8);
     this.head.material.uniforms.uGlow.value = pose.lamp ? 1 : 0;
     const step = (pose.sprint ? 0.371 : 0.293) * (1 - this.crouch * 0.3);
     this.legs.forEach((leg, i) => {
