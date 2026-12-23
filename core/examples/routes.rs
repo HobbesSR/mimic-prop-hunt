@@ -35,6 +35,16 @@ fn flood(free: &[bool], origin: usize, sealed: Option<Door>) -> Vec<usize> {
     dist
 }
 
+/// The frame between each region and the trunk.
+fn mouths(map: &Map) -> Vec<(usize, Door)> {
+    (1..SECTORS)
+        .map(|s| {
+            let at = |d: &&Door| v2(d.0, d.1).dist(map.mouths[s]);
+            (s, *map.doors.iter().skip(1).min_by(|a, b| at(a).total_cmp(&at(b))).unwrap())
+        })
+        .collect()
+}
+
 fn main() -> std::process::ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let parse = |i: usize, default: usize| args.get(i).map_or(Some(default), |s| s.parse().ok());
@@ -68,7 +78,7 @@ fn main() -> std::process::ExitCode {
         let free: Vec<bool> = (0..TX * TZ).map(|i| nav.is_free(centre(i))).collect();
         let origin = Map::tile(nav.nearest(LIFT + v2(0.0, 5.0)));
         let dist = flood(&free, origin, None);
-        let detour_fields: Vec<_> = SHAFT_DOORS.iter().map(|&exit| flood(&free, origin, Some(exit))).collect();
+        let detour_fields: Vec<_> = mouths(map).iter().map(|&(_, exit)| flood(&free, origin, Some(exit))).collect();
         let mut record_failure = |message: String| {
             failures += 1;
             if examples.len() < 20 {
@@ -84,11 +94,13 @@ fn main() -> std::process::ExitCode {
             .map(|(a, b)| (a.min(b), a.max(b)))
             .collect();
         let planned: BTreeSet<(usize, usize)> =
-            (1..SECTORS).map(|s| (s, map.parent[s])).chain(map.cross).map(|(a, b)| (a.min(b), a.max(b))).collect();
+            (1..SECTORS).map(|s| (BASE, s)).chain(map.cross.iter().copied()).collect();
         if joined != planned {
             record_failure(format!("index {index} joins {joined:?}, planned {planned:?}"));
         }
-        *shapes.entry((map.parent[EXCAVATION], map.cross)).or_insert(0usize) += 1;
+        // Regions that can still be reached with their own mouth on the trunk shut.
+        let open = mouths(map).iter().zip(&detour_fields).filter(|((s, _), field)| (0..TX * TZ).any(|i| map.sector_at(centre(i)) == *s && map.deep[i] == 3 && field[i] != usize::MAX)).count();
+        *shapes.entry((map.cross.len(), open)).or_insert(0usize) += 1;
         for (s, lid) in lids.iter_mut().enumerate() {
             let n = map.props.iter().filter(|p| p.kind != CRADLE && p.tempting() && map.sector_at(p.pos) == s).count();
             *lid = (lid.0.min(n), lid.1 + n, lid.2.max(n));
@@ -193,7 +205,7 @@ fn main() -> std::process::ExitCode {
                         None => {
                             lost[kind] += 1;
                             if lost_examples.len() < 12 {
-                                lost_examples.push(format!("index {index} exit {exit} {label} at ({:.1}, {:.1})", p.x, p.z));
+                                lost_examples.push(format!("index {index} mouth {exit} {label} at ({:.1}, {:.1})", p.x, p.z));
                             }
                         }
                     }
@@ -216,9 +228,9 @@ fn main() -> std::process::ExitCode {
             println!("sector {sector} has no reachable tiles in any seed");
         }
     }
-    println!("caves hang from, link across the branches: seeds");
-    for ((parent, cross), n) in &shapes {
-        println!("  {parent} {cross:?}: {n}");
+    println!("links between regions, regions with a second way in: seeds");
+    for ((links, open), n) in &shapes {
+        println!("  {links}, {open}: {n}");
     }
     for (s, (least, sum, most)) in lids.iter().enumerate() {
         println!("sector {s} closed containers {least}-{most}, mean {:.1}", *sum as f32 / count as f32);
@@ -233,7 +245,7 @@ fn main() -> std::process::ExitCode {
         println!("core interaction path distance mean {mean:.1}m, p95 {p95:.1}m");
     }
     detours.sort_by(f32::total_cmp);
-    println!("{} sealed shaft exits: lost station/vein/core approaches {lost:?}", SHAFT_DOORS.len());
+    println!("each region's mouth sealed in turn: lost station/vein/core approaches {lost:?}");
     if !detours.is_empty() {
         println!(
             "extra distance median {:.1}m, p95 {:.1}m, max {:.1}m ({} reachable cases)",

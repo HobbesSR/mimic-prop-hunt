@@ -446,7 +446,7 @@ function score() {
     if (game.stage?.twist && game.stage.t > 3.1 && scene === 'escaped') [scene, fade] = [null, 0.12];
   } else if (snap && (snap.lift === LIFT_STATE.called || snap.lift === LIFT_STATE.open)) {
     scene = 'siege';
-    s.tension = snap.lift === LIFT_STATE.open ? 1 : clamp(1 - snap.liftT / 50, 0, 1) * 0.6;
+    s.tension = snap.lift === LIFT_STATE.open ? 1 : clamp(1 - snap.liftT / snap.eta, 0, 1) * 0.6;
   }
   if (game.paused && game.mode === 'solo') scene = null;
   s.play(scene, fade);

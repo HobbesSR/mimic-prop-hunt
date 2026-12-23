@@ -152,18 +152,21 @@ test('the hunter sees both sides of a catch between a second locker and a wall f
 
 test('fitted plant and wall fixtures leave seeded passages clear', async () => {
   const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
-  // Each bank in both plants, plus the cave mouth behind the old east bunks.
-  for (const seed of [1, 2, 3, 19]) {
+  // Each bank in both plants, wherever the seed has put it.
+  for (const seed of [1, 2, 3, 19, 20, 21]) {
     const game = core.newGame(seed, 4, 3);
     try {
-      const [presses, tanks] = game.table(8);
-      const grid = game.table(1);
-      for (const key of ['services', `press.${presses}`, `tank.${tanks}`]) {
-        const { position } = model(key).attributes;
+      const { banks, fittings, sdf: grid } = game.scenery();
+      const names = ['fan', 'voltage', 'berth', 'tray', 'trayend', 'duct', 'ductend', 'drain'];
+      const placed = [['services', { x: 0, z: 0 }], [`press.${banks[0].which}`, banks[0]], [`tank.${banks[1].which}`, banks[1]], ['pipes.1', banks[0]], ['pipes.2', banks[1]],
+        ...fittings.map((f) => [`fitting.${names[f.kind]}`, f])];
+      assert.ok(fittings.length > 10, 'the seed hangs something on the walls');
+      for (const [key, by] of placed) {
+        const { position } = model(key).attributes, [c, s] = [Math.cos(by.yaw ?? 0), Math.sin(by.yaw ?? 0)];
         for (let i = 0; i < position.count; i++) {
           const y = position.getY(i);
           if (y < 0.18 || y > 2.1) continue; // Skip floor paint and overhead runs.
-          const x = position.getX(i), z = position.getZ(i);
+          const u = position.getX(i), v = position.getZ(i), x = by.x + u * c + v * s, z = by.z - u * s + v * c;
           const gap = wallDistance(grid, x, z);
           if (!(gap < 0.30)) assert.fail(`seed ${seed} ${key} at (${x}, ${z}) projects ${gap} m into the path`);
         }

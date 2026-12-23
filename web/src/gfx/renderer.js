@@ -9,12 +9,14 @@ import { formOf } from './shells.js';
 import { FootShadows, Particles, dust } from './fx.js';
 import { Jets } from './jet.js';
 import { model, propGeometry, stationGeometry } from './models.js';
-import { SECTORS, beyond } from '../regions.js';
+import { SECTORS } from '../regions.js';
 import { Post } from './post.js';
 import { Outlines } from './outlines.js';
 import { MAX_BLOBS, MAX_PINGS, MAX_POINTS, MAX_SPOTS, bakeTextures, objectMaterial, shared, worldMaterial } from './shaders.js';
 
 /** Paint, for wall bands, signs and the map. */
+/** `Fitting` in core/src/map.rs, in order. */
+const FITTINGS = ['fan', 'voltage', 'berth', 'tray', 'trayend', 'duct', 'ductend', 'drain'];
 export const SECTOR_PAINT = ['#d8d3c4', '#e0912a', '#3fae86', '#4f8fd0', '#c9627e', '#c8542a'];
 
 /** The lift board and the helmet show the last second until it has elapsed. */
@@ -148,10 +150,25 @@ export class Renderer {
 
     const plain = objectMaterial();
     const add = (g, x, y, z, yaw = 0, material = plain) => { const m = new THREE.Mesh(g, material); m.position.set(x, y, z); m.rotation.y = yaw; return solid(m); };
-    const [presses, tanks] = scenery.machinery;
     add(model('services'), 0, 0, 0);
-    add(model(`press.${presses}`), 0, 0, 0);
-    add(model(`tank.${tanks}`), 0, 0, 0);
+    // The banks were drawn where the plan first had their halls. The seed says how far each has moved.
+    scenery.banks.forEach((b, i) => {
+      add(model(`${['press', 'tank'][i]}.${b.which}`), b.x, 0, b.z);
+      add(model(`pipes.${i + 1}`), b.x, 0, b.z);
+    });
+    // One mesh for each kind of thing the seed hung on the walls.
+    FITTINGS.forEach((name, kind) => {
+      const list = scenery.fittings.filter((f) => f.kind === kind);
+      if (!list.length) return;
+      const g = model(`fitting.${name}`).clone();
+      g.setAttribute('state', new THREE.InstancedBufferAttribute(new Float32Array(list.length * 4), 4));
+      const mesh = new THREE.InstancedMesh(g, objectMaterial({ instanced: true }), list.length);
+      this.mineResources.add(g);
+      this.mineResources.add(mesh);
+      mesh.frustumCulled = false;
+      list.forEach((f, i) => this.#place(mesh, i, f));
+      solid(mesh);
+    });
     this.stations = scenery.stations.map((s) => ({ ...s, mesh: add(stationGeometry(s), s.x, 0, s.z, s.yaw, objectMaterial()) }));
     this.#consoleSign(this.stations.find((s) => s.what === STATION.lift));
     this.#cabinetSign(this.stations.find((s) => s.what === STATION.resupply));
@@ -160,10 +177,20 @@ export class Renderer {
 
     this.chase = new Chase(game, scenery);
 
-    this.lampSkins = Array.from({ length: 7 }, (_, s) => { const m = objectMaterial(); m.uniforms.uTint.value.setRGB(...LAMP_LIGHT[s], THREE.LinearSRGBColorSpace); return m; });
+    // A lamp looks as bright as it shines, so lamps share a skin only with others of the same power.
+    this.lampSkins = new Map();
+    const lampSkin = (sector, power) => {
+      const key = `${sector} ${power.toFixed(2)}`;
+      if (!this.lampSkins.has(key)) {
+        const m = objectMaterial();
+        m.uniforms.uTint.value.setRGB(...LAMP_LIGHT[sector], THREE.LinearSRGBColorSpace);
+        this.lampSkins.set(key, { sector, power, glow: m.uniforms.uGlow, m });
+      }
+      return this.lampSkins.get(key).m;
+    };
     const [tube, bulb] = [model('lamp.main'), model('lamp.emergency')];
     for (const l of scenery.lamps) {
-      const mesh = add(l.sector === 6 ? bulb : tube, l.x, l.y, l.z, Math.sin(l.x * 3.1 + l.z) > 0 ? 0 : Math.PI / 2, this.lampSkins[l.sector]);
+      const mesh = add(l.sector === 6 ? bulb : tube, l.x, l.y, l.z, Math.sin(l.x * 3.1 + l.z) > 0 ? 0 : Math.PI / 2, lampSkin(l.sector, l.sector === 6 ? 1 : Math.min(1, l.power)));
       mesh.layers.disable(1);
     }
 
@@ -271,33 +298,39 @@ export class Renderer {
     return m;
   }
 
-  /** Over each doorway, the name of the place on the other side of it. */
+  /** Over each doorway on the trunk, the place on the other side of it, and on the way out which way to turn. */
   #signs(d) {
     const across = d.alongX ? [1, 0] : [0, 1];
     const at = (k) => this.scenery.sectors[Math.floor((d.z + across[1] * k) / 0.5) * SIZE.tx + Math.floor((d.x + across[0] * k) / 0.5)];
-    const [near, far] = [at(-3), at(3)];
-    if (near === far) return;
+    const [near, far] = [at(-3), at(3)], gate = !near && !far;
+    if (near === far && !gate) return;
     for (const [side, to] of [[-1, far], [1, near]]) {
       const { c, g, texture } = this.#canvas(512, 72);
       g.fillStyle = '#0b0d0f'; g.fillRect(0, 0, c.width, c.height);
       g.fillStyle = SECTOR_PAINT[to]; g.fillRect(0, 0, 14, c.height);
       g.font = '600 46px "Bahnschrift", "DIN Alternate", "Arial Narrow", sans-serif';
       g.textBaseline = 'middle';
-      g.fillText(SECTORS[to], 34, 39);
-      // A branching mine needs to say what lies further on, and which way is out.
-      const on = beyond(this.scenery.links, to === far ? near : far, to), after = 34 + g.measureText(SECTORS[to]).width;
-      if (on) { g.fillStyle = '#b9b2a2'; g.font = g.font.replace('46px', '28px'); g.fillText(`→ ${on}`, after + 14, 41, c.width - after - 22); }
+      // Walking out of a room west of the trunk, the lift is on the left and the caves are on the right.
+      const [lift, caves] = !d.alongX ? ['↑ Lift', ''] : side < 0 ? ['← Lift', `${SECTORS[5]} →`] : ['Lift →', `← ${SECTORS[5]}`];
+      const [first, last] = to ? [SECTORS[to], ''] : gate && side < 0 ? ['Workings ↑', ''] : side < 0 || !d.alongX ? [lift, caves] : [caves, lift];
+      const small = g.font.replace('46px', '30px');
+      for (const [text, x, align] of [[first, 34, 'left'], [last, 494, 'right']]) {
+        g.fillStyle = text === caves ? SECTOR_PAINT[5] : SECTOR_PAINT[to];
+        g.textAlign = align;
+        if (text === caves) g.font = small;
+        g.fillText(text, x, 39);
+        g.font = small.replace('30px', '46px');
+      }
       const m = this.#panel(texture, 1.7, 0.24, 0.55);
       m.position.set(d.x + across[0] * side * 0.315, 2.72, d.z + across[1] * side * 0.315);
       m.rotation.y = d.alongX ? side * Math.PI / 2 : side > 0 ? 0 : Math.PI;
     }
   }
 
-  /** Both approaches need a readable sign, including the back of the desk behind the mesh. */
   /** Over the cabinet, how many sprays the crew's richium has bought. */
   #cabinetSign(cabinet) {
     this.shelfArt = this.#canvas(384, 120);
-    this.shelfStock = -1;
+    this.shelfStock = undefined;
     for (const side of [-1, 1]) {
       const face = this.#panel(this.shelfArt.texture, 1, 0.31);
       cabinet.mesh.add(face);
@@ -310,13 +343,15 @@ export class Renderer {
     this.shelfStock = stock;
     const { g, texture } = this.shelfArt;
     g.fillStyle = '#07130d'; g.fillRect(0, 0, 384, 120);
-    g.fillStyle = stock ? '#7dffb0' : '#ff7a5c';
+    g.fillStyle = stock === null ? '#968b80' : stock ? '#7dffb0' : '#ff7a5c';
     g.font = 'bold 72px "Bahnschrift", sans-serif';
     g.textAlign = 'center';
-    g.fillText(stock ? `SPRAY ${stock}` : 'NO SPRAY', 192, 86, 350);
+    const message = stock === null ? 'NO POWER' : stock ? `SPRAY ${stock}` : 'NO SPRAY';
+    g.fillText(message, 192, 86, 350);
     texture.needsUpdate = true;
   }
 
+  /** Both approaches need a readable sign, including the back of the desk behind the mesh. */
   #consoleSign(desk) {
     const { g, texture } = this.#canvas(384, 120);
     g.fillStyle = '#ffb330';
@@ -520,8 +555,8 @@ export class Renderer {
       const want = s < 6 && ((dying && n > -0.4) || (weak && n > 1.1)) ? 0.25 : 1;
       this.flicker[s] += (want - this.flicker[s]) * ease(38, dt);
       shared.uPower.value[s] = p * this.flicker[s] * (s === 6 ? 0.8 + 0.2 * Math.sin(this.time * 2.2) : s === 7 ? 1 - 0.3 * this.alarm * (0.5 + 0.5 * Math.sin(this.time * 2.6)) : 1);
-      if (s < 7) this.lampSkins[s].uniforms.uGlow.value = 0.04 + shared.uPower.value[s];
     }
+    for (const { sector, power, glow } of this.lampSkins.values()) glow.value = 0.04 + shared.uPower.value[sector] * power;
   }
 
   bitePitch(hunter, miner, held) {
@@ -783,7 +818,8 @@ export class Renderer {
 
   #fixtures(dt, s, stage) {
     this.#drawBoard(s);
-    this.#drawShelf(s.stock);
+    const cabinetOn = s.regions[0].cell;
+    this.#drawShelf(cabinetOn ? s.stock : null);
     const open = s.lift === LIFT_STATE.open;
     const y = s.lift === LIFT_STATE.waiting ? 9 : s.lift === LIFT_STATE.called ? clamp((s.liftT - 0.6) * 0.95, 0, 9) : s.lift === LIFT_STATE.gone ? 12 : 0;
     this.platform.position.y += (y - this.platform.position.y) * ease(4, dt);
@@ -799,8 +835,12 @@ export class Renderer {
     });
     this.stations.forEach((st, i) => {
       const focus = s.me.focus === FOCUS.station && s.me.focusId === i && (s.me.offer || s.me.job === JOB.sabotage);
-      // A machine that has run, or lost its region's cell, goes out.
-      const lit = st.what !== STATION.machine ? 0.85 : s.regions[st.sector].ran ? 0.08 : 0.08 + 0.8 * Math.min(1, s.power[st.sector] * 4);
+      let lit = 0.85;
+      if (st.what === STATION.machine) {
+        lit = s.regions[st.sector].ran ? 0.08 : 0.08 + 0.8 * Math.min(1, s.power[st.sector] * 4);
+      } else if (st.what === STATION.resupply) {
+        lit = cabinetOn ? 0.85 * s.power[0] : 0;
+      }
       st.mesh.material.uniforms.uGlow.value = lit + (focus ? 0.5 + 0.4 * Math.sin(this.time * 6) : 0);
     });
     this.loose.forEach((m, i) => { const c = s.loose[i]; m.position.set(c?.x ?? 0, c ? 0.02 : -9, c?.z ?? 0); });

@@ -142,7 +142,7 @@ export class Hud {
       if (aboard(me)) return ['You’re aboard', 'Cover the gate. Keep your crew free.'];
       return ['Get in the lift', 'It leaves with whoever is aboard.', this.gate];
     }
-    if (s.lift === LIFT_STATE.called) return ['Hold out by the shaft', s.power[0] > 0.02 ? 'The winch is draining the last lights. Refill while the cabinet works.' : 'Only the red lamp is left. Backs together, and watch the dark.', this.gate];
+    if (s.lift === LIFT_STATE.called) return ['Hold out by the shaft', s.regions[0].cell ? 'The winch is draining the last lights. Refill while the cabinet works.' : 'Only the red lamp is left, and there is one way in. Watch it.', this.gate];
     if (s.canCall) return ['Call the lift', 'It takes the last lights, and the cabinet with them. Refill first, then use the yellow desk.', this.desk];
     if (m.core && s.cores < s.coresNeeded) return ['Load the cell at the lift console', 'Follow the signs to the lift. Drawing spray drops the cell.', this.desk];
     const nearShaft = Math.hypot(me.x - LIFT.x, me.z - LIFT.z) < 10;
@@ -231,7 +231,7 @@ export class Hud {
         if (ore > 0) needs.push(`${ore} more richium`);
         return needs.length ? ['', `Needs ${needs.join(', ')}`, 0] : null;
       }
-      if (st.what === STATION.resupply) return ['', s.lift && s.power[0] < 0.02 ? 'No power. The lift has it' : m.charges < m.fullCharges ? 'No spray left. Bank richium for more' : 'You’re fully stocked', 0];
+      if (st.what === STATION.resupply) return ['', !s.regions[0].cell ? 'No power. The lift has it' : m.charges < m.fullCharges ? 'No spray left. Bank richium for more' : 'You’re fully stocked', 0];
       const at = s.regions[st.sector];
       return ['', at.ran ? 'Already run' : !at.cell ? 'No power. This region’s cell is out' : 'No power', 0];
     }
@@ -313,7 +313,7 @@ export class Hud {
       this.#class('#fuel', 'low', m.fuel < 15);
       this.#say('#charges', pips(m.charges, Math.max(m.fullCharges, m.charges)), true);
       this.#spray(m, me);
-      this.#say('#stock', s.lift && s.power[0] < 0.02 ? 'No power' : s.stock ? sprays(s.stock) : 'None');
+      this.#say('#stock', !s.regions[0].cell ? 'No power' : s.stock ? sprays(s.stock) : 'None');
       this.#say('#flares', String(m.flares));
       this.#say('#carry', m.core ? 'Carrying a power cell' : m.ore ? `Carrying ${m.ore} richium` : '');
       this.#class('#breath', 'on', false);

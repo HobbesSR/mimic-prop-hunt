@@ -16,9 +16,3 @@ export const sectorAt = (scenery, x, z) => {
 };
 /** Names in a sentence: "Processing, Refinery and Quarters". */
 export const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
-
-/** Where a doorway leads once you are through it: on to other regions, or back to the lift. */
-export function beyond(links, from, to) {
-  if (links[from] === to && from) return to ? 'Lift' : '';
-  return links.slice(0, SECTORS.length).flatMap((parent, s) => (s && parent === to && s !== from ? [SECTORS[s]] : [])).join(', ');
-}

@@ -1,7 +1,7 @@
 // The shift, told back: a map that replays where everyone went, and every place something hid.
 import { KINDS, LIFT, SIZE } from './core.js';
 import { clock, hidingPlaces, honours, moments, tell } from './honours.js';
-import { floorPlan } from './map.js';
+import { floorPlan, onPlan } from './map.js';
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, text = '', cls = '') => { const e = document.createElement(tag); e.textContent = text; e.className = cls; return e; };
@@ -103,7 +103,7 @@ export class Report {
 
   draw() {
     if (!this.report) return;
-    const { canvas, t, report } = this, g = canvas.getContext('2d'), k = canvas.width / SIZE.width;
+    const { canvas, t, report } = this, g = canvas.getContext('2d'), k = canvas.width / SIZE.width, at = (p) => onPlan(p.x, p.z).map((v) => v * k);
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = 1;
     g.fillStyle = '#0b0d0f'; g.fillRect(0, 0, canvas.width, canvas.height);
@@ -112,7 +112,7 @@ export class Report {
     g.globalAlpha = 1;
     g.lineJoin = g.lineCap = 'round';
     g.strokeStyle = MINER; g.lineWidth = 2;
-    g.strokeRect((LIFT.x - LIFT.half) * k, (LIFT.z - LIFT.half) * k, LIFT.half * 2 * k, LIFT.half * 2 * k);
+    g.strokeRect(...onPlan(LIFT.x + LIFT.half, LIFT.z + LIFT.half).map((v) => v * k), LIFT.half * 2 * k, LIFT.half * 2 * k);
 
     const over = t >= report.time - 0.1, focus = this.over ?? this.pick;
     // At the end the best places stand out and the rest are a pattern behind them.
@@ -123,10 +123,10 @@ export class Report {
     });
     for (const a of this.actors) this.#trail(g, k, a, t, over);
     this.labels = [];
-    if (focus) this.#label(g, `${this.name(focus.slot)}, ${KINDS[focus.kind].name}`, focus.x * k, focus.z * k - 20, '#fff');
+    if (focus) this.#label(g, `${this.name(focus.slot)}, ${KINDS[focus.kind].name}`, at(focus)[0], at(focus)[1] - 20, '#fff');
     for (const m of this.deaths) {
       if (m.time > t) continue;
-      const [x, y] = [m.x * k, m.z * k];
+      const [x, y] = at(m);
       for (const [color, width] of [['#0b0d0f', 8], [CATCH, 4]]) { g.strokeStyle = color; g.lineWidth = width; g.beginPath(); g.moveTo(x - 7, y - 7); g.lineTo(x + 7, y + 7); g.moveTo(x + 7, y - 7); g.lineTo(x - 7, y + 7); g.stroke(); }
       if (over || t - m.time < 14) this.#label(g, this.name(m.a), x, y - 13, BONE);
     }
@@ -135,7 +135,7 @@ export class Report {
       for (const a of [...this.actors].sort((p, q) => this.mine.has(q.slot) - this.mine.has(p.slot))) {
         const p = this.#at(a.slot, t);
         if (!p || p.doing >= 4) continue;
-        const mine = this.mine.has(a.slot), [x, y] = [p.x * k, p.z * k];
+        const mine = this.mine.has(a.slot), [x, y] = at(p);
         g.fillStyle = a.mimic ? MIMIC : MINER; g.strokeStyle = mine ? '#fff' : '#0b0d0f'; g.lineWidth = mine ? 3 : 2;
         g.beginPath();
         // Two shapes, so the sides can be told apart without the colours.
@@ -149,7 +149,7 @@ export class Report {
   #place(g, k, h, alpha, bright) {
     const { hx, hz } = KINDS[h.kind], s = 2.6 * k;
     g.save();
-    g.translate(h.x * k, h.z * k); g.rotate(-h.yaw); g.globalAlpha = alpha;
+    g.translate(...onPlan(h.x, h.z).map((v) => v * k)); g.rotate(Math.PI - h.yaw); g.globalAlpha = alpha;
     g.fillStyle = bright ? `rgb(${TRAIL.mimic} / 0.55)` : `rgb(${TRAIL.mimic} / 0.25)`; g.strokeStyle = MIMIC; g.lineWidth = bright ? 2.5 : 1.5;
     g.beginPath(); g.rect(-hx * s, -hz * s, hx * 2 * s, hz * 2 * s); g.fill(); g.stroke();
     g.restore();
@@ -163,7 +163,8 @@ export class Report {
       const [x, z, doing, x2, z2, next] = track.subarray(i * 3, i * 3 + 6);
       if (doing < 0 || next >= 4 || Math.hypot(x2 - x, z2 - z) > 4) continue;
       g.strokeStyle = `rgb(${color} / ${over ? (mine ? 0.75 : 0.22) : 0.1 + 0.8 * (i - from) / (end - from)})`;
-      g.beginPath(); g.moveTo(x * k, z * k); g.lineTo(x2 * k, z2 * k); g.stroke();
+      const [[u, v], [u2, v2]] = [onPlan(x, z), onPlan(x2, z2)];
+      g.beginPath(); g.moveTo(u * k, v * k); g.lineTo(u2 * k, v2 * k); g.stroke();
     }
   }
   #label(g, text, x, y, color, px = 16) {
@@ -180,7 +181,7 @@ export class Report {
   }
   #hover(e) {
     const box = this.canvas.getBoundingClientRect(), k = SIZE.width / box.width;
-    const [x, z] = [(e.clientX - box.left) * k, (e.clientY - box.top) * k];
+    const [x, z] = onPlan((e.clientX - box.left) * k, (e.clientY - box.top) * k);
     const near = this.places.filter((h) => h.from <= this.t).map((h) => ({ h, d: Math.hypot(h.x - x, h.z - z) })).sort((p, q) => p.d - q.d)[0];
     const over = near && near.d < 2.4 ? near.h : null;
     if (over === this.over) return;
