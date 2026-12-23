@@ -119,7 +119,7 @@ def stations():
     for obj in ordered(anchors, 'wall stations', 'EMPTY'):
         check_transform(obj)
         key, sector = obj.get('station'), obj.get('sector')
-        if key not in ('Manifold', 'Resupply', 'Node') or type(sector) is not int or not 0 <= sector <= 5:
+        if key not in ('Resupply', 'Machine') or type(sector) is not int or not 0 <= sector <= 5:
             raise ValueError(f'{obj.name}: check station and sector')
         x, y, _ = obj.location
         lines.append(f'    (Station::{key}, {number(x)}, {number(-y)}, {sector}),')

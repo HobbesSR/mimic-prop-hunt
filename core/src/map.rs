@@ -25,6 +25,10 @@ pub const TZ: usize = 160;
 
 pub const SECTORS: usize = 6;
 pub const BASE: usize = 0;
+pub const PROCESSING: usize = 1;
+pub const REFINERY: usize = 2;
+pub const MAINTENANCE: usize = 3;
+pub const QUARTERS: usize = 4;
 pub const EXCAVATION: usize = 5;
 
 #[derive(Clone, Copy)]
@@ -53,7 +57,8 @@ impl Shape {
 /// Frame centre, half width and whether people pass through along x.
 pub type Door = (f32, f32, f32, bool);
 
-pub const LIFT: V2 = v2(48.0, 40.0);
+/// The root of the mine, at its south edge.
+pub const LIFT: V2 = v2(48.0, 60.0);
 /// Half the lift cage's inside width.
 pub const LIFT_HALF: f32 = 2.3;
 
@@ -109,7 +114,7 @@ const PALETTE: [&[u8]; SECTORS] = [
     &[LOCKER, LOCKER, CHAIR, CHAIR, DESK, DESK, VENDOR, CRATE],
     &[BOULDER, BOULDER, CART, CART, CRATE, BARREL, DRUM, TOOLBOX],
 ];
-const CLUSTERS: [usize; SECTORS] = [5, 15, 13, 14, 14, 24];
+const CLUSTERS: [usize; SECTORS] = [5, 15, 13, 17, 17, 20];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Loot {
@@ -118,6 +123,8 @@ pub enum Loot {
     Repellent,
     Fuel,
     Flare,
+    /// Unlocks the cell of the region it was hidden in, for the whole crew.
+    Key,
 }
 
 /// Anything a mimic can pass for. For a cradle, `used` means its core has been taken.
@@ -206,9 +213,9 @@ impl Obb {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Station {
     Lift = 0,
-    Manifold = 1,
-    Resupply = 2,
-    Node = 3,
+    Resupply = 1,
+    /// What a region has to offer while its cell is still in place. See `Sim::run_machine`.
+    Machine = 2,
 }
 
 #[derive(Clone, Debug)]
@@ -247,6 +254,11 @@ pub struct Map {
     pub doors: Vec<Door>,
     /// The art and solid volumes share these two layout choices, presses first.
     pub machinery: [usize; 2],
+    /// The region each one hangs from on the way to the lift, and the link across the branches if any.
+    pub parent: [usize; SECTORS],
+    pub cross: Option<(usize, usize)>,
+    /// The cradle holding each region's cell. The Shaft has none.
+    pub cradles: [usize; SECTORS],
     /// The lift cage's walls, and its gate last.
     pub cage: Vec<Obb>,
     /// Prop indices by 4 m square, so collision and aiming only look nearby.
@@ -272,6 +284,7 @@ impl Map {
                 return (map, nav);
             }
             map.props.clear();
+            map.cradles = [usize::MAX; SECTORS];
             map.veins.clear();
             map.buckets.iter_mut().for_each(Vec::clear);
         }
@@ -280,7 +293,7 @@ impl Map {
     }
 
     fn reserve() -> (Map, Nav) {
-        let mut reserve = Rng::new(7);
+        let mut reserve = Rng::new(8);
         let mut map = Self::carve(&mut reserve);
         let nav = map.stock(&mut reserve);
         (map, nav)
@@ -292,6 +305,9 @@ impl Map {
             sdf: distance_field(&layout),
             doors: layout.doors,
             machinery: layout.machinery,
+            parent: layout.parent,
+            cross: layout.cross,
+            cradles: [usize::MAX; SECTORS],
             sector: vec![255; TX * TZ],
             rock: vec![0.0; TX * TZ],
             ceiling: vec![3.0; TX * TZ],
@@ -321,11 +337,32 @@ impl Map {
             nav.is_free(stand) && stand.dist(approach) < radius && self.sees(stand, target)
         };
         self.veins.len() == VEINS
-            && self.props.iter().filter(|p| p.loot == Loot::Core).count() == CORES_ON_MAP
+            && (1..SECTORS).all(|s| self.cradles[s] != usize::MAX && self.keys_in(s) == 1)
             && self.stations.iter().all(|s| in_reach(s.pos, s.pos, 1.3))
             && self.veins.iter().all(|v| in_reach(v.pos, v.pos, 1.3))
             && self.props.iter().filter(|p| p.tempting()).all(|p| in_reach(p.front(0.6), p.pos, 0.8))
-            && nav.has_detour()
+    }
+
+    fn keys_in(&self, sector: usize) -> usize {
+        self.props.iter().filter(|p| p.loot == Loot::Key && self.sector_at(p.pos) == sector).count()
+    }
+
+    /// Regions to cross on the way from one to another.
+    pub fn hops(&self, a: usize, b: usize) -> usize {
+        let mut away = [usize::MAX; SECTORS];
+        away[a] = 0;
+        for _ in 1..SECTORS {
+            for (s, t) in (1..SECTORS).map(|s| (s, self.parent[s])).chain(self.cross) {
+                away[s] = away[s].min(away[t].saturating_add(1));
+                away[t] = away[t].min(away[s].saturating_add(1));
+            }
+        }
+        away[b]
+    }
+
+    /// How many regions lie between this one and the lift, by the shortest way.
+    pub fn depth(&self, sector: usize) -> usize {
+        self.hops(BASE, sector)
     }
 
     /// The south gate is always the final panel.
@@ -580,14 +617,14 @@ impl Map {
             let y = (self.ceiling_at(p) - 0.35).min(4.0);
             self.lamps.push(Lamp { pos: p, y, sector, power });
         }
-        // The emergency circuit never fails: a red lamp by every door and every node.
+        // The emergency circuit runs on its own: a red lamp by every door and every machine.
         for &(x, z, half, along_x) in &self.doors {
             let side = if along_x { v2(-0.6, half - 0.35) } else { v2(half - 0.35, -0.6) };
             self.lamps.push(Lamp { pos: v2(x, z) + side, y: 2.25, sector: 6, power: 0.34 });
         }
-        for s in self.stations.iter().filter(|s| s.what == Station::Node) {
+        for s in self.stations.iter().filter(|s| s.what == Station::Machine) {
             let n = v2(s.yaw.sin(), s.yaw.cos());
-            self.lamps.push(Lamp { pos: s.pos + n * 0.4, y: 2.1, sector: 6, power: 0.4 });
+            self.lamps.push(Lamp { pos: s.pos + n * 0.4, y: 2.8, sector: 6, power: 0.4 });
         }
     }
 
@@ -613,7 +650,7 @@ impl Map {
         let mut tries = 0;
         while self.veins.len() < VEINS && tries < 4000 {
             tries += 1;
-            let p = v2(rng.range(8.0, 88.0), rng.range(20.0, 76.0));
+            let p = v2(rng.range(8.0, 88.0), rng.range(8.0, 76.0));
             let d = self.sd(p);
             if !(0.3..1.5).contains(&d) || self.rock_at(p) < 0.8 {
                 continue;
@@ -680,18 +717,17 @@ impl Map {
         let mut lanes = vec![];
         let new = |kind: u8, pos: V2, yaw: f32, rng: &mut Rng| Prop { kind, tint: rng.below(4) as u8, pos, yaw, loot: Loot::Empty, used: false };
 
-        // Cradles first, one each in three different outer sectors: a core you can see from the door.
-        let mut sectors = [1, 2, 3, 4, 5];
-        rng.shuffle(&mut sectors);
-        for &s in sectors.iter().take(CRADLES) {
+        // Cradles first, one for each region's cell, so that nothing else takes the floor they need.
+        for s in 1..SECTORS {
             for _ in 0..3000 {
                 let p = v2(rng.range(4.0, 92.0), rng.range(4.0, 78.0));
-                if self.sd(p) < 0.9 || self.sector_at(p) != s || p.dist(LIFT) < 20.0 {
+                if self.sd(p) < 0.9 || self.sector_at(p) != s || p.dist(LIFT) < CELL_FAR {
                     continue;
                 }
                 let (pos, yaw) = self.against_wall(p, 0.55);
                 let prop = new(CRADLE, pos, yaw, rng);
                 if self.sector_at(pos) == s && self.fits(&prop, &lanes) {
+                    self.cradles[s] = self.props.len();
                     self.add_prop(prop, &mut lanes);
                     break;
                 }
@@ -747,24 +783,19 @@ impl Map {
     fn hide_loot(&mut self, rng: &mut Rng) {
         // The last shift got to a lot of these first. Fewer lids means each one is a decision, and
         // one open box among closed ones is a shape nobody will think to reach into.
-        for p in self.props.iter_mut().filter(|p| p.kind != CRADLE && KINDS[p.kind as usize].container) {
-            p.used = rng.unit() < LOOTED;
-        }
-        let mut boxes: Vec<usize> = (0..self.props.len())
-            .filter(|&i| KINDS[self.props[i].kind as usize].container && !self.props[i].used && self.sector_at(self.props[i].pos) != BASE)
-            .collect();
+        let mut boxes: Vec<usize> = (0..self.props.len()).filter(|&i| self.props[i].kind != CRADLE && KINDS[self.props[i].kind as usize].container).collect();
         rng.shuffle(&mut boxes);
-        // Spread the hidden cores out: no two in the same sector until every sector has one.
-        let mut have = [0; SECTORS];
-        let mut cores = CORES_ON_MAP - self.props.iter().filter(|p| p.kind == CRADLE).count();
-        for round in 1..7 {
-            for &i in &boxes {
-                let s = self.sector_at(self.props[i].pos);
-                if cores > 0 && have[s] < round && self.props[i].loot == Loot::Empty {
-                    self.props[i].loot = Loot::Core;
-                    have[s] += 1;
-                    cores -= 1;
-                }
+        let mut shut = [0; SECTORS];
+        for &i in &boxes {
+            let s = self.sector_at(self.props[i].pos);
+            self.props[i].used = shut[s] >= LIDS;
+            shut[s] += 1;
+        }
+        boxes.retain(|&i| !self.props[i].used);
+        // One key in every region, for the cell in that region's cradle.
+        for s in 1..SECTORS {
+            if let Some(&i) = boxes.iter().find(|&&i| self.sector_at(self.props[i].pos) == s) {
+                self.props[i].loot = Loot::Key;
             }
         }
         for p in self.props.iter_mut() {
@@ -772,9 +803,9 @@ impl Map {
                 p.loot = Loot::Core;
             } else if KINDS[p.kind as usize].container && p.loot == Loot::Empty {
                 p.loot = match rng.unit() {
-                    x if x < 0.20 => Loot::Repellent,
-                    x if x < 0.42 => Loot::Fuel,
-                    x if x < 0.58 => Loot::Flare,
+                    x if x < 0.36 => Loot::Repellent,
+                    x if x < 0.58 => Loot::Fuel,
+                    x if x < 0.76 => Loot::Flare,
                     _ => Loot::Empty,
                 };
             }

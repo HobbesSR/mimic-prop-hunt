@@ -158,13 +158,6 @@ impl Nav {
         self.flood_where(from, |_| true)
     }
 
-    /// The outer ends of the four spokes must be connected even if a hunter
-    /// makes the entire Shaft unsafe to cross.
-    pub(crate) fn has_detour(&self) -> bool {
-        let outside = self.flood_where(LIFT + v2(0.0, 12.0), |p| p.dist(LIFT) > 10.0);
-        [v2(0.0, -12.0), v2(-12.0, 0.0), v2(12.0, 0.0)].iter().all(|&d| outside[Map::tile(self.nearest(LIFT + d))])
-    }
-
     fn flood_where(&self, from: V2, enter: impl Fn(V2) -> bool) -> Vec<bool> {
         let mut seen = vec![false; TX * TZ];
         let mut stack = vec![Map::tile(self.nearest(from))];

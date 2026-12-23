@@ -61,12 +61,12 @@ const lineup = (poses) => async (page) => {
       const actors = new Map();
       poses.forEach((pose, slot) => {
         const a = view.actors.get(slot);
-        actors.set(slot, { ...a, x: 46.35 + slot * 1.1, z: 46.4, pitch: 0, vx: 0, vz: 0, lamp: false, job: 0, ...pose });
+        actors.set(slot, { ...a, x: 46.35 + slot * 1.1, z: 65.9, pitch: 0, vx: 0, vz: 0, lamp: false, job: 0, ...pose });
       });
       return { ...view, actors };
     };
   }, poses);
-  await free(page, { x: 48, y: 1.35, z: 49.8, yaw: 0, pitch: -0.13, fov: 42 });
+  await free(page, { x: 48, y: 1.35, z: 69.1, yaw: 0, pitch: -0.13, fov: 44 });
   await settle(page);
 };
 
@@ -83,7 +83,7 @@ const mimicLineup = (kinds, native = false, target = null) => async (page) => {
         const body = target === null ? (slot % 2 ? 0.6 : 0) : 0.64;
         const morph = target === null ? null : { kind: target, tint: 2, used: false };
         actors.set(slot + 100, { ...a, slot: slot + 100, x: 48 + (slot - (kinds.length - 1) / 2) * 2.5,
-          z: 46.4, yaw: body, body, pitch: 0, vx: 0, vz: 0,
+          z: 64.4, yaw: body, body, pitch: 0, vx: 0, vz: 0,
           alive: true, escaped: false, mimic: true, set: 0, kind, native, name: slot, strain: slot,
           job: morph ? job : 0, jobT: morph ? 0.13 + slot * 0.35 : 0, morph,
           lamp: false, held: 0, grip: 0, used: false, seared: false, exposure: 0, repelled: false });
@@ -91,7 +91,7 @@ const mimicLineup = (kinds, native = false, target = null) => async (page) => {
       return { ...view, actors };
     };
   }, { kinds, native, target, job: JOB.morph });
-  await free(page, { x: 48, y: 1.5, z: 51, yaw: 0, pitch: -0.08, fov: 70, lamp: true });
+  await free(page, { x: 48, y: 1.5, z: 69, yaw: 0, pitch: -0.08, fov: 70, lamp: true });
   await settle(page, 700);
 };
 
@@ -105,11 +105,11 @@ const echoRange = (pulse) => (page) => page.evaluate((pulse) => {
   document.querySelector('#hud').hidden = true;
   const view = game.session.frame(1 / 60, input);
   const me = view.actors.get(view.snap.slot);
-  Object.assign(me, { x: 56, z: 40, kind: 0, native: false, set: 1, vx: 0, vz: 0 });
+  Object.assign(me, { x: 55, z: 60, kind: 0, native: false, set: 1, vx: 0, vz: 0 });
   Object.assign(view.snap.me, { set: 1, prey: -1, ringing: 0 });
   const walker = view.actors.get(0);
   view.actors = new Map([[me.slot, me]]);
-  const positions = [[59, 38.85], [64, 40], [70, 41.55]];
+  const positions = [[59, 58.85], [64, 60], [70, 61.55]];
   positions.forEach(([x, z], i) => {
     const slot = 100 + i;
     view.actors.set(slot, { ...walker, slot, x, z, yaw: Math.PI / 2, vx: -2.6, vz: 0, lamp: false });
@@ -207,12 +207,12 @@ const SCENES = {
   shells3: mimicLineup([6, 7, 8]),
   shells4: mimicLineup([9, 10, 11]),
   shells5: mimicLineup([12, 13]),
-  shaft: room(48, 50, 0),
+  shaft: room(48, 69, 0),
   processing: room(12, 18, -0.9),
   refinery: room(84, 18, 0.9),
   maintenance: room(10, 42.5, -1.36),
   quarters: room(87.8, 41, 1.41),
-  excavation: room(48.5, 72.5, 0.04),
+  excavation: room(48, 43, 0.04),
   above: async (page) => { await skip(page, 1); await free(page, { x: 48, y: 62, z: 40.1, yaw: 0, pitch: -Math.PI / 2, fov: 70 }); await settle(page); },
   grapple: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 2)); await stare(page, (a) => a.held === 2, { dist: 3.4 }); await settle(page, 500); },
   rescue,
@@ -270,7 +270,7 @@ const SCENES = {
     const { game } = mh, s = game.session;
     const make = (kind, i, used) => ({
       handle: 1100 + i, kind, tint: (i % 6) % 4, used, yaw: 0, tag: 0,
-      x: 43.75 + (i % 6) * 1.7, z: used ? 46.45 : 44.45,
+      x: 43.75 + (i % 6) * 1.7, z: used ? 66.45 : 64.45,
     });
     const read = s.frame.bind(s), row = [0, 3, 2, 11, 4, 12].flatMap((k, i) => [[k, i, true], [k, i + 6, false]]);
     const disguised = row.map(([k, i, u]) => make(k, i, u));
@@ -281,7 +281,7 @@ const SCENES = {
       const actors = new Map([[view.snap.slot, { ...view.actors.get(view.snap.slot), alive: false }]]);
       return { ...view, actors, snap: { ...view.snap, disguised } };
     };
-    game.shot = { x: 48, y: 3.65, z: 48.72, yaw: 0, pitch: -0.765, fov: 90 };
+    game.shot = { x: 48, y: 3.65, z: 68.72, yaw: 0, pitch: -0.765, fov: 90 };
     mh.show(null);
   }); await settle(page); },
   map: async (page) => {

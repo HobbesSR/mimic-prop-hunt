@@ -3,10 +3,12 @@ import { DISGUISED, FOCUS, GRIP, HELD, JOB, KINDS, LIFT, LIFT_STATE, STATION, ST
 import { HIVE, SUITS } from './gfx/models.js';
 import { fateLine } from './honours.js';
 import { dispatchLine, welcome } from './dispatch.js';
-import { SECTORS, clockText } from './gfx/renderer.js';
+import { clockText } from './gfx/renderer.js';
+import { MACHINES, SECTORS, list, sectorAt } from './regions.js';
 import { drawMap } from './map.js';
 import { Mechanism } from './mechanism.js';
 
+const CRADLE = KINDS.findIndex((k) => k.name === 'cell cradle');
 const $ = (s) => document.querySelector(s);
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const aboard = (a) => Math.abs(a.x - LIFT.x) < LIFT.half && Math.abs(a.z - LIFT.z) < LIFT.half;
@@ -65,17 +67,18 @@ export class Hud {
     const line = dispatchLine(e, view, (slot) => this.name(actors.get(slot)));
     if (line) this.radio.lines.push(line);
     switch (e.what) {
-      case 'coreTaken': this.feed(you ? 'You have a power core' : hive ? `${who} is carrying a core` : `${who} found a power core`, 'cell'); break;
-      case 'coreFed': if (e.b) this.feed(['The lift took a core', 'The manifold took a core. More time on the clock', '', 'A sector is relit'][e.b], 'cell'); break;
+      case 'coreTaken': this.feed(you ? 'You have a power cell' : `${who} is carrying a power cell`, 'cell'); break;
+      case 'keyFound': this.feed(`${you ? 'You' : who} found the key to ${SECTORS[e.b]}’s cell`, hive ? 'bad' : 'good'); break;
+      case 'operated': this.feed(MACHINES[e.b].done, hive ? 'bad' : 'good'); break;
       case 'oreBanked': this.feed(`${you ? 'You' : who} banked ${e.b} richium${hive ? '' : `. ${shelf(snap.stock)}`}`); break;
-      case 'loot': this.feed(['Nothing in here', 'A power core', 'Repellent, 1 spray', 'A fuel cell', 'A flare'][e.a], e.a ? 'good' : ''); break;
+      case 'loot': this.feed(['Nothing in here', 'A power cell', 'Repellent, 1 spray', 'Fuel', 'A flare', 'A key'][e.a], e.a ? 'good' : ''); break;
       case 'grapple': if (!you) this.feed(hive ? `${this.name(actors.get(e.b % 100))} has ${who}` : `${who} is caught. Spray it off them`, hive ? 'good' : 'bad'); break;
       case 'eaten': if (hive || !line) this.feed(`${you ? 'You were' : `${who} was`} eaten`, hive ? 'good' : 'bad'); break;
       case 'freed': if (e.a !== e.b) this.feed(`${e.b === self ? 'You' : this.name(actors.get(e.b))} freed ${you ? 'you' : who}`, hive ? 'bad' : 'good'); break;
       case 'scanMimic': if (!you) this.feed(hive ? (e.b === self ? 'A scan found you' : 'A scan found one of us') : `${who} scanned a mimic`, 'bad'); else this.trace = { t: 0, result: 'mimic' }; break;
       case 'scanClear': this.trace = { t: 0, result: 'clear', shiver: e.b === 1 }; break;
       case 'scanStart': if (you) this.trace = { t: 0, result: null }; break;
-      case 'blackout': this.feed(e.b ? `The lift has drained ${SECTORS[e.a].replace('The', 'the')}` : `${SECTORS[e.a]} has lost its lights`, hive ? 'good' : 'bad'); break;
+      case 'blackout': this.feed(e.b ? 'The lift has drained the Shaft' : `${SECTORS[e.a]} is dark. Its cell is out`, hive ? 'good' : 'bad'); break;
       case 'sabotage': this.feed(`${SECTORS[e.a]}: power cut`, hive ? 'good' : 'bad'); break;
       case 'relight': this.feed(`${SECTORS[e.a]} is lit again`, hive ? 'bad' : 'good'); break;
       case 'rally': if (!hive && !you) this.feed(`${who} is calling you over`); break;
@@ -121,7 +124,7 @@ export class Hud {
       if (s.actors.some((a) => a.mimic && holding(a) && Math.hypot(a.x - me.x, a.z - me.z) < 12)) {
         return ['Cover the catch', 'Watch for a rescue from another angle. One spray can catch you both.'];
       }
-      if (s.lift !== LIFT_STATE.waiting) return ['The lift is coming. Don’t let them board', 'It’s draining the lights. They have to wait by the shaft in the dark.'];
+      if (s.lift !== LIFT_STATE.waiting) return ['The lift is coming. Don’t let them board', 'The mine is dark, and the Shaft is next. They have to wait there.'];
       if (me.native) return ['Choose your first shell', 'Face a prop and tap E to copy it. A closed lid makes good bait.'];
       if (s.me.setting) {
         const tempting = KINDS[me.kind].opens && !me.used;
@@ -135,18 +138,30 @@ export class Hud {
       if (aboard(me)) return ['You’re aboard', 'Cover the gate. Keep your crew free.'];
       return ['Get in the lift', 'It leaves with whoever is aboard.', this.gate];
     }
-    if (s.lift === LIFT_STATE.called) return ['Hold out by the shaft', s.power[0] > 0.02 ? 'The winch is draining every light down here. Refill while the cabinet works.' : 'Only the red lamp is left. Backs together, and watch the dark.', this.gate];
-    if (s.canCall) return ['Call the lift', 'It takes every light in the mine, and the cabinet with them. Refill first, then use the yellow desk.', this.desk];
-    if (m.core && s.cores < s.coresNeeded) return ['Load the core at the lift console', 'Look for the yellow desk. Drawing spray drops the core.', this.desk];
+    if (s.lift === LIFT_STATE.called) return ['Hold out by the shaft', s.power[0] > 0.02 ? 'The winch is draining the last lights. Refill while the cabinet works.' : 'Only the red lamp is left. Backs together, and watch the dark.', this.gate];
+    if (s.canCall) return ['Call the lift', 'It takes the last lights, and the cabinet with them. Refill first, then use the yellow desk.', this.desk];
+    if (m.core && s.cores < s.coresNeeded) return ['Load the cell at the lift console', 'Follow the signs to the lift. Drawing spray drops the cell.', this.desk];
     const nearShaft = Math.hypot(me.x - LIFT.x, me.z - LIFT.z) < 10;
     if (m.ore && (m.ore >= 4 || s.ore + m.ore >= s.quota || nearShaft)) return ['Bank richium at the lift console', 'Hold E at the yellow desk beside the gate.', this.desk];
-    if (m.core) return ['The lift is powered. Spend this core', 'The manifold buys time. A node relights its sector.'];
     if (m.charges === 0) return s.stock
       ? ['You’re out of repellent', `The green cabinet in the Shaft has ${sprays(s.stock)}.`, this.refill]
       : ['You’re out of repellent, and so is the cabinet', m.ore ? 'Bank your richium to stock it.' : 'Mine richium and bank it to stock more.', m.ore ? this.desk : undefined];
     if (m.fuel < 12) return ['Low fuel', 'Refill at the green cabinet in the Shaft.', this.refill];
-    if (s.cores < s.coresNeeded) return ['Find power cores', 'Look in closed crates, lockers, toolboxes, carts and desks. Some glow in cradles.'];
-    return ['Mine richium', m.ore ? 'Bank it at the lift console.' : 'Gold veins in the rock, mostly in Excavation.'];
+    if (s.cores < s.coresNeeded) return this.#region(s, me);
+    return ['Mine richium', m.ore ? 'Bank it at the lift console.' : 'Gold veins in the rock, mostly in Excavation. A lit press has some too.'];
+  }
+
+  /** A region's cell needs its key, and its machine stops when the cell goes. */
+  #region(s, me) {
+    const here = sectorAt(this.scenery, me.x, me.z), at = s.regions[here];
+    if (here && at.cell) {
+      if (!at.key) return [`Find the key to ${SECTORS[here]}’s cell`, 'It’s in a closed crate, locker, toolbox, cart or desk in this region.'];
+      const machine = !at.ran && MACHINES[here];
+      return ['Pull the cell from its cradle', machine ? `The lights here go with it, so do this first. ${machine.why}` : 'It glows blue. The lights here go with it.'];
+    }
+    const left = SECTORS.filter((_, i) => i && s.regions[i].cell);
+    return left.length ? ['Bring back a power cell from every region', `${left.length > 1 ? list(left) : `Only ${left[0]} is left`}. Hold Tab for the way.`]
+      : ['Bring the last cells to the lift', 'They’re all out of their cradles. Find any that were dropped.'];
   }
 
   #prompt(s, me) {
@@ -174,39 +189,45 @@ export class Hud {
       if (m.focus === FOCUS.station) return ['E', 'Hold to cut the power', 0];
       return null;
     }
-    const busy = { [JOB.search]: 'Searching', [JOB.mine]: 'Mining', [JOB.resupply]: 'Refilling', [JOB.feed]: 'Loading the core', [JOB.deposit]: 'Banking', [JOB.callLift]: 'Calling the lift' }[m.job];
+    const busy = { [JOB.search]: this.#kind(s) === CRADLE ? 'Pulling the cell' : 'Searching', [JOB.seat]: 'Putting the cell back', [JOB.operate]: 'Running the machine', [JOB.mine]: 'Mining', [JOB.resupply]: 'Refilling', [JOB.feed]: 'Loading the cell', [JOB.deposit]: 'Banking', [JOB.callLift]: 'Calling the lift' }[m.job];
     if (busy) return ['E', busy, m.jobT];
     if (m.job === JOB.draw) return ['', 'Drawing · Hold left mouse to spray', m.jobT];
     if (m.breakaway > 0) return null;
     if (m.guarding) {
       if (!m.charges) return ['', 'Keep facing it', 0];
-      if (me.tool !== TOOL.spray) return ['R', m.core ? 'Drop core & draw spray' : 'Draw spray · Keep facing it', 0];
+      if (me.tool !== TOOL.spray) return ['R', m.core ? 'Drop the cell & draw spray' : 'Draw spray · Keep facing it', 0];
       return ['Left mouse', 'Spray or keep facing it', 0];
     }
-    if (m.focus === FOCUS.core) return m.core ? null : ['E', 'Pick up the core', 0];
+    if (m.focus === FOCUS.core) return m.core ? null : ['E', 'Pick up the cell', 0];
     if (m.focus === FOCUS.prop) {
       const p = m.focusId >= DISGUISED ? s.disguised.find((d) => d.handle === m.focusId) : this.scenery.props[m.focusId];
       if (!p) return null;
-      if (m.offer) return ['E', p.kind === 11 ? 'Take the core' : `Search the ${KINDS[p.kind].name}`, 0];
       const used = m.focusId >= DISGUISED ? p.used : s.used[m.focusId];
+      // The same words whatever is really standing there.
+      if (p.kind === CRADLE) {
+        if (m.offer === JOB.seat) return ['E', 'Put the cell back and relight this region', 0];
+        if (m.offer) return ['E', 'Pull the cell. The lights here go with it', 0];
+        return ['', used ? 'Empty cradle' : m.core ? 'Your hands are full' : 'Locked. Its key is in a box in this region', 0];
+      }
+      if (m.offer) return ['E', `Search the ${KINDS[p.kind].name}`, 0];
       return used && KINDS[p.kind].opens ? ['', 'Already empty', 0] : null;
     }
     if (m.focus === FOCUS.vein) return m.offer ? ['E', 'Hold to mine', 0] : ['', m.core ? 'Your hands are full' : 'You can’t carry more', 0];
     if (m.focus === FOCUS.station) {
       const st = this.scenery.stations[m.focusId];
-      if (m.offer) return ['E', { [JOB.feed]: ['Load the core into the lift', 'Feed the core to the manifold', '', `Relight ${SECTORS[st.sector]}`][st.what], [JOB.deposit]: `Bank ${m.ore} richium`, [JOB.callLift]: 'Hold to call the lift. The lights will go', [JOB.resupply]: m.charges < m.fullCharges ? s.stock ? `Hold to refill. ${shelf(s.stock)}` : 'Hold to refill fuel. Bank richium for spray' : 'Hold to refill fuel' }[m.offer], 0];
+      if (m.offer) return ['E', { [JOB.feed]: 'Load the cell into the lift', [JOB.operate]: MACHINES[st.sector]?.offer, [JOB.deposit]: `Bank ${m.ore} richium`, [JOB.callLift]: 'Hold to call the lift. The lights will go', [JOB.resupply]: m.charges < m.fullCharges ? s.stock ? `Hold to refill. ${shelf(s.stock)}` : 'Hold to refill fuel. Bank richium for spray' : 'Hold to refill fuel' }[m.offer], 0];
       if (st.what === STATION.lift) {
         if (s.lift === LIFT_STATE.open) return ['', 'Gate open', 0];
         if (s.lift === LIFT_STATE.called) return ['', 'On its way', 0];
         const cores = s.coresNeeded - s.cores, ore = s.quota - s.ore;
         const needs = [];
-        if (cores > 0) needs.push(`${cores} more core${cores === 1 ? '' : 's'}`);
+        if (cores > 0) needs.push(`${cores} more cell${cores === 1 ? '' : 's'}`);
         if (ore > 0) needs.push(`${ore} more richium`);
         return needs.length ? ['', `Needs ${needs.join(', ')}`, 0] : null;
       }
-      if (s.lift && st.what !== STATION.resupply) return ['', 'The lift has taken its power', 0];
       if (st.what === STATION.resupply) return ['', s.lift && s.power[0] < 0.02 ? 'No power. The lift has it' : m.charges < m.fullCharges ? 'No spray left. Bank richium for more' : 'You’re fully stocked', 0];
-      return ['', m.core && !s.spare ? 'The lift needs this core' : st.what === STATION.manifold ? 'Takes a core. Buys time' : 'Takes a core. Relights this sector', 0];
+      const at = s.regions[st.sector];
+      return ['', at.ran ? 'Already run' : !at.cell ? 'No power. This region’s cell is out' : 'No power', 0];
     }
     return null;
   }
@@ -225,7 +246,7 @@ export class Hud {
     this.#say('#clock', s.lift === LIFT_STATE.called ? `Lift in ${Math.ceil(s.liftT)}` : s.lift === LIFT_STATE.open ? `Leaving in ${Math.ceil(s.liftT)}` : clockText(s.clock));
     this.#class('#clock', 'late', s.lift === LIFT_STATE.waiting ? s.clock < 60 : s.lift === LIFT_STATE.open);
     const pips = (n, of) => `<span class="pips">${Array.from({ length: of }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
-    this.#say('#cores', `Cores ${pips(s.cores, s.coresNeeded)}`, true);
+    this.#say('#cores', `Cells ${pips(s.cores, s.coresNeeded)}`, true);
     this.#say('#ore', `Richium ${s.ore} of ${s.quota}`);
     const [main, note, target] = alive ? this.#task(s, me) : ['', ''];
     this.#say('#task-main', main);
@@ -286,7 +307,7 @@ export class Hud {
       this.#spray(m, me);
       this.#say('#stock', s.lift && s.power[0] < 0.02 ? 'No power' : s.stock ? sprays(s.stock) : 'None');
       this.#say('#flares', String(m.flares));
-      this.#say('#carry', m.core ? 'Carrying a power core' : m.ore ? `Carrying ${m.ore} richium` : '');
+      this.#say('#carry', m.core ? 'Carrying a power cell' : m.ore ? `Carrying ${m.ore} richium` : '');
       this.#class('#breath', 'on', false);
     }
     this.#alarm(s, me, alive);
@@ -306,15 +327,20 @@ export class Hud {
     if (this.mapOn) drawMap($('#map'), this.scenery, s, me, actors, (a) => this.name(a));
   }
 
+  /** The kind of prop under the player's hands or eyes, real or not. */
+  #kind(s) {
+    const id = s.me.focusId;
+    return s.me.focus === FOCUS.prop ? (id >= DISGUISED ? s.disguised.find((d) => d.handle === id) : this.scenery.props[id])?.kind : -1;
+  }
+
   #workName(m) {
-    if (m.job === JOB.search) return KINDS[this.scenery.props[m.work.id].kind].name;
+    if (m.job === JOB.search || m.job === JOB.seat) return KINDS[this.scenery.props[m.work.id].kind].name;
     if (m.job === JOB.mine) return `Richium · ${m.ore} held`;
     if (m.job === JOB.deposit) return `Bank ${m.ore} richium`;
     if (m.job === JOB.resupply) return 'Resupply';
     if (m.job === JOB.callLift) return 'Call lift';
     const st = this.scenery.stations[m.work.id];
-    if (st.what === STATION.lift) return 'Load core';
-    return st.what === STATION.manifold ? 'Manifold' : 'Relight sector';
+    return st.what === STATION.lift ? 'Load cell' : MACHINES[st.sector].name;
   }
 
   /** What is hurting a hunter: repellent, in stages, or else however much light is on its skin. */

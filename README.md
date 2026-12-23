@@ -1,8 +1,8 @@
 # Mimic Hunt
 
-The lift needs power cores and richium. You’ve found a closed cart, your partner is watching the tunnel, and the scan came back clear. **Do you reach in?**
+The lift needs a power cell from every region of the mine, and each one takes the lights with it. You’ve found a closed cart, your partner is watching the tunnel, and the scan came back clear. **Do you reach in?**
 
-[![An ore cart unfolds into a living mimic beside a power core and settles back onto its wheels.](media/mimic-hunt.gif)](media/mimic-hunt.mp4)
+[![An ore cart unfolds into a living mimic beside a power cell and settles back onto its wheels.](media/mimic-hunt.gif)](media/mimic-hunt.mp4)
 
 [Watch the 25-second trailer with sound](media/mimic-hunt.mp4) · [How to play](docs/14-match-rules.md) · [Latest playtest](docs/42.3-experiments.md)
 
