@@ -2,7 +2,7 @@
 
 use crate::bots::Brain;
 use crate::chronicle::Chronicle;
-use crate::light::{CHANNELS, EMERGENCY, Light, SHAFT};
+use crate::light::{CHANNELS, EMERGENCY, Light, SHAFT, look};
 use crate::map::*;
 use crate::math::*;
 use crate::nav::Nav;
@@ -183,14 +183,15 @@ pub enum What {
     Sabotage,
     Over,
     Morph,
-    Burned,
     Rally,
     Hatched,
     CoreDropped,
     Bluffed,
     Ratchet,
-    Scorched,
-    Cooled,
+    /// Light on bare skin, loud enough for everyone.
+    Seared,
+    /// A sprayed hunter has its powers back.
+    Recovered,
     Misted,
     Draw,
     Ready,
@@ -268,8 +269,11 @@ pub struct Actor {
     pub repelled: f32,
     pub ringing: f32,
     pub in_mist: bool,
-    pub heat: f32,
-    pub scorched: bool,
+    /// Light landing on the body where it stands, 0 to 1, and how much of it bare skin is feeling.
+    pub glare: f32,
+    pub exposure: f32,
+    pub seared: bool,
+    /// Thrown by the jet, with no footing at all.
     pub stagger: f32,
     pub grip: Grip,
     pub cooldown: f32,
@@ -300,9 +304,13 @@ impl Actor {
     pub(crate) fn free_miner(&self) -> bool {
         self.team == Team::Miner && self.alive && !self.escaped && self.free()
     }
-    /// Spray and sustained glare both disable a new bite or disguise.
-    pub fn burning(&self) -> bool {
-        self.repelled > 0.0 || self.scorched
+    /// The worst of a spraying: its legs run backwards whatever it wants.
+    pub fn reeling(&self) -> bool {
+        self.repelled > SPRAY_STUMBLE + SPRAY_HAZE
+    }
+    /// Sprayed too badly to grab, copy or fold.
+    pub fn seized(&self) -> bool {
+        self.repelled > SPRAY_HAZE
     }
     /// Passing for a prop: legs in, eyes shut.
     pub fn hidden(&self) -> bool {
@@ -402,6 +410,8 @@ pub struct Sim {
     pub lift_cores: i32,
     pub ore: i32,
     pub quota: i32,
+    /// Sprays in the resupply cabinet, bought with banked richium and shared by the crew.
+    pub stock: f32,
     /// Per sector: whether it has blacked out, and until when a core or sabotage overrides that.
     pub dark: [bool; SECTORS],
     pub relit: [f32; SECTORS],
@@ -421,7 +431,7 @@ impl Sim {
         // A bigger crew owes more, and finds more to dig.
         let quota = (miners as i32 * QUOTA_PER_MINER).clamp(8, 40);
         let veins = map.veins.len() as i32;
-        map.veins.iter_mut().for_each(|v| v.left = (quota + 6 + veins - 1) / veins);
+        map.veins.iter_mut().for_each(|v| v.left = (quota + miners as i32 * SPARE_PER_MINER + veins - 1) / veins);
         let light = Light::bake(&map);
         let mut sim = Sim {
             seed,
@@ -446,6 +456,7 @@ impl Sim {
             lift_cores: 0,
             ore: 0,
             quota,
+            stock: SPRAY_STOCK,
             dark: [false; SECTORS],
             relit: [0.0; SECTORS],
             cut: [0.0; SECTORS],
@@ -518,8 +529,9 @@ impl Sim {
             repelled: 0.0,
             ringing: 0.0,
             in_mist: false,
-            heat: 0.0,
-            scorched: false,
+            glare: 0.0,
+            exposure: 0.0,
+            seared: false,
             stagger: 0.0,
             grip: Grip::Open,
             cooldown: 0.0,
@@ -563,8 +575,8 @@ impl Sim {
                 continue;
             }
             let near = self.actors.iter().filter(|a| a.alive).map(|a| a.pos.dist(p)).fold(40.0, f32::min);
-            // Nobody should hatch where they cannot hide.
-            let glare = (self.light_at(p) - BRIGHT * 0.7).max(0.0) * 60.0;
+            // Nobody should hatch under a lamp, with bare skin and no shell.
+            let glare = self.lamps_on(p) * 24.0;
             let score = near.min(30.0) + self.rng.range(0.0, 8.0) - glare;
             if near > 12.0 && score + HATCH_COPY > best.0 {
                 let (bonus, model) = self.first_model(p);
@@ -576,6 +588,7 @@ impl Sim {
         let yaw = best.2.map_or(self.rng.range(-3.1, 3.1), |dir| dir.yaw());
         let i = self.spawn(Team::Mimic, name, best.1, yaw);
         self.actors[i].light = self.light_at(best.1);
+        self.actors[i].glare = self.glare_at(best.1);
         self.actors[i].focus = self.covet(i);
         i
     }
@@ -622,20 +635,66 @@ impl Sim {
     }
 
     pub fn light_at(&self, p: V2) -> f32 {
-        self.light_with(p, &self.power, self.flares.iter().map(|f| (f.pos, f.strength())))
-    }
-
-    /// A predicting client has the same rock and baked lamps, but its power
-    /// and burning flares come from the latest frame sent by the server.
-    pub(crate) fn light_with(&self, p: V2, power: &[f32; CHANNELS], flares: impl Iterator<Item = (V2, f32)>) -> f32 {
-        let mut e = self.light.at(p, power);
-        for (at, strength) in flares {
-            let d = at.dist(p);
-            if d < FLARE_RADIUS * 2.0 && self.map.cast(at, (p - at).norm(), d) >= d - 0.3 {
-                e += strength * 1.3 * (1.0 - d / (FLARE_RADIUS * 2.0));
+        let mut e = self.light.at(p, &self.power);
+        for f in &self.flares {
+            let d = f.pos.dist(p);
+            if d < FLARE_RADIUS * 2.0 && self.map.cast(f.pos, (p - f.pos).norm(), d) >= d - 0.3 {
+                e += f.strength() * 1.3 * (1.0 - d / (FLARE_RADIUS * 2.0));
             }
         }
         e
+    }
+
+    /// A quick reading of the ceiling lamps alone, for planning a route across a room.
+    pub fn lamps_on(&self, p: V2) -> f32 {
+        self.light.share(p, &self.power)
+    }
+
+    /// How much light lands on a body standing here, from 0 to 1. This follows what the screen
+    /// shows: lamps from the drawn volume, sampled over the body from feet to crown so that half
+    /// in a pool counts as half, then flares and the crew's headlamps with rock in the way.
+    pub fn glare_at(&self, p: V2) -> f32 {
+        let crew: f32 = self.actors.iter().map(|a| LAMP_GLARE * self.beam(a, p)).sum();
+        1.0 - (-GLARE * (self.lit(p) + crew)).exp()
+    }
+
+    /// The part of that light which stays put. A headlamp moves on, so a bot can wait it out.
+    pub(crate) fn glare_here(&self, p: V2) -> f32 {
+        1.0 - (-GLARE * self.lit(p)).exp()
+    }
+
+    fn lit(&self, p: V2) -> f32 {
+        const BODY: [(f32, f32, f32); 7] =
+            [(0.0, 0.3, 0.0), (0.0, 0.9, 0.0), (0.0, 1.4, 0.0), (0.4, 0.6, 0.0), (-0.4, 0.6, 0.0), (0.0, 0.6, 0.4), (0.0, 0.6, -0.4)];
+        let lamps = BODY.iter().map(|&(x, y, z)| look(self.light.at_height(p + v2(x, z), y, &self.power))).sum::<f32>() / BODY.len() as f32;
+        let flares: f32 = self.flares.iter().map(|f| {
+            // The falloff of a loose light in web/src/gfx/shaders.js, `shade`.
+            let (d, strength) = (f.pos.dist(p), f.strength());
+            let reach = 6.0 + 5.0 * strength;
+            if d >= reach || self.map.cast(f.pos, (p - f.pos).norm(), d) < d - 0.3 {
+                return 0.0;
+            }
+            FLARE_GLARE * strength * (1.0 - (d / reach).powi(2)).powi(2) / (1.0 + d * d * 0.6)
+        }).sum();
+        lamps + flares
+    }
+
+    /// A miner's headlamp on a body: `beam` in web/src/gfx/shaders.js, stopped by rock and tall props.
+    fn beam(&self, a: &Actor, p: V2) -> f32 {
+        let flat = p - a.pos;
+        let d = flat.len();
+        if a.team != Team::Miner || !a.alive || a.escaped || !a.lamp || !(0.1..27.0).contains(&d) || flat.dot(V2::facing(a.yaw)) <= 0.0 || !self.map.sees(a.pos, p) {
+            return 0.0;
+        }
+        let aim = V2::facing(a.yaw) * a.pitch.cos();
+        [0.5, 1.2].iter().map(|y| {
+            let rise = y - a.eye() - 0.1;
+            let len = (d * d + rise * rise).sqrt();
+            let c = (flat.dot(aim) + rise * a.pitch.sin()) / len;
+            let cone = smoothstep(0.80, 0.965, c) + 0.35 * smoothstep(0.985, 0.999, c) + 0.10 * smoothstep(0.55, 0.85, c);
+            let fade = (1.0 - smoothstep(12.0, 27.0, len)) * (0.32 + 0.68 * smoothstep(0.6, 5.0, len));
+            cone * fade / (1.0 + len * len * 0.022)
+        }).sum::<f32>() / 2.0
     }
 
     /// The prop a handle names, whichever kind it really is.
@@ -691,11 +750,9 @@ impl Sim {
         let a = &self.actors[i];
         let act = self.tune();
         if a.team == Team::Mimic {
-            let base = if a.seen { act.mimic_seen } else { act.mimic_speed };
-            let v = (base + if a.light < DARK { DARK_SPEED } else { 0.0 }) * (1.0 - HEAT_DRAG * a.heat * a.heat);
+            let dark = (1.0 - a.exposure * 4.0).max(0.0);
+            let v = (act.mimic_speed + DARK_SPEED * dark) * (1.0 - LIGHT_DRAG * a.exposure) * (1.0 - SPRAY_DRAG * daze(a.repelled));
             let v = if a.tag > 0.0 { v * 0.88 } else { v };
-            // A repelled mimic bolts.
-            let v = if a.repelled > 0.0 { v * 1.25 } else { v };
             return (v, v);
         }
         let load = 1.0 - ORE_WEIGHT * a.ore as f32 - if a.core { CORE_WEIGHT } else { 0.0 };
@@ -731,6 +788,9 @@ impl Sim {
             }
             if self.tick % 6 == i as u32 % 6 {
                 self.actors[i].light = self.light_at(self.actors[i].pos);
+                if self.actors[i].team == Team::Mimic {
+                    self.actors[i].glare = self.glare_at(self.actors[i].pos);
+                }
             }
             if !self.actors[i].human {
                 self.actors[i].input = self.think(i);
@@ -937,7 +997,6 @@ impl Sim {
         let mut score = 0.15 + 0.22 * twins.min(3.0) + 0.05 * company.min(3.0);
         score += if askew < 0.25 { 0.15 } else { 0.0 };
         score -= if wall > 1.2 && twins == 0.0 { 0.2 } else { 0.0 };
-        score -= if a.light > BRIGHT * 0.8 { 0.3 } else { 0.0 };
         clamp(score, 0.0, 1.0)
     }
 
@@ -1024,7 +1083,7 @@ impl Sim {
                     Station::Lift if self.can_call() => Some(Job::CallLift(s)),
                     Station::Manifold if a.core && self.cores_spare() && self.lift == Lift::Waiting => Some(Job::Feed(s)),
                     Station::Node if a.core && self.cores_spare() && self.relit[at.sector] <= self.time => Some(Job::Feed(s)),
-                    Station::Resupply if a.fuel < FUEL_MAX - 2.0 || a.charges < self.tune().charges || a.flares < 1 => Some(Job::Resupply(s)),
+                    Station::Resupply if a.fuel < FUEL_MAX - 2.0 || a.charges < self.tune().charges && self.stock >= 1.0 || a.flares < 1 => Some(Job::Resupply(s)),
                     _ => None,
                 }
             }
@@ -1291,15 +1350,19 @@ impl Sim {
                 let full = self.tune().charges;
                 let a = &mut self.actors[i];
                 a.fuel = FUEL_MAX;
-                a.charges = a.charges.max(full);
+                // Fuel is free. Spray comes out of what the crew has banked.
+                let cans = (full - a.charges).clamp(0, self.stock as i32);
+                a.charges += cans;
+                self.stock -= cans as f32;
                 a.flares = a.flares.max(1);
                 a.fear = (a.fear - 30.0).max(0.0);
-                self.emit(What::Resupplied, To::All, i as f32, 0.0, pos);
+                self.emit(What::Resupplied, To::All, i as f32, cans as f32, pos);
             }
             Job::Feed(s) => self.feed(i, s),
             Job::Deposit(_) => {
                 let n = self.actors[i].ore;
                 self.ore += n;
+                self.stock += n as f32 * SPRAYS_PER_ORE;
                 self.actors[i].ore = 0;
                 self.actors[i].stats[1] += n as f32;
                 self.emit(What::OreBanked, To::All, i as f32, n as f32, pos);
@@ -1329,7 +1392,7 @@ impl Sim {
         match loot {
             Loot::Core if a.core => self.cores.push(a.pos),
             Loot::Core => a.core = true,
-            Loot::Repellent => a.charges = (a.charges + 2).min(full + 1),
+            Loot::Repellent => a.charges = (a.charges + 1).min(full + 1),
             Loot::Fuel => a.fuel = (a.fuel + 40.0).min(FUEL_MAX),
             Loot::Flare => a.flares += 1,
             Loot::Empty => {}
@@ -1458,8 +1521,8 @@ impl Sim {
         o.tag = tag;
         o.repelled = REPELLED;
         o.ringing = RINGING;
-        // Only the jet has the pressure to throw a hunter. Mist restarts the backward stride.
-        o.stagger = if hit == What::Repelled { SPRAY_SHOVE + BACKPEDAL } else { BACKPEDAL };
+        // Only the jet has the pressure to throw a hunter. Mist goes straight to the backward stride.
+        o.stagger = if hit == What::Repelled { SPRAY_SHOVE } else { 0.0 };
         o.job = Job::None;
         let pos = o.pos;
         self.emit(hit, To::All, m as f32, by as f32, pos);
@@ -1486,40 +1549,32 @@ impl Sim {
         self.actors.iter().position(|a| a.free_miner() && a.pos.dist(pos) < range && self.map.sees(pos, a.pos))
     }
 
-    fn exposure(&mut self, i: usize, bright: bool) {
+    fn weather(&mut self, i: usize) {
         // Overlapping plumes count as one crossing. A direct hit already supplied the shove.
         let pos = self.actors[i].pos;
         let margin = if self.actors[i].in_mist { MIST_CLEAR } else { 0.0 };
         let mist = self.mists.iter().rev().find(|m| m.reaches(&self.map, pos, margin)).copied();
-        if let Some(m) = mist && !self.actors[i].in_mist && self.actors[i].stagger <= BACKPEDAL {
+        if let Some(m) = mist && !self.actors[i].in_mist && self.actors[i].stagger <= 0.0 {
             self.coat(i, m.by, What::Misted);
         }
-        self.actors[i].in_mist = mist.is_some();
-        let hunter = &self.actors[i];
-        let (burning, scorched) = (hunter.burning(), hunter.scorched);
-        let sticky = hunter.repelled > 0.0 && (hunter.in_mist || bright || self.miner_in_sight(pos, REPEL_CLEARANCE).is_some());
         let a = &mut self.actors[i];
-        a.repelled = coating_left(a.repelled, sticky, DT);
+        a.in_mist = mist.is_some();
+        let seized = a.seized();
+        a.repelled = (a.repelled - DT).max(0.0);
         if a.repelled <= 0.0 {
             a.ringing = (a.ringing - DT).max(0.0);
         }
-        // Light wards off a new lunge. A grip already won still needs a rescue.
-        if bright && a.grip == Grip::Open {
-            a.heat = (a.heat + DT / SCORCH_TIME).min(1.0);
-            a.scorched |= a.heat >= 1.0;
-        } else if !bright && a.heat > 0.0 {
-            let shade = clamp((BRIGHT - a.light) / (BRIGHT - DARK), 0.0, 1.0);
-            let rate = lerp(SHADE_COOLING, 1.0, shade);
-            a.heat = (a.heat - DT * rate / COOL_TIME).max(0.0);
-            a.scorched &= a.heat > 0.0;
+        // A shell keeps the light off whatever it covers.
+        let bare = a.glare * (1.0 - a.set);
+        a.exposure += (bare - a.exposure) * DT / if bare > a.exposure { EXPOSE } else { RECOVER };
+        let seared = a.seared;
+        a.seared = a.exposure > if seared { SOOTHE } else { SEAR };
+        let (recovered, burst) = (seized && !a.seized(), !seared && a.seared);
+        if burst {
+            self.emit(What::Seared, To::All, i as f32, 0.0, pos);
         }
-        if a.scorched && matches!(a.job, Job::Morph(_)) {
-            a.job = Job::None;
-        }
-        if !scorched && a.scorched {
-            self.emit(What::Scorched, To::All, i as f32, 0.0, pos);
-        } else if burning && !a.burning() {
-            self.emit(What::Cooled, To::One(i), i as f32, 0.0, pos);
+        if recovered {
+            self.emit(What::Recovered, To::One(i), i as f32, 0.0, pos);
         }
     }
 
@@ -1560,10 +1615,9 @@ impl Sim {
         let pressed = input.buttons & !self.actors[i].before;
         let down = |b: u32| input.buttons & b != 0;
         let hit = |b: u32| pressed & b != 0;
-        let bright = self.actors[i].light > BRIGHT;
         let pos = self.actors[i].pos;
         let scanned = self.scan_progress(i) > 0.0;
-        self.exposure(i, bright);
+        self.weather(i);
         {
             let a = &mut self.actors[i];
             a.yaw = input.yaw;
@@ -1571,30 +1625,23 @@ impl Sim {
             for t in [&mut a.tag, &mut a.stagger, &mut a.cooldown, &mut a.sonar] {
                 *t = (*t - DT).max(0.0);
             }
-            a.crouch = down(btn::CROUCH) && a.stagger <= 0.0;
+            a.crouch = down(btn::CROUCH) && !a.reeling();
             if scanned {
                 let tremor = (self.time * 11.0 + i as f32).sin() * BREATH_TREMOR;
                 let speed = clamp(input.mx, -1.0, 1.0) * BREATH_SPEED + tremor;
                 a.needle = clamp(a.needle + speed * DT, -3.0, 3.0);
             }
         }
-        let busy = self.actors[i].grip != Grip::Open || self.actors[i].stagger > 0.0;
+        let busy = self.actors[i].grip != Grip::Open || self.actors[i].reeling();
 
         if hit(btn::SET) && !busy {
             let a = &mut self.actors[i];
             if a.setting {
                 a.setting = false;
-            } else if !a.native && !bright && !a.burning() {
+            } else if !a.native && !a.seized() {
                 a.setting = true;
                 a.job = Job::None;
-            } else if bright {
-                self.emit(What::Burned, To::One(i), i as f32, 0.0, pos);
             }
-        }
-        if bright && self.actors[i].setting {
-            // Light peels a disguise.
-            self.actors[i].setting = false;
-            self.emit(What::Burned, To::All, i as f32, 1.0, pos);
         }
         // A miner who catches the transformation in reach can stop it by facing the hunter.
         if self.actors[i].setting && !self.actors[i].hidden() && self.contact(i).guarded {
@@ -1602,9 +1649,10 @@ impl Sim {
         }
         let a = &mut self.actors[i];
         let before = a.set;
-        let rate = DT / act.set_time;
-        let shaping = 1.0 - HEAT_SHAPE * a.heat;
-        a.set = clamp(a.set + if a.setting { rate * shaping } else { -rate * 1.4 }, 0.0, 1.0);
+        // Flesh is slow to change with light on it, folding away and climbing out alike.
+        let shaping = 1.0 / (1.0 + LIGHT_SHAPE * a.glare);
+        let rate = shaping * DT / act.set_time;
+        a.set = clamp(a.set + if a.setting { rate } else { -rate * 1.4 }, 0.0, 1.0);
         let after = a.set;
         if before < 1.0 && after >= 1.0 {
             self.emit(What::SetDown, To::All, i as f32, 0.0, pos);
@@ -1678,7 +1726,7 @@ impl Sim {
         let a = &self.actors[i];
         let rooted = a.set > 0.05 || a.setting || a.grip != Grip::Open || matches!(a.job, Job::Sabotage(_));
         let stride = if rooted { 0.0 } else if a.crouch { speed * 0.55 } else { speed };
-        let (push, accel) = hunter_motion(&input, stride, a.repelled / REPELLED, a.stagger);
+        let (push, accel) = hunter_motion(&input, stride, a.repelled, a.stagger);
         let solids = self.solids(i);
         let a = &mut self.actors[i];
         let from = a.pos;
@@ -1719,7 +1767,7 @@ impl Sim {
                 }
             }
         }
-        if a.scorched {
+        if a.seized() {
             return Focus::None;
         }
         let f = V2::facing(a.yaw);
@@ -1747,7 +1795,7 @@ impl Sim {
             return false;
         }
         self.actors.iter().enumerate().any(|(m, hunter)| {
-            if hunter.team != Team::Mimic || !hunter.alive || hunter.grip != Grip::Open || hunter.set > 0.0 || hunter.burning() {
+            if hunter.team != Team::Mimic || !hunter.alive || hunter.grip != Grip::Open || hunter.set > 0.0 || hunter.seized() {
                 return false;
             }
             let to = hunter.pos - miner.pos;
@@ -1758,7 +1806,7 @@ impl Sim {
     pub fn contact(&self, m: usize) -> Contact {
         let hunter = &self.actors[m];
         let mut result = Contact::default();
-        if hunter.burning() {
+        if hunter.seized() {
             return result;
         }
         let mut nearest = GRAB;
@@ -1796,7 +1844,6 @@ impl Sim {
         let a = &self.actors[m];
         let mut len = self.tune().snare;
         len -= if a.set > 0.9 { 0.2 } else { 0.0 };
-        len += if a.light > 0.6 { 0.25 } else if a.light < DARK { -0.1 } else { 0.0 };
         let pos = a.pos;
         let a = &mut self.actors[m];
         a.grip = Grip::Snare { victim: v, t: 0.0, len };
@@ -1825,6 +1872,8 @@ impl Sim {
     }
 
     fn step_grip(&mut self, m: usize) {
+        // Light loosens every coil. A friend's headlamp buys the victim time.
+        let pull = DT / (1.0 + LIGHT_GRIP * self.actors[m].exposure);
         match self.actors[m].grip {
             Grip::Open => {}
             Grip::Snare { victim, t, len } => {
@@ -1833,15 +1882,15 @@ impl Sim {
                 if !v.alive || to.len() > SNARE_LEASH || self.through_bars(a.pos, v.pos) || self.map.cast(a.pos, to.norm(), to.len()) < to.len() - 0.3 {
                     self.release(m);
                     self.emit(What::Freed, To::All, victim as f32, victim as f32, self.actors[victim].pos);
-                } else if t + DT >= len {
+                } else if t + pull >= len {
                     self.grapple(m, victim, false);
                 } else {
-                    self.actors[m].grip = Grip::Snare { victim, t: t + DT, len };
+                    self.actors[m].grip = Grip::Snare { victim, t: t + pull, len };
                 }
             }
             Grip::Grapple { victim, t, len } => {
-                if t + DT < len {
-                    self.actors[m].grip = Grip::Grapple { victim, t: t + DT, len };
+                if t + pull < len {
+                    self.actors[m].grip = Grip::Grapple { victim, t: t + pull, len };
                     return;
                 }
                 let v = &mut self.actors[victim];
@@ -1879,25 +1928,30 @@ fn wish(input: &Input) -> V2 {
     if w.len() > 1.0 { w.norm() } else { w }
 }
 
-pub(crate) fn coating_left(remaining: f32, sticky: bool, elapsed: f32) -> f32 {
-    (remaining - elapsed * if sticky { REPEL_SLOW } else { 1.0 }).max(0.0)
+/// How hard a spraying still bites, from 1 while reeling. It eases in steps, so each can be felt.
+pub fn daze(left: f32) -> f32 {
+    if left > SPRAY_STUMBLE + SPRAY_HAZE {
+        1.0
+    } else if left > SPRAY_HAZE {
+        STUMBLE_DAZE
+    } else {
+        HAZE_DAZE * (left / SPRAY_HAZE).max(0.0)
+    }
 }
 
-/// The first involuntary strides feel like holding S. Turning and strafing still work.
-pub(crate) fn hunter_motion(input: &Input, speed: f32, coating: f32, stagger: f32) -> (V2, f32) {
-    if stagger > BACKPEDAL {
+/// Reeling legs behave as if S were held. Turning and strafing still work, through the swerve.
+pub(crate) fn hunter_motion(input: &Input, speed: f32, sprayed: f32, stagger: f32) -> (V2, f32) {
+    if stagger > 0.0 {
         return (V2::default(), 3.0);
     }
-    let stride = if stagger > 0.0 {
-        wish(&Input { mz: -1.0, ..*input })
-    } else {
-        wish(input)
-    } * speed;
-    if coating <= 0.0 {
-        return (stride, 9.0);
+    if sprayed <= 0.0 {
+        return (wish(input) * speed, 9.0);
     }
-    let phase = (1.0 - coating) * SPRAY_WEAVES * std::f32::consts::TAU;
-    let turn = SPRAY_SWAY * coating * phase.sin();
+    let reeling = sprayed > SPRAY_STUMBLE + SPRAY_HAZE;
+    let stride = if reeling { wish(&Input { mz: -1.0, ..*input }) } else { wish(input) } * speed;
+    // Two swings out of step, so there is no rhythm to lean against.
+    let phase = sprayed * SPRAY_WEAVE * std::f32::consts::TAU;
+    let turn = SPRAY_SWAY * daze(sprayed) * (phase.sin() + 0.5 * (phase * 1.7 + 1.0).sin()) / 1.5;
     (stride * turn.cos() + stride.perp() * turn.sin(), 9.0)
 }
 

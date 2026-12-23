@@ -180,14 +180,14 @@ export class Audio {
         }
         break;
       }
-      case 'scorched': {
+      case 'seared': {
         const o = mine ? flat(0.7, 0.25) : near(0.9, 0.4);
         this.#noise(o, { dur: 0.48, type: 'highpass', from: 1800, to: 6500, gain: 0.32 });
         this.#voice(o, { dur: 0.18, type: 'triangle', from: 240, to: 62, gain: 0.45 });
         this.#noise(o, { dur: 0.08, from: 950, to: 300, gain: 0.52, brown: true });
         break;
       }
-      case 'cooled': {
+      case 'recovered': {
         const o = flat(0.65, 0.25);
         for (const t of [0, 0.08]) {
           this.#noise(o, { t, dur: 0.055, from: 1800, to: 600, q: 1.8, gain: 0.35 });
@@ -269,7 +269,6 @@ export class Audio {
       case 'liftGone': { const o = flat(1, 1); this.#noise(o, { dur: 1.6, type: 'lowpass', from: 200, to: 600, gain: 1, brown: true, attack: 0.3 }); break; }
       case 'flareThrown': { const o = mine ? flat(0.7) : near(0.9); this.#noise(o, { dur: 0.7, type: 'highpass', from: 900, to: 4500, gain: 0.4, attack: 0.04 }); break; }
       case 'heartbeat': { const o = near(0.9, 0.2); for (const t of [0, 0.16]) this.#voice(o, { t, dur: 0.14, from: 70, to: 38, gain: 0.7 }); break; }
-      case 'burned': if (e.b || mine) { const o = near(1); this.#noise(o, { dur: 0.8, type: 'highpass', from: 5200, to: 1400, gain: 0.4 }); screech(o, 0.35, 0.5); } else chime([196, 165], 0.12); break;
       case 'rally': { const o = mine ? flat(0.6, 0.6) : near(1.4, 0.8); this.#voice(o, { dur: 0.12, type: 'square', from: 1180, gain: 0.1 }); this.#voice(o, { t: 0.16, dur: 0.26, type: 'square', from: 1570, gain: 0.1 }); break; }
       case 'radio': {
         const o = flat(2.2, 0.1);
@@ -290,7 +289,7 @@ export class Audio {
   // ---- The slow sounds ----
 
   // From inside the shell, hear it stretch and harden. Trigger each
-  // contraction as the job advances so heat and interruptions are audible.
+  // contraction as the job advances so slow light and interruptions are audible.
   #molt(me) {
     if (!me.morph) {
       this.contraction = null;
@@ -339,8 +338,8 @@ export class Audio {
       const o = this.#out(null, fear * 0.6, 0);
       for (const t of [0, 0.15]) this.#voice(o, { t, dur: 0.13, from: 66, to: 36, gain: 0.8 });
     }
-    const burn = hive && !over ? Math.max(me.heat, snap.me.repelled) : 0;
-    to(this.hiss.g, burn * 0.052, 0.08);
+    const burn = hive && !over ? Math.max(me.exposure * (1 - me.set), snap.me.daze) : 0;
+    to(this.hiss.g, burn * burn * 0.075, 0.08);
     to(this.hiss.f, 1100 + burn * 2300, 0.08);
     const flare = snap.flares.reduce((level, f) => {
       const d = Math.hypot(f.x - me.x, f.z - me.z);

@@ -21,15 +21,13 @@ use math::*;
 use sim::*;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 17;
+pub const VERSION: u32 = 18;
 
 pub struct Game {
     sim: Sim,
     out: Vec<f32>,
     /// Matches the moving obstacles that the server uses for this player.
     solids: Solids,
-    /// Snapshot sources for the next local light patch.
-    view_flares: Vec<(V2, f32)>,
 }
 
 #[unsafe(no_mangle)]
@@ -41,7 +39,7 @@ pub extern "C" fn version() -> u32 {
 pub extern "C" fn game_new(seed: u32, miners: u32, mimics: u32) -> *mut Game {
     let sim = Sim::new(seed, miners.clamp(1, 8) as usize, mimics.clamp(1, 4) as usize);
     let solids = Solids { walls: sim.map.cage.clone(), miners: vec![] };
-    Box::into_raw(Box::new(Game { sim, out: vec![], solids, view_flares: vec![] }))
+    Box::into_raw(Box::new(Game { sim, out: vec![], solids }))
 }
 
 /// # Safety
@@ -172,39 +170,6 @@ pub unsafe extern "C" fn game_volume(game: *mut Game, which: u32) -> *const u8 {
     }
 }
 
-/// Add a flare to the next glare query only.
-///
-/// # Safety
-/// See `game!`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn glare_flare(game: *mut Game, x: f32, z: f32, strength: f32) {
-    game!(game).view_flares.push((v2(x, z), strength));
-}
-
-/// Light at tile centres relative to the burn threshold. No flicker or headlamps.
-///
-/// # Safety
-/// See `game!`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn game_glare(
-    game: *mut Game, x: f32, z: f32, side: usize,
-    p0: f32, p1: f32, p2: f32, p3: f32, p4: f32, p5: f32, p6: f32, p7: f32,
-) -> usize {
-    let g = game!(game);
-    let power = [p0, p1, p2, p3, p4, p5, p6, p7];
-    let n = side.min(64);
-    g.out.clear();
-    for row in 0..n {
-        for col in 0..n {
-            let p = v2(x + (col as f32 + 0.5) * TILE, z + (row as f32 + 0.5) * TILE);
-            let light = g.sim.light_with(p, &power, g.view_flares.iter().copied());
-            g.out.push(light / tuning::BRIGHT);
-        }
-    }
-    g.view_flares.clear();
-    g.out.len()
-}
-
 /// How far a sound or a glance gets from one point toward another, as a fraction of the way.
 ///
 /// # Safety
@@ -252,15 +217,14 @@ pub unsafe extern "C" fn walls_miner(game: *mut Game, x: f32, z: f32) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn walk(
     game: *mut Game, x: f32, z: f32, vx: f32, vz: f32, mx: f32, mz: f32, yaw: f32,
-    speed: f32, mimic: u32, coating: f32, stagger: f32, sticky: u32, ahead: u32,
+    speed: f32, mimic: u32, sprayed: f32, stagger: f32, ahead: u32,
 ) {
     let g = game!(game);
     let input = Input { mx, mz, yaw, ..Input::default() };
     let (wish, accel, r) = if mimic == 1 {
         // Extrapolate from the last server sample until the next correction.
         let elapsed = ahead as f32 * DT;
-        let left = coating_left(coating * tuning::REPELLED, sticky != 0, elapsed);
-        let (push, accel) = hunter_motion(&input, speed, left / tuning::REPELLED, stagger - elapsed);
+        let (push, accel) = hunter_motion(&input, speed, sprayed * tuning::REPELLED - elapsed, stagger - elapsed);
         (push, accel, 0.4)
     } else {
         (predict_wish(&input, speed), 13.0, tuning::WALK_RADIUS)

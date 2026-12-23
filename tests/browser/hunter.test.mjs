@@ -9,7 +9,7 @@ test('a hatchling can copy its first shell, set and lose its eyes', async () => 
   await page.click('[data-play=mimic]');
   await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view?.actors.get(mh.game.view.snap.slot).mimic);
   const fresh = await me(page);
-  assert.ok(!fresh.me.bright, 'nobody hatches where they cannot hide');
+  assert.ok(fresh.me.light < 0.6, 'nobody hatches in a searing light');
   assert.ok(fresh.native);
   assert.match(await page.textContent('#prompt span'), /Copy the/);
   const model = await page.evaluate(() => {

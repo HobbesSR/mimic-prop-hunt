@@ -27,7 +27,7 @@ test('fresh mimic snapshots identify the native form', () => {
 });
 
 test('a visible copy stays tied to the chosen prop when the hunter looks elsewhere', () => {
-  const game = core.newGame(7, 4, 3);
+  const game = core.newGame(10, 4, 3);
   try {
     const hunter = game.join(1), miner = game.join(0);
     const view = () => decode(game.snapshot(hunter));
@@ -103,7 +103,7 @@ test('a snapshot decodes to exactly its own length, whoever it is for', () => {
     assert.ok(flat.every(Number.isFinite), 'every float is a number');
     assert.ok(s.actors.every((a) => a.x > 0 && a.x < SIZE.width && a.z > 0 && a.z < SIZE.depth));
     const work = s.me.work ? 4 + s.me.work.track.length * 2 : 0;
-    const floats = 84 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
+    const floats = 86 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
     assert.equal(flat.length, floats);
   }
   game.free();
@@ -132,40 +132,22 @@ test('the plume stays put and grows in both views after its owner moves away', (
   }
 });
 
-test('predicted glare samples the authoritative light without changing either game', async () => {
-  const bright = Number((await rust('tuning.rs')).match(/pub const BRIGHT: f32 = ([\d.]+);/)[1]);
-  const game = core.newGame(42, 1, 1), prediction = core.newGame(42, 1, 1);
+test('a hunter is told how much light is on it, and a miner how bright the room is', () => {
+  const game = core.newGame(42, 1, 1);
   try {
     const slot = game.join(1);
-    for (let i = 0; i < 12; i++) game.step();
-    while (decode(game.snapshot(slot)).tick % 6 !== slot % 6) game.step();
-    const before = game.snapshot(slot), snap = decode(before);
-    const hunter = snap.actors.find((a) => a.slot === slot);
-    const tile = SIZE.width / SIZE.tx, side = 3;
-    const x = hunter.x - tile * 1.5, z = hunter.z - tile * 1.5;
-    const predictedBefore = prediction.snapshot(slot);
-    const patch = prediction.glare(x, z, side, snap.power, snap.flares);
-    assert.ok(patch instanceof Float32Array);
-    assert.equal(patch.length, side * side);
-    assert.ok(Math.abs(patch[4] * bright - snap.me.light) < 0.0001);
-    for (let row = 0; row < side; row++) {
-      for (let col = 0; col < side; col++) {
-        const sample = prediction.glare(x + col * tile, z + row * tile, 1, snap.power, snap.flares);
-        assert.ok(Math.abs(patch[row * side + col] - sample[0]) < 0.0001);
-      }
+    let seen = 0;
+    for (let i = 0; i < 1200; i++) {
+      game.step();
+      const s = decode(game.snapshot(slot)), self = s.actors.find((a) => a.slot === slot);
+      for (const v of [s.me.light, s.me.daze, self.exposure]) assert.ok(v >= 0 && v <= 1);
+      seen = Math.max(seen, Math.abs(self.exposure - s.me.light));
     }
-    const dark = Array(8).fill(0);
-    const baseline = prediction.glare(x, z, side, dark, []);
-    const flare = { x: hunter.x, z: hunter.z, strength: 1 };
-    const lit = prediction.glare(x, z, side, dark, [flare]);
-    const fading = prediction.glare(x, z, side, dark, [{ ...flare, strength: 0.5 }]);
-    assert.ok(lit[4] > fading[4] && fading[4] > baseline[4]);
-    assert.deepEqual(prediction.glare(x, z, side, dark, []), baseline);
-    assert.deepEqual(game.snapshot(slot), before);
-    assert.deepEqual(prediction.snapshot(slot), predictedBefore);
+    // Standing still, the skin has caught up with the light.
+    assert.ok(seen < 0.6);
+    assert.equal(decode(game.snapshot(slot)).stock, 0);
   } finally {
     game.free();
-    prediction.free();
   }
 });
 
@@ -182,31 +164,38 @@ test('a predicted hunter has to go around the miner until the next clear snapsho
   game.free();
 });
 
-test('spray bends the predicted stride both ways and leaves aim and idle alone', () => {
+test('a sprayed stride runs backwards, then swerves both ways, and never moves the aim', () => {
   const game = core.newGame(42, 1, 1);
   try {
     game.walls(true, []);
     const at = { x: LIFT.x, z: LIFT.z, vx: 0, vz: 0 };
     const forward = { ...still.sample(), mz: 1 };
     const clean = game.walk(at, forward, 3, true);
-    let left = false, right = false;
+    let left = false, right = false, obeys = true;
     for (let n = 0; n <= 100; n++) {
-      const wet = { repelled: n / 100 };
-      assert.deepEqual(game.walk(at, still.sample(), 3, true, wet), at);
-      const step = game.walk(at, forward, 3, true, wet);
-      assert.ok(step.z < at.z, 'W always makes progress');
+      const wet = { repelled: n / 100 }, idle = game.walk(at, still.sample(), 3, true, wet), step = game.walk(at, forward, 3, true, wet);
+      if (idle.z !== at.z) {
+        // The wettest legs run back on their own, whatever is held.
+        obeys = false;
+        assert.deepEqual(step, idle);
+      } else {
+        assert.ok(obeys, 'the worst of it comes first');
+        assert.deepEqual(idle, at);
+        assert.ok(step.z < at.z, 'W always makes progress');
+      }
       left ||= step.x < at.x;
       right ||= step.x > at.x;
     }
-    assert.ok(left && right);
+    assert.ok(left && right && !obeys);
     assert.equal(forward.yaw, 0);
-    const hit = { repelled: 1, stagger: 0.25 };
+    assert.deepEqual(game.walk(at, forward, 3, true, { repelled: 1, stagger: 0.25 }), at, 'no footing in the shove');
+    const hit = { repelled: 1 };
     const reeling = game.walk(at, forward, 3, true, hit);
     assert.ok(reeling.z > at.z);
     assert.deepEqual(game.walk(at, still.sample(), 3, true, hit), reeling);
     assert.deepEqual(game.walk(at, { ...forward, mz: -1 }, 3, true, hit), reeling);
     assert.ok(game.walk(at, { ...forward, yaw: Math.PI }, 3, true, hit).z < at.z);
-    assert.deepEqual(game.walk(at, forward, 3, true, hit, 600), clean);
+    assert.deepEqual(game.walk(at, forward, 3, true, hit, 1200), clean);
   } finally {
     game.free();
   }
@@ -344,7 +333,7 @@ test('memory does not grow without end as matches come and go', () => {
 });
 
 test('local and buffered views draw a disguise exactly once through setting and rising', () => {
-  const setup = { seed: 7, miners: 4, mimics: 3 };
+  const setup = { seed: 10, miners: 4, mimics: 3 };
   for (const hive of [false, true]) {
     const local = new LocalSession(core, { ...setup, team: 'spectate' });
     const hunter = local.game.join(1);

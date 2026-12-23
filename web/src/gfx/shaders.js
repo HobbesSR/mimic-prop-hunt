@@ -22,7 +22,6 @@ export const shared = {
   uPower: { value: new Float32Array(8) },
   uLampColor: { value: vec(8, () => new THREE.Color()) },
   tSdf: { value: null }, tFloorAo: { value: null }, tSector: { value: null },
-  tGlare: { value: null }, uGlare: { value: new THREE.Vector4() },
   tRock: { value: null }, tPanel: { value: null }, tPlate: { value: null }, tWear: { value: null },
   uHead: { value: new THREE.Vector3() }, uHeadDir: { value: new THREE.Vector3(0, 0, -1) }, uHeadOn: { value: 0 },
   uHeadMatrix: { value: new THREE.Matrix4() }, tHeadShadow: { value: null },
@@ -240,8 +239,6 @@ void main() {
 
 const WORLD_FRAGMENT = FRAGMENT + /* glsl */ `
 in vec4 vInfo;
-uniform sampler2D tGlare;
-uniform vec4 uGlare;
 
 // A texture stores its normal in xy, its cavity in z and its wear in w.
 vec4 plane(sampler2D t, vec2 uv, vec3 axis, float flip, float w, inout vec3 n, float bump) {
@@ -307,24 +304,6 @@ void main() {
     for (int i = 0; i < uBlobs; i++) {
       float d = distance(vWorld.xz, uBlob[i].xy) / uBlob[i].z;
       s.ao *= 1.0 - uBlob[i].w * (1.0 - smoothstep(0.35, 1.0, d));
-    }
-    if (uGlare.w > 0.0) {
-      vec2 uv = (vWorld.xz - uGlare.xy) * uGlare.z;
-      float heat = textureLod(tGlare, uv, 0.0).r - 1.0;
-      float near = (1.0 - smoothstep(0.29, 0.48, length(uv - 0.5))) * uGlare.w;
-      // A shallow falloff at the rim of a flare should still catch a thin edge.
-      vec2 offset = vec2(uGlare.z * 0.5, 0.0);
-      vec2 slope = vec2(
-        textureLod(tGlare, uv + offset.xy, 0.0).r - textureLod(tGlare, uv - offset.xy, 0.0).r,
-        textureLod(tGlare, uv + offset.yx, 0.0).r - textureLod(tGlare, uv - offset.yx, 0.0).r
-      );
-      float depth = heat / max(0.09, length(slope));
-      float edge = 1.0 - smoothstep(0.01, 0.108, abs(depth));
-      float hot = smoothstep(-0.04, 0.24, depth);
-      float glint = smoothstep(0.32, 0.79, r2.w + (cavity - 0.8) * 0.45);
-      float shimmer = 0.86 + 0.14 * sin(dot(vWorld.xz, vec2(3.0, 1.7)) + r.w * 5.0 - uTime * 2.6);
-      s.albedo *= mix(vec3(1.0), vec3(1.2, 0.72, 0.56), near * hot);
-      s.glow += near * vec3(1.0, 0.23, 0.032) * (0.07 * hot + edge * (0.18 + glint) * shimmer);
     }
   }
   outColor = finish(s);
@@ -473,7 +452,24 @@ void cuticle(inout Surface s, vec3 n, float grain) {
 }
 #endif
 #ifdef LIVING
-uniform float uMolt;
+uniform float uMolt, uSear;
+
+// White light landing on this very patch of skin. Core glow and the hive's own violet do no harm.
+float falling(vec3 at, vec3 n) {
+  vec3 lamp = lampLight(at + n * 0.28);
+  float l = max(lamp.r, max(lamp.g, lamp.b));
+  if (uHeadOn > 0.0) l += 1.6 * beam(uHead, uHeadDir, at) * uHeadOn * max(dot(n, normalize(uHead - at)), 0.0);
+  for (int i = 0; i < uSpots; i++) {
+    float b = beam(uSpotPos[i].xyz, uSpotDir[i], at) * uSpotPos[i].w;
+    if (b > 0.004) l += 1.6 * b * max(dot(n, normalize(uSpotPos[i].xyz - at)), 0.0) * rockShadow(uSpotPos[i].xz, at.xz);
+  }
+  for (int i = 0; i < uPoints; i++) {
+    vec3 d = uPointPos[i].xyz - at;
+    float q = dot(d, d) / (uPointPos[i].w * uPointPos[i].w), warm = uPointColor[i].r - uPointColor[i].b;
+    if (q < 1.0 && warm > 0.0) l += warm * (1.0 - q) * (1.0 - q) / (1.0 + dot(d, d) * 0.6) * max(dot(n, normalize(d)), 0.0) * rockShadow(uPointPos[i].xz, at.xz);
+  }
+  return 1.0 - exp(-1.5 * l);
+}
 #endif
 uniform vec3 uTint;
 uniform float uGlow;
@@ -548,6 +544,12 @@ void main() {
   s.glow *= 0.4 + veinLight * (0.69 + 0.37 * pulse);
   s.glow += vec3(0.033, 0.111, 0.145) * film * (0.31 + 0.69 * wear.z) * glow;
   s.glow += vec3(0.9, 0.28, 0.088) * smoothstep(0.88, 1.0, pulse) * veinLight * glow;
+  // Where light falls the skin blisters to ash, and the veins under it burn through.
+  float blister = falling(vWorld, N) * (0.3 + 0.7 * uSear);
+  s.albedo = mix(s.albedo, vec3(0.46, 0.37, 0.30) * (0.55 + 0.6 * wear.w), 0.72 * blister);
+  s.rough = mix(s.rough, 0.85, blister);
+  float crack = smoothstep(0.35, 0.95, veinLight + 0.42 * wear.w + 0.12 * sin(uTime * 7.0 + vObject.y * 13.0));
+  s.glow = mix(s.glow, vec3(1.35, 0.36, 0.06) * (0.05 + crack), blister * blister);
   if (uMolt > 0.0) {
     // The same colour rises from the feet into the new shell.
     float trail = 2.85 * uMolt - 1.38 - vObject.y + vObject.z * 0.24;
@@ -605,7 +607,7 @@ const own = () => ({
   uTint: { value: new THREE.Color(1, 1, 1) },
   uGlow: { value: 1 },
   uFlash: { value: 0 },
-  uMolt: { value: 0 },
+  uMolt: { value: 0 }, uSear: { value: 0 },
   uCutaway: { value: 0 },
   uTintIndex: { value: -1 },
   uOpen: { value: 0 },

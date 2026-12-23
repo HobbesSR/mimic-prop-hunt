@@ -175,7 +175,6 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #burn i { position: absolute; bottom: 0; width: 100%; background: var(--tone); transform-origin: left; }
 #burn.sprayed { --tone: #75f2d2; }
 #burn.locked { --tone: var(--raw); }
-#burn.cooling { --tone: var(--mist); }
 #miner-kit, #mimic-kit { left: 1.8rem; bottom: 1.6rem; width: 15rem; display: grid; gap: 0.35rem; }
 .bar { display: grid; grid-template-columns: 4rem 1fr; align-items: center; }
 #fuel { width: min(15rem, 20vw); }

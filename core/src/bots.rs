@@ -173,7 +173,7 @@ impl Sim {
                             if l < 13.0 && d.norm().dot(f) > 0.3 { 3.0 } else if l < 5.0 { 1.5 } else { 0.0 }
                         })
                         .sum();
-                    let glare = if sneaking && self.light.at(p, &self.power) > BRIGHT { GLARE_COST } else { 0.0 };
+                    let glare = if sneaking { GLARE_COST * self.light.share(p, &self.power) } else { 0.0 };
                     watched + glare + if avoid.iter().any(|a| a.0.dist(p) < 3.0) { 5.0 } else { 0.0 }
                 })
                 .unwrap_or_default();
@@ -405,13 +405,17 @@ impl Sim {
         }
         let carried_ore: i32 = self.actors.iter().filter(|a| a.alive).map(|a| a.ore).sum();
         let carried_cores = self.actors.iter().filter(|a| a.alive && a.core).count() as i32;
-        let need_ore = self.quota - self.ore - carried_ore;
+        // Past the quota, ore still buys spray. Someone short of it goes digging for the cabinet.
+        let full = self.tune().charges;
+        let short = me.charges < full - 1 && self.stock + carried_ore as f32 * SPRAYS_PER_ORE < 1.0;
+        let need_ore = (self.quota - self.ore - carried_ore).max(if short { 2 } else { 0 });
         let need_cores = LIFT_CORES - self.lift_cores - carried_cores;
         if me.ore >= ORE_CAP || me.ore > 0 && need_ore <= 0 || me.ore > 1 && me.pos.dist(LIFT) < 14.0 {
             return Goal::Visit(lift);
         }
         let home = self.station(Station::Resupply);
-        if me.charges == 0 || me.fuel < 14.0 || me.fuel < 45.0 && me.charges < 2 {
+        let stocked = self.stock >= 1.0;
+        if me.charges == 0 && stocked || me.fuel < 14.0 || me.fuel < 45.0 && me.charges < 2 && stocked {
             return Goal::Visit(home);
         }
 
@@ -451,7 +455,7 @@ impl Sim {
         if need_ore > 0 {
             for (v, vein) in self.map.veins.iter().enumerate().filter(|(_, v)| v.left > 0) {
                 let more = if me.ore > 0 { 10.0 } else { 0.0 };
-                consider(34.0 + more - far(vein.pos) * 0.8, Goal::Mine(v), claimed.contains(&Goal::Mine(v)), &mut rng);
+                consider(34.0 + more + if short { 8.0 } else { 0.0 } - far(vein.pos) * 0.8, Goal::Mine(v), claimed.contains(&Goal::Mine(v)), &mut rng);
             }
         }
         self.rng = rng;
@@ -560,7 +564,7 @@ impl Sim {
         }
         let a = i as f32 * 1.7;
         let hold = LIFT + v2(a.sin(), a.cos().abs()) * 4.6;
-        if me.charges < self.tune().charges && me.pos.dist(LIFT) < 12.0 {
+        if me.charges < self.tune().charges && self.stock >= 1.0 && me.pos.dist(LIFT) < 12.0 {
             let s = self.station(Station::Resupply);
             let at = self.map.stations[s].pos;
             if let Some(dir) = self.route(i, b, at, 1.35) {
@@ -590,17 +594,19 @@ impl Sim {
         let now = self.time;
         let me = self.actors[i].clone();
         let mut input = Input { yaw: me.yaw, ..Input::default() };
-        if me.grip != Grip::Open || me.stagger > 0.0 {
+        if me.grip != Grip::Open || me.reeling() {
             b.go(Goal::Idle, 0.0);
-            if me.stagger > BACKPEDAL {
+            if me.stagger > 0.0 {
                 b.shade = None;
-            } else if me.stagger > 0.0 {
-                if b.shade.is_none() {
+            } else if me.reeling() {
+                b.progress(me.pos);
+                if b.shade.is_none_or(|p| p.dist(me.pos) < 0.6) || b.stuck > 0.8 {
                     b.shade = self.spray_cover(&me);
+                    b.stuck = 0.0;
                 }
-                if let Some(to) = b.shade && me.pos.dist(to) > 0.5 {
-                    input.yaw = turn(me.yaw, (me.pos - to).yaw(), 8.0);
-                    Self::walk(&mut input, (to - me.pos).norm());
+                // The legs only go backwards, so it has to aim its back at shelter, and it aims badly.
+                if let Some(to) = b.shade {
+                    input.yaw = turn(me.yaw, (me.pos - to).yaw(), 3.0);
                 }
             }
             return input;
@@ -608,7 +614,8 @@ impl Sim {
         self.listen(i, b, &me);
         let hidden = me.set >= 1.0;
 
-        if me.scorched && me.repelled <= 0.0 {
+        let floodlit = me.exposure > SOOTHE && self.glare_here(me.pos) > SEAR;
+        if (floodlit || me.seared && b.shade.is_some()) && !me.setting && !me.seized() {
             b.react = 0.0;
             if self.cool_off(b, &mut input, &me) {
                 return input;
@@ -617,7 +624,7 @@ impl Sim {
             b.shade = None;
         }
 
-        if me.repelled > 0.0 {
+        if me.seized() {
             if !matches!(b.goal, Goal::Slink(_)) {
                 // First get a few steps clear of the cloud. A distant shelter
                 // can put the first bend of the route back through the spray.
@@ -635,13 +642,13 @@ impl Sim {
             }
         } else {
             b.react = 0.0;
-            if !me.scorched && !me.setting && me.set <= 0.0 && me.job == Job::None && self.flank(i, b, &mut input, &me) {
+            if !me.setting && me.set <= 0.0 && me.job == Job::None && self.flank(i, b, &mut input, &me) {
                 return input;
             }
         }
 
         let called = self.lift != Lift::Waiting;
-        if called && me.repelled <= 0.0 {
+        if called && !me.seized() {
             self.intercept(i, b, &mut input, &me);
             return input;
         }
@@ -673,17 +680,18 @@ impl Sim {
             }
             return input;
         }
-        if matches!(b.goal, Goal::Lurk { .. }) && self.tick % 60 == i as u32 && !me.burning() {
+        if matches!(b.goal, Goal::Lurk { .. }) && self.tick % 60 == i as u32 && !me.seized() {
             if let Some(hunt) = self.stalk(b, me.pos) {
                 b.go(hunt, now + 11.0);
             }
         }
 
         // Caught walking: freeze if it might pass for scenery, otherwise get out of sight.
-        if me.seen && !me.native && !me.burning() && me.tag <= 0.0 {
+        if me.seen && !me.native && !me.seized() && me.tag <= 0.0 {
             let watcher = self.actors.iter().filter(|a| a.team == Team::Miner && a.alive).map(|a| a.pos.dist(me.pos)).fold(99.0, f32::min);
             let nerve = if matches!(b.goal, Goal::Hunt(_)) { 3.6 } else { 7.0 };
-            if watcher > nerve && me.light < BRIGHT && me.set <= 0.0 && self.tick % 2 == 0 {
+            // Under a light it takes longer to fold, so it has to start from further off.
+            if watcher > nerve * (1.0 + 0.5 * me.glare) && me.set <= 0.0 && self.tick % 2 == 0 {
                 input.buttons |= btn::SET;
                 b.patience = now + self.rng.range(3.0, 7.0);
                 return input;
@@ -762,7 +770,7 @@ impl Sim {
         self.find_shade(from, crew.unwrap_or(mist))
     }
 
-    /// When a flare catches us on the attack, back out facing the last sound.
+    /// When light catches bare skin on the attack, back out facing the last sound.
     /// Crossing a lit passage alone is no reason to turn around.
     fn cool_off(&self, b: &mut Brain, input: &mut Input, me: &Actor) -> bool {
         let near = self.closest_heard(b, me.pos, REPEL_CLEARANCE).map(|j| b.heard[j].0);
@@ -773,7 +781,8 @@ impl Sim {
             input.yaw = turn(me.yaw, (at - me.pos).yaw(), 9.0);
         }
         let arrived = b.shade.is_none_or(|p| p.dist(me.pos) < 0.4);
-        if arrived && me.light <= BRIGHT && near.is_none_or(|p| p.dist(me.pos) > GRAB) {
+        // Rest only where the skin can settle, or it waits for ever.
+        if arrived && me.glare < SOOTHE && near.is_none_or(|p| p.dist(me.pos) > GRAB) {
             return true;
         }
         b.progress(me.pos);
@@ -808,11 +817,7 @@ impl Sim {
                 if !self.nav.clear_line(start, p) {
                     break;
                 }
-                let light = self.light_at(p);
-                let mut cost = distance + light * 2.0;
-                if light > BRIGHT {
-                    cost += 10.0;
-                }
+                let mut cost = distance + self.glare_at(p) * 12.0;
                 cost += (REPEL_CLEARANCE - threat.dist(p)).max(0.0) * 3.0;
                 cost += (threat - from).norm().dot(dir) * 1.5;
                 if !self.map.sees(threat, p) {
@@ -888,7 +893,7 @@ impl Sim {
             input.yaw = turn(me.yaw, (gate - me.pos).yaw(), 8.0);
             return;
         }
-        if can_wait && (!me.seen || burned) && !me.burning() && me.light < BRIGHT {
+        if can_wait && (!me.seen || burned) && !me.seized() {
             if self.tick % 2 == 0 {
                 input.buttons |= btn::SET;
             }
@@ -1015,12 +1020,12 @@ impl Sim {
         let distracted = o.charges == 0 || o.winded || o.job != Job::None;
         let turned = V2::facing(o.yaw).dot((from - o.pos).norm()) < 0.3;
         let nerve = [0.3, 0.45, 0.7][self.act] * if distracted { 1.0 } else { 0.4 } * if alone { 1.0 } else { 0.5 };
-        (o.free() && turned && o.light < BRIGHT && self.rng.chance(nerve)).then_some(Goal::Hunt(v))
+        (o.free() && turned && self.lamps_on(o.pos) < SEAR && self.rng.chance(nerve)).then_some(Goal::Hunt(v))
     }
 
     /// Choose the next ambush: a gap beside a real prop, near something a miner will want.
     fn plot(&mut self, i: usize, b: &mut Brain, me: &Actor) -> Goal {
-        if !me.burning() && me.tag <= 0.0 {
+        if !me.seized() && me.tag <= 0.0 {
             if let Some(hunt) = self.stalk(b, me.pos) {
                 return hunt;
             }
@@ -1040,13 +1045,12 @@ impl Sim {
             let k = &KINDS[p.kind as usize];
             let side = v2(p.yaw.cos(), -p.yaw.sin()) * if self.rng.chance(0.5) { 1.0 } else { -1.0 };
             let spot = p.pos + side * (k.hx * 2.0 + self.rng.range(0.08, 0.3));
-            let light = self.light.at(spot, &self.power);
             let crowded = {
                 let mut hit = self.map.sd(spot) < k.hz + 0.02;
                 self.map.near(spot, 2.0, |_, o| hit |= o.solid().push(spot).0 < 0.4);
                 hit
             };
-            if crowded || light > BRIGHT * 0.9 || !self.nav.is_free(self.nav.nearest(spot)) || self.nav.nearest(spot).dist(spot) > 0.6 {
+            if crowded || !self.nav.is_free(self.nav.nearest(spot)) || self.nav.nearest(spot).dist(spot) > 0.6 {
                 continue;
             }
             // Bait: things worth opening, and the places people stand while busy.
@@ -1063,6 +1067,8 @@ impl Sim {
                 }
             }
             score -= me.pos.dist(spot) * 0.28;
+            // A shell is safe under a lamp. Getting into one there, and out again, is slow.
+            score -= self.lamps_on(spot) * 5.0;
             if let Some(d) = miners.iter().map(|m| m.dist(spot)).min_by(f32::total_cmp) {
                 score += 12.0 - (d - 9.0).abs() * 0.6;
                 // Be the next lid they come to, not the last.
@@ -1085,16 +1091,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_dash_that_misses_shade_ends_when_the_threat_is_gone() {
+    fn a_hunter_rests_only_where_its_skin_can_settle() {
         let sim = Sim::new(7, 1, 1);
         let mut hunter = sim.actors[1].clone();
-        hunter.scorched = true;
-        hunter.heat = 1.0;
+        (hunter.seared, hunter.exposure) = (true, 1.0);
         let mut plan = Brain { shade: Some(hunter.pos), ..Brain::default() };
         let mut input = Input::default();
-        hunter.light = DARK;
-        assert!(sim.cool_off(&mut plan, &mut input, &hunter), "stay here to cool");
-        hunter.light = BRIGHT + 0.1;
+        hunter.glare = SOOTHE - 0.05;
+        assert!(sim.cool_off(&mut plan, &mut input, &hunter), "stay here to recover");
+        hunter.glare = SOOTHE + 0.05;
         assert!(!sim.cool_off(&mut plan, &mut input, &hunter), "resume the route");
         assert!(plan.shade.is_none());
     }

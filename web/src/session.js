@@ -133,7 +133,7 @@ export class NetSession {
     const sprint = !mine.mimic && (input.buttons & BTN.sprint) && !(input.buttons & BTN.crouch)
       && input.mz > 0.3 && m.job === JOB.none && m.held === HELD.no;
     let speed = sprint ? m.sprint : m.walk;
-    if (input.buttons & BTN.crouch && m.stagger <= ahead * TICK) speed = mine.mimic ? m.walk * 0.55 : 1.55;
+    if (input.buttons & BTN.crouch && !(mine.mimic && m.reeling)) speed = mine.mimic ? m.walk * 0.55 : 1.55;
     return this.game.walk(at, input, rooted ? 0 : speed, mine.mimic, m, ahead);
   }
   frame(dt, input) {

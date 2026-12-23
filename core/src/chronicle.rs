@@ -150,7 +150,6 @@ impl Chronicle {
                 self.fates[a] = Some(self.fate(a, b - 100, End::Opened));
             }
             What::Repelled | What::Misted => ends[a] = End::Stripped,
-            What::Burned if b == 1 => ends[a] = End::Stripped,
             What::Bluffed => {
                 let To::One(m) = e.to else { return };
                 b_told = m as f32;

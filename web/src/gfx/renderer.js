@@ -29,7 +29,6 @@ const QUALITY = {
 const AO_SCALE = 10;
 /** Where the lining starts, the height of one section, and its lamps above the section's foot. */
 const HOISTWAY = { from: 6.2, step: 4, lamp: 2.12 };
-const GLARE_TILES = 32;
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 export class Renderer {
@@ -152,6 +151,7 @@ export class Renderer {
     add(model(`tank.${tanks}`), 0, 0, 0);
     this.stations = scenery.stations.map((s) => ({ ...s, mesh: add(model(`station.${s.what}`), s.x, 0, s.z, s.yaw, objectMaterial()) }));
     this.#consoleSign(this.stations.find((s) => s.what === STATION.lift));
+    this.#cabinetSign(this.stations.find((s) => s.what === STATION.resupply));
     this.veins = scenery.veins.map((v, i) => ({ ...v, mesh: add(model(`vein.${i}`), v.x, 0, v.z, v.yaw, objectMaterial()) }));
     for (const d of scenery.doors) { add(model(`portal.${d.half}`), d.x, 0, d.z, d.alongX ? Math.PI / 2 : 0); this.#signs(d); }
 
@@ -235,8 +235,6 @@ export class Renderer {
       return t;
     };
     flat('tSdf', Uint16Array.from(this.scenery.sdf, (v) => THREE.DataUtils.toHalfFloat(v)), gx, gz, THREE.RedFormat, THREE.HalfFloatType);
-    flat('tGlare', new Uint16Array(GLARE_TILES ** 2), GLARE_TILES, GLARE_TILES, THREE.RedFormat, THREE.HalfFloatType);
-    this.glareTick = null;
     const paint = SECTOR_PAINT.map((c) => new THREE.Color(c));
     const tint = new Uint8Array(tx * tz * 4);
     this.scenery.sectors.forEach((s, i) => tint.set((paint[s] ?? paint[0]).toArray().map((v) => v * 255).concat(255), i * 4));
@@ -297,6 +295,29 @@ export class Renderer {
   }
 
   /** Both approaches need a readable sign, including the back of the desk behind the mesh. */
+  /** Over the cabinet, how many sprays the crew's richium has bought. */
+  #cabinetSign(cabinet) {
+    this.shelfArt = this.#canvas(384, 120);
+    this.shelfStock = -1;
+    for (const side of [-1, 1]) {
+      const face = this.#panel(this.shelfArt.texture, 1, 0.31);
+      cabinet.mesh.add(face);
+      face.position.set(0, 2.3, side * 0.03);
+      face.rotation.y = side < 0 ? Math.PI : 0;
+    }
+  }
+  #drawShelf(stock) {
+    if (stock === this.shelfStock) return;
+    this.shelfStock = stock;
+    const { g, texture } = this.shelfArt;
+    g.fillStyle = '#07130d'; g.fillRect(0, 0, 384, 120);
+    g.fillStyle = stock ? '#7dffb0' : '#ff7a5c';
+    g.font = 'bold 72px "Bahnschrift", sans-serif';
+    g.textAlign = 'center';
+    g.fillText(stock ? `SPRAY ${stock}` : 'NO SPRAY', 192, 86, 350);
+    texture.needsUpdate = true;
+  }
+
   #consoleSign(desk) {
     const { g, texture } = this.#canvas(384, 120);
     g.fillStyle = '#ffb330';
@@ -411,7 +432,7 @@ export class Renderer {
       }
       case 'misted':
       case 'repelled': P.burst(60, { x: e.x, y: 0.7, z: e.z, spread: 2.2, vy: 0.8, color: [0.12, 0.5, 0.26], size: 0.11, life: 1.2, drag: 2, grow: 2, jitter: 0.4 }); break;
-      case 'scorched': P.burst(32, { x: e.x, y: 0.7, z: e.z, spread: 1.9, vy: 1.1, color: [4, 0.65, 0.08], size: 0.028, life: 0.7, gravity: 4 }); break;
+      case 'seared': P.burst(26, { x: e.x, y: 0.7, z: e.z, spread: 1.7, vy: 1.1, color: [3.2, 0.8, 0.2], size: 0.026, life: 0.7, gravity: 4 }); break;
       case 'eaten': P.burst(130, { x: e.x, y: 0.9, z: e.z, spread: 2.6, vy: 1.4, color: [1.1, 0.05, 0.04], size: 0.05, life: 1.0, gravity: 8, jitter: 0.25 }); break;
       case 'snare': case 'grapple': this.ping(e.x, e.z, { range: 9, color: [1, 0.2, 0.3], strength: 1.3 }); break;
       case 'coreFed': P.burst(50, { x: e.x, y: 1.1, z: e.z, spread: 1.6, vy: 1.2, color: [0.4, 1.3, 2.4], size: 0.03, life: 0.9, gravity: 2 }); break;
@@ -452,7 +473,6 @@ export class Renderer {
     this.#fixtures(dt, snap, view.stage);
     this.#lights(view, me, hive, look);
     this.#echo(dt, me, snap, hive, view.stage);
-    this.#glare(snap, me, look);
     this.particles.update(dt);
 
     const c = this.cam;
@@ -461,10 +481,14 @@ export class Renderer {
     lens.uFear.value += (fear - lens.uFear.value) * ease(3, dt);
     const hurt = me?.alive && snap.me.held ? 0.35 + 0.65 * snap.me.squeeze * (snap.me.held === HELD.grappled ? 1 : 0.5) : 0;
     lens.uHurt.value += (hurt - lens.uHurt.value) * ease(7, dt);
-    const burn = snap.me.repelled > 0 ? -snap.me.repelled : me?.heat ?? 0;
-    lens.uBurn.value += ((hive && !look.free ? burn : 0) - lens.uBurn.value) * ease(10, dt);
+    const self = hive && me?.alive && !look.free;
+    lens.uSpray.value += ((self ? snap.me.daze : 0) - lens.uSpray.value) * ease(snap.me.daze > lens.uSpray.value ? 12 : 2.5, dt);
+    lens.uDazzle.value += ((self ? me.exposure * (1 - me.set) : 0) - lens.uDazzle.value) * ease(10, dt);
     const ringing = snap.me.set * Math.min(snap.me.ringing, 1) * 0.5;
-    lens.uDaze.value = hive && !look.free && !this.reducedMotion.matches ? Math.max(Math.sqrt(snap.me.repelled), ringing) : 0;
+    // Without motion the double image stays, and holds still.
+    const still = this.reducedMotion.matches;
+    lens.uDaze.value = hive && !look.free ? Math.max(lens.uSpray.value, still ? 0 : ringing) : 0;
+    lens.uSwim.value = still ? 0 : this.time;
     lens.uGray.value += ((me && !me.alive && !view.stage ? (snap.me.fate && c.mourned > 5 ? 0.12 : 0.75) : 0) - lens.uGray.value) * ease(2, dt);
     lens.uExposure.value = hive ? 1.55 : 1.3;
 
@@ -637,7 +661,10 @@ export class Renderer {
     this.camera.position.set(me.x + dx * c.dist, y + lift, me.z + dz * c.dist);
     const toe = Math.atan2(flat * c.dist * Math.sin(c.shoulder), 3.5 + flat * c.dist * Math.cos(c.shoulder));
     c.toe = lerp(c.toe ?? toe, toe, ease(17, dt));
-    this.camera.rotation.set(pitch - Math.min(0.12 * Math.abs(c.swing), Math.max(0, pitch + 0.23)), yaw + c.toe, 0);
+    // Sprayed, the floor will not stay level.
+    const lurch = this.reducedMotion.matches ? 0 : (snap.me.daze ?? 0) * (0.11 * Math.sin(this.time * 1.9) + 0.05 * Math.sin(this.time * 3.1 + 1));
+    c.lurch = lerp(c.lurch ?? 0, lurch, ease(6, dt));
+    this.camera.rotation.set(pitch - Math.min(0.12 * Math.abs(c.swing), Math.max(0, pitch + 0.23)), yaw + c.toe, c.lurch);
     const near = clamp(1.9 + Math.max(0, h - 1.1) * 0.86 - flat * c.dist, 0, 1);
     // Even a short prop can cover the victim once the plates spread.
     const biting = me.grip === GRIP.snare || (me.grip === GRIP.grapple && Math.abs(c.swing) < 0.6);
@@ -773,11 +800,11 @@ export class Renderer {
           cutaway: a.slot === snap.slot ? this.cam.cutaway : crowd,
           wasSet: this.previousDisguises.some(p => p.handle === DISGUISED + a.slot),
         });
-        if ((a.repelled || a.scorched) && Math.random() < dt * 20) {
-          const y = body.molt.form.seam + 0.32;
-          if (a.repelled) this.particles.burst(2, { x: a.x, y, z: a.z, spread: 1.5, color: [0.16, 1.6, 0.89], size: 0.045, life: 0.55, gravity: 6 });
-          else this.particles.burst(1, { x: a.x, y, z: a.z, spread: 1, vy: 0.9, color: [2.4, 0.4, 0.04], size: 0.033, life: 0.75, jitter: 0.3 });
-        }
+        const y = body.molt.form.seam + 0.32, bare = 1 - a.set;
+        if (a.repelled && Math.random() < dt * (a.reeling ? 34 : 9)) this.particles.burst(2, { x: a.x, y, z: a.z, spread: 1.5, color: [0.16, 1.6, 0.89], size: 0.045, life: 0.55, gravity: 6 });
+        // Skin steams in proportion to the light on it, and spits sparks only near the worst.
+        if (Math.random() < dt * 26 * a.exposure * bare) this.particles.burst(1, { x: a.x, y, z: a.z, spread: 0.45, vy: 1.1, color: [0.11, 0.095, 0.08], size: 0.13, life: 1.1, grow: 2.2, drag: 1.2, jitter: 0.35 });
+        if (Math.random() < dt * 22 * Math.max(0, a.exposure - 0.35) * bare) this.particles.burst(1, { x: a.x, y, z: a.z, spread: 1, vy: 0.9, color: [2.4, 0.6, 0.12], size: 0.028, life: 0.75, jitter: 0.3 });
         if (holds && partner && rope < this.tendrils.length) {
           const t = this.tendrils[rope++], mine = partner.slot === snap.slot;
           const to = new THREE.Vector3(partner.x, mine ? 1.02 - (this.cam.sink ?? 0) : 1.0 - (a.grip === GRIP.grapple ? 0.4 : 0), partner.z);
@@ -827,6 +854,7 @@ export class Renderer {
 
   #fixtures(dt, s, stage) {
     this.#drawBoard(s);
+    this.#drawShelf(s.stock);
     const open = s.lift === LIFT_STATE.open;
     const y = s.lift === LIFT_STATE.waiting ? 9 : s.lift === LIFT_STATE.called ? clamp((s.liftT - 0.6) * 0.95, 0, 9) : s.lift === LIFT_STATE.gone ? 12 : 0;
     this.platform.position.y += (y - this.platform.position.y) * ease(4, dt);
@@ -917,30 +945,6 @@ export class Renderer {
       shared.uBlob.value[i].set(a.x, a.z, width + 0.55, a.mimic ? 0.6 : 0.5);
     });
     shared.uBlobs.value = feet.length;
-  }
-
-  /** A crawling hunter sees the hot edge on the floor before stepping over it. */
-  #glare(snap, me, look) {
-    const patch = shared.uGlare.value;
-    if (!me?.mimic || !me.alive || me.grip !== GRIP.open || snap.me.set >= 1 || look.free || snap.outcome) {
-      patch.w = 0;
-      this.glareTick = null;
-      return;
-    }
-    patch.w = 1 - snap.me.set;
-    const interval = snap.flares.length ? 3 : 6;
-    if (this.glareTick !== null && snap.tick >= this.glareTick && snap.tick - this.glareTick < interval) return;
-    this.glareTick = snap.tick;
-
-    // Stay aligned with the simulation's baked texels as the camera moves.
-    const tile = SIZE.width / SIZE.tx, width = GLARE_TILES * tile;
-    patch.x = Math.round(me.x / tile) * tile - width / 2;
-    patch.y = Math.round(me.z / tile) * tile - width / 2;
-    patch.z = 1 / width;
-    const readings = this.game.glare(patch.x, patch.y, GLARE_TILES, snap.power, snap.flares);
-    const texture = shared.tGlare.value, data = texture.image.data;
-    for (let i = 0; i < readings.length; i++) data[i] = THREE.DataUtils.toHalfFloat(readings[i]);
-    texture.needsUpdate = true;
   }
 
   #echo(dt, me, snap, hive, stage) {

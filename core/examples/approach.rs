@@ -38,7 +38,7 @@ fn stage(flare: bool, hide: bool) -> Sim {
     hunter.native = false;
     hunter.setting = hide;
     hunter.set = if hide { 1.0 } else { 0.0 };
-    assert_eq!(hunter.light > BRIGHT, flare);
+    assert_eq!(hunter.glare > SEAR, flare);
     sim
 }
 
@@ -72,7 +72,7 @@ fn return_after_spray(turn_away: bool, retreat: bool) {
     let mut ready = None;
     let mut far = 0.0f32;
     let mut returns = vec![];
-    for tick in 0..1500 {
+    for tick in 0..2400 {
         if hit == Some(sim.tick) {
             let yaw = if turn_away { std::f32::consts::PI } else { 0.0 };
             sim.steer(MINER, Input { yaw, ..Input::default() });
@@ -80,7 +80,7 @@ fn return_after_spray(turn_away: bool, retreat: bool) {
         let toward = sim.actors[MINER].pos - sim.actors[HUNTER].pos;
         far = far.max(toward.len());
         let buttons = if tick % 2 == 0 && hit.is_some() { btn::FIRE } else { 0 };
-        let backing = retreat && sim.actors[HUNTER].repelled > 0.0;
+        let backing = retreat && sim.actors[HUNTER].seized();
         let mz = if backing && toward.len() < 6.0 {
             -1.0
         } else if !backing && toward.len() > 1.5 {
@@ -94,7 +94,7 @@ fn return_after_spray(turn_away: bool, retreat: bool) {
         if let Some(start) = hit && sim.events.iter().any(|e| e.seq > before && e.what == What::Misted) {
             returns.push((sim.tick - start) as f32 * DT);
         }
-        if sim.actors[HUNTER].repelled > 0.0 {
+        if sim.actors[HUNTER].seized() {
             hit.get_or_insert(sim.tick);
         } else if let Some(start) = hit {
             ready.get_or_insert((sim.tick - start) as f32 * DT);
@@ -106,8 +106,8 @@ fn return_after_spray(turn_away: bool, retreat: bool) {
         }
     }
     assert!(hit.is_some());
-    let recovery = ready.map_or("still burning".to_string(), |time| format!("ready {time:.2}s"));
-    println!("turn away {turn_away}, retreat {retreat}: furthest {far:.1}m, {recovery}, no snare within 24s, re-entry {returns:.2?}");
+    let recovery = ready.map_or("still sprayed".to_string(), |time| format!("ready {time:.2}s"));
+    println!("turn away {turn_away}, retreat {retreat}: furthest {far:.1}m, {recovery}, no snare within 40s, re-entry {returns:.2?}");
 }
 
 fn flare_window() {
@@ -194,7 +194,7 @@ fn backpedal() {
         sim.repel(HUNTER, MINER);
         sim.steer(HUNTER, Input { yaw, mx, mz, ..Input::default() });
         let start = sim.tick;
-        while sim.actors[HUNTER].stagger > 0.0 {
+        while sim.actors[HUNTER].reeling() {
             sim.step();
         }
         let offset = sim.actors[HUNTER].pos - origin;
@@ -208,9 +208,10 @@ fn steering_probe(sprayed: bool, forward: bool) {
     let origin = sim.actors[HUNTER].pos;
     if sprayed {
         sim.repel(HUNTER, MINER);
-        // Measure steering alone, after removing the initial shove and stagger.
+        // Measure steering alone, once its legs obey again.
         sim.actors[HUNTER].vel = V2::default();
         sim.actors[HUNTER].stagger = 0.0;
+        sim.actors[HUNTER].repelled = SPRAY_STUMBLE + SPRAY_HAZE;
     }
     sim.actors[MINER].pos = LIFT;
     sim.steer(HUNTER, Input { mz: if forward { 1.0 } else { 0.0 }, ..Input::default() });

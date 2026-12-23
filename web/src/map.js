@@ -75,7 +75,7 @@ export function drawMap(canvas, scenery, s, me, actors, name) {
     g.lineWidth = 1.5; g.strokeStyle = color;
     g.beginPath(); g.moveTo(st.x * k, st.z * k); g.lineTo(x * k, z * k + (z > st.z ? -18 : 6)); g.stroke();
     dot(st.x, st.z, 7, color);
-    label(text, x, z, color);
+    label(st.what === STATION.resupply && !me.mimic ? `${text} · ${s.stock}` : text, x, z, color);
   }
   sectorLabels.forEach(([x, z], i) => {
     const dark = i && s.power[i] < 0.1;

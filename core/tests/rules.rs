@@ -342,8 +342,9 @@ fn reaching_into_a_mimic_is_an_instant_grapple() {
     assert!(!sim.actors[a].alive);
 }
 
+/// The longest a meal can take, with every light in the mine on it.
 fn tuning_eat() -> f32 {
-    ACTS[0].eat
+    ACTS[0].eat * (1.0 + LIGHT_GRIP)
 }
 
 #[test]
@@ -503,11 +504,11 @@ fn a_spray_breaks_the_pincer_for_one_step_but_the_rescuer_is_fair_game() {
     sim.step();
     assert!(sim.actors[0].free(), "the second hunter fired on the release tick");
     assert_eq!(sim.actors[0].job, Job::Spray, "the can still needs to reset");
-    assert!(sim.actors[2].burning() && sim.actors[3].hidden());
+    assert!(sim.actors[2].seized() && sim.actors[3].hidden());
     let mut snapshot = vec![];
     for slot in 0..4 {
         mimic_core::snapshot::write(&sim, slot, 0, &mut snapshot);
-        let wait = snapshot[mimic_core::snapshot::FIXED_FIELDS - 1 - FATE];
+        let wait = snapshot[mimic_core::snapshot::FIXED_FIELDS - 2 - FATE];
         assert_eq!(wait > 0.0, slot == 0 || slot == 3);
     }
     let lift = sim.actors[1].pos;
@@ -534,7 +535,7 @@ fn aiming_at_the_second_hunter_can_clear_both_with_one_charge() {
     run(&mut sim, SPRAY_CAST);
     assert!(sim.actors[0].free());
     assert_eq!(sim.actors[0].charges, charges - 1);
-    assert!(sim.actors[2].burning() && sim.actors[3].burning());
+    assert!(sim.actors[2].seized() && sim.actors[3].seized());
 }
 
 #[test]
@@ -543,10 +544,10 @@ fn a_teammate_rescuing_you_during_the_trigger_pull_cannot_cancel_your_jet() {
     sim.snare(2, 0);
     sim.steer(0, Input { yaw: std::f32::consts::PI, buttons: btn::FIRE, ..Input::default() });
     sim.step();
-    assert!(!sim.actors[3].burning());
+    assert!(!sim.actors[3].seized());
     sim.repel(2, 1);
     run(&mut sim, SPRAY_TRIGGER + DT);
-    assert!(sim.actors[3].burning());
+    assert!(sim.actors[3].seized());
 }
 
 #[test]
@@ -602,9 +603,9 @@ fn mist_coats_on_entry_and_again_after_leaving() {
     sim.step();
     assert!(!sim.actors[m].in_mist);
     sim.actors[m].pos = cloud;
-    let remaining = sim.actors[m].stagger;
+    let remaining = sim.actors[m].repelled;
     sim.step();
-    assert!(sim.actors[m].stagger > remaining);
+    assert!(sim.actors[m].repelled > remaining);
     assert_eq!(sim.events.iter().filter(|e| matches!(e.what, What::Misted)).count(), count + 1);
 
     sim.actors[m].pos = cloud + v2(4.0, 0.0);
@@ -730,49 +731,158 @@ fn flare_beside(sim: &mut Sim, pos: V2) {
 }
 
 #[test]
-fn no_disguise_holds_in_bright_light() {
+fn light_adds_up_on_the_body_and_fades_with_distance() {
     let (mut sim, a, m) = stage();
     face_off(&mut sim, a, m, 5.0);
-    run(&mut sim, 0.5);
-    assert!(sim.actors[m].hidden());
-    let pos = sim.actors[m].pos;
-    flare_beside(&mut sim, pos);
-    run(&mut sim, 1.0);
-    assert!(!sim.actors[m].setting, "a flare should peel it");
+    sim.actors[a].lamp = false;
+    let spot = sim.actors[m].pos;
+    let dark = sim.glare_at(spot);
+    assert!(dark < 0.1);
+    // One flare, read from ever further away.
+    sim.flares.push(Flare { pos: spot, y: 0.05, vel: V2::default(), vy: 0.0, left: FLARE_BURN });
+    let mut last = sim.glare_at(spot);
+    assert!(last > 0.9 && last <= 1.0);
+    let clear = (0..16).map(|k| V2::facing(k as f32 * 0.39)).find(|&dir| sim.map.cast(spot, dir, 5.0) >= 5.0).unwrap();
+    for step in 1..8 {
+        let next = sim.glare_at(spot + clear * (step as f32 * 0.6));
+        assert!(next < last && last - next < 0.35, "no hard edge between {last} and {next}");
+        last = next;
+    }
+    sim.flares.clear();
+    // A headlamp lands where it points.
+    let miner = &mut sim.actors[a];
+    (miner.pos, miner.yaw, miner.pitch, miner.lamp) = (spot + clear * 4.5, (clear * -1.0).yaw(), -0.2, true);
+    let beam = sim.glare_at(spot);
+    assert!(beam > dark + 0.2, "{beam} against {dark}");
+    sim.actors[a].yaw += std::f32::consts::PI;
+    assert!((sim.glare_at(spot) - dark).abs() < 0.01);
 }
 
 #[test]
-fn spray_recovery_is_faster_clear_of_crew_light_and_mist() {
-    let remaining = |near: bool, bright: bool, mist: bool| {
+fn a_disguise_shuts_out_the_light_but_changing_shape_in_it_is_slow() {
+    let change = |lit: bool, from: f32| {
         let (mut sim, a, m) = stage();
-        face_off(&mut sim, a, m, 1.6);
-        aim_and(&mut sim, a, btn::FIRE);
-        run(&mut sim, 0.3);
-        assert!(sim.actors[m].repelled > 0.0);
-        aim_and(&mut sim, a, 0);
-        // Isolate recovery from the initial kick.
-        sim.actors[m].vel = V2::default();
-        sim.actors[m].stagger = 0.0;
-        if mist {
-            sim.mists[0].pos = sim.actors[m].pos;
-            sim.actors[m].in_mist = true;
-        } else {
-            sim.mists.clear();
-        }
-        if !near {
-            sim.actors[a].pos = sim.actors[1].pos;
-        }
-        if bright {
+        face_off(&mut sim, a, m, 5.0);
+        sim.actors[a].lamp = false;
+        if lit {
             let spot = sim.actors[m].pos;
             flare_beside(&mut sim, spot);
+            run(&mut sim, 0.2);
+            assert!(sim.actors[m].glare > SEAR && sim.actors[m].hidden(), "a flare must not peel it");
         }
-        run(&mut sim, REPELLED + 0.2);
-        sim.actors[m].repelled
+        run(&mut sim, 2.0);
+        assert!(sim.actors[m].hidden() && sim.actors[m].exposure < 0.1);
+        sim.actors[m].set = from;
+        sim.actors[m].setting = from <= 0.0;
+        let start = sim.tick;
+        while sim.actors[m].set != 1.0 - from {
+            sim.step();
+        }
+        (sim.tick - start) as f32 * DT
     };
-    assert_eq!(remaining(false, false, false), 0.0);
-    assert!(remaining(true, false, false) > 0.0);
-    assert!(remaining(false, true, false) > 0.0);
-    assert!(remaining(false, false, true) > 0.0);
+    for from in [0.0, 1.0] {
+        assert!(change(true, from) > change(false, from) * 2.0);
+    }
+}
+
+#[test]
+fn spray_wears_off_in_stages() {
+    let (mut sim, a, m) = stage();
+    face_off(&mut sim, a, m, 1.6);
+    sim.repel(m, a);
+    sim.mists.clear();
+    // Put the prey within reach, facing away, for the whole of it.
+    let spot = sim.actors[m].pos;
+    let mut stages = vec![];
+    let mut last = 1.0;
+    for _ in 0..((REPELLED + 0.5) / DT) as usize {
+        sim.actors[m].pos = spot;
+        sim.actors[a].pos = spot + v2(0.0, 1.2);
+        sim.steer(a, Input { yaw: std::f32::consts::PI, ..Input::default() });
+        sim.steer(m, Input { yaw: std::f32::consts::PI, mz: 1.0, ..Input::default() });
+        sim.step();
+        let hunter = &sim.actors[m];
+        let stage = (hunter.reeling(), hunter.seized(), hunter.repelled > 0.0, sim.prey(m).is_some());
+        if stages.last().is_none_or(|&(seen, _)| seen != stage) {
+            stages.push((stage, 0.0));
+        }
+        stages.last_mut().unwrap().1 += DT;
+        let now = daze(hunter.repelled);
+        assert!(now <= last);
+        last = now;
+    }
+    let (seen, times): (Vec<_>, Vec<_>) = stages.into_iter().unzip();
+    assert_eq!(seen, [(true, true, true, false), (false, true, true, false), (false, false, true, true), (false, false, false, true)]);
+    for (time, want) in times.iter().zip([SPRAY_REEL, SPRAY_STUMBLE, SPRAY_HAZE]) {
+        assert!((time - want).abs() < 0.05, "{time} against {want}");
+    }
+}
+
+#[test]
+fn a_reeling_hunter_cannot_change_shape_and_backs_away_all_the_while() {
+    let (mut sim, a, m) = stage();
+    face_off(&mut sim, a, m, 1.6);
+    sim.repel(m, a);
+    let mut back = 0.0;
+    for tick in 0..((SPRAY_REEL - 0.1) / DT) as u32 {
+        let yaw = std::f32::consts::PI;
+        sim.steer(m, Input { yaw, mz: 1.0, buttons: if tick % 2 == 0 { btn::SET | btn::USE } else { 0 }, ..Input::default() });
+        let from = sim.actors[m].pos;
+        sim.step();
+        back -= (sim.actors[m].pos - from).dot(V2::facing(yaw));
+        assert!(!sim.actors[m].setting && sim.actors[m].job == Job::None);
+    }
+    assert!(back > 1.0, "only {back:.1}m");
+}
+
+#[test]
+fn banked_richium_stocks_the_cabinet_for_whoever_gets_there_first() {
+    let (mut sim, first, m) = stage();
+    let second = 1;
+    sim.actors[m].pos = v2(8.0, 8.0);
+    let find = |sim: &Sim, what: Station| sim.map.stations.iter().position(|s| s.what == what).unwrap();
+    let (lift, cabinet) = (find(&sim, Station::Lift), find(&sim, Station::Resupply));
+    for i in [first, second] {
+        sim.actors[i].charges = 0;
+        assert!(sim.offer(i, Focus::Station(cabinet)).is_none(), "nothing banked, nothing to take");
+    }
+    let full = ACTS[0].charges;
+    // One load, worth a can and a bit.
+    let load = ((full + 1) as f32 / SPRAYS_PER_ORE) as i32;
+    sim.actors[first].ore = load;
+    sim.actors[first].fuel = 10.0;
+    let work = |sim: &mut Sim, i: usize, s: usize| {
+        let at = sim.map.stations[s].pos;
+        let mut aim = Input { pitch: -0.36, ..Input::default() };
+        let stand = (0..32).map(|k| at + V2::facing(k as f32 * 0.196) * 1.3).any(|p| {
+            aim.yaw = (at - p).yaw();
+            let a = &mut sim.actors[i];
+            (a.pos, a.yaw, a.pitch) = (p, aim.yaw, aim.pitch);
+            sim.map.sd(p) > 0.4 && sim.aim(i, REACH) == Focus::Station(s)
+        });
+        assert!(stand, "no room to stand at the station");
+        sim.steer(i, aim);
+        sim.step();
+        for _ in 0..240 {
+            let a = &sim.actors[i];
+            let notch = a.work.track.get(a.work.stop + 1).copied().unwrap_or_default();
+            let mx = if a.job != Job::None && (a.work.hand.x - notch.x).abs() > notch.z { (notch.x - a.work.hand.x).signum() } else { 0.0 };
+            let before = (sim.stock, a.job);
+            sim.steer(i, Input { buttons: btn::USE | if a.job == Job::None { 0 } else { btn::HAND }, mx, ..aim });
+            sim.step();
+            if before.1 != Job::None && sim.stock != before.0 {
+                break;
+            }
+        }
+        sim.steer(i, aim);
+        sim.step();
+    };
+    work(&mut sim, first, lift);
+    assert_eq!((sim.ore, sim.stock), (load, load as f32 * SPRAYS_PER_ORE));
+    work(&mut sim, first, cabinet);
+    assert_eq!((sim.actors[first].charges, sim.stock), (full, 1.0));
+    work(&mut sim, second, cabinet);
+    assert_eq!((sim.actors[second].charges, sim.stock), (1, 0.0));
 }
 
 #[test]
@@ -798,99 +908,93 @@ fn after_the_shove_the_hunter_runs_backwards_and_can_still_turn_and_strafe() {
 }
 
 #[test]
-fn scorching_blocks_a_rear_grab_until_cooled_but_does_not_release_a_grapple() {
-    let (mut sim, a, m) = stage();
-    face_off(&mut sim, a, m, 1.2);
-    sim.actors[m].set = 0.0;
-    sim.actors[m].setting = false;
-    let yaw = std::f32::consts::PI;
-    sim.steer(m, Input { yaw, ..Input::default() });
-    sim.steer(a, Input { yaw, ..Input::default() });
-    let spot = sim.actors[m].pos;
-    flare_beside(&mut sim, spot);
-    run(&mut sim, SCORCH_TIME + 0.5);
-    assert!(sim.actors[m].scorched);
-    press(&mut sim, m, btn::FIRE);
-    sim.step();
-    assert_eq!(sim.actors[a].held, Held::No);
-    // The same stick continues lighting the rock after its hot phase.
-    press(&mut sim, m, 0);
-    run(&mut sim, FLARE_HOT + FLARE_FADE + COOL_TIME);
-    assert_eq!(sim.flares.len(), 1);
-    assert!(sim.actors[m].light < BRIGHT);
-    assert!(!sim.actors[m].scorched);
-    press(&mut sim, m, btn::FIRE);
-    sim.step();
-    assert_eq!(sim.actors[a].held, Held::Snared(m));
-    sim.grapple(m, a, false);
-    flare_beside(&mut sim, spot);
-    run(&mut sim, SCORCH_TIME + 0.2);
-    assert_eq!(sim.actors[a].held, Held::Grappled(m));
+fn light_weakens_a_hold_without_forbidding_one() {
+    let swallow = |lit: bool| {
+        let (mut sim, a, m) = stage();
+        face_off(&mut sim, a, m, 1.2);
+        (sim.actors[m].set, sim.actors[m].setting) = (0.0, false);
+        let yaw = std::f32::consts::PI;
+        sim.steer(m, Input { yaw, ..Input::default() });
+        sim.steer(a, Input { yaw, ..Input::default() });
+        if lit {
+            let spot = sim.actors[m].pos;
+            flare_beside(&mut sim, spot);
+        }
+        run(&mut sim, 1.5);
+        assert_eq!(sim.actors[m].seared, lit);
+        press(&mut sim, m, btn::FIRE);
+        sim.step();
+        assert_eq!(sim.actors[a].held, Held::Snared(m));
+        let start = sim.tick;
+        while sim.actors[a].alive {
+            sim.step();
+        }
+        (sim.tick - start) as f32 * DT
+    };
+    let (dark, lit) = (swallow(false), swallow(true));
+    assert!(lit > dark * 1.15 && lit < dark * (1.0 + LIGHT_GRIP), "{dark:.1}s and {lit:.1}s");
 }
 
 #[test]
-fn heat_progressively_slows_a_mimic() {
+fn exposure_slows_a_mimic_step_by_step() {
     let (mut sim, _, m) = stage();
-    let speeds = [0.0, 0.5, 1.0].map(|heat| {
-        sim.actors[m].heat = heat;
+    let speeds = [0.0, 0.1, 0.4, 0.7, 1.0].map(|exposure| {
+        sim.actors[m].exposure = exposure;
         sim.speeds(m).0
     });
-    assert!(speeds[0] > speeds[1]);
-    assert!(speeds[1] > speeds[2]);
+    assert!(speeds.windows(2).all(|w| w[0] > w[1] + 0.1), "{speeds:?}");
+    assert!(speeds[4] < speeds[0] * 0.5);
 }
 
 #[test]
-fn scorching_interrupts_copying_and_blocks_shaping_until_cooled() {
-    let (mut sim, _, m) = stage();
-    sim.dark.fill(true);
-    run(&mut sim, 1.0);
-    let prop = sim.map.props.iter().find(|p| {
-        let from = p.pos + v2(0.0, 1.5);
-        sim.map.sd(from) > 0.5 && sim.light_at(from) < DARK && sim.map.sees(from, p.pos)
-    }).unwrap();
-    let from = prop.pos + v2(0.0, 1.5);
-    sim.actors[m].pos = from;
-    sim.steer(m, Input { yaw: (prop.pos - from).yaw(), ..Input::default() });
-    flare_beside(&mut sim, from);
-    run(&mut sim, SCORCH_TIME * 0.75);
-    press(&mut sim, m, btn::USE);
-    sim.step();
-    assert!(matches!(sim.actors[m].job, Job::Morph(_)));
-    assert!(sim.actors[m].job_t < DT, "a hot hunter should change more slowly");
-    press(&mut sim, m, 0);
-    run(&mut sim, SCORCH_TIME * 0.5);
-    assert!(sim.actors[m].scorched);
-    assert_eq!(sim.actors[m].job, Job::None);
+fn skin_answers_to_light_quickly_and_settles_in_the_dark() {
+    let (mut sim, a, m) = stage();
+    face_off(&mut sim, a, m, 5.0);
+    (sim.actors[m].set, sim.actors[m].setting) = (0.0, false);
+    sim.actors[a].lamp = false;
+    let spot = sim.actors[m].pos;
+    flare_beside(&mut sim, spot);
+    run(&mut sim, 1.2);
+    assert!(sim.actors[m].exposure > SEAR);
+    assert_eq!(sim.events.iter().filter(|e| e.what == What::Seared && e.to == To::All).count(), 1);
     sim.flares.clear();
-    run(&mut sim, 0.15);
-    assert!(sim.actors[m].light < DARK && sim.actors[m].scorched);
-    press(&mut sim, m, btn::USE | btn::SET);
-    sim.step();
-    assert!(!sim.actors[m].setting);
-    assert_eq!(sim.actors[m].job, Job::None);
-    press(&mut sim, m, 0);
-    run(&mut sim, COOL_TIME);
-    assert!(!sim.actors[m].scorched);
-    press(&mut sim, m, btn::USE);
-    sim.step();
-    assert!(matches!(sim.actors[m].job, Job::Morph(_)));
+    run(&mut sim, 0.5);
+    let fading = sim.actors[m].exposure;
+    assert!(fading > 0.2);
+    run(&mut sim, 3.0);
+    assert!(sim.actors[m].exposure < 0.12 && !sim.actors[m].seared);
 }
 
 #[test]
-fn deep_shade_cools_faster_than_the_dim_fringe() {
-    let remaining = |light: f32| {
-        let (mut sim, _, m) = stage();
-        // Sample one step before the next scheduled lamp reading for slot 3.
-        sim.actors[m].light = light;
-        sim.actors[m].heat = 1.0;
-        sim.actors[m].scorched = true;
+fn copying_in_the_light_works_but_takes_longer() {
+    let copy = |lit: bool| {
+        let (mut sim, a, m) = stage();
+        sim.actors[a].lamp = false;
+        sim.dark.fill(true);
+        run(&mut sim, 1.0);
+        let prop = sim.map.props.iter().find(|p| {
+            let from = p.pos + v2(0.0, 1.5);
+            sim.map.sd(from) > 0.5 && sim.light_at(from) < DARK && sim.map.sees(from, p.pos)
+        }).unwrap();
+        let (kind, from) = (prop.kind, prop.pos + v2(0.0, 1.5));
+        let yaw = (prop.pos - from).yaw();
+        sim.actors[m].pos = from;
+        sim.steer(m, Input { yaw, ..Input::default() });
+        if lit {
+            flare_beside(&mut sim, from);
+        }
+        run(&mut sim, 1.0);
+        press(&mut sim, m, btn::USE);
+        let start = sim.tick;
         sim.step();
-        assert_eq!(sim.actors[m].light, light);
-        sim.actors[m].heat
+        assert!(matches!(sim.actors[m].job, Job::Morph(_)));
+        while sim.actors[m].job != Job::None {
+            sim.step();
+        }
+        assert_eq!((sim.actors[m].native, sim.actors[m].kind), (false, kind));
+        (sim.tick - start) as f32 * DT
     };
-    let fringe = remaining(BRIGHT);
-    assert!(fringe < 1.0);
-    assert!(remaining(DARK) < fringe);
+    assert!(copy(true) > copy(false) * 2.0);
 }
 
 #[test]
@@ -943,21 +1047,18 @@ fn a_dead_player_wakes_up_in_another_body() {
 }
 
 #[test]
-fn a_scorched_bot_breaks_off_instead_of_circling_a_miner() {
+fn a_seared_bot_breaks_off_instead_of_circling_a_miner() {
     let (mut sim, miner, hunter) = stage();
     face_off(&mut sim, miner, hunter, 1.6);
+    (sim.actors[hunter].set, sim.actors[hunter].setting) = (0.0, false);
     let spot = sim.actors[miner].pos;
     flare_beside(&mut sim, spot);
-    run(&mut sim, SCORCH_TIME + 0.5);
-    assert!(sim.actors[hunter].scorched);
+    run(&mut sim, 1.0);
+    assert!(sim.actors[hunter].seared);
     sim.actors[hunter].human = false;
-    run(&mut sim, 2.0);
+    run(&mut sim, 3.0);
     assert!(sim.actors[hunter].pos.dist(spot) > GRAB);
-    assert!(sim.actors[hunter].light <= BRIGHT);
-    assert!(sim.actors[hunter].heat < 1.0);
-    run(&mut sim, COOL_TIME);
-    assert!(!sim.actors[hunter].scorched);
-    assert!(sim.light_at(spot) > BRIGHT);
+    assert!(sim.actors[hunter].glare < sim.glare_at(spot) * 0.6);
 }
 
 #[test]
@@ -1011,9 +1112,9 @@ fn ringing_creates_only_private_echoes_and_no_prey() {
     assert_eq!(sim.actors[hunter].ringing, RINGING);
     let mut out = vec![];
     mimic_core::snapshot::write(&sim, hunter, 0, &mut out);
-    assert_eq!(out[73], sim.actors[hunter].ringing);
+    assert_eq!(out[74], sim.actors[hunter].ringing);
     mimic_core::snapshot::write(&sim, miner, 0, &mut out);
-    assert_eq!(out[73], 0.0);
+    assert_eq!(out[74], 0.0);
 
     sim.actors[hunter].repelled = 0.0;
     sim.actors[hunter].vel = V2::default();

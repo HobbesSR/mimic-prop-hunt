@@ -1,4 +1,4 @@
-//! How much of the mine is too bright to hide in, as the lights go.
+//! How much of the mine is bright enough to sear bare skin, as the lights go.
 use mimic_core::{light::*, map::*, math::*, nav::Nav, tuning::*};
 use std::collections::VecDeque;
 
@@ -22,7 +22,7 @@ fn escape_steps(readings: &[Option<f32>], below: f32, runs: &mut Vec<usize>) {
         }
     }
     for (light, d) in readings.iter().zip(steps) {
-        if light.is_some_and(|e| e > BRIGHT) {
+        if light.is_some_and(|e| e > SEAR) {
             runs.push(d);
         }
     }
@@ -32,7 +32,7 @@ fn main() {
     for ambient in [1.0f32, 0.85, 0.7, 0.5, 0.3] {
         let (mut floor, mut lit, mut props, mut bright) = (0, 0, 0, 0);
         let mut by_sector = [(0, 0); SECTORS];
-        let mut routes = [("dark", DARK), ("mid", (BRIGHT + DARK) / 2.0), ("shade", BRIGHT)].map(|(label, limit)| (label, limit, vec![]));
+        let mut routes = [("dark", 0.05), ("dim", SOOTHE), ("shade", SEAR)].map(|(label, limit)| (label, limit, vec![]));
         for seed in 0..12 {
             let map = Map::new(&mut Rng::new(seed));
             let light = Light::bake(&map);
@@ -45,18 +45,18 @@ fn main() {
                 let p = v2((i % TX) as f32 * TILE, (i / TX) as f32 * TILE);
                 let centre = p + v2(TILE * 0.5, TILE * 0.5);
                 if nav.is_free(centre) {
-                    readings[i] = Some(light.at(centre, &power));
+                    readings[i] = Some(light.share(centre, &power));
                 }
                 if map.sd(p) > 0.4 {
                     floor += 1;
-                    lit += (light.at(p, &power) > BRIGHT) as usize;
+                    lit += (light.share(p, &power) > SEAR) as usize;
                 }
             }
             for (_, limit, runs) in &mut routes {
                 escape_steps(&readings, *limit, runs);
             }
             for p in &map.props {
-                let over = light.at(p.pos, &power) > BRIGHT;
+                let over = light.share(p.pos, &power) > SEAR;
                 props += 1;
                 bright += over as usize;
                 let s = &mut by_sector[map.sector_at(p.pos)];
@@ -65,7 +65,7 @@ fn main() {
             }
         }
         let share = by_sector.map(|(n, b)| format!("{:>3}%", 100 * b / n.max(1)));
-        println!("ambient {ambient:.2}: floor {:>2}% too bright, props {:>2}%, by sector {share:?}", 100 * lit / floor, 100 * bright / props);
+        println!("ambient {ambient:.2}: floor {:>2}% searing, props {:>2}%, by sector {share:?}", 100 * lit / floor, 100 * bright / props);
         for (label, _, mut runs) in routes {
             if runs.is_empty() {
                 continue;

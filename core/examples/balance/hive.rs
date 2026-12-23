@@ -42,7 +42,7 @@ struct Grab {
 }
 
 fn ready(actor: &Actor) -> bool {
-    actor.grip == Grip::Open && !actor.burning() && actor.stagger <= 0.0 && actor.cooldown <= 0.0
+    actor.grip == Grip::Open && !actor.seized() && actor.cooldown <= 0.0
 }
 
 impl Hive {

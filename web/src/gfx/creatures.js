@@ -66,7 +66,11 @@ export class MimicBody {
     this.tilt.lerp(new THREE.Vector2(ahead * 0.03 + lunge * 0.1, across * 0.032), ease(8, dt));
     this.shell.position.set(0, lift, prey ? clamp(room - 0.78, -0.42, 0.04) * out : 0);
     this.shell.rotation.set(this.tilt.x * out, 0, -this.tilt.y * out);
-    if (pose.stagger) this.shell.rotation.z += Math.sin(t * 45) * 0.09 * out;
+    if (pose.reeling) {
+      // It rolls like a drunk, with a shudder on top.
+      this.shell.rotation.z += (Math.sin(t * 2.8 + pose.slot) * 0.2 + Math.sin(t * 45) * 0.035) * out;
+      this.shell.rotation.x += Math.sin(t * 2.1 + pose.slot * 2) * 0.11 * out;
+    }
 
     const joints = this.molt.pose(this.fold, this.bite, speed, t);
     this.steps.update(dt, t, pose, bearing, this.shell, this.molt, this.fold, this.bite);
@@ -74,7 +78,7 @@ export class MimicBody {
     this.sense += (Math.sin(listen) * 0.21 - this.sense) * ease(6, dt);
     const tilt = watch ? clamp((watch.held === HELD.grappled || watch.crouch ? 1.02 : 1.62) - seam - lift, -0.19, 0.26) : 0.06;
     this.colony.update(t, { molt: this.molt, joints, limbs: this.steps.limbs, lift, fold: this.fold, extension,
-      ahead, across, lean: this.shell.rotation, bite: this.bite, sense: this.sense, tilt, sprayed: pose.repelled, burnt: pose.scorched });
+      ahead, across, lean: this.shell.rotation, bite: this.bite, sense: this.sense, tilt, sprayed: pose.repelled, exposure: pose.exposure });
     this.pore.set(0, seam + tilt * hz * extension, hz * 0.72 * extension);
     if (prey) this.shell.localToWorld(this.pore);
   }

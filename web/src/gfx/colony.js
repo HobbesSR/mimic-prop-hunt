@@ -227,7 +227,7 @@ export class Colony {
     foldNormals(vertices, this.normals.array, 0, rings, sides);
   }
 
-  update(t, { molt, joints, limbs, lift, fold, extension, ahead, across, lean, bite, sense, tilt, sprayed, burnt }) {
+  update(t, { molt, joints, limbs, lift, fold, extension, ahead, across, lean, bite, sense, tilt, sprayed, exposure }) {
     const { form, source, crest } = molt;
     const { strain } = source;
     const { hz, seam, wide, high, lobes, fringe, phase = 0, brace = 0 } = form;
@@ -336,9 +336,9 @@ export class Colony {
     const skin = this.mesh.material.uniforms;
     skin.uMolt.value = phase;
     if (sprayed) skin.uTint.value.setRGB(0.08, 1, 0.62);
-    else if (burnt) skin.uTint.value.setRGB(1, 0.16, 0.035);
     else skin.uTint.value.setScalar(1);
-    skin.uFlash.value = sprayed || burnt ? 0.28 + 0.07 * sin(t * 10) : 0;
-    skin.uGlow.value = sprayed || burnt ? 0.13 : 0.68 + 0.17 * pulse + bite * 0.51;
+    skin.uSear.value = exposure;
+    skin.uFlash.value = sprayed ? 0.28 + 0.07 * sin(t * 10) : 0;
+    skin.uGlow.value = sprayed ? 0.13 : 0.68 + 0.17 * pulse + bite * 0.51;
   }
 }

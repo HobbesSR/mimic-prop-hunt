@@ -85,7 +85,7 @@ impl Pressure {
                 // An opportunity to stare down the hunter, independent of the current attack rule.
                 let active = miner.alive && !miner.escaped && miner.free()
                     && hunter.alive && !hunter.hidden() && hunter.grip == Grip::Open
-                    && hunter.cooldown <= 0.0 && hunter.stagger <= 0.0 && !hunter.burning()
+                    && hunter.cooldown <= 0.0 && !hunter.seized()
                     && miner.pos.dist(hunter.pos) < GRAB
                     && V2::facing(miner.yaw).dot(hunter.pos - miner.pos) >= 0.0
                     && sim.map.sees(miner.pos, hunter.pos);
@@ -201,15 +201,16 @@ struct Exposure {
     bright_rear: [usize; 3],
     roaming_ticks: u64,
     bright_ticks: u64,
+    lit: f64,
     shaft_ticks: u64,
-    shaft_scorched: u64,
+    shaft_seared: u64,
     shaft_lamps: u64,
     shaft_flares: u64,
-    scorched_ticks: u64,
+    seared_ticks: u64,
     burns_over_eight: usize,
     longest_burn: u32,
     burn_replay: Option<(u32, usize)>,
-    scorched_close: u64,
+    seared_close: u64,
     lingering: usize,
     longest_linger: usize,
     linger_replay: Option<(u32, usize, usize)>,
@@ -240,10 +241,11 @@ struct Hunter {
 impl Exposure {
     fn sample(&mut self, sim: &Sim, hunter: &mut Hunter, actor: &Actor, slot: usize) {
         let roaming = actor.alive && !hunter.hidden && actor.grip == Grip::Open && actor.repelled <= 0.0;
-        let bright = actor.light > BRIGHT;
+        let bright = actor.glare > SEAR;
         self.roaming_ticks += roaming as u64;
         self.bright_ticks += (roaming && bright) as u64;
-        if actor.stagger <= 0.0 && let Some((from, by)) = hunter.shove.take() {
+        self.lit += if roaming { actor.exposure as f64 } else { 0.0 };
+        if !actor.reeling() && let Some((from, by)) = hunter.shove.take() {
             let shifted = from.dist(actor.pos);
             self.recoil.push(shifted);
             self.close_after_hit += sim.miner_in_sight(actor.pos, GRAB).is_some() as usize;
@@ -252,8 +254,8 @@ impl Exposure {
             }
         }
         hunter.bright_run = if roaming && bright { hunter.bright_run + 1 } else { 0 };
-        hunter.burn_ticks = if actor.scorched { hunter.burn_ticks + 1 } else { 0 };
-        self.scorched_ticks += actor.scorched as u64;
+        hunter.burn_ticks = if actor.seared { hunter.burn_ticks + 1 } else { 0 };
+        self.seared_ticks += actor.seared as u64;
         self.burns_over_eight += (hunter.burn_ticks == (8.0 / DT).round() as u32 + 1) as usize;
         if hunter.burn_ticks > self.longest_burn {
             self.longest_burn = hunter.burn_ticks;
@@ -261,8 +263,8 @@ impl Exposure {
         }
 
         // A hunter circling a miner it cannot bite should have a reason to leave.
-        if roaming && actor.scorched && let Some(miner) = sim.miner_in_sight(actor.pos, GRAB) {
-            self.scorched_close += 1;
+        if roaming && actor.seared && let Some(miner) = sim.miner_in_sight(actor.pos, GRAB) {
+            self.seared_close += 1;
             hunter.close_run.push(miner as u8);
             let ticks = hunter.close_run.len();
             if ticks > self.longest_linger {
@@ -277,9 +279,9 @@ impl Exposure {
         }
         if roaming && sim.lift != Lift::Waiting && actor.pos.dist(LIFT) <= 10.0 {
             self.shaft_ticks += 1;
-            self.shaft_scorched += actor.scorched as u64;
+            self.shaft_seared += actor.seared as u64;
             if bright {
-                if sim.light.at(actor.pos, &sim.power) > BRIGHT {
+                if sim.lamps_on(actor.pos) > SEAR {
                     self.shaft_lamps += 1;
                 } else {
                     self.shaft_flares += 1;
@@ -290,7 +292,7 @@ impl Exposure {
 
     fn observe(&mut self, sim: &Sim, hunters: &mut [Hunter], e: &Event) {
         match e.what {
-            What::Scorched => {
+            What::Seared => {
                 let slot = e.a as usize;
                 let hunter = &mut hunters[slot];
                 let chain = hunter.last_burn
@@ -340,13 +342,13 @@ impl Exposure {
                         self.front += 1;
                     } else {
                         self.rear += 1;
-                        if sim.actors[mimic].light > BRIGHT {
+                        if sim.actors[mimic].glare > SEAR {
                             self.bright_rear[0] += 1;
                             self.bright_rear[1] += (hunter.bright_run as f32 * DT >= 1.0) as usize;
                             self.bright_rear[2] += (hunter.bright_run as f32 * DT >= 2.0) as usize;
                         }
                     }
-                    self.bright += (sim.actors[mimic].light > BRIGHT) as usize;
+                    self.bright += (sim.actors[mimic].glare > SEAR) as usize;
                 }
                 if hunter.ready.take().is_some_and(|tick| (sim.tick - tick) as f32 * DT <= 5.0) {
                     self.returns += 1;
@@ -440,7 +442,7 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
                     hunter.ready = Some(sim.tick);
                     let duration = (sim.tick - start) as f32 * DT;
                     attacks.spells.push(duration);
-                    attacks.long_spells += (duration > 8.0) as usize;
+                    attacks.long_spells += (duration > REPELLED + 5.0) as usize;
                     let close = sim.actors[..miners].iter().any(|miner| {
                         miner.alive && !miner.escaped && miner.free() && miner.pos.dist(actor.pos) <= 4.0 && sim.map.sees(miner.pos, actor.pos)
                     });
@@ -691,29 +693,30 @@ fn main() {
             format!("{:.1}s", spells[(spells.len() * 9).div_ceil(10) - 1])
         };
         println!(
-            "bright rear starts {}, preceded by >=1s {}, >=2s {}, bright {:.1} of {:.1} roaming mimic-seconds",
-            bright(0), bright(1), bright(2), seconds(|s| s.bright_ticks), seconds(|s| s.roaming_ticks)
+            "bright rear starts {}, preceded by >=1s {}, >=2s {}, bright {:.1} of {:.1} roaming mimic-seconds, mean exposure {:.2}",
+            bright(0), bright(1), bright(2), seconds(|s| s.bright_ticks), seconds(|s| s.roaming_ticks),
+            all.iter().map(|m| m.exposure.lit).sum::<f64>() / all.iter().map(|m| m.exposure.roaming_ticks).sum::<u64>().max(1) as f64
         );
         println!(
-            "repelled spells completed {}, median {}, p90 {}, recovered near visible free miner {}, over 8s including censored {}",
+            "repelled spells completed {}, median {}, p90 {}, recovered near visible free miner {}, renewed for 5s or more including censored {}",
             spells.len(), med, p90, sum(|s| s.near_recovery), sum(|s| s.long_spells)
         );
         println!(
-            "roaming near called lift {:.1}s, scorched {:.1}s, bright from lamps {:.1}s, other bright {:.1}s",
-            seconds(|s| s.shaft_ticks), seconds(|s| s.shaft_scorched), seconds(|s| s.shaft_lamps), seconds(|s| s.shaft_flares)
+            "roaming near called lift {:.1}s, seared {:.1}s, bright from lamps {:.1}s, other bright {:.1}s",
+            seconds(|s| s.shaft_ticks), seconds(|s| s.shaft_seared), seconds(|s| s.shaft_lamps), seconds(|s| s.shaft_flares)
         );
         let longest = all.iter().max_by_key(|m| m.exposure.longest_linger).unwrap();
         let exposure = &longest.exposure;
         println!(
-            "scorched in reach {:.1}s, spells >=2s {}, longest {:.2}s",
-            seconds(|s| s.scorched_close), sum(|s| s.lingering), exposure.longest_linger as f32 * DT
+            "seared in reach {:.1}s, spells >=2s {}, longest {:.2}s",
+            seconds(|s| s.seared_close), sum(|s| s.lingering), exposure.longest_linger as f32 * DT
         );
         if let Some((tick, miner, hunter)) = exposure.linger_replay {
-            println!("scorched: node tools/replay.mjs {} {miners} {mimics} {tick} {miner} {hunter}", longest.seed);
+            println!("seared: node tools/replay.mjs {} {miners} {mimics} {tick} {miner} {hunter}", longest.seed);
         }
         let repeated = all.iter().max_by_key(|m| m.exposure.longest_chain).unwrap();
         println!(
-            "repeat burns {}, longest chain {}, sprayed while scorched {}",
+            "repeat burns {}, longest chain {}, sprayed while seared {}",
             sum(|s| s.repeat_burns), repeated.exposure.longest_chain, sum(|s| s.sprayed_hot)
         );
         if let Some((tick, hunter)) = repeated.exposure.chain_replay {
@@ -721,8 +724,8 @@ fn main() {
         }
         let worst = all.iter().max_by_key(|m| m.exposure.longest_burn).unwrap();
         println!(
-            "scorched {:.1}s, burns over 8s {}, longest {:.2}s",
-            seconds(|s| s.scorched_ticks), sum(|s| s.burns_over_eight), worst.exposure.longest_burn as f32 * DT
+            "seared {:.1}s, burns over 8s {}, longest {:.2}s",
+            seconds(|s| s.seared_ticks), sum(|s| s.burns_over_eight), worst.exposure.longest_burn as f32 * DT
         );
         if let Some((tick, hunter)) = worst.exposure.burn_replay {
             println!("burn: node tools/replay.mjs {} {miners} {mimics} {tick} {hunter}", worst.seed);

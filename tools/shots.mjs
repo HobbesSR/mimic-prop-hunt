@@ -86,7 +86,7 @@ const mimicLineup = (kinds, native = false, target = null) => async (page) => {
           z: 46.4, yaw: body, body, pitch: 0, vx: 0, vz: 0,
           alive: true, escaped: false, mimic: true, set: 0, kind, native, name: slot, strain: slot,
           job: morph ? job : 0, jobT: morph ? 0.13 + slot * 0.35 : 0, morph,
-          lamp: false, held: 0, grip: 0, used: false, scorched: false, repelled: false });
+          lamp: false, held: 0, grip: 0, used: false, seared: false, exposure: 0, repelled: false });
       });
       return { ...view, actors };
     };
@@ -218,14 +218,14 @@ const SCENES = {
   rescue,
   held: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 2)); await ride(page, (a) => a.held === 2); await settle(page, 900); },
   snared: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 1)); await ride(page, (a) => a.held === 1); await settle(page, 300); },
-  glare: async (page) => {
-    await until(page, (s) => s.actors.some((a) => a.mimic && a.scorched && !a.repelled));
-    await ride(page, (a) => a.mimic && a.scorched && !a.repelled);
+  seared: async (page) => {
+    await until(page, (s) => s.actors.some((a) => a.mimic && a.seared && !a.repelled));
+    await ride(page, (a) => a.mimic && a.seared && !a.repelled);
     await settle(page, 350);
   },
   sprayed: async (page) => {
-    await until(page, (s) => s.actors.some((a) => a.mimic && a.repelled && a.stagger));
-    await ride(page, (a) => a.mimic && a.repelled && a.stagger);
+    await until(page, (s) => s.actors.some((a) => a.mimic && a.reeling));
+    await ride(page, (a) => a.mimic && a.reeling);
     await settle(page, 650);
   },
   mirage: listening(true),

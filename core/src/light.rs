@@ -1,8 +1,10 @@
 //! The baked light. Each sector's lamps are baked into their own channel, so a blackout is one
-//! number changing. The renderer samples the volume; the rules sample its floor layer.
+//! number changing. The renderer samples the volume; the rules sample its
+//! floor layer for the crew and the same volume for the light on a hunter's body.
 
 use crate::map::*;
 use crate::math::*;
+use crate::tuning::GLARE;
 
 pub const CHANNELS: usize = 8;
 /// The channel for the emergency lamps, which never go out.
@@ -103,6 +105,38 @@ impl Light {
         let sum = |i: usize| -> f32 { self.floor[i].iter().zip(power).map(|(a, b)| a * b).sum() };
         lerp(lerp(sum(i), sum(i + 1), u), lerp(sum(i + TX), sum(i + TX + 1), u), v)
     }
+
+    /// The same reading as a share of the brightest a body can be lit, from 0 to 1.
+    pub fn share(&self, p: V2, power: &[f32; CHANNELS]) -> f32 {
+        1.0 - (-GLARE * look(self.at(p, power))).exp()
+    }
+
+    /// The lamps at any height, read from the volume the renderer draws with.
+    pub fn at_height(&self, p: V2, y: f32, power: &[f32; CHANNELS]) -> f32 {
+        let split = |x: f32, n: usize| {
+            let x = clamp(x - 0.5, 0.0, n as f32 - 1.01);
+            (x as usize, x.fract())
+        };
+        let ((x, u), (y, w), (z, v)) = (split(p.x / TILE, TX), split(y / LAYER, VY), split(p.z / TILE, TZ));
+        let mut root = [0.0f32; CHANNELS];
+        for corner in 0..8 {
+            let (i, j, k) = (corner & 1, corner >> 1 & 1, corner >> 2);
+            let near = |f: f32, far: usize| if far == 1 { f } else { 1.0 - f };
+            let share = near(u, i) * near(w, j) * near(v, k);
+            let at = (x + i + TX * (y + j + VY * (z + k))) * 4;
+            for c in 0..CHANNELS {
+                let byte = if c < 4 { self.a[at + c] } else { self.b[at + c - 4] };
+                root[c] += share * byte as f32 / 255.0;
+            }
+        }
+        root.iter().zip(power).map(|(r, power)| r * r * PEAK * power).sum()
+    }
+}
+
+/// How bright a lit spot looks. Lamps make pools, with real dark between them: `lampLight` in
+/// web/src/gfx/shaders.js draws with this same curve.
+pub fn look(e: f32) -> f32 {
+    e * 1.25 * e / (e + 0.34)
 }
 
 fn span(centre: f32, n: usize) -> (usize, usize) {

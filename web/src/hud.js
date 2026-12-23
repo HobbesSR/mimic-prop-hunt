@@ -11,6 +11,10 @@ const $ = (s) => document.querySelector(s);
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const aboard = (a) => Math.abs(a.x - LIFT.x) < LIFT.half && Math.abs(a.z - LIFT.z) < LIFT.half;
 const holding = (a) => a.grip === GRIP.snare || a.grip === GRIP.grapple;
+const sprays = (n) => `${n} spray${n === 1 ? '' : 's'}`;
+const shelf = (n) => (n ? `The cabinet holds ${sprays(n)}` : 'The cabinet is out of spray');
+/** Light on a hunter, from 0 to 1: enough to mention, and enough to shout about. */
+const DIM = 0.25, SEARING = 0.6;
 
 export class Hud {
   constructor() {
@@ -63,8 +67,8 @@ export class Hud {
     switch (e.what) {
       case 'coreTaken': this.feed(you ? 'You have a power core' : hive ? `${who} is carrying a core` : `${who} found a power core`, 'cell'); break;
       case 'coreFed': if (e.b) this.feed(['The lift took a core', 'The manifold took a core. More time on the clock', '', 'A sector is relit'][e.b], 'cell'); break;
-      case 'oreBanked': this.feed(`${you ? 'You' : who} banked ${e.b} richium`); break;
-      case 'loot': this.feed(['Nothing in here', 'A power core', 'Repellent, 2 sprays', 'A fuel cell', 'A flare'][e.a], e.a ? 'good' : ''); break;
+      case 'oreBanked': this.feed(`${you ? 'You' : who} banked ${e.b} richium${hive ? '' : `. ${shelf(snap.stock)}`}`); break;
+      case 'loot': this.feed(['Nothing in here', 'A power core', 'Repellent, 1 spray', 'A fuel cell', 'A flare'][e.a], e.a ? 'good' : ''); break;
       case 'grapple': if (!you) this.feed(hive ? `${this.name(actors.get(e.b % 100))} has ${who}` : `${who} is caught. Spray it off them`, hive ? 'good' : 'bad'); break;
       case 'eaten': if (hive || !line) this.feed(`${you ? 'You were' : `${who} was`} eaten`, hive ? 'good' : 'bad'); break;
       case 'freed': if (e.a !== e.b) this.feed(`${e.b === self ? 'You' : this.name(actors.get(e.b))} freed ${you ? 'you' : who}`, hive ? 'bad' : 'good'); break;
@@ -75,14 +79,13 @@ export class Hud {
       case 'sabotage': this.feed(`${SECTORS[e.a]}: power cut`, hive ? 'good' : 'bad'); break;
       case 'relight': this.feed(`${SECTORS[e.a]} is lit again`, hive ? 'bad' : 'good'); break;
       case 'rally': if (!hive && !you) this.feed(`${who} is calling you over`); break;
-      case 'burned': if (you) this.feed('Too bright to hold a shape here', 'bad'); break;
       case 'misted':
         if (you) this.feed('Caught in the mist', 'bad');
         else if (e.b === self) this.feed('Your cloud caught a hunter', 'good');
         break;
       case 'bluffed': this.feed('They believed it', 'good'); break;
       case 'hatched': this.feed('Another one hatches'); break;
-      case 'resupplied': if (you) this.feed('Fuel and repellent full', 'good'); break;
+      case 'resupplied': if (you) this.feed(e.b ? `Fuel full, and ${sprays(e.b)}. ${shelf(snap.stock)}` : 'Fuel full', 'good'); break;
     }
   }
 
@@ -107,14 +110,12 @@ export class Hud {
   #task(s, me) {
     if (me.mimic) {
       if (s.me.grip !== GRIP.open || s.me.scanned) return ['', ''];
-      if (s.me.inMist) return ['Get clear of the mist', 'Turn or strafe. Crossing back in will coat you again.'];
-      if (s.me.stagger > 0) return ['Running backwards', 'Turn or strafe to steer.'];
-      if (s.me.repelled > 0) return ['Your legs are swerving', 'Steer for shade. Put rock or distance between you and the crew.'];
-      if (me.scorched) return ['Scorched', 'Find shade to bite and change shape again. The darker, the faster.'];
+      if (s.me.reeling) return ['Your legs are running backwards', s.me.inMist ? 'Turn or strafe out of the mist. Crossing back in starts this again.' : 'Turn or strafe to steer them away from the crew.'];
+      if (s.me.seized) return ['Your legs won’t hold a line', 'You can’t grab or change shape yet. Get out of sight.'];
       if (s.me.prey >= 0 && s.me.set < 1 && s.me.cooldown <= 0) return ['Their back is open', 'Grab before they turn around.'];
       if (s.me.guarded && s.me.prey < 0) return ['They’re facing you', 'You can’t set this close. Get behind a miner or back off.'];
-      if (s.me.bright) return ['Slip out of the light', 'Heat slows your legs and shape changes. Grab before your tendrils seize.'];
       if (me.morph) return ['Keep moving', 'Let the shell click into place before you hide.'];
+      if (me.exposure > SEARING && !s.me.setting) return ['The light is searing you', me.native ? 'It slows you and loosens your grip. Get into the dark.' : 'It slows you and loosens your grip. Get into the dark, or fold into your shell.'];
       if (s.me.setting && s.me.tag > 0) return ['They can see your outline', 'Press Space to get away, or grab before they spray.'];
       if (s.me.set >= 1 && s.me.ringing > 0) return ['Listen twice', 'A green second step is false. Trust the Grab prompt.'];
       if (s.actors.some((a) => a.mimic && holding(a) && Math.hypot(a.x - me.x, a.z - me.z) < 12)) {
@@ -140,7 +141,9 @@ export class Hud {
     const nearShaft = Math.hypot(me.x - LIFT.x, me.z - LIFT.z) < 10;
     if (m.ore && (m.ore >= 4 || s.ore + m.ore >= s.quota || nearShaft)) return ['Bank richium at the lift console', 'Hold E at the yellow desk beside the gate.', this.desk];
     if (m.core) return ['The lift is powered. Spend this core', 'The manifold buys time. A node relights its sector.'];
-    if (m.charges === 0) return ['You’re out of repellent', 'Refill at the green cabinet in the Shaft.', this.refill];
+    if (m.charges === 0) return s.stock
+      ? ['You’re out of repellent', `The green cabinet in the Shaft has ${sprays(s.stock)}.`, this.refill]
+      : ['You’re out of repellent, and so is the cabinet', m.ore ? 'Bank your richium to stock it.' : 'Mine richium and bank it to stock more.', m.ore ? this.desk : undefined];
     if (m.fuel < 12) return ['Low fuel', 'Refill at the green cabinet in the Shaft.', this.refill];
     if (s.cores < s.coresNeeded) return ['Find power cores', 'Look in closed crates, lockers, toolboxes, carts and desks. Some glow in cradles.'];
     return ['Mine richium', m.ore ? 'Bank it at the lift console.' : 'Gold veins in the rock, mostly in Excavation.'];
@@ -150,16 +153,18 @@ export class Hud {
     const m = s.me;
     if (me.mimic) {
       if (m.grip === GRIP.digest) return ['', 'Digesting', m.gripT];
-      if (m.grip !== GRIP.open || m.stagger > 0) return null;
+      if (m.grip !== GRIP.open || m.reeling) return null;
+      // Changing shape takes longer the more light there is on the body.
+      const slowed = m.light > DIM ? ' · Slow in this light' : '';
       if (m.job === JOB.morph && me.morph) {
         const name = KINDS[me.morph.kind].name;
-        return ['', `Growing ${me.morph.used ? 'open ' : ''}${name}${me.heat > 0 ? ' · Slowed' : ''}`, m.jobT];
+        return ['', `Growing ${me.morph.used ? 'open ' : ''}${name}${slowed}`, m.jobT];
       }
       if (m.job === JOB.sabotage) return ['E', 'Cutting the power', m.jobT];
       if (m.prey >= 0 && m.cooldown <= 0) return ['Left mouse', 'Grab', 0];
       if (m.breakaway > 0) return ['', 'Wait to grab', m.breakaway];
       if (m.guarded && m.prey < 0) return ['', 'Circle behind them', 0];
-      if (m.set > 0 && m.set < 1) return m.setting ? ['', 'Folding away', m.set] : ['', 'Unfolding', 1 - m.set];
+      if (m.set > 0 && m.set < 1) return m.setting ? ['', `Folding away${slowed}`, m.set] : ['', `Unfolding${slowed}`, 1 - m.set];
       if (m.set > 0) return null;
       if (m.focus === FOCUS.prop) {
         const p = this.scenery.props[m.focusId], used = !!s.used[m.focusId];
@@ -189,7 +194,7 @@ export class Hud {
     if (m.focus === FOCUS.vein) return m.offer ? ['E', 'Hold to mine', 0] : ['', m.core ? 'Your hands are full' : 'You can’t carry more', 0];
     if (m.focus === FOCUS.station) {
       const st = this.scenery.stations[m.focusId];
-      if (m.offer) return ['E', { [JOB.feed]: ['Load the core into the lift', 'Feed the core to the manifold', '', `Relight ${SECTORS[st.sector]}`][st.what], [JOB.deposit]: `Bank ${m.ore} richium`, [JOB.callLift]: 'Hold to call the lift', [JOB.resupply]: 'Hold to refill fuel and repellent' }[m.offer], 0];
+      if (m.offer) return ['E', { [JOB.feed]: ['Load the core into the lift', 'Feed the core to the manifold', '', `Relight ${SECTORS[st.sector]}`][st.what], [JOB.deposit]: `Bank ${m.ore} richium`, [JOB.callLift]: 'Hold to call the lift', [JOB.resupply]: m.charges < m.fullCharges ? s.stock ? `Hold to refill. ${shelf(s.stock)}` : 'Hold to refill fuel. Bank richium for spray' : 'Hold to refill fuel' }[m.offer], 0];
       if (st.what === STATION.lift) {
         if (s.lift === LIFT_STATE.open) return ['', 'Gate open', 0];
         if (s.lift === LIFT_STATE.called) return ['', 'On its way', 0];
@@ -199,7 +204,7 @@ export class Hud {
         if (ore > 0) needs.push(`${ore} more richium`);
         return needs.length ? ['', `Needs ${needs.join(', ')}`, 0] : null;
       }
-      if (st.what === STATION.resupply) return ['', 'You’re fully stocked', 0];
+      if (st.what === STATION.resupply) return ['', m.charges < m.fullCharges ? 'No spray left. Bank richium for more' : 'You’re fully stocked', 0];
       return ['', m.core && !s.spare ? 'The lift needs this core' : st.what === STATION.manifold ? 'Takes a core. Buys time' : 'Takes a core. Relights this sector', 0];
     }
     return null;
@@ -251,11 +256,9 @@ export class Hud {
       if (ringing) this.#say('#ringing', `False echoes · ${Math.ceil(m.ringing)}s`);
       let state = m.seen ? 'Someone is watching you' : 'Unseen. Space to set';
       if (m.tag > 0) state = `Marked for ${Math.ceil(m.tag)}s`;
-      else if (me.scorched) state = 'Can’t grab, copy or set';
-      else if (m.repelled > 0) state = 'Can’t grab or set';
+      else if (m.seized) state = 'Can’t grab, copy or set';
       else if (m.grip !== GRIP.open) state = '';
-      else if (m.set >= 1) state = 'Set. Space to get up';
-      else if (m.bright) state = 'Too bright to set';
+      else if (m.set >= 1) state = m.light > DIM ? 'Set. Your shell keeps the light out' : 'Set. Space to get up';
       else if (m.guarded) state = 'Too close to set';
       else if (m.setting) state = 'Space to cancel';
       else if (m.set > 0) state = 'Space to fold again';
@@ -277,6 +280,7 @@ export class Hud {
       this.#class('#fuel', 'low', m.fuel < 15);
       this.#say('#charges', pips(m.charges, Math.max(m.fullCharges, m.charges)), true);
       this.#spray(m, me);
+      this.#say('#stock', s.stock ? sprays(s.stock) : 'None');
       this.#say('#flares', String(m.flares));
       this.#say('#carry', m.core ? 'Carrying a power core' : m.ore ? `Carrying ${m.ore} richium` : '');
       this.#class('#breath', 'on', false);
@@ -309,23 +313,19 @@ export class Hud {
     return st.what === STATION.manifold ? 'Manifold' : 'Relight sector';
   }
 
+  /** What is hurting a hunter: repellent, in stages, or else however much light is on its skin. */
   #burn(m, me, alive) {
-    const gauge = $('#burn');
-    const sprayed = m.repelled > 0;
-    gauge.hidden = !alive || !me.mimic || m.grip !== GRIP.open || (!sprayed && me.heat <= 0);
+    const gauge = $('#burn'), sprayed = m.repelled > 0, light = me.exposure ?? 0;
+    gauge.hidden = !alive || !me.mimic || (sprayed ? m.grip !== GRIP.open : light < 0.06 || m.set >= 1);
     if (gauge.hidden) return;
-    let label = 'Heat · Slowing';
-    if (m.stagger > 0) label = 'Reeling · Turn or strafe';
-    else if (m.inMist) label = 'Sprayed · Leave the cloud';
-    else if (sprayed) {
-      label = m.bright ? 'Sprayed · Find shade' : m.crowded ? 'Sprayed · Back away' : 'Repellent clearing';
-    } else if (!m.bright) label = 'Cooling';
-    else if (me.scorched) label = 'Scorched · Find shade';
+    let label;
+    if (sprayed) label = m.reeling ? 'Sprayed · Reeling' : m.seized ? 'Sprayed · Stumbling' : 'Spray wearing off';
+    else if (m.setting) label = 'Folding out of the light';
+    else label = light > SEARING ? 'Searing light' : light > DIM ? 'In the light · Slowed' : 'Dim light';
     this.#say('#burn span', label);
     this.#class('#burn', 'sprayed', sprayed);
-    this.#class('#burn', 'locked', me.scorched && !sprayed);
-    this.#class('#burn', 'cooling', !m.bright && !(sprayed && (m.crowded || m.inMist)));
-    $('#burn i').style.scale = `${sprayed ? m.repelled : me.heat} 1`;
+    this.#class('#burn', 'locked', !sprayed && light > SEARING);
+    $('#burn i').style.scale = `${sprayed ? m.repelled : light} 1`;
   }
 
   #spray(m, me) {
@@ -433,7 +433,7 @@ export class Hud {
     const dx = target.x - me.x, dz = target.z - me.z;
     const d = Math.hypot(dx, dz);
     if (target === this.gate && d < (s.lift === LIFT_STATE.called ? 6 : 2)) return null;
-    const label = target === this.gate ? 'Lift gate' : target === this.refill ? 'Resupply' : 'Lift console';
+    const label = target === this.gate ? 'Lift gate' : target === this.refill ? `Resupply · ${s.stock}` : 'Lift console';
     const p = renderer.project(target.x, 2.3, target.z);
     const text = `${label}  ${Math.ceil(d)} m`;
     const edge = Math.min(86, innerWidth * 0.25);

@@ -10,7 +10,7 @@ use crate::sim::*;
 use crate::tuning::*;
 
 /// Header and viewer, up to the optional close-up of a task.
-pub const FIXED_FIELDS: usize = 84;
+pub const FIXED_FIELDS: usize = 86;
 
 pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     out.clear();
@@ -86,8 +86,9 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         sim.event_seq as f32,
         work.map_or(0.0, |_| (me.work.last + 1) as f32),
         sim.mists.len() as f32,
+        sim.stock.floor(),
     ]);
-    debug_assert_eq!(out.len(), 37);
+    debug_assert_eq!(out.len(), 38);
 
     // The viewer.
     let (focus, id) = match me.focus {
@@ -126,7 +127,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         focus,
         id,
         offer,
-        me.light,
+        if hive { me.glare } else { me.light },
         flag(me.seen),
         me.set,
         flag(me.setting),
@@ -150,11 +151,10 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         scan,
         flag(me.lamp),
         sim.tune().charges as f32,
-        flag(me.light > BRIGHT) + 2.0 * flag(contact.guarded) + 4.0 * flag(sim.guarding(slot))
-            + 8.0 * flag(me.repelled > 0.0 && sim.miner_in_sight(me.pos, REPEL_CLEARANCE).is_some())
-            + 16.0 * flag(me.in_mist),
+        flag(me.reeling()) + 2.0 * flag(contact.guarded) + 4.0 * flag(sim.guarding(slot)) + 8.0 * flag(me.seized()) + 16.0 * flag(me.in_mist),
         me.ringing,
         breakaway,
+        daze(me.repelled),
     ]);
     // What got you is yours to know once it has. Until then it would give the hunter away.
     write_fate(sim.chronicle.fates.get(slot).copied().flatten().filter(|_| !hive && !me.alive), out);
@@ -185,7 +185,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         } else {
             0
         };
-        let bits = [a.crouch, a.sprint, a.lamp, a.core, a.seen, a.repelled > 0.0, a.stagger > 0.0, a.setting, a.escaped, a.scorched];
+        let bits = [a.crouch, a.sprint, a.lamp, a.core, a.seen, a.repelled > 0.0, a.reeling(), a.setting, a.escaped, a.seared];
         let flags = bits.iter().enumerate().map(|(k, &b)| (b as u32) << k).sum::<u32>()
             | ((a.tool as u32) << 10)
             | ((a.native as u32) << 12)
@@ -223,7 +223,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
             a.stats[1],
             a.stats[2],
             a.stats[3],
-            a.heat,
+            a.exposure,
         ]);
     }
     for &j in &disguised {

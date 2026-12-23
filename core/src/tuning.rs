@@ -15,7 +15,6 @@ pub struct Act {
     /// Grapple to eaten: the team's window to save them.
     pub eat: f32,
     pub mimic_speed: f32,
-    pub mimic_seen: f32,
     pub set_time: f32,
     pub sonar_cooldown: f32,
     /// A bot mimic's chance to hold its breath through a scan.
@@ -23,9 +22,9 @@ pub struct Act {
 }
 
 pub const ACTS: [Act; 3] = [
-    Act { miner_speed: 1.00, charges: 3, tag: 12.0, scan: 0.9, scan_fuel: 6.0, snare: 1.2, eat: 9.0, mimic_speed: 2.9, mimic_seen: 2.2, set_time: 0.60, sonar_cooldown: 6.0, bot_bluff: 0.06 },
-    Act { miner_speed: 0.98, charges: 3, tag: 10.0, scan: 1.0, scan_fuel: 8.0, snare: 1.0, eat: 7.5, mimic_speed: 3.2, mimic_seen: 2.5, set_time: 0.50, sonar_cooldown: 5.0, bot_bluff: 0.18 },
-    Act { miner_speed: 0.96, charges: 2, tag: 8.0, scan: 1.1, scan_fuel: 10.0, snare: 0.85, eat: 6.0, mimic_speed: 3.55, mimic_seen: 2.75, set_time: 0.38, sonar_cooldown: 4.0, bot_bluff: 0.32 },
+    Act { miner_speed: 1.00, charges: 2, tag: 12.0, scan: 0.9, scan_fuel: 6.0, snare: 1.1, eat: 7.5, mimic_speed: 3.1, set_time: 0.60, sonar_cooldown: 6.0, bot_bluff: 0.06 },
+    Act { miner_speed: 0.98, charges: 2, tag: 10.0, scan: 1.0, scan_fuel: 8.0, snare: 0.9, eat: 6.2, mimic_speed: 3.4, set_time: 0.50, sonar_cooldown: 5.0, bot_bluff: 0.18 },
+    Act { miner_speed: 0.96, charges: 2, tag: 8.0, scan: 1.1, scan_fuel: 10.0, snare: 0.75, eat: 5.0, mimic_speed: 3.7, set_time: 0.38, sonar_cooldown: 4.0, bot_bluff: 0.32 },
 ];
 
 // The clock. The lights are the clock: these also pace the dimming.
@@ -55,6 +54,12 @@ pub const CRADLES: usize = 2;
 /// How many containers the last shift already emptied.
 pub const LOOTED: f32 = 0.5;
 pub const QUOTA_PER_MINER: i32 = 5;
+/// Richium left in the rock beyond the quota, for each miner. Digging it is how a crew buys more spray.
+pub const SPARE_PER_MINER: i32 = 4;
+/// Sprays the resupply cabinet gains for each richium banked. The whole crew draws on them.
+pub const SPRAYS_PER_ORE: f32 = 0.5;
+/// Sprays in the cabinet before anyone has banked anything.
+pub const SPRAY_STOCK: f32 = 0.0;
 pub const LIFT_ETA: f32 = 50.0;
 pub const LIFT_HOLD: f32 = 24.0;
 // The hive's response to the lift call.
@@ -138,41 +143,55 @@ pub const EYE: f32 = 1.62;
 pub const EYE_CROUCH: f32 = 1.05;
 
 // Mimics.
-/// No disguise holds where the light is stronger than this. Props under a working lamp are safe.
-pub const BRIGHT: f32 = 0.95;
-/// A short crossing is safe. Once scorched, a hunter needs shade to bite again.
-pub const SCORCH_TIME: f32 = 0.9;
-pub const COOL_TIME: f32 = 0.60;
-/// Below this, a mimic moves faster and miners get frightened.
+/// Below this, miners get frightened and burn fuel faster.
 pub const DARK: f32 = 0.22;
-pub const DARK_SPEED: f32 = 0.25;
-/// Cooling rate just inside the edge of the light, relative to full darkness.
-pub const SHADE_COOLING: f32 = 0.26;
-pub const HEAT_DRAG: f32 = 0.30;
-pub const HEAT_SHAPE: f32 = 0.60;
+/// Extra pace for a mimic with no light on it at all.
+pub const DARK_SPEED: f32 = 0.30;
+/// How quickly brightness fills the 0 to 1 scale of light on a body. A lamp overhead reads about 0.9.
+pub const GLARE: f32 = 1.1;
+/// Strength of a flare and of a headlamp on that scale, beside the ceiling lamps.
+pub const FLARE_GLARE: f32 = 4.5;
+pub const LAMP_GLARE: f32 = 0.5;
+/// Time for bare skin to feel a change of light, and to settle once back in the dark.
+pub const EXPOSE: f32 = 0.30;
+pub const RECOVER: f32 = 1.10;
+/// What full light takes from bare skin: pace, and time added to a hold and to changing shape.
+pub const LIGHT_DRAG: f32 = 0.55;
+pub const LIGHT_GRIP: f32 = 0.40;
+pub const LIGHT_SHAPE: f32 = 2.6;
+/// Exposure at which skin starts to scream, and where it stops.
+pub const SEAR: f32 = 0.60;
+pub const SOOTHE: f32 = 0.30;
 pub const GRAB: f32 = 2.5;
 /// A roaming mimic has to go round a miner's boots.
 pub const MINER_RADIUS: f32 = 0.24;
 /// How much room a bot leaves to circle a miner while keeping its claws in reach.
 pub const FLANK_RADIUS: f32 = 1.25;
-/// Extra path cost in hot light and how far a stalking bot can cut a corner.
-pub const GLARE_COST: f32 = 1.0;
+/// Extra path cost under a lamp and how far a stalking bot can cut a corner.
+pub const GLARE_COST: f32 = 1.6;
 pub const STALK_AHEAD: f32 = 2.5;
 pub const SNARE_LEASH: f32 = 4.2;
 pub const SNARE_DRAG: f32 = 0.35;
 pub const GRAB_COOLDOWN: f32 = 3.0;
 /// Time to take a step after spray breaks a grip, before another lunge can land.
 pub const BREAKAWAY: f32 = 0.50;
-pub const REPELLED: f32 = 3.6;
-/// A spray dries fastest outside the light and clear of the crew.
-pub const REPEL_CLEARANCE: f32 = 4.0;
-pub const REPEL_SLOW: f32 = 0.30;
-/// Maximum steering error in radians and oscillations over one coating.
-pub const SPRAY_SWAY: f32 = 0.88;
-pub const SPRAY_WEAVES: f32 = 2.20;
-/// The hit knocks the hunter loose, then its legs insist on walking backwards.
+/// Spray wears off in stages. The jet throws the hunter, then its legs run backwards for all of
+/// `SPRAY_REEL`. Next they obey but stagger, and last comes a haze with its powers back.
 pub const SPRAY_SHOVE: f32 = 0.24;
-pub const BACKPEDAL: f32 = 0.90;
+pub const SPRAY_REEL: f32 = 8.0;
+pub const SPRAY_STUMBLE: f32 = 3.0;
+pub const SPRAY_HAZE: f32 = 3.0;
+pub const REPELLED: f32 = SPRAY_REEL + SPRAY_STUMBLE + SPRAY_HAZE;
+/// How hard the last two stages bite, beside the first.
+pub const STUMBLE_DAZE: f32 = 0.55;
+pub const HAZE_DAZE: f32 = 0.25;
+/// At its worst: steering error in radians, and the share of pace lost.
+pub const SPRAY_SWAY: f32 = 1.0;
+pub const SPRAY_DRAG: f32 = 0.25;
+/// Swerves a second.
+pub const SPRAY_WEAVE: f32 = 0.45;
+/// How far a sprayed bot keeps from the crew and the cloud.
+pub const REPEL_CLEARANCE: f32 = 4.0;
 pub const DIGEST: f32 = 3.5;
 pub const MORPH: f32 = 0.55;
 pub const MORPH_RANGE: f32 = 7.0;

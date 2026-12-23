@@ -17,7 +17,7 @@ function hit(game) {
     const s = decode(game.snapshot(4, after));
     after = s.eventSeq;
     if (s.outcome) break;
-    const hunter = s.actors.find((a) => a.mimic && a.repelled && a.stagger);
+    const hunter = s.actors.find((a) => a.mimic && a.reeling);
     if (hunter) return hunter;
   }
 }

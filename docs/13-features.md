@@ -10,8 +10,9 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Reaching into a mimic is an instant grapple that only a teammate can end | Built | [14.2](14.2-mimics.md) |
 | A roaming hunter has to get behind you. A lunge gives you time to spray it yourself | Built | [14.2](14.2-mimics.md#grabbing) |
 | Proactive scanning, and repellent | Built | [14.1](14.1-miners.md) |
-| Heat slows movement and shaping, then seals jaws. Shade clears heat and helps shake off spray | Built | [14.3](14.3-light-and-acts.md#bright-and-dark), [14.1](14.1-miners.md#repellent) |
-| Spray drives hunters backwards, makes them swerve and leaves a spreading cloud | Built | [14.1](14.1-miners.md#repellent), [14.2](14.2-mimics.md#legs-out-or-set) |
+| Light sears bare skin in proportion to what lands on it: slower legs, weaker grip, slower shape changes. A finished disguise is safe | Built | [14.3](14.3-light-and-acts.md#bright-and-dark) |
+| Spray sends a hunter reeling backwards, then wears off in stages, and leaves a spreading cloud | Built | [14.1](14.1-miners.md#repellent), [14.2](14.2-mimics.md#sprayed) |
+| Banked richium stocks a spray cabinet the whole crew shares | Built | [14.4](14.4-lift-and-objectives.md#the-cabinet) |
 | Hunt in pairs, cover a rescue and take a step after being sprayed free | Built | [14.2](14.2-mimics.md#hunting-together) |
 | A close-up task that splits a miner's attention | Built. Slide a bolt, aim a pick or steady a needle while listening for danger | [14.1](14.1-miners.md#searching), [14.4](14.4-lift-and-objectives.md#station-controls) |
 | Searches holster the spray, mining equips a pick and R draws the can | Built. Drawing takes time and can start during work or a snare | [14.1](14.1-miners.md#repellent) |

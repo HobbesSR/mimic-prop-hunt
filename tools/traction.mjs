@@ -32,8 +32,8 @@ for (const scenario of scenarios) {
   for (const source of sources) {
     const body = new MimicBody(props);
     const pose = { ...source, name: 0, tag: 0, x: 0, z: 0, body: 0, vx: 0, vz: 0,
-      set: 0, tint: 0, used: false, grip: 0, stagger: 0, repelled: false,
-      scorched: false, job: JOB.none, jobT: 0, morph: null };
+      set: 0, tint: 0, used: false, grip: 0, reeling: false, repelled: false,
+      seared: false, exposure: 0, job: JOB.none, jobT: 0, morph: null };
     let previous = [];
     for (let frame = 0; frame < warmup + samples; frame++) {
       const time = frame * dt;

@@ -160,7 +160,7 @@ uniform sampler2D tReturns, tDepth;
 uniform sampler2D tMarks;
 uniform bool uMarked;
 uniform mat4 uUnproject;
-uniform float uTime, uFear, uHurt, uEcho, uExposure, uFlash, uGray, uBurn, uDaze;
+uniform float uTime, uFear, uHurt, uEcho, uExposure, uFlash, uGray, uSpray, uDazzle, uDaze, uSwim;
 uniform vec2 uSize;
 in vec2 vUv;
 out vec4 outColor;
@@ -215,7 +215,7 @@ void main() {
   // The middle of the image stays in place as the periphery swims.
   vec2 slip = vec2(0.0);
   if (uDaze > 0.0) {
-    slip = vec2(sin(uTime * 3.4 + q.y * 4.0), cos(uTime * 2.7 + q.x * 5.0));
+    slip = vec2(sin(uSwim * 3.4 + q.y * 4.0), cos(uSwim * 2.7 + q.x * 5.0));
     uv += slip * r2 * vec2(0.066, 0.045) * uDaze;
     split += uDaze * r2 * 0.035;
   }
@@ -230,15 +230,23 @@ void main() {
   c = mix(c * haze.a + haze.rgb, c, uEcho);
   c += texture(tBloom, uv).rgb * mix(0.16, 0.30, uEcho);
   c *= uExposure;
+  // Eyes made for the dark: light on the body washes the whole view out, worst at the edges.
+  c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))), 0.35 * uDazzle) * (1.0 + 1.3 * uDazzle * uDazzle);
+  c += vec3(1.0, 0.72, 0.42) * uDazzle * uDazzle * (0.012 + 0.17 * smoothstep(0.05, 0.5, r2));
   float edge = smoothstep(0.16, 0.62, r2 * (1.0 + 0.7 * uFear + 0.5 * uHurt));
-  c *= 1.0 - edge * 0.82;
+  c *= 1.0 - edge * 0.82 * (1.0 - uDazzle);
   c = film(c);
   float l = dot(c, vec3(0.3, 0.6, 0.1));
   c = mix(c, vec3(l), 0.35 * uFear * uFear + uGray);
   c = mix(c, vec3(l * 1.3, l * 0.12, l * 0.10), uHurt * (0.25 + 0.75 * edge));
-  // Repellent coats the edges in green. A scorched hunter sees orange.
-  vec3 burn = uBurn < 0.0 ? vec3(0.03, 0.83, 0.51) : vec3(1.0, 0.17, 0.03);
-  c += burn * abs(uBurn) * smoothstep(0.12, 0.5, r2) * 0.54;
+  if (uSpray > 0.0) {
+    // Repellent films over the eyes in green, and runs down in streaks from the edges.
+    c = mix(c, vec3(l * 0.35, l * 1.05, l * 0.72), 0.45 * uSpray);
+    float column = sin(q.x * 41.0 + 1.3 * sin(q.x * 17.0)) + 0.6 * sin(q.x * 97.0 + 2.0);
+    float run = sin(q.y * 7.0 + column * 1.9 + uSwim * 0.9) + 0.5 * sin(q.y * 19.0 - column + uSwim * 1.7);
+    float film = smoothstep(0.10, 0.56, r2 + 0.055 * run * smoothstep(0.02, 0.3, r2));
+    c = mix(c, vec3(0.012, 0.25, 0.15) * (0.75 + 0.35 * run) + c * 0.35, uSpray * film);
+  }
   c += uFlash;
   c = pow(c, vec3(1.0 / 2.2));
   // The depth sliver occupied by your own tools stays in front.
@@ -270,7 +278,7 @@ export class Post {
     this.lens = new Pass(LENS, {
       ...signals, tReturns: { value: null }, tHaze: { value: null }, tBloom: { value: null }, uTime: shared.uTime, uEcho: shared.uEcho,
       tMarks: { value: null }, uMarked: { value: false },
-      uFear: { value: 0 }, uHurt: { value: 0 }, uBurn: { value: 0 }, uDaze: { value: 0 },
+      uFear: { value: 0 }, uHurt: { value: 0 }, uSpray: { value: 0 }, uDazzle: { value: 0 }, uDaze: { value: 0 }, uSwim: { value: 0 },
       uExposure: { value: 1.25 }, uFlash: { value: 0 }, uGray: { value: 0 }, uSize: { value: new THREE.Vector2() },
     });
     this.targets = [];
