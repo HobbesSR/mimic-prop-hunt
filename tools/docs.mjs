@@ -124,8 +124,7 @@ function check() {
       if (line.startsWith('>')) return;
       for (const [, target] of line.replace(/`[^`]*`/g, '').matchAll(/\]\(([^)\s]+)\)/g)) {
         if (/^[a-z]+:/i.test(target)) continue;
-        const [relative, id] = target.split('#');
-        const [to] = relative.split('?'); // GitHub's ?raw=true still targets a local file.
+        const [to, id] = target.split('#');
         const file = to ? path.resolve(root, path.dirname(name), to) : path.join(root, name);
         if (!existsSync(file)) say(name, i + 1, `links to ${target}, which does not exist`);
         else if (id && !headings(read(file)).some((h) => h.id === id)) say(name, i + 1, `links to ${target}, but there is no such heading`);

@@ -2,9 +2,11 @@
 
 A **reverse prop hunt** in your browser. Miners need ore and power cells to escape a dying asteroid mine. Mimics can become the very things the crew has to open. Play either side with bots or friends on a local network.
 
-[![Mimic Hunt. Miners dig for ore and collect a power cell. A mimic copies a toolbox and grabs the miner who opens it. A teammate sprays it off. Another toolbox rides the lift out with them.](media/mimic-hunt.gif)](media/mimic-hunt.mp4?raw=true)
+[![Mimic Hunt. Miners dig for ore and collect a power cell. A mimic copies a toolbox and grabs the miner who opens it. A teammate sprays it off. Another toolbox rides the lift out with them.](media/mimic-hunt.gif)][film]
 
-[Download The Last Pull · 34 seconds with sound · MP4, 39 MB](media/mimic-hunt.mp4?raw=true)
+[Download The Last Pull · 34 seconds with sound · MP4, 39 MB][film]
+
+[film]: https://github.com/HobbesSR/mimic-prop-hunt/raw/refs/heads/main/media/mimic-hunt.mp4
 
 [Join a friend](#join-a-friend) · [Play solo or host](#play-solo-or-host) · [Learn both sides](#play-both-sides) · [Edit the mine](#edit-the-mine) · [Work on the game](#work-on-the-game)
 
