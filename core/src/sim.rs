@@ -52,6 +52,8 @@ pub const DISGUISED: usize = 1000;
 pub struct Contact {
     pub prey: Option<usize>,
     pub guarded: bool,
+    /// Fraction of the shortest wait for a miner who would otherwise be in reach.
+    pub breakaway: f32,
 }
 
 /// Resolve soft body contact first. Even a charging miner cannot push a hunter through the cage.
@@ -240,13 +242,14 @@ pub struct Actor {
     pub winded: bool,
     pub charges: i32,
     pub tool: Tool,
-    /// A held interact key must not immediately put the freshly drawn can away.
+    /// A held key must not start work again after drawing spray or breaking free.
     wait_release: bool,
     pub flares: i32,
     pub fear: f32,
     pub ore: i32,
     pub core: bool,
     pub held: Held,
+    breakaway_until: u32,
     pub beat: f32,
 
     /// A new hunter has no shell. Kind and tint become meaningful on its first successful copy.
@@ -286,6 +289,12 @@ impl Actor {
     }
     pub fn free(&self) -> bool {
         self.held == Held::No
+    }
+    pub fn breakaway(&self, tick: u32) -> f32 {
+        if tick >= self.breakaway_until {
+            return 0.0;
+        }
+        ((self.breakaway_until - tick) as f32 * DT / BREAKAWAY).min(1.0)
     }
     pub(crate) fn free_miner(&self) -> bool {
         self.team == Team::Miner && self.alive && !self.escaped && self.free()
@@ -492,6 +501,7 @@ impl Sim {
             ore: 0,
             core: false,
             held: Held::No,
+            breakaway_until: 0,
             beat: 0.0,
             native: team == Team::Mimic,
             kind: CRATE,
@@ -1420,7 +1430,12 @@ impl Sim {
 
     fn coat(&mut self, m: usize, by: usize, hit: What) {
         if let Some(v) = self.release(m) {
-            self.emit(What::Freed, To::All, v as f32, by as f32, self.actors[v].pos);
+            // Start here so even a second hunter acting later in this step has to wait.
+            let miner = &mut self.actors[v];
+            miner.breakaway_until = self.tick + (BREAKAWAY / DT).round() as u32;
+            miner.wait_release = miner.input.buttons & btn::USE != 0;
+            let pos = miner.pos;
+            self.emit(What::Freed, To::All, v as f32, by as f32, pos);
             if v != by {
                 self.actors[by].stats[2] += 1.0;
             }
@@ -1447,7 +1462,7 @@ impl Sim {
         self.actors[m].cooldown = GRAB_COOLDOWN;
         if let Some(v) = v {
             self.actors[v].held = Held::No;
-            if self.actors[v].job != Job::Draw {
+            if !matches!(self.actors[v].job, Job::Draw | Job::Spray) {
                 self.actors[v].job = Job::None;
             }
         }
@@ -1751,6 +1766,13 @@ impl Sim {
                 if distance >= 1.0 && to.norm().dot(V2::facing(hunter.yaw)) <= 0.25 {
                     continue;
                 }
+            }
+            let wait = miner.breakaway(self.tick);
+            if wait > 0.0 {
+                if result.breakaway == 0.0 || wait < result.breakaway {
+                    result.breakaway = wait;
+                }
+                continue;
             }
             if distance < nearest {
                 result.prey = Some(j);

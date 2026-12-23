@@ -161,6 +161,8 @@ pub const STALK_AHEAD: f32 = 2.5;
 pub const SNARE_LEASH: f32 = 4.2;
 pub const SNARE_DRAG: f32 = 0.35;
 pub const GRAB_COOLDOWN: f32 = 3.0;
+/// Time to take a step after spray breaks a grip, before another lunge can land.
+pub const BREAKAWAY: f32 = 0.50;
 pub const REPELLED: f32 = 3.6;
 /// A spray dries fastest outside the light and clear of the crew.
 pub const REPEL_CLEARANCE: f32 = 4.0;

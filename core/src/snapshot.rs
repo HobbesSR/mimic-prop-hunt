@@ -8,7 +8,7 @@ use crate::sim::*;
 use crate::tuning::*;
 
 /// Header and viewer, up to the optional close-up of a task.
-pub const FIXED_FIELDS: usize = 74;
+pub const FIXED_FIELDS: usize = 75;
 
 pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     out.clear();
@@ -98,6 +98,13 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     let (held, by, squeeze) = held_by(sim, me);
     let (grip, squeeze_own, _) = grip_on(me);
     let contact = if hive { sim.contact(slot) } else { Contact::default() };
+    let breakaway = if miner && me.free() {
+        me.breakaway(sim.tick)
+    } else if hive && me.grip == Grip::Open && me.cooldown <= 0.0 && contact.prey.is_none() {
+        contact.breakaway
+    } else {
+        0.0
+    };
     out.extend_from_slice(&[
         me.fuel,
         me.charges as f32,
@@ -138,6 +145,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
             + 8.0 * flag(me.repelled > 0.0 && sim.miner_in_sight(me.pos, REPEL_CLEARANCE).is_some())
             + 16.0 * flag(me.in_mist),
         me.ringing,
+        breakaway,
     ]);
     debug_assert_eq!(out.len(), FIXED_FIELDS);
 

@@ -429,6 +429,7 @@ fn cage_gate_allows_a_snare_until_the_miner_rounds_the_post() {
     sim.actors[hunter].pos = LIFT + v2(-2.9, 2.8);
     run(&mut sim, 0.1);
     assert_eq!(sim.actors[miner].held, Held::No);
+    assert_eq!(sim.actors[miner].breakaway(sim.tick), 0.0);
 }
 
 #[test]
@@ -463,6 +464,102 @@ fn a_teammate_can_spray_a_victim_free() {
     assert_eq!(sim.actors[a].held, Held::No);
     assert_eq!(sim.actors[1].stats[2], 1.0);
     assert!(!sim.events.iter().any(|e| e.what == What::Misted), "direct hit counts once");
+}
+
+/// Two planted crates with a miner halfway between them. The other miner is at the lift.
+fn pincer() -> Sim {
+    let mut sim = Sim::new(42, 2, 2);
+    for a in &mut sim.actors {
+        a.human = true;
+    }
+    face_off(&mut sim, 0, 2, 3.0);
+    let far = sim.actors[0].pos;
+    sim.actors[0].pos.z -= 1.5;
+    let other = &mut sim.actors[3];
+    other.pos = far;
+    other.native = false;
+    other.set = 1.0;
+    other.setting = true;
+    other.kind = CRATE;
+    other.light = 0.0;
+    sim
+}
+
+#[test]
+fn a_spray_breaks_the_pincer_for_one_step_but_the_rescuer_is_fair_game() {
+    let mut sim = pincer();
+    press(&mut sim, 2, btn::FIRE);
+    sim.step();
+    aim_and(&mut sim, 0, btn::FIRE);
+    for _ in 1..(SPRAY_TRIGGER / DT).ceil() as u32 {
+        sim.step();
+    }
+    assert_eq!(sim.actors[0].held, Held::Snared(2));
+    press(&mut sim, 3, btn::FIRE);
+    sim.step();
+    assert!(sim.actors[0].free(), "the second hunter fired on the release tick");
+    assert_eq!(sim.actors[0].job, Job::Spray, "the can still needs to reset");
+    assert!(sim.actors[2].burning() && sim.actors[3].hidden());
+    let mut snapshot = vec![];
+    for slot in 0..4 {
+        mimic_core::snapshot::write(&sim, slot, 0, &mut snapshot);
+        let wait = snapshot[mimic_core::snapshot::FIXED_FIELDS - 1];
+        assert_eq!(wait > 0.0, slot == 0 || slot == 3);
+    }
+    let lift = sim.actors[1].pos;
+    sim.actors[1].pos = sim.actors[0].pos + v2(0.0, 0.5);
+    assert_eq!(sim.prey(3), Some(1));
+    sim.actors[1].pos = lift;
+    press(&mut sim, 3, 0);
+    for _ in 1..(BREAKAWAY / DT).round() as u32 {
+        sim.step();
+        assert_eq!(sim.prey(3), None);
+    }
+    press(&mut sim, 3, btn::FIRE);
+    sim.step();
+    assert_eq!(sim.actors[0].held, Held::Snared(3));
+}
+
+#[test]
+fn aiming_at_the_second_hunter_can_clear_both_with_one_charge() {
+    let mut sim = pincer();
+    press(&mut sim, 2, btn::FIRE);
+    sim.step();
+    let charges = sim.actors[0].charges;
+    sim.steer(0, Input { yaw: std::f32::consts::PI, buttons: btn::FIRE, ..Input::default() });
+    run(&mut sim, SPRAY_CAST);
+    assert!(sim.actors[0].free());
+    assert_eq!(sim.actors[0].charges, charges - 1);
+    assert!(sim.actors[2].burning() && sim.actors[3].burning());
+}
+
+#[test]
+fn a_teammate_rescuing_you_during_the_trigger_pull_cannot_cancel_your_jet() {
+    let mut sim = pincer();
+    sim.snare(2, 0);
+    sim.steer(0, Input { yaw: std::f32::consts::PI, buttons: btn::FIRE, ..Input::default() });
+    sim.step();
+    assert!(!sim.actors[3].burning());
+    sim.repel(2, 1);
+    run(&mut sim, SPRAY_TRIGGER + DT);
+    assert!(sim.actors[3].burning());
+}
+
+#[test]
+fn only_a_fresh_reach_can_open_a_trap_after_mist_breaks_a_grapple() {
+    let mut sim = pincer();
+    sim.grapple(3, 0, false);
+    aim_and(&mut sim, 0, btn::USE);
+    sim.mists.push(Mist { pos: sim.actors[3].pos, by: 1, age: 0.0 });
+    sim.step();
+    assert!(sim.actors[0].breakaway(sim.tick) > 0.0);
+    sim.step();
+    assert!(sim.actors[0].free());
+    aim_and(&mut sim, 0, 0);
+    sim.step();
+    aim_and(&mut sim, 0, btn::USE);
+    sim.step();
+    assert_eq!(sim.actors[0].held, Held::Grappled(2));
 }
 
 #[test]

@@ -1,6 +1,9 @@
 //! Plays bot-only matches, several at a time, and reports how they went.
 //!
-//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure] [--pressure]
+//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure] [--pressure] [--hive]
+
+#[path = "balance/hive.rs"]
+mod hive;
 
 use mimic_core::map::LIFT;
 use mimic_core::math::V2;
@@ -14,6 +17,15 @@ use std::time::Instant;
 // The original sample used a stride to spread adjacent indices across different mines.
 const SEED_STRIDE: u32 = 7919;
 const FIRST_SEED: u32 = 13;
+
+#[derive(Clone, Copy, Default)]
+struct Reports {
+    encounters: bool,
+    finale: bool,
+    exposure: bool,
+    pressure: bool,
+    hive: bool,
+}
 
 struct Match {
     seed: u32,
@@ -29,6 +41,7 @@ struct Match {
     finale: Option<Finale>,
     exposure: Exposure,
     pressure: Pressure,
+    hive: hive::Hive,
     setup: f64,
     steps: f64,
 }
@@ -347,6 +360,7 @@ impl Exposure {
 /// One uninterrupted spell as a prop, including one still in progress at the end.
 #[derive(Default)]
 struct Hide {
+    act: usize,
     ticks: u32,
     contact: bool,
 }
@@ -385,7 +399,8 @@ impl Finale {
     }
 }
 
-fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool, exposure: bool, pressure: bool) -> Match {
+fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
+    let Reports { encounters, finale, exposure, pressure, hive } = reports;
     let t = Instant::now();
     let mut sim = Sim::new(seed * SEED_STRIDE + FIRST_SEED, miners, mimics);
     let setup = t.elapsed().as_secs_f64();
@@ -398,13 +413,17 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool,
     let mut attacks = Exposure::default();
     let mut hunters = vec![Hunter::default(); sim.actors.len()];
     let mut pressure_stats = Pressure::default();
+    let mut hive_stats = hive::Hive::default();
     let mut pairs = if pressure { vec![Pair::default(); miners * mimics] } else { vec![] };
     let mut jobs = vec![Focus::None; miners];
     while sim.outcome == Outcome::Playing && sim.tick < 60 * 1200 {
-        if exposure || pressure {
+        if exposure || pressure || hive {
             // Snaring resets the disguise. Remember which hunters started the step hidden.
             for (slot, (hunter, actor)) in hunters.iter_mut().zip(&sim.actors).enumerate().skip(miners) {
                 hunter.hidden = actor.hidden();
+                if hive {
+                    hive_stats.sample(sim.act, actor);
+                }
                 if exposure {
                     attacks.sample(&sim, hunter, actor, slot);
                 }
@@ -436,7 +455,7 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool,
                     continue;
                 }
                 let index = active[slot].get_or_insert_with(|| {
-                    hides.push(Hide::default());
+                    hides.push(Hide { act: sim.act, ..Default::default() });
                     hides.len() - 1
                 });
                 let hide = &mut hides[*index];
@@ -448,6 +467,9 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool,
         }
         for e in sim.events.iter().filter(|e| e.seq > last) {
             *counts.entry(format!("{:?}", e.what)).or_default() += 1;
+            if hive {
+                hive_stats.observe(&sim, e, &hunters);
+            }
             if pressure {
                 pressure_stats.observe(&sim, e, &jobs, &hunters, &mut pairs);
             }
@@ -490,6 +512,7 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool,
         pressure_stats.finish(pair.facing);
     }
     Match {
+        hive: hive_stats,
         pressure: pressure_stats,
         exposure: attacks,
         finale: final_stats,
@@ -509,21 +532,27 @@ fn play(seed: u32, miners: usize, mimics: usize, encounters: bool, finale: bool,
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let verbose = args.iter().any(|a| a == "-v");
-    let pressure = args.iter().any(|a| a == "--pressure");
-    let exposure = args.iter().any(|a| a == "--exposure");
-    let finale = args.iter().any(|a| a == "--finale");
-    let encounters = args.iter().any(|a| a == "--encounters");
+    let mut reports = Reports::default();
+    let mut verbose = false;
     let mut values = Vec::new();
-    for arg in args.iter().filter(|a| *a != "-v" && *a != "--encounters" && *a != "--finale" && *a != "--exposure" && *a != "--pressure") {
-        values.push(arg.parse::<usize>().unwrap_or_else(|_| {
-            eprintln!("invalid argument: {arg}");
-            std::process::exit(2)
-        }));
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "-v" => verbose = true,
+            "--pressure" => reports.pressure = true,
+            "--exposure" => reports.exposure = true,
+            "--finale" => reports.finale = true,
+            "--encounters" => reports.encounters = true,
+            "--hive" => reports.hive = true,
+            _ => values.push(arg.parse::<usize>().unwrap_or_else(|_| {
+                eprintln!("invalid argument: {arg}");
+                std::process::exit(2)
+            })),
+        }
     }
+    reports.encounters |= reports.hive;
+    let Reports { encounters, finale, exposure, pressure, hive } = reports;
     if values.len() > 4 {
-        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure] [--pressure]");
+        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure] [--pressure] [--hive]");
         std::process::exit(2);
     }
     let mut params = [40, 4, 2, 0];
@@ -551,7 +580,7 @@ fn main() {
                     }
                     let t = Instant::now();
                     let seed = seed + start as u32;
-                    let m = play(seed, miners, mimics, encounters, finale, exposure, pressure);
+                    let m = play(seed, miners, mimics, reports);
                     if t.elapsed().as_secs_f32() > 3.0 {
                         println!("seed {seed} was slow: {:.1}s, setup {:.0} ms, step {:.0} us", t.elapsed().as_secs_f32(), m.setup * 1e3, m.steps * 1e6);
                     }
@@ -605,6 +634,9 @@ fn main() {
             bluffs + count("ScanMimic"),
             count("Teammate saves"),
         );
+    }
+    if hive {
+        hive::report(&all, miners, mimics);
     }
     if exposure {
         let sum = |f: &dyn Fn(&Exposure) -> usize| all.iter().map(|m| f(&m.exposure)).sum::<usize>();

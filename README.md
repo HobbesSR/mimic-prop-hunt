@@ -20,7 +20,7 @@ npm start
 
 Open [localhost:8080](http://localhost:8080) in a desktop browser. Use a keyboard and mouse. Headphones help you hear which way the footsteps went.
 
-- **Miner** · Hold E to work a lock, steer the pick or operate a station. Press R afterwards to draw your spray. Keep an eye on your partner. A jet can pull them out of a mimic’s jaws.
+- **Miner** · Hold E to work a lock, steer the pick or operate a station. Press R afterwards to draw your spray. A jet can pull a partner out of a mimic’s jaws. Move while the green bar lasts.
 - **Mimic** · Face a prop and tap E to copy it. Press Space in the shade to settle. Listen. Let a miner reach in and only a teammate can save them. If they turn away, left click to lunge.
 
 For a game with friends on the same network, run `npm run lan` in place of `npm start`. Choose **Host a game**. Share the lobby address and four-letter code. Friends enter the code and choose **Join**. Bots fill the open seats. The host starts the round. Set `PORT` to change the port. Play with people you trust. [Network play](docs/22.5-server.md) · [Information limits](docs/15-information-rules.md#known-leak)
@@ -34,7 +34,7 @@ The Rust simulation in `core/` owns the mine, light, rules and bots. The same We
 | `npm run dev` | Serve locally and rebuild on edits |
 | `npm run build` | Build the browser files in `web/dist/` |
 | `npm test` | Run the suites, including real play in Chrome or Edge when installed |
-| `npm run balance -- 200 4 3 --encounters` | Play 200 headless matches and count ambushes and rescues |
+| `npm run balance -- 200 4 3 --hive` | Play 200 headless matches and follow ambushes through to rescues or meals |
 | `npm run shots -- held echo` | Inspect both sides of a hunt in `.shots/` |
 
 Find the next design question in the [experiment journal](docs/42.3-experiments.md). Use `npm run docs` to see the tree. [Documentation index](docs/00-index.md) · [Verification](docs/31-verification.md) · [Playtest tools](docs/31.1-tools.md) · [Agent instructions](AGENTS.md)

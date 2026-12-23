@@ -8,6 +8,7 @@ import { Mechanism } from './mechanism.js';
 const $ = (s) => document.querySelector(s);
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const aboard = (a) => Math.abs(a.x - LIFT.x) < LIFT.half && Math.abs(a.z - LIFT.z) < LIFT.half;
+const holding = (a) => a.grip === GRIP.snare || a.grip === GRIP.grapple;
 
 export class Hud {
   constructor() {
@@ -94,11 +95,14 @@ export class Hud {
       if (me.morph) return ['Keep moving', 'Let the shell click into place before you hide.'];
       if (s.me.setting && s.me.tag > 0) return ['They can see your outline', 'Press Space to get away, or grab before they spray.'];
       if (s.me.set >= 1 && s.me.ringing > 0) return ['Listen twice', 'A green second step is false. Trust the Grab prompt.'];
+      if (s.actors.some((a) => a.mimic && holding(a) && Math.hypot(a.x - me.x, a.z - me.z) < 12)) {
+        return ['Cover the catch', 'Watch for a rescue from another angle. One spray can catch you both.'];
+      }
       if (s.lift !== LIFT_STATE.waiting) return ['The lift is coming. Don’t let them board', 'They have to stand close to the shaft and wait.'];
       if (me.native) return ['Choose your first shell', 'Face a prop and tap E to copy it. A closed lid makes good bait.'];
       if (s.me.setting) {
         const tempting = KINDS[me.kind].opens && !me.used;
-        return ['Wait for footsteps', tempting ? 'Let a hand reach in, or grab whoever comes close.' : 'Right mouse sharpens echoes. Miners can hear the pulse.'];
+        return ['Listen for footsteps', tempting ? 'Let a hand reach in for an instant hold, or grab first and risk a spray.' : 'Right mouse sharpens echoes. Miners can hear the pulse.'];
       }
       return s.me.blend < 0.4 ? ['Find somewhere you belong', 'Stand beside others like you. Press Space to hide.'] : ['Set here, or stalk someone busy', 'Miners stand still while they mine and search.'];
     }
@@ -131,6 +135,7 @@ export class Hud {
       }
       if (m.job === JOB.sabotage) return ['E', 'Cutting the power', m.jobT];
       if (m.prey >= 0 && m.cooldown <= 0) return ['Left mouse', 'Grab', 0];
+      if (m.breakaway > 0) return ['', 'Wait to grab', m.breakaway];
       if (m.guarded && m.prey < 0) return ['', 'Circle behind them', 0];
       if (m.set > 0 && m.set < 1) return m.setting ? ['', 'Folding away', m.set] : ['', 'Unfolding', 1 - m.set];
       if (m.set > 0) return null;
@@ -145,6 +150,7 @@ export class Hud {
     const busy = { [JOB.search]: 'Searching', [JOB.mine]: 'Mining', [JOB.resupply]: 'Refilling', [JOB.feed]: 'Loading the core', [JOB.deposit]: 'Banking', [JOB.callLift]: 'Calling the lift' }[m.job];
     if (busy) return ['E', busy, m.jobT];
     if (m.job === JOB.draw) return ['', 'Drawing · Hold left mouse to spray', m.jobT];
+    if (m.breakaway > 0) return null;
     if (m.guarding) {
       if (!m.charges) return ['', 'Keep facing it', 0];
       if (me.tool !== TOOL.spray) return ['R', m.core ? 'Drop core & draw spray' : 'Draw spray · Keep facing it', 0];
@@ -197,6 +203,7 @@ export class Hud {
 
     const p = alive && !m.held ? this.#prompt(s, me) : null;
     this.#class('#prompt', 'on', p);
+    this.#class('#prompt', 'breakaway', me.mimic && m.breakaway > 0 && m.job === JOB.none);
     const changing = m.job === JOB.morph || (m.set > 0 && m.set < 1 && !p?.[0]);
     this.#class('#prompt', 'copy', me.mimic && (changing || (m.focus === FOCUS.prop && p?.[0] === 'E')));
     if (p) {
@@ -308,6 +315,8 @@ export class Hud {
   #alarm(s, me, alive) {
     const m = s.me;
     let a = null;
+    const escaping = alive && !me.mimic && m.breakaway > 0;
+    if (escaping) a = ['Get clear!', '', m.breakaway];
     if (alive && m.held === HELD.snared) {
       const left = 1 - m.squeeze;
       if (m.job === JOB.spray) a = ['Spraying', 'Break free', left];
@@ -320,6 +329,7 @@ export class Hud {
     if (alive && m.grip === GRIP.snare) a = ['Pulling them in', '', m.gripT];
     if (alive && m.grip === GRIP.grapple) a = ['Eating', 'Their friends will be coming', m.gripT];
     this.#class('#alarm', 'on', a);
+    this.#class('#alarm', 'breakaway', escaping);
     if (!a) return;
     this.#say('#alarm-main', a[0]);
     this.#say('#alarm-note', a[1]);
@@ -356,7 +366,10 @@ export class Hud {
 
   #labels(s, me, actors, renderer, target) {
     const want = [];
-    const add = (x, y, z, text, kind = '') => { const p = renderer.project(x, y, z); if (p) want.push({ ...p, text, kind }); };
+    const add = (x, y, z, text, kind = '', progress) => {
+      const p = renderer.project(x, y, z);
+      if (p) want.push({ ...p, text, kind, progress });
+    };
     const blind = me.mimic && s.me.set > 0.4;
     for (const a of actors.values()) {
       if (a.slot === s.slot || !a.alive || a.escaped) continue;
@@ -364,8 +377,12 @@ export class Hud {
       if (!me.mimic && !a.mimic) {
         if (a.held === HELD.grappled) add(a.x, 1.7, a.z, `${this.name(a)}, ${d} m`, 'help');
         else if (d < 16 && renderer.game.reach(me.x, me.z, a.x, a.z) > 0.95) add(a.x, 2.05, a.z, this.name(a));
-      } else if (me.mimic && a.mimic) add(a.x, 1.4, a.z, `${this.name(a)}, ${d} m`, 'kin');
-      else if (me.mimic && !blind && d < 12 && renderer.game.reach(me.x, me.z, a.x, a.z) > 0.95) add(a.x, 2.05, a.z, this.name(a));
+      } else if (me.mimic && a.mimic) {
+        if (holding(a)) {
+          const action = a.grip === GRIP.snare ? 'Snaring' : 'Feeding';
+          add(a.x, 1.65, a.z, `${this.name(a)} · ${action} · ${d} m`, 'kin holding', a.gripT);
+        } else add(a.x, 1.4, a.z, `${this.name(a)}, ${d} m`, 'kin');
+      } else if (me.mimic && !blind && d < 12 && renderer.game.reach(me.x, me.z, a.x, a.z) > 0.95) add(a.x, 2.05, a.z, this.name(a));
     }
     const goal = this.#goal(target, s, me, renderer);
     if (goal) want.push(goal);
@@ -378,6 +395,7 @@ export class Hud {
       e.style.left = `${w.x}px`; e.style.top = `${w.y}px`;
       if (e.textContent !== w.text) e.textContent = w.text;
       if (e.className !== w.kind) e.className = w.kind;
+      if (w.progress !== undefined) e.style.setProperty('--grip', w.progress);
     });
   }
 
