@@ -305,6 +305,10 @@ function cinema(view, dt) {
   return { ...c.free, yaw: Math.atan2(c.free.x - who.x, c.free.z - who.z) + 0.3, pitch: -0.12 };
 }
 
+function witness(snap, hunter, miner) {
+  return renderer.chase.witness(snap, hunter, miner, renderer.reducedMotion.matches);
+}
+
 /** After a catch: look at what did it, then over the shoulders of whoever is left. */
 function mourn(view, dt) {
   const { snap, actors } = view, me = actors.get(snap.slot), g = game.session.game;
@@ -312,6 +316,10 @@ function mourn(view, dt) {
   w.t += dt;
   const hunter = actors.get(snap.me.fate?.by), left = [...actors.values()].filter((a) => !a.mimic && a.alive && !a.escaped);
   const mourning = !w.moved && w.t < 5.5;
+  if (mourning && !w.shot && hunter && Math.hypot(hunter.x - me.x, hunter.z - me.z) < 2.5) {
+    w.shot = witness(snap, hunter, me);
+  }
+  if (mourning && w.shot) return w.shot(w.t);
   let who = mourning ? (hunter && Math.hypot(hunter.x - me.x, hunter.z - me.z) < 9 ? hunter : me) : actors.get(w.who);
   if (!mourning && !left.includes(who)) {
     // Someone in trouble first, then the nearest.
@@ -460,7 +468,7 @@ function stageFor(live) {
     if (!live.actors.get(live.snap.slot).mimic) Object.assign(input, { yaw: stage.facing, pitch: -0.05 });
     return stage;
   }
-  if (live.snap.outcome && settings.ride && !game.ended) return Object.assign(ending(live, reach), { skip: true });
+  if (live.snap.outcome && settings.ride && !game.ended) return Object.assign(ending(live, reach, witness), { skip: true });
   return null;
 }
 function skip() {

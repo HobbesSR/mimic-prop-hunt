@@ -114,7 +114,7 @@ export function readAnatomy(scene) {
     return crest;
   });
   const names = KINDS.map(kind => kind.name);
-  const mantle = read('mantle', 74, 72, ['Flare', 'Evert', 'Distend', ...names]);
+  const mantle = read('mantle', 74, 72, ['Flare', 'Evert', 'Distend', 'Gorge', 'Bolus', ...names]);
   // All backs end on the same cheek. Leave the rolling lip and the
   // passage beyond it to the feeding shapes.
   const end = RING.cheek * mantle.sides * 3;

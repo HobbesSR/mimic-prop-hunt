@@ -211,7 +211,23 @@ export class Audio {
         if (mine) this.#sting(1);
         break;
       }
-      case 'eaten': { const o = near(1.6, 1); for (let i = 0; i < 5; i++) this.#noise(o, { t: i * 0.16, dur: 0.12, type: 'lowpass', from: 1100 - i * 100, to: 130, gain: 1.2 }); this.#voice(o, { t: 0.9, dur: 0.6, type: 'sawtooth', from: 85, to: 48, gain: 0.4, wobble: 14, rate: 19 }); if (mine) this.#sting(1.2); break; }
+      case 'eaten': {
+        const o = near(1.6, 1);
+        // Shell on glass, both soles dragging, then two much deeper pulls.
+        this.#noise(o, { dur: 0.13, type: 'lowpass', from: 1340, to: 135, gain: 1.2 });
+        this.#voice(o, { dur: 0.18, type: 'triangle', from: 390, to: 82, gain: 0.095, wobble: 23, rate: 38 });
+        for (const t of [0.085, 0.157]) {
+          this.#noise(o, { t, dur: 0.165, attack: 0.056, from: 550, to: 2180, q: 1.6, gain: 0.43 });
+        }
+        for (const t of [0.26, 0.68]) {
+          this.#noise(o, { t, dur: 0.35, attack: 0.12, from: 1950, to: 140, q: 2, gain: 0.91 });
+          this.#voice(o, { t: t + 0.1, dur: 0.33, attack: 0.036, from: 147, to: 43, gain: 0.19, wobble: 16, rate: 27 });
+          this.#noise(o, { t: t + 0.16, dur: 0.18, type: 'lowpass', from: 760, to: 90, gain: 1.04 });
+        }
+        this.#voice(o, { t: 0.9, dur: 0.6, type: 'sawtooth', from: 85, to: 48, gain: 0.29, wobble: 14, rate: 19 });
+        if (mine) this.#sting(1.2);
+        break;
+      }
       case 'freed': { const o = near(0.9); this.#noise(o, { dur: 0.2, from: 1800, to: 400, q: 1.5, gain: 0.7 }); if (mine || e.b === slot) chime([523, 784], 0.12); break; }
       case 'rummage': { const o = mine ? flat(0.4, 0.2) : near(0.8, 0.4); this.#noise(o, { dur: 0.08, from: 700 + r() * 900, q: 2, gain: 0.6 }); this.#noise(o, { t: 0.09, dur: 0.05, from: 1500 + r() * 1500, q: 4, gain: 0.35 }); break; }
       case 'pick': {

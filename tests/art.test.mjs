@@ -134,6 +134,13 @@ test('the hunter sees both sides of a catch between a second locker and a wall f
     const turned = camera.rotation.y;
     step(yaw + 0.4);
     assert.ok(Math.abs(camera.rotation.y - turned - 0.4) < 0.001, 'mouse still turns freely');
+    hunter.grip = GRIP.digest;
+    const bearing = camera.rotation.y;
+    for (let i = 0; i < 45; i++) step(yaw + 0.4);
+    assert.ok(Math.abs(camera.rotation.y - bearing) < 0.001, 'hold the profile through the last pull');
+    const witness = chase.witness(snap, hunter, miner, true);
+    assert.deepEqual(witness(0), witness(2), 'reduced motion keeps the death shot still');
+    hunter.grip = GRIP.grapple;
     chase.reset(1.95);
     step(yaw, true);
     assert.equal(camera.rotation.y, yaw, 'reduced motion keeps the original bearing');

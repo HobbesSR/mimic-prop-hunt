@@ -216,10 +216,72 @@ test('the turning lip finds the visor and stays on the same glass as the miner s
   target.held = HELD.no;
   updateCatch(hunter, miner, shell, target, 60 * frame);
   assert.ok(uSeal.value > 0 && uSeal.value < 0.9);
+  assert.equal(hunter.grasp.meal, null, 'release never swallows the suit');
   hunter.show(false);
   assert.equal(uSeal.value, 0);
   hunter.dispose();
   miner.dispose();
+});
+
+test('the last grip takes the actual suit with it and retires after a late spray', () => {
+  const hunter = new MimicBody(props), miner = new MinerBody(1);
+  const shell = { ...pose, slot: 4, grip: GRIP.grapple, gripT: 0.999 };
+  const target = { ...minerPose, held: HELD.grappled, z: 0.933, vx: 0, vz: 0 };
+  for (let i = 0; i < 44; i++) {
+    hunter.update(frame, i * frame, shell, { ...view, prey: target });
+    miner.update(frame, i * frame, target, { threat: shell, sleeves: true });
+    hunter.grasp.update(frame, shell, 0, miner);
+  }
+
+  const step = (dt, time) => {
+    hunter.update(dt, time, shell, view);
+    hunter.grasp.update(dt, shell, 0, null);
+  };
+  shell.grip = GRIP.digest;
+  shell.gripT = 0;
+  step(0, 43 * frame);
+  const { mesh } = hunter.grasp.meal;
+  const { position } = mesh.geometry.attributes;
+  // Even a hidden first-person suit must be whole at the camera cut.
+  // Check the paint splits and the winding of the mirrored glove too.
+  const check = new Vector3(), point = new Vector3();
+  const parts = [miner.torso, miner.head, ...miner.arms.flatMap(a => [a.upper, a.lower, a.hand]),
+    ...miner.legs.flatMap(a => [a.thigh, a.shin, a.boot])];
+  let first = 0;
+  for (const part of parts) {
+    const source = part.geometry.attributes;
+    const flipped = part.matrixWorld.determinant() < 0;
+    for (let i = 0; i < source.position.count; i += 73) {
+      const corner = flipped ? i - i % 3 + 2 - i % 3 : i;
+      const vertex = mesh.geometry.index.getX(first + corner);
+      point.fromBufferAttribute(position, vertex).applyMatrix4(mesh.matrixWorld);
+      check.fromBufferAttribute(source.position, i).applyMatrix4(part.matrixWorld);
+      assert.ok(point.distanceTo(check) < 0.001, 'the point stays put across the cut');
+      assert.equal(mesh.geometry.attributes.color.getX(vertex), source.color.getX(i));
+    }
+    first += source.position.count;
+  }
+  assert.equal(first, mesh.geometry.index.count);
+  miner.dispose();
+  for (let i = 0; i < 59; i++) {
+    if (i === 20) Object.assign(shell, { grip: GRIP.open, repelled: true, reeling: true });
+    step(frame, (i + 44) * frame);
+    assert.ok(mesh.visible && mesh.parent);
+    for (let j = 0; j < position.count; j += 7) {
+      point.fromBufferAttribute(position, j).applyMatrix4(mesh.matrixWorld);
+      assert.ok(point.y >= -0.002, 'the boots lift off the floor');
+      if (i === 58) assert.ok(position.getZ(j) < 0, 'the last boot has passed the rim');
+    }
+  }
+  for (let i = 59; i < 100; i++) step(frame, (i + 44) * frame);
+  assert.equal(mesh.parent, null);
+  assert.equal(hunter.grasp.meal, null);
+
+  // Seeing a hunter already digesting gives the viewer no victim.
+  shell.grip = GRIP.digest;
+  step(frame, 144 * frame);
+  assert.equal(hunter.grasp.meal, null);
+  hunter.dispose();
 });
 
 test('grasp skin follows real suit surfaces through a moving catch and peels on release', () => {

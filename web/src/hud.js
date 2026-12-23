@@ -155,7 +155,6 @@ export class Hud {
   #prompt(s, me) {
     const m = s.me;
     if (me.mimic) {
-      if (m.grip === GRIP.digest) return ['', 'Digesting', m.gripT];
       if (m.grip !== GRIP.open || m.reeling) return null;
       // Changing shape takes longer the more light there is on the body.
       const slowed = m.light > DIM ? ' · Slow in this light' : '';
@@ -247,7 +246,7 @@ export class Hud {
       this.#say('#prompt span', p[1] ?? '');
       $('#prompt i').style.scale = `${p[2]} 1`;
     }
-    $('#cross').hidden = !alive || m.held === HELD.grappled || holding(m)
+    $('#cross').hidden = !alive || m.held === HELD.grappled || m.grip !== GRIP.open
       || (me.mimic && m.set > 0.5 && m.prey < 0);
     this.#class('#cross', 'hot', p?.[0] && !me.mimic);
     this.#class('#cross', 'prey', me.mimic && m.prey >= 0 && m.cooldown <= 0 && m.grip === GRIP.open);
@@ -363,9 +362,10 @@ export class Hud {
     if (alive && m.held === HELD.grappled) a = ['Held fast', 'A teammate can spray it off', 1 - m.squeeze];
     if (alive && m.grip === GRIP.snare) a = ['Pulling them in', '', m.gripT];
     if (alive && m.grip === GRIP.grapple) a = ['Feeding', 'Watch for rescuers', m.gripT];
+    if (alive && m.grip === GRIP.digest) a = ['Digesting', '', m.gripT];
     this.#class('#alarm', 'on', a);
     this.#class('#alarm', 'breakaway', escaping);
-    this.#class('#alarm', 'committed', holding(m) || m.held === HELD.grappled);
+    this.#class('#alarm', 'committed', m.grip !== GRIP.open || m.held === HELD.grappled);
     if (!a) return;
     this.#say('#alarm-main', a[0]);
     this.#say('#alarm-note', a[1]);

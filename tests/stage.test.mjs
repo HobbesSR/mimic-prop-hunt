@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { DISGUISED, LIFT, OUTCOME, RIDE, STATION, TICK, loadCore } from '../web/src/core.js';
+import { DISGUISED, GRIP, LIFT, OUTCOME, RIDE, STATION, TICK, loadCore } from '../web/src/core.js';
 import { LocalSession } from '../web/src/session.js';
 import { RideDown, aboard, ending } from '../web/src/stage.js';
 
@@ -71,6 +71,22 @@ test('every outcome has an ending from every seat, and it ends in the dark', () 
     }
   }
   session.close();
+});
+
+test('the last catch gets the closing shot when two hunters finish together', () => {
+  const actors = new Map([[0, { slot: 0 }], [1, { slot: 1 }], [2, { slot: 2, mimic: true, grip: GRIP.digest }],
+    [3, { slot: 3, mimic: true, grip: GRIP.digest }]]);
+  const events = [{ what: 'eaten', a: 1, b: 2 }, { what: 'eaten', a: 0, b: 3 }, { what: 'over' }];
+  const snap = { outcome: OUTCOME.eaten, slot: 1, power: [1] };
+  const live = { snap, actors, events };
+  const shot = { x: 0, y: 1, z: 2, yaw: 0, pitch: 0 };
+  const stage = ending(live, () => 1, (s, hunter, miner) => {
+    assert.equal(s, snap);
+    assert.equal(hunter, actors.get(3));
+    assert.equal(miner, actors.get(0));
+    return () => shot;
+  });
+  assert.equal(stage.dress(TICK, live).stage.free, shot);
 });
 
 test('something that rode up in disguise stays a prop until it moves', () => {

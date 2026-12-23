@@ -50,6 +50,9 @@ export class MimicBody {
   }
 
   update(dt, time, pose, { prey, watch, cutaway, wasSet, scenery, snap, opened }) {
+    // Let the last pressure on the glass carry into the swallow.
+    const swallow = this.grasp.advanceMeal(dt, pose);
+    const focus = prey ?? swallow?.target;
     this.cutaway.value = cutaway;
     const form = this.molt.sample(dt, pose);
     const { hz, seam } = form;
@@ -61,37 +64,41 @@ export class MimicBody {
     const speed = Math.hypot(pose.vx, pose.vz);
     const t = time + pose.name * 1.78;
     const grabbing = pose.grip === GRIP.snare || pose.grip === GRIP.grapple;
-    const digest = pose.grip === GRIP.digest ? 0.56 * Math.abs(Math.sin(t * 7)) : 0;
+    const digest = swallow?.hold ?? (pose.grip === GRIP.digest ? 0.56 * Math.abs(Math.sin(t * 7)) : 0);
     this.bite += ((grabbing ? 1 : digest) - this.bite) * ease(grabbing ? 23 : 10, dt);
-    const lift = (0.34 + 0.025 * Math.sin(t * 3.1) + this.steps.bob) * out;
+    const lift = (0.34 + 0.025 * Math.sin(t * 3.1) + this.steps.bob - (swallow?.weight ?? 0)) * out;
     this.root.position.set(pose.x, pose.y ?? 0, pose.z);
     // A settled hunter can strike in every direction. Turn into the pull.
     // Follow the movement of the shoulders as a corner squeezes the pair.
     const sway = this.grasp.suit?.sway;
-    const angle = prey
-      ? Math.atan2(prey.x - pose.x + (sway?.x ?? 0), prey.z - pose.z + (sway?.z ?? 0)) - pose.body
+    const angle = focus
+      ? Math.atan2(focus.x - pose.x + (sway?.x ?? 0), focus.z - pose.z + (sway?.z ?? 0)) - pose.body
       : 0;
+    if (swallow?.target) this.twist = wrap(this.root.rotation.y - pose.body);
     const yawStep = clamp(wrap(angle - this.twist) * ease(18, dt), -10 * dt, 10 * dt);
     this.twist = wrap(this.twist + yawStep * out);
     const bearing = pose.body + this.twist;
     this.root.rotation.y = bearing;
     const c = Math.cos(bearing), s = Math.sin(bearing);
     const ahead = pose.vx * s + pose.vz * c, across = pose.vx * c - pose.vz * s;
-    const room = prey ? Math.hypot(prey.x - pose.x, prey.z - pose.z) - hz : 0;
-    const lunge = prey ? clamp((room - 0.55) / 0.48, 0, 1) : 0;
+    const room = focus ? Math.hypot(focus.x - pose.x, focus.z - pose.z) - hz : 0;
+    const lunge = focus ? clamp((room - 0.55) / 0.48, 0, 1) : 0;
     const { space } = this.grasp;
-    space.prepare(pose, prey, scenery, snap, opened, this.fold);
-    const rise = space.rise * (0.42 + 0.58 * lunge);
+    space.prepare(pose, focus, scenery, snap, opened, this.fold);
+    const rise = space.rise * (0.42 + 0.58 * lunge) * (swallow?.hold ?? 1);
     this.arch += (rise - this.arch) * ease(15, dt);
     this.tilt.lerp(new THREE.Vector2(ahead * 0.03 + lunge * 0.1, across * 0.032), ease(8, dt));
     // Unwind the last stretch along with the tissue on release.
-    const reach = prey ? clamp(room - 0.78, -0.42, 0.04) : this.shell.position.z * Math.exp(-11 * dt);
+    const reach = focus ? clamp(room - 0.78, -0.42, 0.04) * (swallow?.hold ?? 1)
+      : this.shell.position.z * Math.exp(-11 * dt);
     this.shell.position.set(0, lift, reach * out);
-    this.shell.rotation.set((this.tilt.x + this.steps.pitch) * out, 0, (this.steps.roll - this.tilt.y) * out);
+    this.shell.rotation.set((this.tilt.x + this.steps.pitch + (swallow?.pitch ?? 0)) * out, 0, (this.steps.roll - this.tilt.y) * out);
     if (pose.reeling) {
-      // It rolls like a drunk, with a shudder on top.
-      this.shell.rotation.z += (Math.sin(t * 2.8 + pose.slot) * 0.2 + Math.sin(t * 45) * 0.035) * out;
-      this.shell.rotation.x += Math.sin(t * 2.1 + pose.slot * 2) * 0.11 * out;
+      // It rolls like a drunk, with a shudder on top. The last load
+      // damps the roll even if spray knocks the hunter backwards.
+      const roll = out * (1 - (swallow?.hold ?? 0));
+      this.shell.rotation.z += (Math.sin(t * 2.8 + pose.slot) * 0.2 + Math.sin(t * 45) * 0.035) * roll;
+      this.shell.rotation.x += Math.sin(t * 2.1 + pose.slot * 2) * 0.11 * roll;
     }
 
     const joints = this.molt.pose(this.fold, this.bite, speed, t, space.compression);
@@ -101,7 +108,7 @@ export class MimicBody {
     const down = watch?.held === HELD.grappled ? kneel(pose, watch) : Number(!!watch?.crouch);
     const tilt = watch ? clamp(1.62 - 0.6 * down - seam - lift - this.arch, -0.19, 0.26) : 0.06;
     this.colony.update(t, { molt: this.molt, joints, limbs: this.steps.limbs, lift, arch: this.arch,
-      space, fold: this.fold, extension,
+      space, fold: this.fold, extension, swallow,
       ahead, across, lean: this.shell.rotation, bite: this.bite, sense: this.sense, tilt, sprayed: pose.repelled, exposure: pose.exposure });
   }
 
@@ -119,7 +126,7 @@ export class MimicBody {
   }
 
   dispose() {
-    this.grasp.skin.dispose();
+    this.grasp.dispose();
     this.molt.dispose();
     this.colony.mesh.geometry.dispose();
     this.colony.mesh.material.dispose();

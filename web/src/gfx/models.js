@@ -35,7 +35,7 @@ export async function loadModels(read = download) {
       const key = root.userData.asset;
       if (!key || loaded.has(key)) throw new Error(`Invalid or duplicate model origin: ${root.name}`);
       const prop = name === 'props' ? KINDS.find(kind => kind.name === key) : null;
-      loaded.set(key, collect(root, prop));
+      loaded.set(key, collect(root, prop, null, name === 'crew'));
       if (key === 'glove') {
         for (const pose of ['Cup', 'Grip']) loaded.set(`glove.${pose}`, collect(root, null, pose));
       }
@@ -87,7 +87,7 @@ function breakaway(branches, name) {
   return split;
 }
 
-function collect(root, prop, pose) {
+function collect(root, prop, pose, crew) {
   const inverse = root.matrixWorld.clone().invert();
   const sites = new Map(), branches = new Map(), pieces = [];
   let count = 0, hinged = false;
@@ -136,18 +136,31 @@ function collect(root, prop, pose) {
   const color = attribute('color', 3), mat = attribute('mat', 4);
   const hinges = hinged ? attribute('hinge', 4) : null;
   const point = new THREE.Vector3(), delta = new THREE.Vector3(), transform = new THREE.Matrix3();
+  // Grips and visor fits use a triangle list. Also keep the Blender
+  // indices for the suit that bends through the jaw, so a shared point
+  // only has to move once. Preserve splits at every paint or normal seam.
+  const corners = crew ? new Uint32Array(count) : null;
+  const sources = [];
   const cloth = [];
   let next = 0;
   for (const { geometry, material, local, hinge, key } of pieces) {
     const { attributes, index } = geometry;
     const { metalness, roughness, color: base, userData } = material;
     const length = index?.count ?? attributes.position.count;
+    const packed = crew ? new Int32Array(attributes.position.count).fill(-1) : null;
     const flipped = local.determinant() < 0;
     transform.getNormalMatrix(local);
     if (userData.suit) cloth.push({ start: next, length, shade: userData.suit });
     for (let i = 0; i < length; i++) {
       const vertex = flipped ? i + 2 - 2 * (i % 3) : i;
       const source = index ? index.getX(vertex) : vertex;
+      if (crew) {
+        if (packed[source] < 0) {
+          packed[source] = sources.length;
+          sources.push(next);
+        }
+        corners[next] = packed[source];
+      }
       point.fromBufferAttribute(attributes.position, source);
       if (pose) point.add(delta.fromBufferAttribute(geometry.morphAttributes.position[key], source));
       point.applyMatrix4(local);
@@ -162,6 +175,7 @@ function collect(root, prop, pose) {
       next++;
     }
   }
+  if (crew) g.userData.packed = { corners, sources: Uint32Array.from(sources) };
   g.userData.cloth = cloth;
   g.userData.limbs = sockets(sites, root.name);
   if (prop) {

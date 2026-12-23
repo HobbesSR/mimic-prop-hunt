@@ -17,6 +17,11 @@ const FOLDS = 72;
 const FRONDS = 11, ROOTS = 3;
 const collar = [1, 0.49, 0.13];
 
+// Blend the pressure of a wall into the first mobile rows of the throat.
+function shoulderWeight(index) {
+  return 1 - THREE.MathUtils.smoothstep(index / FOLDS, RING.cheek - 10, RING.cheek);
+}
+
 function tissue() {
   const colors = [], surface = [], pattern = [], indices = [];
   function add(skin) {
@@ -294,7 +299,7 @@ export class Colony {
     foldNormals(vertices, this.normals.array, 0, rings, sides);
   }
 
-  update(t, { molt, joints, limbs, lift, arch, space, fold, extension, ahead, across, lean, bite, sense, tilt, sprayed, exposure }) {
+  update(t, { molt, joints, limbs, lift, arch, space, fold, extension, swallow, ahead, across, lean, bite, sense, tilt, sprayed, exposure }) {
     const { form, source, target, crest } = molt;
     const { strain } = source;
     const { hz, seam, wide, high, lobes, fringe, phase = 0, brace = 0 } = form;
@@ -330,7 +335,7 @@ export class Colony {
     const from = source.native ? mantle.rest : mantle.profiles[source.kind];
     const to = target ? mantle.profiles[target.kind] : from;
     const change = form.blend ?? 0;
-    const { Flare, Distend } = mantle.shapes;
+    const { Flare, Distend, Bolus } = mantle.shapes;
     let vertex = 0;
     for (let row = 0; row < mantle.rings; row++) {
       const z = mantle.depth[row];
@@ -357,6 +362,7 @@ export class Colony {
       const base = back ? from : mantle.rest;
       const key = back ? Distend : Flare;
       const amount = back ? surge : flare;
+      const mass = swallow ? swallow.pressure(row) : 0;
       for (let side = 0; side < FOLDS; side++) {
         const { rib, lobe } = folds[side];
         const radius = mantle.radius[vertex / 3];
@@ -367,6 +373,11 @@ export class Colony {
           u += (to[vertex] - base[vertex]) * change;
           v += (to[vertex + 1] - base[vertex + 1]) * change;
           w += (to[vertex + 2] - base[vertex + 2]) * change;
+        }
+        if (mass) {
+          u += Bolus[vertex] * mass;
+          v += Bolus[vertex + 1] * mass;
+          w += Bolus[vertex + 2] * mass;
         }
         vertex += 3;
         const r = size * (1 + (lobe * (0.6 + lip * 0.8) + rib) * relief);
@@ -428,6 +439,9 @@ export class Colony {
     const first = crest > 0 ? 0 : mantleStart / 3;
     const feet = g.userData.feet.start;
     compression.fit(this.mesh, { first, last: reaching ? mantleStart / 3 : feet, band: 0.19 });
+    if (reaching) compression.fit(this.mesh, {
+      first: mantleStart / 3, last: mantleStart / 3 + RING.cheek * FOLDS, band: 0.19, mobility: shoulderWeight,
+    });
     const { rows, sides, count } = g.userData.feet;
     compression.fit(this.mesh, { first: feet + count * rows * sides, last: cilia, band: 0.06 });
     compression.fit(this.mesh, { first: reaching ? fibres : cilia, last: this.next, band: 0.17 });

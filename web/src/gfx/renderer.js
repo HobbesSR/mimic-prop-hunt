@@ -424,7 +424,7 @@ export class Renderer {
       case 'misted':
       case 'repelled': P.burst(60, { x: e.x, y: 0.7, z: e.z, spread: 2.2, vy: 0.8, color: [0.12, 0.5, 0.26], size: 0.11, life: 1.2, drag: 2, grow: 2, jitter: 0.4 }); break;
       case 'seared': P.burst(26, { x: e.x, y: 0.7, z: e.z, spread: 1.7, vy: 1.1, color: [3.2, 0.8, 0.2], size: 0.026, life: 0.7, gravity: 4 }); break;
-      case 'eaten': P.burst(130, { x: e.x, y: 0.9, z: e.z, spread: 2.6, vy: 1.4, color: [1.1, 0.05, 0.04], size: 0.05, life: 1.0, gravity: 8, jitter: 0.25 }); break;
+      case 'eaten': P.burst(22, { x: e.x, y: 0.9, z: e.z, spread: 1.3, vy: 0.8, color: [1.3, 0.54, 0.21], size: 0.025, life: 0.65, gravity: 5, jitter: 0.19 }); break;
       case 'snare': case 'grapple': this.ping(e.x, e.z, { range: 9, color: [1, 0.2, 0.3], strength: 1.3 }); break;
       case 'coreFed': P.burst(50, { x: e.x, y: 1.1, z: e.z, spread: 1.6, vy: 1.2, color: [0.4, 1.3, 2.4], size: 0.03, life: 0.9, gravity: 2 }); break;
       case 'loot': if (e.a > 0) P.burst(16, { x: e.x, y: 0.9, z: e.z, spread: 0.6, vy: 0.9, color: [0.9, 0.8, 0.5], size: 0.02, life: 0.7 }); break;
@@ -835,7 +835,17 @@ export class Renderer {
       if (a.alive && a.mimic && !a.escaped && a.set < 1) {
         const body = this.bodies.get(`${a.slot}`);
         if (body.molt.light > 0) add(a.x, 1.2 - 0.2 * body.fold, a.z, 5, blue, 0.9 * body.molt.light);
-        if (body.grasp.skin.mesh.visible) {
+        const { meal } = body.grasp;
+        if (meal) {
+          // Cold spill from the helmet breaks into two warm pulses as
+          // the rim rolls over it. Carry the light back with the tissue.
+          const t = meal.time;
+          const cold = meal.lamp * (1 - THREE.MathUtils.smoothstep(t, 0.03, 0.37));
+          const mouth = new THREE.Vector3(0, 0.47, 0.48).add(meal.gate);
+          mouth.applyMatrix4(body.colony.mesh.matrixWorld);
+          const pulse = 0.73 + 0.27 * Math.cos((t - 0.4) * 15);
+          add(mouth.x, mouth.y, mouth.z, 1.95, [2.12, 0.53 + 1.28 * cold, 1.16 + 1.05 * cold], pulse * meal.hold);
+        } else if (body.grasp.skin.mesh.visible) {
           // A pulse inside the open mouth catches the gloves in a dark seam.
           const [top, bottom] = body.grasp.arms;
           const mouth = top.root.clone().lerp(bottom.root, 0.5);

@@ -235,19 +235,29 @@ class Departure extends Stage {
 
 /** Nobody left. Stay with the one that finished it while the lamps go out. */
 class Feast extends Stage {
-  constructor(view, reach) {
+  constructor(view, reach, witness) {
     super(view, reach, 6);
-    const hive = [...view.actors.values()].filter((a) => a.mimic);
-    this.last = hive.find((a) => a.grip === GRIP.digest || a.grip === GRIP.grapple) ?? hive.sort((a, b) => Math.hypot(a.x - this.me.x, a.z - this.me.z) - Math.hypot(b.x - this.me.x, b.z - this.me.z))[0];
+    // More than one hunter can be digesting on the last tick.
+    const end = view.events.findLast(e => e.what === 'eaten');
+    const hive = [...view.actors.values()].filter(a => a.mimic);
+    this.last = view.actors.get(end?.b) ?? hive.find(a => a.grip === GRIP.digest || a.grip === GRIP.grapple)
+      ?? hive.sort((a, b) => Math.hypot(a.x - this.me.x, a.z - this.me.z) - Math.hypot(b.x - this.me.x, b.z - this.me.z))[0]
+      ?? this.me;
+    const miner = view.actors.get(end?.a);
+    if (miner && this.last.slot === end.b) this.shot = witness?.(view.snap, this.last, miner);
     this.angle = this.last.yaw + 0.9;
   }
-  play(dt, { snap }, stage) {
+  orbit(dt) {
     const { t, last } = this, angle = this.angle + t * 0.09, far = 2.7 + 1.5 * smooth(t / 5);
     const [dx, dz] = [Math.sin(angle), Math.cos(angle)];
     const room = Math.max(0.9, far * this.reach(last.x, last.z, last.x + dx * far, last.z + dz * far) - 0.3);
     this.dist = Math.min(room, (this.dist ?? room) + dt * 1.2);
     const eye = { x: last.x + dx * this.dist, y: 1.75, z: last.z + dz * this.dist };
-    stage.free = { ...eye, yaw: angle, pitch: -0.24, fov: 64 };
+    return { ...eye, yaw: angle, pitch: -0.24, fov: 64 };
+  }
+  play(dt, { snap }, stage) {
+    const { t } = this;
+    stage.free = this.shot ? this.shot(t) : this.orbit(dt);
     // One sector after another. The last to go is the one you are looking at.
     if (this.passes(1.5)) this.cue('blackout');
     snap.power = snap.power.map((p, i) => p * (1 - smooth((t - 1.4 - (i % 4) * 0.35) / 0.5)));
@@ -286,9 +296,9 @@ class LightsOut extends Stage {
   }
 }
 
-export function ending(view, reach) {
+export function ending(view, reach, witness) {
   const { outcome } = view.snap;
-  if (outcome === OUTCOME.eaten) return new Feast(view, reach);
+  if (outcome === OUTCOME.eaten) return new Feast(view, reach, witness);
   if (outcome === OUTCOME.dark) return new LightsOut(view, reach);
   return new Departure(view, reach);
 }

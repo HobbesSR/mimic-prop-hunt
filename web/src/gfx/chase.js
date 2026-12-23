@@ -69,6 +69,7 @@ export class Chase {
       { x: LIFT.x, z: LIFT.z + LIFT.half, yaw: 0, hx: LIFT.half, hz: 0.05, h: 3, gate: true },
     ];
     this.nearby = [];
+    this.reset(0);
   }
 
   reset(height) {
@@ -76,7 +77,7 @@ export class Chase {
     this.dist = 3;
     this.side = this.shoulder = this.toe = undefined;
     this.shot = null;
-    this.progress = this.sight = this.lurch = 0;
+    this.progress = this.sight = this.lurch = this.digest = 0;
   }
 
   #room({ x, y, z, flat, dy, distance }, angle, radius) {
@@ -112,32 +113,35 @@ export class Chase {
     return { angle, tilt, x, y, z, flat: Math.cos(tilt), dy, distance, blend };
   }
 
-  #compose(me, prey, yaw, pitch) {
+  #compose(me, prey, yaw, pitch, cut = false) {
     const bearing = Math.atan2(me.x - prey.x, me.z - prey.z);
-    const dx = -0.45 * Math.sin(bearing), dz = -0.45 * Math.cos(bearing);
+    const lead = cut ? Math.hypot(me.x - prey.x, me.z - prey.z) * 0.55 : 0.45;
+    const dx = -lead * Math.sin(bearing), dz = -lead * Math.cos(bearing);
     const tilt = clamp(pitch * 0.36 - 0.18, -0.43, -0.09);
-    const distance = 2.44 + 0.24 * this.height;
+    const distance = cut ? 2.56 : 2.44 + 0.24 * this.height;
     const shot = { slot: prey.slot, dx, dz, incline: tilt - pitch, distance, turn: 0 };
     const centre = this.#orbit(me, yaw, pitch, shot, 1);
-    const victim = { x: me.x + dx * 2.1, z: me.z + dz * 2.1 };
+    const victim = cut ? prey : { x: me.x + dx * 2.1, z: me.z + dz * 2.1 };
     let best = -Infinity, turn = 0;
     for (const offset of [0, -1.43, 1.43, -1.8, 1.8, -1.08, 1.08, -2.18, 2.18, -0.78, 0.78, -2.45, 2.45]) {
       const angle = offset ? bearing + offset : yaw;
       const change = wrap(angle - yaw);
-      if (Math.abs(change) > 2.1) continue;
+      if (!cut && Math.abs(change) > 2.1) continue;
       const room = this.#room(centre, angle);
       const x = centre.x + Math.sin(angle) * centre.flat * room;
       const y = centre.y + centre.dy * room;
       const z = centre.z + Math.cos(angle) * centre.flat * room;
       const profile = Math.abs(Math.sin(angle - bearing));
       const clear = this.#visible(me, x, y, z) + this.#visible(victim, x, y, z) + this.#visible(centre, x, y, z);
-      let passage = 2.4;
-      for (const progress of [0.25, 0.5, 0.75]) {
-        const arc = this.#orbit(me, yaw, pitch, { ...shot, turn: change }, progress);
-        passage = Math.min(passage, this.#room(arc, arc.angle, this.dist));
+      let score = Math.min(2.4, room) * 1.8 + profile * 2.8 + clear * 0.33;
+      if (!cut) {
+        let passage = 2.4;
+        for (const progress of [0.25, 0.5, 0.75]) {
+          const arc = this.#orbit(me, yaw, pitch, { ...shot, turn: change }, progress);
+          passage = Math.min(passage, this.#room(arc, arc.angle, this.dist));
+        }
+        score += passage * 0.45 - Math.abs(change) * 0.55;
       }
-      const score = Math.min(2.4, room) * 1.8 + profile * 2.8 + clear * 0.33
-        + passage * 0.45 - Math.abs(change) * 0.55;
       if (score > best) {
         best = score;
         turn = change;
@@ -146,7 +150,7 @@ export class Chase {
     return { ...shot, turn };
   }
 
-  follow(camera, dt, time, snap, me, target, height, yaw, pitch, reduced) {
+  #gather(me, snap) {
     this.nearby.length = 0;
     for (const b of this.boxes) {
       if (b.gate && snap.lift === LIFT_STATE.open) continue;
@@ -155,11 +159,37 @@ export class Chase {
     for (const p of snap.disguised) {
       if (p.handle !== DISGUISED + me.slot) this.nearby.push(propBox(p));
     }
+  }
+
+  // After the cut, either side of the pair is fair game. Stay at the
+  // site of the catch. A hunter going into hiding cannot lead this eye.
+  witness(snap, hunter, miner, still) {
+    this.#gather(hunter, snap);
+    const shot = this.#compose(hunter, miner, 0, -0.18, true);
+    const centre = this.#orbit(hunter, 0, -0.18, shot, 1);
+    const { angle, flat, dy } = centre;
+    const room = this.#room(centre, angle);
+    const x = centre.x + Math.sin(angle) * flat * room;
+    const z = centre.z + Math.cos(angle) * flat * room;
+    const y = centre.y + dy * room + Math.max(0, 1.9 - room) * 0.38;
+    const distance = Math.max(0.5, room * flat);
+    return t => {
+      const pulled = still ? 0 : MathUtils.smoothstep(t, 0.43, 1.72);
+      const yaw = Math.atan2(x - centre.x + shot.dx * pulled, z - centre.z + shot.dz * pulled);
+      const pitch = Math.atan2(centre.y - 0.18 * pulled - y, distance);
+      return { x, y, z, yaw, pitch, fov: 53 + 12 * pulled };
+    };
+  }
+
+  follow(camera, dt, time, snap, me, target, height, yaw, pitch, reduced) {
+    this.#gather(me, snap);
     this.height += (height - this.height) * ease(10, dt);
     const h = this.height;
     const prey = me.grip === GRIP.grapple && !reduced && target;
     if (prey && this.shot?.slot !== prey.slot) this.shot = this.#compose(me, prey, yaw, pitch);
-    const rate = prey ? 1.72 : -2.45;
+    this.digest = me.grip === GRIP.digest ? this.digest + dt : 0;
+    const finishing = this.shot && this.digest > 0 && this.digest < 1.04;
+    const rate = prey || finishing ? 1.72 : -2.45;
     this.progress = reduced ? 0 : clamp(this.progress + dt * rate, 0, 1);
     if (this.progress === 0 && !prey) this.shot = null;
     const origin = this.#orbit(me, yaw, pitch, this.shot, this.progress);

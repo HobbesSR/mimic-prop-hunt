@@ -8,6 +8,7 @@ import { anatomy } from './models.js';
 import { GripSpace } from './obstacles.js';
 import { Handprint, resist } from './pressure.js';
 import { Siphon } from './siphon.js';
+import { Swallow } from './swallow.js';
 import { reach, smoothAxis } from './spine.js';
 import { TendrilSkin } from './tendril.js';
 import { Wrap } from './wrap.js';
@@ -170,7 +171,14 @@ export class Grasp {
     this.reset();
   }
 
+  dispose() {
+    this.meal?.dispose();
+    this.skin.dispose();
+  }
+
   reset() {
+    this.meal?.dispose();
+    this.meal = null;
     this.skin.mesh.visible = false;
     this.suit = null;
     this.age = 0;
@@ -182,7 +190,28 @@ export class Grasp {
     for (const arm of this.arms) arm.reset();
   }
 
+  // Capture while the old pressed mantle and its suit still agree.
+  // A rescue or a first sighting during digestion has no catch to move.
+  advanceMeal(dt, pose) {
+    if (!this.meal && pose.grip === GRIP.digest && this.suit && this.drawn) {
+      this.meal = new Swallow(this, this.suit);
+      this.suit = null;
+      this.pressed = this.drawn = false;
+      this.siphon.reset();
+    }
+    if (this.meal) {
+      // A jet after the kill sends the animal reeling with its catch.
+      const recoil = pose.grip === GRIP.open && pose.repelled;
+      if (pose.set || (pose.grip !== GRIP.digest && !recoil) || !this.meal.advance(dt)) this.reset();
+    }
+    return this.meal;
+  }
+
   update(dt, pose, fold, suit) {
+    if (this.meal) {
+      this.meal.pose(this);
+      return;
+    }
     if (!suit && !this.skin.mesh.visible && !this.pressed && !this.drawn) {
       this.suit = null;
       return;
