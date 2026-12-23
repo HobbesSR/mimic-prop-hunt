@@ -184,15 +184,25 @@ if (chrome) {
 
   test('two browsers play the same match', async () => {
     const [a, b] = await Promise.all([ready(''), ready('')]);
+    let firstAim;
+    b.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+      if (firstAim) return;
+      const packet = JSON.parse(payload);
+      if (packet.t === 'input') firstAim = packet.i[0].slice(4);
+    }));
     await a.click('[data-host]');
     await a.waitForSelector('#lobby:not([hidden])');
     const code = await a.textContent('#lobby-code');
     await b.fill('#code', code);
     await b.click('#join button');
     await b.waitForSelector('#lobby:not([hidden])');
-    await a.waitForFunction(() => document.querySelectorAll('#miners li').length === 2);
+    await b.click('[data-side="mimic"]');
+    await a.waitForFunction(() => document.querySelectorAll('#mimics li').length === 1);
     await a.click('#begin');
     for (const page of [a, b]) await page.waitForFunction(() => mh.game.mode === 'net' && mh.game.view?.snap.time > 0.5, null, { timeout: 15000 });
+    const camera = await b.evaluate(() => [mh.input.yaw, mh.input.pitch]);
+    assert.ok(firstAim && camera.every((x, i) => Math.abs(x - firstAim[i]) < 0.0001),
+      `first copy must face the offered prop, sent ${firstAim} with camera at ${camera}`);
     const start = await me(a);
     await a.keyboard.down('KeyW');
     await a.waitForFunction(([x, z]) => { const v = mh.game.view, p = v.actors.get(v.snap.slot); return Math.hypot(p.x - x, p.z - z) > 1; }, [start.x, start.z], { timeout: 8000 });

@@ -87,6 +87,7 @@ export class NetSession {
     this.error = { x: 0, z: 0 };
     this.offset = null;
   }
+  get now() { return this.buffer.at(-1); }
   receive(bytes) {
     const s = decode(new Float32Array(bytes));
     const here = performance.now() / 1000 - s.time;
@@ -95,7 +96,12 @@ export class NetSession {
     this.buffer.push(s);
     if (this.buffer.length > 40) this.buffer.shift();
     this.events.push(...s.events);
-    if (s.slot !== this.slot) { this.slot = s.slot; this.self = null; this.pending = []; }
+    if (s.slot !== this.slot) {
+      this.slot = s.slot;
+      this.self = null;
+      this.pending = [];
+      this.error = { x: 0, z: 0 };
+    }
     this.#reconcile(s);
   }
   #reconcile(s) {
@@ -125,7 +131,7 @@ export class NetSession {
     return this.game.walk(at, input, rooted ? 0 : speed, mine.mimic, m, ahead);
   }
   frame(dt, input) {
-    const last = this.buffer.at(-1);
+    const last = this.now;
     if (!last) return null;
     const mine = last.actors.find((a) => a.slot === last.slot);
     this.owed = Math.min(this.owed + dt, 0.1);

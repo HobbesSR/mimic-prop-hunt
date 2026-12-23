@@ -47,9 +47,10 @@ function enter(session, mode) {
   input.active = mode !== 'menu';
   input.guide(null);
   if (mode === 'menu') { hud.stop(); audio.quiet(); } else hud.start(scenery, session.names);
-  aimAsActor(session.now?.actors.find((a) => a.slot === session.slot));
+  aimAsActor(session);
 }
-function aimAsActor(a) {
+function aimAsActor(session) {
+  const a = session.now?.actors.find(a => a.slot === session.slot);
   if (!a) return;
   input.yaw = a.yaw;
   input.pitch = a.native ? -0.16 : 0;
@@ -140,7 +141,6 @@ function connect(first) {
       session.names = m.names;
       game.team = m.team;
       enter(session, 'net');
-      input.yaw = Math.PI;
       show(null);
       input.lock();
     }
@@ -209,7 +209,7 @@ input.onKey = (code, down) => {
   const me = game.view?.actors.get(game.view.snap.slot);
   if (down && me && !me.alive && !game.ended && (code === 'Digit1' || code === 'Digit2')) {
     game.session.possess(code === 'Digit2');
-    if (game.mode === 'solo') aimAsActor(game.session.now.actors.find((a) => a.slot === game.session.slot));
+    if (game.mode === 'solo') aimAsActor(game.session);
   }
 };
 $('#quality').addEventListener('input', () => { settings.chosen = true; remember(); });
@@ -316,9 +316,10 @@ function falseEchoes(dt, view) {
 function tick(dt) {
   const { session } = game;
   if (!session || (game.paused && game.mode === 'solo')) return;
+  // frame samples and sends input. Aim before the first packet for this body.
+  if (game.mode === 'net' && session.slot !== game.view?.snap.slot) aimAsActor(session);
   const view = session.frame(dt, input);
   if (!view) return;
-  if (game.mode === 'net' && view.snap.slot !== game.view?.snap.slot) aimAsActor(view.actors.get(view.snap.slot));
   falseEchoes(dt, view);
   game.view = view;
   game.time += dt;
