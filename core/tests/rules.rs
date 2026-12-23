@@ -458,6 +458,28 @@ fn a_snared_miner_can_spray_free_but_a_grappled_one_cannot() {
 }
 
 #[test]
+fn the_jet_must_leave_the_can_before_the_grip_closes() {
+    for (len, jets) in [(SPRAY_TRIGGER - DT, 0), (SPRAY_TRIGGER, 1)] {
+        let (mut sim, miner, mimic) = stage();
+        face_off(&mut sim, miner, mimic, 1.6);
+        sim.snare(mimic, miner);
+        sim.actors[mimic].grip = Grip::Snare { victim: miner, t: 0.0, len };
+        sim.actors[miner].charges = 1;
+        press(&mut sim, miner, btn::FIRE);
+        sim.step();
+        assert_eq!(sim.actors[miner].job, Job::Spray);
+        assert_eq!(sim.actors[miner].charges, 1);
+        assert!(!sim.events.iter().any(|e| e.what == What::Spray));
+
+        run(&mut sim, SPRAY_CAST);
+        assert_eq!(sim.mists.len(), jets);
+        assert_eq!(sim.events.iter().filter(|e| e.what == What::Spray).count(), jets);
+        assert_eq!(sim.actors[miner].charges, 1 - jets as i32);
+        assert_eq!(sim.actors[miner].held, if jets == 0 { Held::Grappled(mimic) } else { Held::No });
+    }
+}
+
+#[test]
 fn a_teammate_can_spray_a_victim_free() {
     let (mut sim, a, m) = stage();
     face_off(&mut sim, a, m, 1.4);

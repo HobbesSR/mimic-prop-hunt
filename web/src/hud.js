@@ -338,7 +338,7 @@ export class Hud {
   #spray(m, me) {
     let state = 'Ready';
     if (m.held === HELD.grappled) state = 'Pinned';
-    else if (m.job === JOB.spray) state = 'Spraying';
+    else if (m.job === JOB.spray) state = 'Cycling';
     else if (!m.charges) state = 'Empty';
     else if (m.job === JOB.draw) state = 'Drawing…';
     else if (me.tool !== TOOL.spray) state = `<kbd>R</kbd> ${m.core ? 'Drop & draw' : 'Draw'}`;
@@ -353,7 +353,7 @@ export class Hud {
     if (escaping) a = ['Get clear!', '', m.breakaway];
     if (alive && m.held === HELD.snared) {
       const left = 1 - m.squeeze;
-      if (m.job === JOB.spray) a = ['Spraying', 'Break free', left];
+      if (m.job === JOB.spray) a = ['Trigger down', '', left];
       else if (!m.charges) a = ['No spray!', 'Get behind rock or a locker', left];
       else if (m.job === JOB.draw) a = ['Drawing spray', 'Hold left mouse!', left];
       else if (me.tool !== TOOL.spray) a = ['Draw spray!', 'R + hold left mouse', left];

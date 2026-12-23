@@ -1167,7 +1167,7 @@ impl Sim {
             self.start(i, Job::Draw, DRAW_SPRAY);
             self.emit(What::Draw, To::All, i as f32, 0.0, self.actors[i].pos);
         } else if hit(btn::FIRE) && a.tool == Tool::Spray && a.charges > 0 && a.job != Job::Spray {
-            self.fire(i);
+            self.start(i, Job::Spray, SPRAY_CAST);
         }
 
         let job = self.actors[i].job;
@@ -1268,12 +1268,6 @@ impl Sim {
         self.emit(What::Rummage, To::All, i as f32, job.code(), pos);
     }
 
-    fn fire(&mut self, i: usize) {
-        self.actors[i].charges -= 1;
-        self.start(i, Job::Spray, SPRAY_CAST);
-        self.emit(What::Spray, To::All, i as f32, 0.0, self.actors[i].pos);
-    }
-
     fn run_job(&mut self, i: usize, using: bool, scanning: bool) {
         let job = self.actors[i].job;
         let before = self.actors[i].job_t;
@@ -1294,7 +1288,7 @@ impl Sim {
                     self.actors[i].job = Job::None;
                     self.emit(What::Ready, To::All, i as f32, 0.0, pos);
                     if self.actors[i].input.buttons & btn::FIRE != 0 {
-                        self.fire(i);
+                        self.start(i, Job::Spray, SPRAY_CAST);
                     }
                 }
                 return;
@@ -1490,6 +1484,9 @@ impl Sim {
 
     fn spray(&mut self, i: usize) {
         let (pos, f, held) = (self.actors[i].pos, V2::facing(self.actors[i].yaw), self.actors[i].held);
+        // A closing grip can still interrupt the squeeze up to this tick.
+        self.actors[i].charges -= 1;
+        self.emit(What::Spray, To::All, i as f32, 0.0, pos);
         let distance = self.map.cast(pos, f, MIST_THROW + 0.12);
         let centre = pos + f * (distance - 0.12).max(0.0);
         self.mists.push(Mist { pos: centre, by: i, age: 0.0 });
