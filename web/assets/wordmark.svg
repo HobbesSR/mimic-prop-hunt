@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 917 132">
+  <title>Mimic Hunt</title>
+  <defs>
+    <linearGradient id="bone" x2="0" y2="1">
+      <stop stop-color="#fff7de"/>
+      <stop offset=".55" stop-color="#eee6cf"/>
+      <stop offset="1" stop-color="#b6b9ad"/>
+    </linearGradient>
+    <linearGradient id="amber" x2="0" y2="1">
+      <stop stop-color="#ffcf67"/>
+      <stop offset=".55" stop-color="#ffab34"/>
+      <stop offset="1" stop-color="#e87821"/>
+    </linearGradient>
+    <path id="M" d="M0 132V0H29L55 55 81 0H110V132H82V61L55 111 28 61V132Z"/>
+    <path id="I" d="M0 0H32V132H0Z"/>
+    <pattern id="wear" width="103" height="47" patternUnits="userSpaceOnUse" patternTransform="rotate(-22)">
+      <rect width="103" height="47" fill="white"/>
+      <path opacity=".4" d="M3 6h4l-2 1zM24 17h2v2h-2zM57 33h2v1h-2zM91 41h4l-3 2zM74 2h2v1h-2z"/>
+      <path opacity=".23" d="M45 8h29l-27 1zM84 18h2v2h-2zM12 37h8l-7 1zM61 42h1v3h-1zM5 29h2v1h-2z"/>
+    </pattern>
+    <mask id="paint">
+      <rect width="917" height="132" fill="url(#wear)"/>
+    </mask>
+  </defs>
+  <g mask="url(#paint)">
+    <g fill="url(#bone)">
+      <use href="#M"/>
+      <use href="#I" x="123"/>
+      <use href="#M" x="168"/>
+      <use href="#I" x="291"/>
+      <path transform="translate(336)" d="M0 18L18 0H78L96 18V47H65V28H31V104H65V83H96V114L78 132H18L0 114Z"/>
+    </g>
+    <g fill="url(#amber)">
+      <path transform="translate(489)" d="M0 0H31V51H65V0H96V132H65V79H31V132H0Z"/>
+      <path transform="translate(598)" d="M0 0H31V104H65V0H96V114L78 132H18L0 114Z"/>
+      <path transform="translate(707)" d="M0 0H28L72 74V0H101V132H74L29 59V132H0Z"/>
+      <path transform="translate(821)" d="M0 0H96V28H63.5V132H32.5V28H0Z"/>
+    </g>
+  </g>
+</svg>

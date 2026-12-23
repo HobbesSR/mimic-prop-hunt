@@ -1,45 +1,46 @@
 # Mimic Hunt
 
-Reverse prop hunt in the browser. Miners need power cores and richium to call the lift, and the mine's furniture has teeth. The lights are the clock: as they fail, the mimics get faster, bolder and harder to see.
+The lift needs power cores and richium. You’ve found a closed cart, your partner is watching the tunnel, and the scan came back clear. **Do you reach in?**
 
-Play alone with bots on either side, or host a game for friends.
+[![An ore cart unfolds into a living mimic beside a power core and settles back onto its wheels.](media/mimic-hunt.gif)](media/mimic-hunt.mp4)
 
-## Run it
+[Watch the 25-second trailer with sound](media/mimic-hunt.mp4) · [How to play](docs/14-match-rules.md) · [Latest playtest](docs/42.3-experiments.md)
 
-You need [Node](https://nodejs.org) 22 or newer and [Rust](https://rustup.rs) with the WASM target:
+Mimic Hunt is a reverse prop hunt for the browser. Play either side solo with bots or bring friends. Passages change each shift. The lights dim as time runs out.
 
-```
+## Start a shift
+
+Install [Node.js](https://nodejs.org) 22 or newer and [Rust](https://rustup.rs) with rustup. From the repository root, run
+
+```sh
 rustup target add wasm32-unknown-unknown
-npm install
+npm ci
 npm start
 ```
 
-Then open http://localhost:8080. Use headphones.
+Open [localhost:8080](http://localhost:8080) in a desktop browser. Use a keyboard and mouse. Headphones help you hear which way the footsteps went.
 
-| Command | What it does |
+- **Miner** · Hold E to work a lock, steer the pick or operate a station. Press R afterwards to draw your spray. Keep an eye on your partner. A jet can pull them out of a mimic’s jaws.
+- **Mimic** · Face a prop and tap E to copy it. Press Space in the shade to settle. Listen. Let a miner reach in and only a teammate can save them. If they turn away, left click to lunge.
+
+For a game with friends on the same network, run `npm run lan` in place of `npm start`. Choose **Host a game**. Share the lobby address and four-letter code. Friends enter the code and choose **Join**. Bots fill the open seats. The host starts the round. Set `PORT` to change the port. Play with people you trust. [Network play](docs/22.5-server.md) · [Information limits](docs/15-information-rules.md#known-leak)
+
+## Work on the game
+
+The Rust simulation in `core/` owns the mine, light, rules and bots. The same WebAssembly module runs in the browser for solo play and on the Node server in `server/` for multiplayer. The client in `web/` uses three.js, custom shaders and Web Audio. The playable build loads the exported models. The editable Blender sources and level plan live in `art/`. [Art workflow](docs/22.4.2-assets.md)
+
+| Command | Result |
 | --- | --- |
-| `npm start` | Build and serve on this computer only |
-| `npm run lan` | The same, open to your network. The lobby shows the address to share |
-| `npm run dev` | Rebuild as files change |
-| `npm test` | Every test: rules, WASM layout, server, and real play in Chrome or Edge |
-| `npm run balance -- 200 4 3` | 200 bot matches of 4 miners against 3 mimics, with win rates |
-| `npm run shots -- held echo` | Screenshots of set scenes into `.shots/` |
+| `npm run dev` | Serve locally and rebuild on edits |
+| `npm run build` | Build the browser files in `web/dist/` |
+| `npm test` | Run the suites, including real play in Chrome or Edge when installed |
+| `npm run balance -- 200 4 3 --encounters` | Play 200 headless matches and count ambushes and rescues |
+| `npm run shots -- held echo` | Inspect both sides of a hunt in `.shots/` |
 
-Set `PORT` to use another port.
-
-## How it fits together
-
-- `core/` is the whole game in Rust: the mine, the light, the rules and the bots. It compiles to one WASM module that the browser runs in solo play and the Node server runs in multiplayer.
-- `art/` holds the [editable Blender models and level plan](docs/22.4.2-assets.md). The game ships their exports.
-- `web/` draws the mine with three.js and custom shaders. Web Audio synthesises the sounds in the browser.
-- `server/` serves the page and runs multiplayer rooms.
-
-The documentation is numbered and hierarchical, so that you can read only the part you need. Start at [docs/00-index.md](docs/00-index.md), or run `npm run docs`. Coding agents start at [AGENTS.md](AGENTS.md).
-
-The earlier Garry's Mod version is still in `mimic_hunt/`, with its own README. Nothing here depends on it.
+Find the next design question in the [experiment journal](docs/42.3-experiments.md). Use `npm run docs` to see the tree. [Documentation index](docs/00-index.md) · [Verification](docs/31-verification.md) · [Playtest tools](docs/31.1-tools.md) · [Agent instructions](AGENTS.md)
 
 ## Licence
 
-[MIT](LICENSE). The built game also contains three.js and parts of Rust's standard library, whose notices are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt). If you host the game, that file goes with it: the build puts a copy in `web/dist`, and the Settings screen links to it.
+[MIT](LICENSE). The game ships three.js and parts of Rust’s standard library. Keep [their notices](THIRD-PARTY-NOTICES.txt) with any hosted build. The build copies them into `web/dist/` and Settings links to them.
 
-Garry's Mod belongs to its owners, and this project is not affiliated with them.
+The earlier Garry’s Mod version lives in `mimic_hunt/` with its own README. Garry’s Mod belongs to its owners. This is an independent project.

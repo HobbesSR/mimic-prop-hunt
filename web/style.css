@@ -9,11 +9,15 @@ html, body { height: 100%; background: #000; color: var(--bone); font: 16px/1.45
 kbd { font: 600 0.92em var(--face); padding: 0.05em 0.45em; border: 1px solid currentColor; border-radius: 3px; }
 
 /* ---- Menus ---- */
-#menu { position: fixed; inset: 0; display: grid; align-items: center; padding: 5vh 6vw; overflow: auto; background: linear-gradient(90deg, rgb(4 5 6 / 0.88) 0%, rgb(4 5 6 / 0.62) 45%, rgb(4 5 6 / 0.05) 80%); }
-#menu > section { max-width: 40rem; }
+#menu {
+  position: fixed; inset: 0; display: grid; align-items: center; padding: 5vh 6vw; overflow: auto;
+  background: linear-gradient(90deg, rgb(4 5 6 / 0.88), rgb(4 5 6 / 0.74) calc(6vw + 40rem), rgb(4 5 6 / 0.05) calc(6vw + 65rem));
+}
+#menu > section { min-width: 0; max-width: 40rem; }
 #menu > #how { max-width: 68rem; }
 #menu:has(#how:not([hidden])), #menu:has(#over:not([hidden])), #menu:has(#lobby:not([hidden])) { background: rgb(4 5 6 / 0.86); }
-h1 { font-size: clamp(3.4rem, 9vw, 6.8rem); line-height: 0.92; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 1.4rem; }
+h1 { width: min(100%, 34rem); margin-bottom: 1.4rem; }
+h1 img { display: block; width: 100%; height: auto; }
 h2 { font-size: 2.6rem; line-height: 1.05; margin-bottom: 0.8rem; }
 h3 { font-size: 1.25rem; margin-bottom: 0.4rem; }
 .lead { font-size: 1.2rem; max-width: 34rem; color: #cfc6b1; text-wrap: pretty; }
@@ -26,7 +30,7 @@ button.go:hover { background: #ffc26a; }
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; margin: 2rem 0 1rem; }
 .sides button { text-align: left; padding: 1.1rem 1.2rem; }
 .sides b { display: block; font-size: 1.4rem; }
-.sides span { color: var(--dust); }
+.sides span { color: #cfc6b1; }
 .sides [data-play="miner"] { border-color: var(--amber); }
 .sides [data-play="miner"] b { color: var(--amber); }
 .sides [data-play="mimic"] { border-color: var(--bruise); }
