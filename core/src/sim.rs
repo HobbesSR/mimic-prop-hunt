@@ -447,8 +447,11 @@ impl Sim {
         };
         for i in 0..miners {
             let a = (i as f32 - (miners as f32 - 1.0) / 2.0) * 0.42;
-            let pos = LIFT + v2(a.sin(), a.cos()) * 5.2;
-            sim.spawn(Team::Miner, i as u8, pos, a + std::f32::consts::PI);
+            let pos = LIFT + v2(a.sin(), a.cos()) * CREW_START;
+            // Send the centre of the crew south and the wings into the side passages.
+            let exit = if a.abs() > 0.6 { v2(a.signum(), 0.0) } else { v2(0.0, 1.0) };
+            let yaw = (LIFT + exit * 10.0 - pos).yaw();
+            sim.spawn(Team::Miner, i as u8, pos, yaw);
         }
         for i in 0..mimics {
             sim.hatch(i as u8);
@@ -1117,7 +1120,7 @@ impl Sim {
         let solids = self.solids(i);
         let a = &mut self.actors[i];
         let from = a.pos;
-        (a.pos, a.vel) = walk_step(&self.map, &solids, a.pos, a.vel, wish, 13.0, 0.34);
+        (a.pos, a.vel) = walk_step(&self.map, &solids, a.pos, a.vel, wish, 13.0, WALK_RADIUS);
         a.stride += a.pos.dist(from);
         let (stride, loud) = if a.sprint { (2.1, 1.0) } else { (1.65, 0.55) };
         if a.stride > stride {

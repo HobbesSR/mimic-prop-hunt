@@ -661,7 +661,12 @@ impl Map {
         if self.sd(prop.pos) < k.hx.min(k.hz) || self.sd(prop.pos + n.perp() * k.hx) < 0.15 || self.sd(prop.pos - n.perp() * k.hx) < 0.15 {
             return false;
         }
+        // The crew fans out across the south half of the shaft. Keep the
+        // actual edge of a turned cabinet clear of the first steps.
+        let me = prop.solid();
+        let in_front = prop.pos.z + k.hx.hypot(k.hz) >= LIFT.z;
         if prop.pos.dist(LIFT) < 5.6
+            || (in_front && me.push(LIFT).0 < CREW_START + CLEAR_RUN + WALK_RADIUS)
             || self.stations.iter().any(|s| s.pos.dist(prop.pos) < r + 1.25)
             || self.veins.iter().any(|v| v.pos.dist(prop.pos) < r + 0.95)
             || DOORS.iter().any(|d| v2(d.0, d.1).dist(prop.pos) < d.2 + r + 0.5)
@@ -672,7 +677,6 @@ impl Map {
         if self.sd(lane) < 0.68 {
             return false;
         }
-        let me = prop.solid();
         for other in &self.props {
             let gap = other.pos.dist(prop.pos);
             if gap > 3.0 {

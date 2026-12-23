@@ -62,6 +62,11 @@ pub const LIFT_RUNNER: f32 = 6.0;
 pub const LIFT_PURSUIT: f32 = 12.0;
 
 // Miners.
+/// Distance from the lift centre to the crew, with a clear first stride beyond it.
+pub const CREW_START: f32 = 5.35;
+pub const CLEAR_RUN: f32 = 1.65;
+/// Clearance against walls and furniture. A hunter can get closer to a miner's boots.
+pub const WALK_RADIUS: f32 = 0.34;
 pub const WALK: f32 = 3.1;
 pub const SPRINT: f32 = 4.75;
 pub const CROUCH: f32 = 1.55;

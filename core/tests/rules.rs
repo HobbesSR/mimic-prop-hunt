@@ -110,6 +110,22 @@ fn everything_in_the_mine_can_be_reached() {
 }
 
 #[test]
+fn crew_have_room_to_step_off_the_lift() {
+    // A five-seat crew used to brush the console. A stack pinned the first
+    // of four miners against the lift on the second seed.
+    for (miners, seed) in [(5, 7), (4, 1_084_916), (8, 1_765_950)] {
+        let sim = Sim::new(seed, miners, 3);
+        for (slot, a) in sim.actors[..miners].iter().enumerate() {
+            for step in 0..=8 {
+                let pos = a.pos + V2::facing(a.yaw) * (CLEAR_RUN * step as f32 / 8.0);
+                let clear = sim.map.resolve(pos, WALK_RADIUS, &sim.map.cage);
+                assert!(pos.dist(clear) < 0.001, "seed {seed}, slot {slot}, step {step}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_seed_replays_exactly() {
     let play = || {
         let mut sim = Sim::new(7, 4, 2);

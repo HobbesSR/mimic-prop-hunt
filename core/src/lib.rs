@@ -246,7 +246,7 @@ pub unsafe extern "C" fn walk(
         let (push, accel) = hunter_motion(&input, speed, left / tuning::REPELLED, stagger - elapsed);
         (push, accel, 0.4)
     } else {
-        (predict_wish(&input, speed), 13.0, 0.34)
+        (predict_wish(&input, speed), 13.0, tuning::WALK_RADIUS)
     };
     let (p, v) = walk_step(&g.sim.map, &g.solids, v2(x, z), v2(vx, vz), wish, accel, r);
     g.out.clear();
