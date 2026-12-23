@@ -384,7 +384,13 @@ void main() {
       p.xz = hinge.yz + vec2(q.x * c - q.y * s, q.y * c + q.x * s);
       n.xz = vec2(n.x * c - n.z * s, n.z * c + n.x * s);
     } else if (hinge.x < 3.5) p.z += t;
-    else p = mix(p, vec3(0.0, hinge.y, 0.0), opened);
+    else if (hinge.x < 4.5) p = mix(p, vec3(0.0, hinge.y, 0.0), opened);
+    else {
+      // Face of the pressure gauge.
+      mat2 turn = mat2(c, s, -s, c);
+      p.xy = hinge.yz + turn * (p.xy - hinge.yz);
+      n.xy = turn * n.xy;
+    }
   }
 #endif
 #ifdef INSTANCED
@@ -624,6 +630,7 @@ export function objectMaterial({ hinged = false, instanced = false, inHand = fal
 const BAKE = /* glsl */ `
 precision highp float;
 uniform int uKind;
+uniform sampler2D tRelief;
 in vec2 vUv;
 out vec4 outColor;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -646,25 +653,13 @@ float cells(vec2 uv, float period) {
   }
   return d2 - d1;
 }
-float groove(float x, float w) { float d = abs(fract(x) - 0.5); return smoothstep(0.5 - w, 0.5, d); }
-float bolt(vec2 p, float r) { return smoothstep(r, r * 0.6, length(p)); }
 float height(vec2 uv) {
   float h;
   if (uKind == 0) {
     vec2 q = uv + (vec2(fbm(uv + 0.3, 4.0), fbm(uv + 0.7, 4.0)) - 0.5) * 0.14;
     h = smoothstep(0.0, 0.35, cells(q, 6.0)) * 0.45 + smoothstep(0.0, 0.3, cells(q, 17.0)) * 0.2 + fbm(uv, 8.0) * 0.5;
-  } else if (uKind == 1) {
-    // Wall panels: a tall sheet, a seam, a half sheet, and bolts at the corners.
-    float seam = max(groove(uv.x * 2.0, 0.018), max(groove(uv.y * 2.0 + (uv.x > 0.5 ? 0.5 : 0.0), 0.018), groove(uv.y * 8.0, 0.05) * step(0.5, uv.x) * step(fract(uv.y * 2.0 + 0.5), 0.45) * 0.6));
-    vec2 b = abs(fract(uv * vec2(2.0, 4.0)) - 0.5);
-    h = 0.8 - seam * 0.6 + bolt((vec2(0.45, 0.42) - b) * vec2(1.0, 0.5), 0.016) * 0.3 + fbm(uv, 16.0) * 0.06;
-  } else if (uKind == 2) {
-    // Deck plate: seams every metre, and raised treads in between.
-    vec2 t = fract(uv * 16.0) - 0.5; float odd = mod(floor(uv.x * 16.0) + floor(uv.y * 16.0), 2.0);
-    vec2 r = odd > 0.5 ? vec2(t.x + t.y, t.x - t.y) : vec2(t.x - t.y, t.x + t.y);
-    float tread = smoothstep(0.14, 0.08, abs(r.x)) * smoothstep(0.48, 0.38, abs(r.y));
-    float seam = max(groove(uv.x * 2.0, 0.012), groove(uv.y * 2.0, 0.012));
-    h = 0.6 + tread * 0.22 - seam * 0.55 + fbm(uv, 16.0) * 0.05;
+  } else if (uKind == 1 || uKind == 2) {
+    h = textureLod(tRelief, uv, 0.0).r + (fbm(uv, 16.0) - 0.5) * 0.052;
   } else {
     float scratch = noise(vec2(uv.x * 256.0, uv.y * 8.0), 256.0) * noise(uv * 12.0, 12.0);
     h = 0.6 + fbm(uv, 8.0) * 0.25 - smoothstep(0.55, 0.8, scratch) * 0.18;
@@ -702,16 +697,29 @@ export class Pass {
   }
 }
 
-export function bakeTextures(renderer) {
-  const pass = new Pass(BAKE, { uKind: { value: 0 } });
+export async function loadSurfaces() {
+  const loader = new THREE.TextureLoader();
+  return Promise.all(['panel', 'plate'].map(async name => {
+    const relief = await loader.loadAsync(`assets/${name}.svg`);
+    relief.wrapS = relief.wrapT = THREE.RepeatWrapping;
+    return relief;
+  }));
+}
+
+export function bakeTextures(renderer, surfaces) {
+  const pass = new Pass(BAKE, { uKind: { value: 0 }, tRelief: { value: null } });
   ['tRock', 'tPanel', 'tPlate', 'tWear'].forEach((name, kind) => {
     const target = new THREE.WebGLRenderTarget(1024, 1024, {
       wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter,
       generateMipmaps: true, anisotropy: 8, depthBuffer: false,
     });
     pass.material.uniforms.uKind.value = kind;
+    pass.material.uniforms.tRelief.value = surfaces[kind - 1] ?? null;
     pass.render(renderer, target);
     shared[name].value = target.texture;
   });
   renderer.setRenderTarget(null);
+  pass.material.dispose();
+  pass.scene.children[0].geometry.dispose();
+  for (const texture of surfaces) texture.dispose();
 }

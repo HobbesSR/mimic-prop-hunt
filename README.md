@@ -30,7 +30,8 @@ Set `PORT` to use another port.
 ## How it fits together
 
 - `core/` is the whole game in Rust: the mine, the light, the rules and the bots. It compiles to one WASM module that the browser runs in solo play and the Node server runs in multiplayer.
-- `web/` draws and plays it: three.js with custom shaders, and sound synthesised in the browser. There are no image, model or audio files.
+- `art/` holds the [editable Blender models and level plan](docs/22.4.2-assets.md). The game ships their exports.
+- `web/` draws the mine with three.js and custom shaders. Web Audio synthesises the sounds in the browser.
 - `server/` serves the page and runs multiplayer rooms.
 
 The documentation is numbered and hierarchical, so that you can read only the part you need. Start at [docs/00-index.md](docs/00-index.md), or run `npm run docs`. Coding agents start at [AGENTS.md](AGENTS.md).

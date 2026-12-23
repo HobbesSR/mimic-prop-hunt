@@ -1,0 +1,53 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Mine deck plate height</title>
+  <desc>Grayscale height for a repeating industrial floor tile. Light is raised.</desc>
+  <defs>
+    <radialGradient id="fastener">
+      <stop offset="0" stop-color="#666"/>
+      <stop offset="0.53" stop-color="#777"/>
+      <stop offset="0.68" stop-color="#aaa"/>
+      <stop offset="0.84" stop-color="#c1c1c1"/>
+      <stop offset="1" stop-color="#a3a3a3"/>
+    </radialGradient>
+    <g id="screw">
+      <circle r="11" fill="url(#fastener)"/>
+      <path d="M-4 0h8" fill="none" stroke="#666" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+    <g id="tread">
+      <rect x="-48" y="-9" width="96" height="18" rx="9" fill="#888"/>
+      <rect x="-45" y="-7" width="90" height="14" rx="7" fill="#b0b0b0"/>
+      <rect x="-40" y="-4" width="80" height="8" rx="4" fill="#bdbdbd"/>
+    </g>
+    <g id="treadRow">
+      <use href="#tread" x="0"/><use href="#tread" x="125"/><use href="#tread" x="250"/>
+    </g>
+    <g id="deckSection">
+      <rect x="0" y="0" width="488" height="488" rx="14" fill="#858585"/>
+      <rect x="7" y="7" width="474" height="474" rx="10" fill="#999"/>
+      <rect x="14" y="14" width="460" height="460" rx="7" fill="#a5a5a5"/>
+      <use href="#screw" x="36" y="36"/><use href="#screw" x="452" y="36"/>
+      <use href="#screw" x="36" y="452"/><use href="#screw" x="452" y="452"/>
+      <g transform="translate(119 108)">
+        <use href="#treadRow" y="0"/><use href="#treadRow" y="52"/>
+        <use href="#treadRow" y="104"/><use href="#treadRow" y="156"/>
+        <use href="#treadRow" y="208"/><use href="#treadRow" y="260"/>
+      </g>
+    </g>
+  </defs>
+  <!-- All four outside edges have the same continuous joint height. -->
+  <rect width="1024" height="1024" fill="#898989"/>
+  <rect x="8" y="8" width="1008" height="1008" rx="13" fill="#999"/>
+  <use href="#deckSection" x="16" y="16"/>
+  <use href="#deckSection" x="520" y="16"/>
+  <use href="#deckSection" x="16" y="520"/>
+  <use href="#deckSection" x="520" y="520"/>
+  <!-- One recessed inspection plate interrupts the tread field. -->
+  <rect x="610" y="658" width="308" height="204" rx="18" fill="#858585"/>
+  <rect x="616" y="664" width="296" height="192" rx="14" fill="#999"/>
+  <rect x="623" y="671" width="282" height="178" rx="10" fill="#aaa"/>
+  <rect x="632" y="680" width="264" height="160" rx="7" fill="#a4a4a4"/>
+  <use href="#screw" x="646" y="694"/><use href="#screw" x="882" y="694"/>
+  <use href="#screw" x="646" y="826"/><use href="#screw" x="882" y="826"/>
+  <rect x="722" y="746" width="84" height="28" rx="9" fill="#858585"/>
+  <rect x="728" y="751" width="72" height="18" rx="6" fill="#929292"/>
+</svg>

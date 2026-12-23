@@ -54,7 +54,7 @@ function pattern(kind, prop) {
   if (!patterns.has(prop)) {
     const form = formOf({ kind });
     const parts = shellParts(kind, prop).map(p => measure(p, form));
-    patterns.set(prop, { parts, limbs: bindLimbs(kind, parts) });
+    patterns.set(prop, { parts, limbs: bindLimbs(prop.userData.limbs, parts) });
   }
   return patterns.get(prop);
 }

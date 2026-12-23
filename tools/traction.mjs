@@ -1,4 +1,5 @@
 // Measure synthetic foot-tip motion at 60 Hz, independent of GPU and camera.
+import './load-models.mjs';
 import { readFileSync } from 'node:fs';
 import { Vector3 } from 'three';
 import { propGeometry } from '../web/src/gfx/models.js';

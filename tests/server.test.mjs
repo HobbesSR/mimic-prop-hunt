@@ -125,6 +125,13 @@ test('nonsense from a client is ignored', async () => {
 test('only the built game is served, and only its own page may play', async () => {
   assert.equal((await fetch(`${http}/`)).status, 200);
   assert.equal((await fetch(`${http}/mimic.wasm`)).headers.get('content-type'), 'application/wasm');
+  const library = await fetch(`${http}/assets/props.glb`);
+  assert.equal(library.headers.get('content-type'), 'model/gltf-binary');
+  assert.equal(Buffer.from(await library.arrayBuffer()).toString('ascii', 0, 4), 'glTF');
+  const panel = await fetch(`${http}/assets/panel.svg`);
+  assert.equal(panel.headers.get('content-type'), 'image/svg+xml');
+  assert.match(await panel.text(), /<svg\b/);
+  assert.equal((await fetch(`${http}/art/props.blend`)).status, 404);
   const notices = await fetch(`${http}/THIRD-PARTY-NOTICES.txt`);
   assert.match(notices.headers.get('content-type'), /text\/plain/);
   assert.match(await notices.text(), /three\.js authors/);

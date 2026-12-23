@@ -6,7 +6,7 @@ import { MimicBody, MinerBody, Tendrils, bitePitch } from './creatures.js';
 import { prepareShells } from './morph.js';
 import { formOf } from './shells.js';
 import { Particles, dust } from './fx.js';
-import { doorModel, flareStick, lampModel, liftParts, miningPick, powerCore, propGeometry, scanner, sprayer, stationModel, veinModel } from './models.js';
+import { model, propGeometry } from './models.js';
 import { Post } from './post.js';
 import { Outlines } from './outlines.js';
 import { MAX_BLOBS, MAX_PINGS, MAX_POINTS, MAX_SPOTS, bakeTextures, objectMaterial, shared, worldMaterial } from './shaders.js';
@@ -25,7 +25,7 @@ const GLARE_TILES = 32;
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 export class Renderer {
-  constructor(canvas, quality = 'medium') {
+  constructor(canvas, quality, surfaces) {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.gl.outputColorSpace = THREE.LinearSRGBColorSpace;
     this.gl.toneMapping = THREE.NoToneMapping;
@@ -40,7 +40,7 @@ export class Renderer {
     this.outlines = new Outlines();
     this.shapes = propGeometry();
     prepareShells(this.shapes);
-    bakeTextures(this.gl);
+    bakeTextures(this.gl, surfaces);
     LAMP_LIGHT.forEach((c, i) => shared.uLampColor.value[i].setRGB(...c, THREE.LinearSRGBColorSpace));
     this.setQuality(quality);
   }
@@ -111,11 +111,10 @@ export class Renderer {
 
     const plain = objectMaterial();
     const add = (g, x, y, z, yaw = 0, material = plain) => { const m = new THREE.Mesh(g, material); m.position.set(x, y, z); m.rotation.y = yaw; return solid(m); };
-    const stationShapes = [0, 1, 2, 3].map(stationModel);
-    this.stations = scenery.stations.map((s) => ({ ...s, mesh: add(stationShapes[s.what], s.x, 0, s.z, s.yaw, objectMaterial()) }));
+    this.stations = scenery.stations.map((s) => ({ ...s, mesh: add(model(`station.${s.what}`), s.x, 0, s.z, s.yaw, objectMaterial()) }));
     this.#consoleSign(this.stations.find((s) => s.what === STATION.lift));
-    this.veins = scenery.veins.map((v, i) => ({ ...v, mesh: add(veinModel(i), v.x, 0, v.z, v.yaw, objectMaterial()) }));
-    for (const d of scenery.doors) { add(doorModel(d.half), d.x, 0, d.z, d.alongX ? Math.PI / 2 : 0); this.#signs(d); }
+    this.veins = scenery.veins.map((v, i) => ({ ...v, mesh: add(model(`vein.${i}`), v.x, 0, v.z, v.yaw, objectMaterial()) }));
+    for (const d of scenery.doors) { add(model(`portal.${d.half}`), d.x, 0, d.z, d.alongX ? Math.PI / 2 : 0); this.#signs(d); }
 
     this.boxes = [
       ...scenery.props.map((p) => ({ x: p.x, z: p.z, yaw: p.yaw, hx: KINDS[p.kind].hx, hz: KINDS[p.kind].hz, h: KINDS[p.kind].h })),
@@ -127,31 +126,30 @@ export class Renderer {
     ];
 
     this.lampSkins = Array.from({ length: 7 }, (_, s) => { const m = objectMaterial(); m.uniforms.uTint.value.setRGB(...LAMP_LIGHT[s], THREE.LinearSRGBColorSpace); return m; });
-    const [tube, bulb] = [lampModel(0), lampModel(6)];
+    const [tube, bulb] = [model('lamp.main'), model('lamp.emergency')];
     for (const l of scenery.lamps) {
       const mesh = add(l.sector === 6 ? bulb : tube, l.x, l.y, l.z, Math.sin(l.x * 3.1 + l.z) > 0 ? 0 : Math.PI / 2, this.lampSkins[l.sector]);
       mesh.layers.disable(1);
     }
 
-    const lift = liftParts(LIFT.half);
-    add(lift.cage, LIFT.x, 0, LIFT.z);
-    this.gate = add(lift.gate, LIFT.x, 0, LIFT.z + LIFT.half);
-    this.platform = add(lift.platform, LIFT.x, 9, LIFT.z);
+    add(model('lift.cage'), LIFT.x, 0, LIFT.z);
+    this.gate = add(model('lift.gate'), LIFT.x, 0, LIFT.z + LIFT.half);
+    this.platform = add(model('lift.platform'), LIFT.x, 9, LIFT.z);
     this.#board();
 
     this.particles = new Particles();
     this.scene.add(this.particles.mesh, dust());
     this.tendrils = Array.from({ length: 4 }, () => { const t = new Tendrils(); this.scene.add(t.mesh); return t; });
-    this.loose = Array.from({ length: 10 }, () => add(this.coreShape ??= powerCore(), 0, -9, 0));
-    this.sticks = Array.from({ length: 10 }, () => add(this.stickShape ??= flareStick(), 0, -9, 0, 0, objectMaterial()));
+    this.loose = Array.from({ length: 10 }, () => add(model('core'), 0, -9, 0));
+    this.sticks = Array.from({ length: 10 }, () => add(model('flare'), 0, -9, 0, 0, objectMaterial()));
     this.ticks = Array.from({ length: 24 }, () => this.#tick());
 
     this.hands = new THREE.Group();
     const inHand = objectMaterial({ inHand: true });
-    this.spray = new THREE.Mesh(sprayer(), inHand);
-    this.pick = new THREE.Mesh(miningPick(), inHand);
-    this.scan = new THREE.Mesh(scanner(), objectMaterial({ inHand: true }));
-    this.held = new THREE.Mesh(powerCore(), inHand);
+    this.spray = new THREE.Mesh(model('sprayer.hand'), objectMaterial({ inHand: true, hinged: true }));
+    this.pick = new THREE.Mesh(model('pick.hand'), inHand);
+    this.scan = new THREE.Mesh(model('scanner.hand'), objectMaterial({ inHand: true }));
+    this.held = new THREE.Mesh(model('core'), inHand);
     for (const m of [this.spray, this.pick, this.scan, this.held]) m.frustumCulled = false;
     this.hands.add(this.spray, this.pick, this.scan, this.held);
     this.scene.add(this.hands);
@@ -615,13 +613,15 @@ export class Renderer {
     const bx = Math.cos(this.cam.bob) * 0.012 * stride, by = Math.abs(Math.sin(this.cam.bob)) * -0.014 * stride + Math.sin(this.time * 1.4) * 0.002;
     const up = Math.max(0, poses.spray), away = Math.max(0, -poses.spray);
     this.spray.visible = away < 0.98;
+    // The last graduation is the extra charge you can scavenge above a refill.
+    this.spray.material.uniforms.uOpen.value = s.charges / (s.fullCharges + 1);
     this.spray.position.set(0.23 - up * 0.10 + bx, -0.20 + up * 0.05 - away * 0.35 + by, -0.44 - up * 0.08 + this.cam.kick * 0.05);
     this.spray.rotation.set(0.08 + this.cam.kick * 0.18 - (me.sprint ? 0.35 : 0), 0.1 - up * 0.1, -0.62 * away - (me.sprint ? 0.25 : 0));
     this.pick.visible = poses.pick > 0.03;
     this.pick.position.set(0.30 + bx, -0.77 + poses.pick * 0.50 + by, -0.49);
     this.pick.rotation.set(-0.32 - (me.sprint ? 0.34 : 0), -0.51, -0.24 - 0.4 * (1 - poses.pick));
     const up2 = Math.max(0, poses.scan), away2 = Math.max(0, -poses.scan);
-    this.scan.position.set(-0.27 + up2 * 0.14 + bx, -0.27 + up2 * 0.13 - away2 * 0.35 + by * 0.8, -0.46 + up2 * 0.03);
+    this.scan.position.set(-0.212 + up2 * 0.082 + bx, -0.264 + up2 * 0.124 - away2 * 0.35 + by * 0.8, -0.46 + up2 * 0.03);
     this.scan.rotation.set(-0.25 + up2 * 0.25, 0.35 - up2 * 0.25, 0.08);
     this.scan.material.uniforms.uGlow.value = 0.3 + up2 * 1.1 * (0.6 + 0.4 * Math.sin(this.time * 30));
     this.held.visible = poses.core > 0.03;

@@ -13,7 +13,11 @@ import { loadCore } from '../web/src/core.js';
 import { Rooms } from './rooms.mjs';
 
 const dist = fileURLToPath(new URL('../web/dist/', import.meta.url));
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.map': 'application/json', '.txt': 'text/plain; charset=utf-8' };
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.wasm': 'application/wasm', '.map': 'application/json', '.txt': 'text/plain; charset=utf-8',
+  '.glb': 'model/gltf-binary', '.svg': 'image/svg+xml',
+};
 
 export async function serve({ port = 8080, lan = false, log = console.log } = {}) {
   const core = await loadCore(await readFile(path.join(dist, 'mimic.wasm')));

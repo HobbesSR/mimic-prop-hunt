@@ -2,6 +2,8 @@
 import { OUTCOME, KINDS, STRAINS, loadCore } from './core.js';
 import { LocalSession, NetSession, clamp, wrap } from './session.js';
 import { Renderer } from './gfx/renderer.js';
+import { loadModels } from './gfx/models.js';
+import { loadSurfaces } from './gfx/shaders.js';
 import { bitePitch } from './gfx/creatures.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
@@ -339,8 +341,13 @@ function tick(dt) {
 }
 
 try {
-  core = await loadCore(await (await fetch('mimic.wasm')).arrayBuffer());
-  renderer = new Renderer($('#view'), settings.quality);
+  const [engine, surfaces] = await Promise.all([
+    fetch('mimic.wasm').then(response => response.arrayBuffer()).then(loadCore),
+    loadSurfaces(),
+    loadModels(),
+  ]);
+  core = engine;
+  renderer = new Renderer($('#view'), settings.quality, surfaces);
   attract();
   show('home');
   requestAnimationFrame(frame);

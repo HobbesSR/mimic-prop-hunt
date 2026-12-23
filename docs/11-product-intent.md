@@ -23,4 +23,4 @@ A change that weakens one of these needs a reason.
 
 ## Form
 
-A 3D game in the browser, played alone with bots or with friends. It ships no image, model or audio files: everything is generated in code.
+A 3D game in the browser, played alone with bots or with friends. Each shift builds a mine from [editable artwork](22.4.2-assets.md) and a shared seed. The browser synthesises the sound.

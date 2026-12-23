@@ -3,3 +3,4 @@ core/target/
 web/dist/
 *.log
 .shots/
+art/*.blend[0-9]*

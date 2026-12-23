@@ -1,4 +1,5 @@
 // Probe the moving mesh in metres at 60 Hz, independent of GPU and camera.
+import './load-models.mjs';
 import { Box3, Vector3 } from 'three';
 import { propGeometry } from '../web/src/gfx/models.js';
 import { MimicBody } from '../web/src/gfx/creatures.js';

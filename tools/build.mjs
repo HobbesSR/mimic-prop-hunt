@@ -4,7 +4,7 @@
 //   node tools/build.mjs --serve    build, then host the game
 //   node tools/build.mjs --watch    rebuild as sources change
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, watch } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, watch } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
@@ -27,6 +27,10 @@ export function buildCore() {
 
 function copyStatic() {
   for (const file of ['index.html', 'style.css']) copyFileSync(at('web', file), path.join(dist, file));
+  mkdirSync(path.join(dist, 'assets'), { recursive: true });
+  for (const file of readdirSync(at('web/assets'))) {
+    if (/\.(glb|svg)$/.test(file)) copyFileSync(at('web/assets', file), path.join(dist, 'assets', file));
+  }
   // Whoever receives the game receives the licences with it.
   for (const file of ['LICENSE', NOTICES]) copyFileSync(at(file), path.join(dist, file.replace(/^LICENSE$/, 'LICENSE.txt')));
 }
@@ -69,6 +73,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     };
     watch(at('core/src'), again(buildCore));
     watch(at('web'), again(copyStatic));
+    watch(at('web/assets'), again(copyStatic));
   }
   if (flags.has('--serve')) await import('../server/index.mjs');
 }

@@ -110,6 +110,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #burn.cooling { --tone: var(--mist); }
 #miner-kit, #mimic-kit { left: 1.8rem; bottom: 1.6rem; width: 15rem; display: grid; gap: 0.35rem; }
 .bar { display: grid; grid-template-columns: 4rem 1fr; align-items: center; }
+#fuel { width: min(15rem, 20vw); }
 .bar i { height: 9px; border-radius: 2px; background: linear-gradient(90deg, var(--tone, var(--amber)) calc(var(--v, 1) * 100%), rgb(255 255 255 / 0.14) 0); }
 .row label, .bar label { color: var(--dust); display: inline-block; width: 4rem; }
 #fuel.low { --tone: var(--raw); } #blend { --tone: var(--mist); } #sonar { --tone: var(--bruise); }

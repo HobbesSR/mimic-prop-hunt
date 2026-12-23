@@ -238,7 +238,12 @@ const SCENES = {
   echo: listening(false),
   dark: async (page) => { await until(page, (s) => s.act === 2 && s.actors.some((a) => !a.mimic && a.alive && a.lamp && a.sprint)); await ride(page, (a) => !a.mimic && a.alive && a.sprint); await settle(page, 700); },
   flare: async (page) => { await until(page, (s) => s.flares.length > 0 && s.flares[0].left > 10 && s.flares[0].left < 22); await ride(page, (a) => !a.mimic && a.alive); await page.evaluate(() => { const f = mh.game.session.now.flares[0]; mh.game.shot = { x: f.x + 3.5, y: 1.6, z: f.z + 2, yaw: Math.atan2(3.5, 2), pitch: -0.25 }; }); await settle(page, 700); },
-  lit: async (page) => { await until(page, (s) => s.power[1] < 0.12 && s.act >= 1); await free(page, { x: 12, y: 1.62, z: 18, yaw: -0.9, pitch: -0.1, fov: 74, lamp: true }); await settle(page); },
+  lit: async (page) => {
+    await page.evaluate(() => mh.solo('spectate', 7));
+    await until(page, (s) => s.power[1] < 0.12 && s.act >= 1);
+    await free(page, { x: 12, y: 1.62, z: 18, yaw: -0.9, pitch: -0.1, fov: 74, lamp: true });
+    await settle(page);
+  },
   latch: async (page) => { await until(page, (s) => s.actors.some((a) => a.job === 1)); await ride(page, (a) => a.job === 1); await settle(page, 600); },
   relay: async (page) => { await until(page, (s) => s.actors.some((a) => a.job === 5)); await ride(page, (a) => a.job === 5); await settle(page, 350); },
   seam: async (page) => { await until(page, (s) => s.actors.some((a) => a.job === 2)); await ride(page, (a) => a.job === 2); await settle(page, 800); },
@@ -252,10 +257,22 @@ const SCENES = {
     mh.game.shot = { x, y: 1.6, z, yaw: Math.atan2(x - p.x, z - p.z), pitch: -0.35, lamp: true }; mh.show(null); }); await settle(page); },
   opened: async (page) => { await skip(page, 1); await page.evaluate(() => {
     // One of each container, opened and closed, side by side in the shaft.
-    const { game, renderer } = mh, s = game.session, make = (kind, i, used) => ({ handle: 1100 + i, kind, tint: i % 4, used, x: 43.2 + (i % 6) * 1.95, z: 46.6 - Math.floor(i / 6) * 1.9, yaw: 0, tag: 0 });
-    const read = s.frame.bind(s), row = [0, 2, 3, 4, 11, 12].flatMap((k, i) => [[k, i, true], [k, i + 6, false]]);
-    s.frame = (dt, input) => { const v = read(dt, input); return { ...v, snap: { ...v.snap, disguised: row.map(([k, i, u]) => make(k, i, u)) } }; };
-    game.shot = { x: 48, y: 2.7, z: 50.6, yaw: 0, pitch: -0.42, fov: 74, lamp: true }; mh.show(null);
+    const { game } = mh, s = game.session;
+    const make = (kind, i, used) => ({
+      handle: 1100 + i, kind, tint: (i % 6) % 4, used, yaw: 0, tag: 0,
+      x: 43.75 + (i % 6) * 1.7, z: used ? 46.45 : 44.45,
+    });
+    const read = s.frame.bind(s), row = [0, 3, 2, 11, 4, 12].flatMap((k, i) => [[k, i, true], [k, i + 6, false]]);
+    const disguised = row.map(([k, i, u]) => make(k, i, u));
+    // The crew can open a real box underneath this lineup.
+    for (const mesh of mh.renderer.props) mesh.userData.real = 0;
+    s.frame = (dt, input) => {
+      const view = read(dt, input);
+      const actors = new Map([[view.snap.slot, { ...view.actors.get(view.snap.slot), alive: false }]]);
+      return { ...view, actors, snap: { ...view.snap, disguised } };
+    };
+    game.shot = { x: 48, y: 3.65, z: 48.72, yaw: 0, pitch: -0.765, fov: 90 };
+    mh.show(null);
   }); await settle(page); },
   map: async (page) => {
     await page.evaluate(() => mh.solo('miner'));
