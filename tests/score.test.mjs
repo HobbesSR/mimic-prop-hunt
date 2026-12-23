@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { OUTCOME, decode, loadCore } from '../web/src/core.js';
 import { dispatchLine, welcome } from '../web/src/dispatch.js';
-import { SCENES, endingScene } from '../web/src/score.js';
+import { SCENES, endingScene, reportScene } from '../web/src/score.js';
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
 const name = (slot) => `N${slot}`;
@@ -26,6 +26,9 @@ test('every scene plays real notes, and the same ones each time', () => {
     assert.deepEqual(notes, written(scene, 1));
   }
   for (const [end, code] of Object.entries(OUTCOME)) if (end !== 'playing') assert.ok(SCENES[endingScene(code)], end);
+  const { escaped, eaten, dark, abandoned } = OUTCOME, tune = (outcome, hive, stowaway = false) => reportScene({ outcome, stowaway }, hive);
+  assert.deepEqual([tune(escaped, false), tune(eaten, false), tune(dark, false), tune(abandoned, false)], ['won', 'lost', 'lost', 'lost']);
+  assert.deepEqual([tune(escaped, true), tune(escaped, true, true), tune(eaten, true), tune(dark, true), tune(abandoned, true)], ['lost', 'won', 'won', 'won', 'won']);
 });
 
 test('the music during a match leaves the footsteps alone', () => {

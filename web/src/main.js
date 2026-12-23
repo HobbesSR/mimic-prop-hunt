@@ -9,14 +9,15 @@ import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Hud } from './hud.js';
 import { Record, mineName } from './record.js';
+import { hidingPlaces } from './honours.js';
 import { Report } from './report.js';
-import { endingScene } from './score.js';
+import { endingScene, reportScene } from './score.js';
 import { RideDown, ending } from './stage.js';
 
 const $ = (s) => document.querySelector(s);
 const query = new URLSearchParams(location.search);
 
-const settings = { sensitivity: 1, volume: 0.8, music: 0.7, quality: 'medium', crew: 4, hive: 3, name: '', ride: !matchMedia('(prefers-reduced-motion: reduce)').matches };
+const settings = { sensitivity: 1, volume: 0.8, music: 0.7, quality: 'medium', crew: 4, hive: 3, name: '', invert: false, fov: 74, ride: !matchMedia('(prefers-reduced-motion: reduce)').matches };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('mimic-hunt') ?? '{}')); } catch { /* Private browsing: play with the defaults. */ }
 const remember = () => { try { localStorage.setItem('mimic-hunt', JSON.stringify(settings)); } catch { /* As above. */ } };
 
@@ -40,6 +41,28 @@ function show(id) {
   $('#menu').hidden = !id;
   for (const s of screens) s.hidden = s.id !== id;
   if (id && id !== 'how' && id !== 'settings') back = id;
+  if (id === 'how') guide(game.team);
+  if (id === 'home') remembered();
+}
+/** One side of the rules at a time. It opens on the side being played. */
+function guide(side) {
+  for (const b of document.querySelectorAll('[data-guide]')) b.setAttribute('aria-selected', b.dataset.guide === side);
+  for (const s of ['miner', 'mimic']) $(`#how-${s}`).hidden = s !== side;
+}
+/** The home screen's memory of the last few shifts. */
+function remembered() {
+  const el = (tag, text, cls = '') => { const e = document.createElement(tag); e.textContent = text; e.className = cls; return e; };
+  const lines = record.lines().map(({ side, title, text }) => { const p = el('p', ''); p.append(el('b', title, side), ` ${text}`); return p; });
+  const list = el('ul', '');
+  for (const s of record.last) {
+    const li = el('li', ''), b = el('button', mineName(s.seed));
+    b.addEventListener('click', () => solo(s.side, s.seed));
+    b.setAttribute('aria-label', `Go back to ${mineName(s.seed)} as a ${s.side}`);
+    li.append(b, el('span', s.how));
+    list.append(li);
+  }
+  $('#record').hidden = !record.shifts;
+  $('#record').replaceChildren(...lines, el('h3', 'Go back to'), list);
 }
 const notice = (text) => { $('#notice').textContent = text; };
 
@@ -113,16 +136,17 @@ function finish(view) {
   const row = (cells, tag = 'td', you = false) => { const tr = document.createElement('tr'); tr.className = you ? 'you' : ''; for (const c of cells) { const td = document.createElement(tag); td.textContent = c; tr.append(td); } return tr; };
   const all = [...actors.values()], table = $('#over-table');
   table.replaceChildren(
-    row(['Miners', 'Cores', 'Richium', 'Rescues', 'Mimics driven off', ''], 'th'),
+    row(['Miners', 'Cores', 'Richium', 'Rescues', 'Driven off', ''], 'th'),
     ...all.filter((a) => !a.mimic).map((a) => row([hud.name(a), a.stats[0], a.stats[1], a.stats[2], a.stats[3], a.escaped ? 'Got out' : a.alive ? 'Left behind' : 'Eaten'], 'td', a.slot === snap.slot)),
     row(['Mimics', 'Eaten', 'Ambushes', 'Scans fooled', 'Metres crawled', ''], 'th'),
     ...all.filter((a) => a.mimic).map((a) => row([hud.name(a), a.stats[0], a.stats[1], a.stats[2], Math.round(a.stats[3]), a.native ? STRAINS[a.strain] : KINDS[a.kind].name], 'td', a.slot === snap.slot)),
   );
   const story = game.report ?? game.session.game.report();
-  if (story) told.open({ report: readReport(story), scenery: renderer.scenery, actors: all, name: (slot) => hud.name(actors.get(slot)), mine: game.seats });
+  const report = story && readReport(story), titles = !story ? [] : told.open({ report, scenery: renderer.scenery, actors: all, name: (slot) => hud.name(actors.get(slot)), mine: game.seats });
+  written(view, report, titles);
   $('.report').classList.toggle('untold', !story);
   $('#again').textContent = game.mode === 'net' ? 'Back to the lobby' : 'Play again';
-  $('#swap').hidden = game.mode === 'net';
+  $('#swap').hidden = $('#same').hidden = game.mode === 'net';
   $('#swap').textContent = game.team === 'miner' ? 'Play as a mimic' : 'Play as a miner';
   input.active = false;
   input.release();
@@ -130,6 +154,17 @@ function finish(view) {
   audio.quiet();
   document.body.classList.remove('staged');
   show('over');
+}
+
+/** Put the shift on record. What a player did is what their first body did, and how it ended is their last's. */
+function written({ snap, actors }, report, titles) {
+  const first = actors.get([...game.seats][0]), me = actors.get(snap.slot), side = first.mimic ? 'mimic' : 'miner', at = game.session.game.seed;
+  const how = me.mimic
+    ? { [OUTCOME.escaped]: snap.stowaway ? 'Rode up with them' : 'They got away', [OUTCOME.eaten]: 'Nobody left', [OUTCOME.dark]: 'Lights out', [OUTCOME.abandoned]: 'Nobody got out' }[snap.outcome]
+    : me.escaped ? 'Got out' : me.alive ? 'Left behind' : 'Eaten';
+  const hide = report ? hidingPlaces(report).filter((h) => h.slot === first.slot).sort((p, q) => q.time - p.time)[0] : null;
+  const news = record.add({ seed: at, side, score: first.mimic ? first.stats[0] : +(!me.mimic && me.escaped), how, hide, titles: titles.filter((h) => game.seats.has(h.slot)).map((h) => h.title) });
+  $('#over-record').textContent = [`Shift ${record.shifts}, ${mineName(at)}.`, ...news].join(' ');
 }
 
 // ---- Multiplayer ----
@@ -197,6 +232,7 @@ document.addEventListener('click', (e) => {
   if (!b || !core) return;
   audio.start();
   const { play, open, side } = b.dataset;
+  if (b.dataset.guide) guide(b.dataset.guide);
   if (play) solo(play);
   else if (open) show(open === 'home' ? back : open);
   else if (side) send({ t: 'side', team: side });
@@ -205,6 +241,7 @@ document.addEventListener('click', (e) => {
   else if (b.id === 'begin') send({ t: 'begin' });
   else if (b.id === 'resume') resume();
   else if (b.id === 'swap') solo(game.team === 'miner' ? 'mimic' : 'miner');
+  else if (b.id === 'same') solo(game.team, game.session.game.seed);
   else if (b.id === 'again') { if (game.mode === 'net') { attract(); show('lobby'); } else solo(game.team); }
 });
 $('#join').addEventListener('submit', (e) => {
@@ -220,9 +257,13 @@ const bind = (id, key, apply = () => {}) => {
   apply(settings[key]);
 };
 bind('#sensitivity', 'sensitivity', (v) => { input.sensitivity = v; });
+bind('#fov', 'fov', (v) => { if (renderer) renderer.fov = v; });
 bind('#volume', 'volume', (v) => audio.setVolume(v));
 bind('#music', 'music', (v) => audio.setMusic(v));
 bind('#quality', 'quality', (v) => renderer?.setQuality(v));
+$('#invert').value = settings.invert ? 'on' : 'off';
+input.invert = settings.invert;
+$('#invert').addEventListener('input', () => { input.invert = settings.invert = $('#invert').value === 'on'; remember(); });
 $('#ride').value = settings.ride ? 'on' : 'off';
 $('#ride').addEventListener('input', () => { settings.ride = $('#ride').value === 'on'; remember(); });
 bind('#crew', 'crew');
@@ -386,8 +427,7 @@ function score() {
   if (game.mode === 'menu') scene = 'menu';
   else if (game.stage?.opening) scene = hive ? 'rideHive' : 'ride';
   else if (snap?.outcome) {
-    const up = [...game.view.actors.values()].some((a) => !a.mimic && a.escaped);
-    scene = !$('#over').hidden ? (up !== !!hive ? 'won' : 'lost') : game.stage ? endingScene(snap.outcome) : null;
+    scene = !$('#over').hidden ? reportScene(snap, hive) : game.stage ? endingScene(snap.outcome) : null;
     // What was in the lift with them does not wait for the end of the bar.
     if (game.stage?.twist && game.stage.t > 3.1 && scene === 'escaped') [scene, fade] = [null, 0.12];
   } else if (snap && (snap.lift === LIFT_STATE.called || snap.lift === LIFT_STATE.open)) {
@@ -491,6 +531,7 @@ try {
   ]);
   core = engine;
   renderer = new Renderer($('#view'), settings.quality, surfaces);
+  renderer.fov = settings.fov;
   attract();
   show('home');
   requestAnimationFrame(frame);

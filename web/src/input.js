@@ -19,6 +19,7 @@ export class Input {
     this.yaw = 0;
     this.pitch = 0;
     this.sensitivity = 1;
+    this.invert = false;
     this.active = false;
     this.onKey = () => {};
     this.onLock = () => {};
@@ -55,7 +56,7 @@ export class Input {
       }
       const k = 0.0021 * this.sensitivity;
       this.yaw -= e.movementX * k;
-      this.pitch = clamp(this.pitch - e.movementY * k, -1.45, 1.45);
+      this.pitch = clamp(this.pitch - e.movementY * k * (this.invert ? -1 : 1), -1.45, 1.45);
     });
     document.addEventListener('pointerlockchange', () => { if (!this.locked) this.mouse = 0; this.onLock(this.locked); });
   }

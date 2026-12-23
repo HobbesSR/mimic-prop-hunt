@@ -40,12 +40,17 @@ export class Renderer {
     this.gl.info.autoReset = false;
     this.camera = new THREE.PerspectiveCamera(74, 1, 0.05, 120);
     this.camera.rotation.order = 'YXZ';
+    /** Degrees from top to bottom, for a miner standing still. */
+    this.fov = 74;
     this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     this.lampCamera = new THREE.PerspectiveCamera(108, 1, 0.09, 30);
     this.lampCamera.layers.set(1);
     this.depthOnly = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
     this.post = new Post(this.gl);
     this.outlines = new Outlines();
+    /** Things that only turn up later in a match. These copies are never drawn or thrown away, so their shaders stay. */
+    const blank = new THREE.BufferGeometry(), later = (o) => new THREE.Mesh(blank, objectMaterial({ twoSided: true, ...o }));
+    this.spares = new THREE.Group().add(this.outlines.spare, later({ living: true }), later({ shell: true }), later({ shell: true, hinged: true }));
     this.mineResources = new Set();
     this.retiringMaterials = [];
     this.shapes = propGeometry();
@@ -203,6 +208,7 @@ export class Renderer {
     this.scene.traverse(node => {
       if (node.material) this.mineResources.add(node.material);
     });
+    this.#warm();
   }
 
   #place(mesh, i, p) {
@@ -418,6 +424,21 @@ export class Renderer {
 
   // ---- A frame ----
 
+  /**
+   * Start every shader compiling, which happens off this thread. One that is first needed in the
+   * middle of a match can stop the game for a third of a second.
+   */
+  #warm() {
+    const { gl } = this, plain = this.shapes.find(Boolean);
+    gl.setRenderTarget(this.shadow);
+    gl.compile(new THREE.Group().add(new THREE.Mesh(plain, this.depthOnly), new THREE.InstancedMesh(plain, this.depthOnly, 1)), this.lampCamera);
+    gl.setRenderTarget(this.post.scene);
+    gl.compile(this.scene, this.camera);
+    gl.compile(this.spares, this.camera);
+    for (const pass of this.post.passes) gl.compile(pass.scene, pass.camera);
+    gl.setRenderTarget(null);
+  }
+
   draw(dt, view, look) {
     const { snap, actors } = view, me = actors.get(snap.slot), hive = me?.mimic ?? false;
     this.time += dt;
@@ -496,7 +517,7 @@ export class Renderer {
     let { yaw, pitch } = look;
     c.cutaway = 0;
     const speed = Math.hypot(me.vx, me.vz);
-    let fov = 74;
+    let fov = this.fov;
     this.hands.visible = false;
     c.kick *= Math.exp(-dt * 9);
     if (look.free) {
@@ -512,7 +533,7 @@ export class Renderer {
       cam.lookAt(me.x, 0.4, me.z);
     } else if (me.mimic) {
       this.#chase(dt, view, me, yaw, pitch);
-      fov = 80;
+      fov = this.fov + 6;
     } else {
       c.crouch += ((me.crouch ? 1 : 0) - c.crouch) * ease(11, dt);
       const stride = clamp(speed / 4.7, 0, 1);
@@ -537,7 +558,7 @@ export class Renderer {
       const lean = clamp(-(me.vx * Math.cos(yaw) - me.vz * Math.sin(yaw)) * 0.006, -0.03, 0.03);
       c.roll += (lean - c.roll) * ease(8, dt);
       cam.rotation.set(pitch + c.kick * 0.025 + wob(23) * shake, yaw + wob(19) * shake, c.roll + wob(17) * shake * 0.7);
-      fov = 74 + (me.sprint ? 7 : 0) * stride;
+      fov = this.fov + (me.sprint ? 7 : 0) * stride;
       if (!view.stage) this.#hands(dt, snap, me, stride);
     }
     cam.fov += (fov - cam.fov) * ease(8, dt);

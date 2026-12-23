@@ -5,6 +5,7 @@
 //   - and a set mimic sees none of that, only surfaces that sound has touched.
 import * as THREE from 'three';
 import { SIZE } from '../core.js';
+import { SITES } from './sockets.js';
 
 export const MAX_SPOTS = 6;
 export const MAX_POINTS = 10;
@@ -620,7 +621,7 @@ export function objectMaterial({ hinged = false, instanced = false, inHand = fal
   if (instanced) defines.INSTANCED = '';
   if (inHand) defines.IN_HAND = '';
   if (living) defines.LIVING = '';
-  if (shell) defines.SHELL = '';
+  if (shell) Object.assign(defines, { SHELL: '', SITES });
   return new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3,
     defines,

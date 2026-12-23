@@ -174,7 +174,6 @@ export class Molt {
     if (this.shells.has(kind)) return this.shells.get(kind);
     const prop = this.props[kind];
     const skin = objectMaterial({ twoSided: true, hinged: !!prop.attributes.hinge, shell: true });
-    skin.defines.SITES = SITES;
     skin.uniforms.uCutaway = this.cutaway;
     const group = new THREE.Group();
     group.visible = false;

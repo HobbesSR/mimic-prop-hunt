@@ -14,7 +14,7 @@ kbd { font: 600 0.92em var(--face); padding: 0.05em 0.45em; border: 1px solid cu
   background: linear-gradient(90deg, rgb(4 5 6 / 0.88), rgb(4 5 6 / 0.74) calc(6vw + 40rem), rgb(4 5 6 / 0.05) calc(6vw + 65rem));
 }
 #menu > section { min-width: 0; max-width: 40rem; }
-#menu > #how { max-width: 68rem; }
+#menu > #how { max-width: 88rem; width: 100%; }
 #menu:has(#how:not([hidden])), #menu:has(#over:not([hidden])), #menu:has(#lobby:not([hidden])) { background: rgb(4 5 6 / 0.86); }
 h1 { width: min(100%, 34rem); margin-bottom: 1.4rem; }
 h1 img { display: block; width: 100%; height: auto; }
@@ -40,8 +40,20 @@ button.go:hover { background: #ffc26a; }
 .friends input { width: 5.2rem; text-transform: uppercase; background: rgb(0 0 0 / 0.5); border: 1px solid rgb(233 223 199 / 0.28); border-right: 0; border-radius: 4px 0 0 4px; padding: 0.5rem 0.7rem; }
 .friends form button { border-radius: 0 4px 4px 0; }
 #notice { min-height: 1.5em; margin-top: 1rem; color: var(--amber); }
-.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; margin-bottom: 1.4rem; }
-.cols p { color: #cfc6b1; margin-bottom: 0.8rem; text-wrap: pretty; }
+.tabs { display: flex; gap: 0.6rem; margin-bottom: 1.4rem; }
+.tabs [role="tab"] { font-weight: 600; min-width: 8rem; }
+.tabs [role="tab"][aria-selected="true"] { background: var(--bone); border-color: var(--bone); color: #14120e; }
+.tabs .go { margin-left: auto; }
+.guide { display: grid; grid-template-columns: 1fr 19rem; gap: 2.6rem; align-items: start; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 1.3rem 2rem; }
+.cards p { color: #cfc6b1; text-wrap: pretty; }
+#record { margin-top: 0.4rem; }
+#record .miner { color: var(--amber); } #record .mimic { color: var(--bruise); }
+#record h3 { font-size: 1rem; margin: 0.9rem 0 0.4rem; }
+#record ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem 1.4rem; }
+#record li { display: flex; align-items: center; gap: 0.6rem; color: #cfc6b1; }
+#record li button { padding: 0.3rem 0.8rem; color: var(--bone); }
+#over-record { font-weight: 600; margin-top: 0.5rem; }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 1rem; }
 dt { font-weight: 700; } dd { color: #cfc6b1; }
 .field { display: grid; grid-template-columns: 13rem 1fr; align-items: center; gap: 1rem; margin: 0.8rem 0; }
@@ -74,7 +86,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 .told .miner, .told .mimic, #hides .mimic { font-weight: 600; }
 .report .miner { color: var(--amber); } .report .mimic { color: var(--bruise); }
 .told table { width: 100%; font-size: 0.95rem; margin: 1rem 0 0; }
-.told :is(th, td) { padding: 0.16rem 0.7rem 0.16rem 0; }
+.told :is(th, td) { padding: 0.16rem 0.7rem 0.16rem 0; white-space: nowrap; }
 .told tr.you td { color: #fff; font-weight: 600; }
 #replay canvas { display: block; }
 #replay-map { width: min(100%, 72vh); height: auto; border-radius: 4px; cursor: crosshair; }
@@ -214,8 +226,17 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #map.on { opacity: 1; }
 #hud.miner #mimic-kit, #hud.mimic #miner-kit { display: none; }
 
-@media (max-width: 820px) { .cols, .sides, .rosters { grid-template-columns: 1fr; } }
-@media (max-width: 1050px) { .report { grid-template-columns: 1fr; gap: 1.6rem; } }
+@media (max-width: 820px) { .guide, .sides, .rosters { grid-template-columns: 1fr; } }
+/* Not much room: the replay stays beside the titles, and the table goes underneath them both. */
+@media (max-width: 1150px) {
+  .report { grid-template-columns: 2fr 3fr; grid-template-rows: repeat(4, max-content) 1fr; gap: 0 2rem; }
+  .told { display: contents; }
+  .told > * { grid-column: 1; }
+  .told > :is(table, .friends) { grid-column: 1 / -1; }
+  #replay { grid-area: 1 / 2 / 6 / 3; }
+}
+@media (max-width: 700px) { .report { display: block; } .told { display: block; } #replay { margin-top: 1.6rem; } }
+@media (max-height: 620px) { html { font-size: 14px; } #menu > section { max-width: 46rem; } }
 @media (max-width: 900px), (max-height: 520px) {
   #top, #task, #feed { top: 0.8rem; }
   #task, #feed { max-width: 29vw; font-size: 0.88rem; }

@@ -275,6 +275,7 @@ export class Post {
     });
     this.targets = [];
   }
+  get passes() { return [this.haze, this.mist, this.blur, this.down, this.up, this.receive, this.lens]; }
   resize(w, h, { samples, haze }) {
     for (const t of this.targets) t.dispose();
     const make = (w, h, more) => {

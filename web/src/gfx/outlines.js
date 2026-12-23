@@ -8,6 +8,8 @@ export class Outlines {
   constructor() {
     this.scene = new THREE.Scene();
     this.depth = { value: null };
+    /** For the renderer to warm up the shader with. */
+    this.spare = new THREE.Mesh(new THREE.BufferGeometry(), outlineMaterial(this.depth));
   }
 
   clear() {

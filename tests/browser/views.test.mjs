@@ -93,3 +93,23 @@ test('replaying the same mine releases the previous scene', async () => {
   await page.close();
   assert.deepEqual(counts[1], counts[0]);
 });
+
+test('every shader is built with the mine, so nothing stalls the first time it is seen', async () => {
+  const page = await ready('&seed=33');
+  const late = await page.evaluate(() => {
+    mh.solo('mimic', 33);
+    const { session } = mh.game, { gl } = mh.renderer, known = new Set(gl.info.programs.map((p) => p.cacheKey));
+    // Follow whoever is doing something: every tool, both kinds of outline, and a disguise growing.
+    const busy = [(a) => a.job === 5, (a) => a.mimic && a.tag > 0, (a) => a.held === 2, (a) => a.tool === 2, (a) => a.tool === 0, () => true];
+    for (let i = 0; i < 260 && !session.now.outcome; i++) {
+      for (let k = 0; k < 40; k++) session.step(mh.input.sample());
+      const who = session.now.actors.find((a) => a.alive && busy[i % busy.length](a));
+      if (who) session.slot = who.slot;
+      mh.tick(1 / 60);
+    }
+    return { late: gl.info.programs.filter((p) => !known.has(p.cacheKey)).map((p) => p.cacheKey.slice(-80)), tick: session.now.tick };
+  });
+  assert.ok(late.tick > 5000);
+  assert.deepEqual(late.late, []);
+  await page.close();
+});

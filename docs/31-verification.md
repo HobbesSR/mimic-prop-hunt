@@ -36,6 +36,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | core | The JavaScript wrapper agrees with the WASM |
 | stage | The ride hands over exactly where the match begins, and no scene changes the match |
 | honours | The words on the report are true of whole matches |
+| record | What the browser remembers adds up, and survives nonsense in storage |
 | score | Every scene can be played, the music in a match stays low, and the radio makes sense |
 | art | Exported bounds, hinges, sockets and wall fittings against seeded walking space |
 | morph | A new copy starts invisible and a closing shell recovers the prop while a second hunter wears it |

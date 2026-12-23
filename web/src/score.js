@@ -109,6 +109,9 @@ export const SCENES = {
 
 export const endingScene = (outcome) => ({ [OUTCOME.escaped]: 'escaped', [OUTCOME.eaten]: 'eaten', [OUTCOME.dark]: 'dark', [OUTCOME.abandoned]: 'abandoned' })[outcome];
 
+/** Under the report. Riding up with them is the best a mimic can do. */
+export const reportScene = ({ outcome, stowaway }, hive) => ((hive ? outcome !== OUTCOME.escaped || stowaway : outcome === OUTCOME.escaped) ? 'won' : 'lost');
+
 export class Score {
   /** `out` is where it goes, and `room` the reverb everything else shares. */
   constructor(ctx, out, room, noise) {
