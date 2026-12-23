@@ -1,8 +1,11 @@
 // A spectator sees the job and the aim on approach. The operator alone
 // knows the exact mechanism. Use the same footprint for every lookalike.
+import { Box3, Ray, Vector3 } from 'three';
 import { JOB, KINDS } from '../core.js';
+import { model, stationGeometry } from './models.js';
 
 const stations = [JOB.feed, JOB.deposit, JOB.resupply, JOB.callLift, JOB.operate];
+const box = new Box3();
 
 export function worksite(pose, scenery, snap) {
   if (!scenery) return null;
@@ -17,8 +20,16 @@ export function worksite(pose, scenery, snap) {
     const distance = Math.hypot(dx, dz);
     let gap = distance;
     if (prop) {
-      const c = Math.cos(p.yaw), s = Math.sin(p.yaw), { hx, hz } = KINDS[p.kind];
-      gap = Math.hypot(Math.max(0, Math.abs(c * dx - s * dz) - hx), Math.max(0, Math.abs(s * dx + c * dz) - hz));
+      const c = Math.cos(p.yaw), s = Math.sin(p.yaw), { hx, hz, h } = KINDS[p.kind];
+      const x = s * dz - c * dx, z = -s * dx - c * dz;
+      gap = Math.hypot(Math.max(0, Math.abs(x) - hx), Math.max(0, Math.abs(z) - hz));
+      // A hand can start a job mid-turn on a farther lid. Prefer a
+      // direct sighting, falling back to the footprint between packets.
+      box.min.set(-hx - 0.08, -0.08, -hz - 0.08);
+      box.max.set(hx + 0.08, h + 0.08, hz + 0.08);
+      ray.origin.set(x, pose.crouch ? 1.05 : 1.62, z);
+      ray.direction.set(fx, Math.tan(pose.pitch), fz).normalize().applyAxisAngle(up, -p.yaw);
+      if (ray.intersectBox(box, hit)) gap = hit.distanceTo(ray.origin) - 4;
     }
     const aim = (fx * dx + fz * dz) / Math.max(0.001, distance);
     const score = gap + 0.5 * (1 - aim);
@@ -33,4 +44,102 @@ export function worksite(pose, scenery, snap) {
   } else if (mine) scenery.veins.forEach(consider);
   else scenery.stations.forEach(consider);
   return site;
+}
+
+// Cast from the side where the miner is standing. Work in the coordinates
+// of the exported mesh so a side panel or a rim can stop a hand too.
+const up = new Vector3(0, 1, 0);
+const ray = new Ray(), hit = new Vector3(), a = new Vector3(), b = new Vector3(), c = new Vector3();
+
+function surface(site, geometry, yaw, x, height, slope) {
+  const p = geometry.attributes.position;
+  const point = new Vector3(x, height, 0).applyAxisAngle(up, yaw - site.yaw);
+  ray.direction.set(0, -slope, -1).normalize().applyAxisAngle(up, yaw - site.yaw);
+  ray.origin.copy(point).addScaledVector(ray.direction, -2);
+  let best = Infinity;
+  for (let i = 0; i < p.count; i += 3) {
+    a.fromBufferAttribute(p, i);
+    b.fromBufferAttribute(p, i + 1);
+    c.fromBufferAttribute(p, i + 2);
+    if (!ray.intersectTriangle(a, b, c, false, hit)) continue;
+    const d = hit.distanceToSquared(ray.origin);
+    if (d < best) {
+      point.copy(hit);
+      best = d;
+    }
+  }
+  return point.applyAxisAngle(up, site.yaw).add(a.set(site.x, 0, site.z));
+}
+
+// Pick a different glint for each of the three blows. Prefer the near
+// face of the ore, high enough to swing at it from this side of the seam.
+function crystals(site, geometry, yaw, distance) {
+  const { position, mat } = geometry.attributes;
+  const points = [];
+  for (const [x, y] of [[0.21, 1.2], [0.07, 0.95], [0.34, 1.04]]) {
+    let best = Infinity;
+    const point = new Vector3();
+    for (let i = 0; i < position.count; i++) {
+      if (mat.getZ(i) <= 0.1) continue;
+      a.fromBufferAttribute(position, i).applyAxisAngle(up, site.yaw - yaw);
+      const depth = distance - a.z;
+      const repeat = points.some(other => other.distanceToSquared(a) < 0.011);
+      const stretch = Math.max(0, Math.abs(a.x - 0.22) - 0.29, Math.abs(a.y - 1.11) - 0.33);
+      const cost = (a.x - x) ** 2 + (a.y - y) ** 2 + (depth - 0.79) ** 2 + 6 * stretch ** 2 + (repeat ? 0.096 : 0);
+      if (cost < best) {
+        best = cost;
+        point.copy(a);
+      }
+    }
+    points.push(point);
+  }
+  for (const p of points) p.applyAxisAngle(up, yaw).add(a.set(site.x, 0, site.z));
+  return points;
+}
+
+// The lift console has a crank on each face. Put the free hand on the
+// fixed bezel and follow the rotating pin with the other.
+function regulator(site, position) {
+  const { cranks } = stationGeometry(site).userData;
+  const local = a.set(position.x - site.x, 0, position.z - site.z).applyAxisAngle(up, -site.yaw);
+  const { pivot, pin, sweep } = cranks.find(c => local.z * c.pin.z > 0) ?? cranks[0];
+  const front = site.yaw + (pin.z < 0 ? Math.PI : 0);
+  const centre = pivot.clone().applyAxisAngle(up, site.yaw).add(b.set(site.x, 0, site.z));
+  const yaw = Math.atan2(position.x - centre.x, position.z - centre.z);
+  const support = new Vector3(-0.136, 0.06, -0.092).applyAxisAngle(up, front).add(centre);
+  const shaft = new Vector3(0, 0, 1).applyAxisAngle(up, site.yaw);
+  const radius = pin.clone().sub(pivot).applyAxisAngle(up, site.yaw);
+  return { yaw, support, control: centre.clone(), wheel: { centre, radius, shaft, sweep, front } };
+}
+
+export function contacts(job, site, scenery, position, helping) {
+  const dx = position.x - site.x, dz = position.z - site.z;
+  const yaw = Math.atan2(dx, dz);
+  if (site.what != null) {
+    if (!helping) return regulator(site, position);
+    // A second operator can brace the casing without reaching through
+    // the first operator's wrist for the same crank.
+    const geometry = stationGeometry(site);
+    return {
+      yaw,
+      support: surface(site, geometry, yaw, -0.23, 1.15, 0),
+      control: surface(site, geometry, yaw, 0.24, 1.07, 0),
+    };
+  }
+  if (job === JOB.mine) {
+    const vein = scenery.veins.indexOf(site);
+    const geometry = model(`vein.${vein}`);
+    return {
+      yaw, vein, strikes: crystals(site, geometry, yaw, Math.hypot(dx, dz)),
+      support: surface(site, geometry, yaw, -0.28, 1.07, 0),
+    };
+  }
+  const kind = KINDS[site.kind], geometry = model(kind.name);
+  const y = Math.min(1.16, kind.h - 0.15);
+  const slope = kind.h < 1.3 ? 0.23 : 0;
+  return {
+    yaw,
+    support: surface(site, geometry, yaw, -0.19, y + 0.07, slope),
+    control: surface(site, geometry, yaw, 0.09, y, slope),
+  };
 }

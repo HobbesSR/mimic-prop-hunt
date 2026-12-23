@@ -107,6 +107,7 @@ export class CellLift {
     const lifting = pose.core && !this.loaded;
     this.loaded = !!pose.core;
     if (lifting) {
+      this.limit = 1;
       if (!wasAtSocket || (take && (take.x !== this.origin.x || take.z !== this.origin.z))) {
         this.origin = take?.kind === CRADLE ? dock(take, pose.yaw) : take;
         this.shared = this.twist = 0;
@@ -129,8 +130,21 @@ export class CellLift {
         this.shared = this.twist = 0;
       }
     }
+    // A sudden turn, especially a snare as the latch comes free, pulls
+    // the load tight to the body. It cannot swing back to the cradle.
+    if (this.loaded && this.origin && this.age < 1 && !this.socket && !feeding) {
+      const bearing = Math.atan2(position.x - this.origin.x, position.z - this.origin.z);
+      this.limit = Math.min(this.limit, 1 - smoothstep(Math.abs(wrap(bearing - pose.yaw)), 0.48, 1.56));
+      this.extension = Math.min(this.limit, this.extension);
+    }
     const settle = Math.sin(Math.PI * smoothstep(this.age, 0.45, 1));
     this.weight = this.loaded ? (1 - this.extension) * (1 + 0.85 * settle) : 0;
+    this.free = 0;
+    if (this.loaded && !this.socket && !feeding) {
+      if (pose.job === JOB.scan) this.free = -1;
+      else if (site) this.free = 1;
+    }
+    this.sling = MathUtils.lerp(this.sling ?? 0, this.free, 1 - Math.exp(-16 * dt));
     this.side = this.bend = this.turn = this.drop = 0;
     this.offset.set(0, 0, 0);
     if (!this.origin) return;
@@ -151,7 +165,7 @@ export class CellLift {
     this.turn = reach * clamp(wrap(aim - pose.yaw) - 0.235 * this.side, -0.78, 0.78);
     this.bend = reach * (0.41 + 0.27 * smoothstep(distance, 0.72, 1.2) + 0.42 * low);
     this.drop = (0.163 + 0.27 * low) * reach * (pose.crouch ? 0.15 : 1);
-    const step = reach * clamp(distance - 0.808 + 0.2 * across, 0, 0.524);
+    const step = reach * clamp(distance - 0.808 + 0.2 * across, 0, 0.67);
     this.offset.set(-Math.sin(this.turn) * step, 0, -Math.cos(this.turn) * step);
     this.source.set(x, y, z);
     if (this.loaded) this.source.y += 0.158 * Math.sin(Math.PI * smoothstep(lift, 0, 0.84));
@@ -163,8 +177,8 @@ export class CellLift {
     const heave = Math.sin(Math.PI * smoothstep(this.age, 0.53, 1));
     const bob = body.swing * body.swing;
     this.roll += ((body.swing * 0.093 - 0.065) - this.roll) * (1 - Math.exp(-12 * dt));
-    core.position.set(-0.015 * body.swing, 0.02 - 0.046 * heave + 0.032 * bob, -0.401 + 0.014 * bob);
-    core.rotation.set(-0.1 - chest.rotation.x * 0.7 + 0.13 * heave, -0.047, this.roll);
+    core.position.set(-0.015 * body.swing - this.sling * 0.21, 0.02 - 0.046 * heave + 0.032 * bob, -0.401 + 0.014 * bob);
+    core.rotation.set(-0.1 - chest.rotation.x * 0.7 + 0.13 * heave, -0.047, this.roll + 0.13 * this.sling);
     if (this.origin && this.extension > 0) {
       chest.worldToLocal(socket.copy(this.source));
       core.position.lerp(socket, this.extension);
@@ -180,6 +194,7 @@ export class CellLift {
     }
     for (let i = 0; i < 2; i++) {
       const arm = arms[i], side = i * 2 - 1;
+      if (side === this.free) continue;
       atHandle(wrist, core, side);
       const shared = Math.abs(this.side);
       const inside = this.side * side < 0;
@@ -197,7 +212,7 @@ export class CellLift {
         wrist.z += 0.09 * pull;
         rotation.multiply(frame.setFromEuler(turn.set(-0.28 * pull, 0.15 * pull, 0.28 * Math.sin(shift) * pull)));
       }
-      const lock = this.gather === 1 && (this.loaded || this.extension > 0.97);
+      const lock = this.gather === 1 && (this.loaded || this.extension > 0.97) && side * this.sling < 0.03;
       reach(arm, wrist, rotation, side, lock ? 1 : 1 - Math.exp(-18 * dt));
       arm.flex += (0.99 - 0.29 * pull - arm.flex) * (1 - Math.exp(-22 * dt));
       curl(arm.hand, arm.flex);

@@ -99,8 +99,15 @@ function collect(root, prop, pose, crew) {
   function visit(node, hinge) {
     const { anchor, site, girth, branch, shift, turn } = node.userData;
     const local = new THREE.Matrix4().multiplyMatrices(inverse, node.matrixWorld);
-    if (node.userData.handle) fittings.handle = new THREE.Vector3().setFromMatrixPosition(local);
-    if (node.userData.dock) fittings.dock = new THREE.Vector3().setFromMatrixPosition(local);
+    for (const name of ['handle', 'dock', 'tip']) {
+      if (node.userData[name]) fittings[name] = new THREE.Vector3().setFromMatrixPosition(local);
+    }
+    if (node.userData.crank) {
+      if (hinge?.[0] !== 5) throw new Error(`${node.name}: crank needs a turning parent`);
+      const pin = new THREE.Vector3().setFromMatrixPosition(local);
+      const pivot = new THREE.Vector3(hinge[1], hinge[2], pin.z);
+      (fittings.cranks ??= []).push({ pin, pivot, sweep: hinge[3] });
+    }
     if (branch) {
       if (branches.has(branch)) throw new Error(`${node.name}: duplicate branch ${branch}`);
       const pads = node.children.filter(c => c.userData.holdfast).map(c => {

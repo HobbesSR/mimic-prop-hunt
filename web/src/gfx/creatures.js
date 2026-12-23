@@ -8,6 +8,7 @@ import { Molt } from './morph.js';
 import { Footwork } from './footwork.js';
 import { MinerSteps } from './miner-steps.js';
 import { CellLift } from './cell.js';
+import { MinerWork, mount, present } from './miner-work.js';
 import { worksite } from './worksite.js';
 import { Colony } from './colony.js';
 import { Grasp } from './grasp.js';
@@ -174,11 +175,11 @@ export class MinerBody {
       return { thigh, shin, boot, ankle: new THREE.Vector3() };
     });
     this.core = mesh(parts.core, this.torso, 0, -0.015, -0.414);
-    this.spray = mesh(parts.sprayer, this.arms[1].lower, -0.04, -0.372, -0.086);
-    this.pick = mesh(parts.pick, this.arms[1].lower, -0.055, -0.363, -0.024);
-    this.scan = mesh(parts.scanner, this.arms[0].lower, 0.05, -0.36, -0.079);
-    this.spray.rotation.x = this.scan.rotation.x = -Math.PI / 2;
+    this.spray = mesh(parts.sprayer, this.arms[1].lower, 0, 0, 0);
+    this.pick = mesh(parts.pick, this.arms[1].lower, 0, 0, 0);
+    this.scan = mesh(parts.scanner, this.arms[0].lower, 0, 0, 0);
     this.steps = new MinerSteps();
+    this.work = new MinerWork();
     this.cell = new CellLift();
     this.pace = 0;
     this.run = 0;
@@ -197,7 +198,7 @@ export class MinerBody {
     this.head.material.dispose();
     for (const { hand } of this.arms) hand.geometry.dispose();
   }
-  update(dt, time, pose, { cutaway = 0, threat, sleeves = false, position = pose, scenery, snap, take }) {
+  update(dt, time, pose, { cutaway = 0, threat, sleeves = false, position = pose, scenery, snap, take, hit, wheels }) {
     this.torso.visible = !sleeves;
     this.legs[0].thigh.visible = this.legs[1].thigh.visible = !sleeves;
     this.material.uniforms.uCutaway.value = cutaway;
@@ -213,8 +214,10 @@ export class MinerBody {
     this.root.position.set(position.x, pose.y ?? 0, position.z);
     if (this.job !== pose.job) this.site = worksite(pose, scenery, snap);
     this.job = pose.job;
-    const cell = this.cell;
+    const { cell, work } = this;
     cell.prepare(dt, pose, position, this.site, take);
+    const site = cell.socket || pose.job === JOB.feed ? null : this.site;
+    work.prepare(dt, pose, position, scenery, site, hit, wheels);
     // Turn from the previous pose. Blending two absolute yaws can flip a
     // victim through an entire half-turn if attacked directly from behind.
     const face = threat ? Math.atan2(pose.x - threat.x, pose.z - threat.z) : pose.yaw;
@@ -226,14 +229,14 @@ export class MinerBody {
     const pressure = THREE.MathUtils.smoothstep(this.squeeze, 0.34, 0.94);
     const fight = Math.sin(time * 5.8 + pose.name) * this.fall * (1 - pressure * 0.73);
     this.effort = fight;
-    this.hips.position.y = 0.879 - 0.35 * crouch - 0.43 * this.knees - dip + fight * 0.021 - cell.drop - 0.047 * cell.weight;
+    this.hips.position.y = 0.879 - 0.35 * crouch - 0.43 * this.knees - dip + fight * 0.021 - cell.drop - work.drop - 0.047 * cell.weight;
     // Carry the last contact into the next pose, like the reach of a
     // planted foot. Give at the hips and roll the rest through the ribs.
     this.shift += ((threat ? this.shove : 0) - this.shift) * ease(14, dt);
     this.shove = 0;
     this.sway.set(this.shift, 0, 0).applyQuaternion(this.root.quaternion);
-    this.hips.position.x = this.shift * 0.75 + cell.offset.x;
-    this.hips.position.z = cell.offset.z;
+    this.hips.position.x = this.shift * 0.75 + cell.offset.x + work.offset.x;
+    this.hips.position.z = cell.offset.z + work.offset.z;
     this.legs.forEach((leg, i) => {
       const phase = i === 0 ? 1 : -1;
       const x = leg.thigh.position.x - this.knees * 0.12 * phase;
@@ -243,11 +246,11 @@ export class MinerBody {
     for (const leg of this.legs) this.#plant(leg);
     // The shoulder comes forward with the opposite boot.
     this.swing += (this.steps.swing - this.swing) * ease(34, dt);
-    const stoop = -this.pace * 0.09 - this.run * forward * 0.205 - crouch * 0.34 + 0.11 * fight - cell.bend + 0.092 * cell.weight;
+    const stoop = -this.pace * 0.09 - this.run * forward * 0.205 - crouch * 0.34 + 0.11 * fight - cell.bend - work.bend + 0.092 * cell.weight;
     this.chest.rotation.set(stoop + 0.009 * Math.sin(time * 2.4 + pose.name),
-      this.swing * (0.104 + 0.11 * this.run) + 0.115 * fight + cell.turn,
-      -side * this.pace * 0.13 + this.swing * 0.038 + 0.067 * fight - this.shift * 0.37, 'YXZ');
-    this.head.rotation.y = -this.chest.rotation.y * 0.77 + cell.turn * 0.6;
+      this.swing * (0.104 + 0.11 * this.run) + 0.115 * fight + cell.turn + work.turn,
+      -side * this.pace * 0.13 + this.swing * 0.038 + 0.067 * fight - this.shift * 0.37 + work.roll, 'YXZ');
+    this.head.rotation.y = -this.chest.rotation.y * 0.77 + (cell.turn + work.turn) * 0.6;
     // The captive can still look around. The helmet is pinned, visor
     // centre above the neck joint, even when a bot looks at the floor.
     if (threat) this.neck = bitePitch(threat, pose, HELD.grappled) - 0.3;
@@ -291,65 +294,50 @@ export class MinerBody {
 
   #work(dt, time, pose, swing) {
     const scan = pose.job === JOB.scan, spray = pose.job === JOB.spray;
-    const draw = pose.job === JOB.draw;
-    const work = pose.job !== JOB.none && !scan && !spray && !draw;
-    const digging = pose.job === JOB.mine;
+    const draw = pose.job === JOB.draw, pinned = pose.held === HELD.grappled;
+    const lifting = this.cell.active && !pinned;
+    const { work } = this;
     this.core.visible = pose.core;
-    if (this.cell.active && !pose.held) {
-      this.spray.visible = this.pick.visible = this.scan.visible = false;
-      this.cell.pose(this, dt, pose);
-      return;
-    }
-    // The three bites fill equal thirds of the server's meter. Raise the pick during each bite.
-    const lift = digging ? Math.sin(Math.PI * ((pose.jobT * 3) % 1)) : 0;
-    const aim = clamp(pose.pitch - this.chest.rotation.x, -0.9, 0.65);
+    this.spray.visible = !pinned && !lifting && !work.active && (pose.tool === TOOL.spray || (draw && pose.jobT > 0.48));
+    this.pick.visible = !pinned && !lifting && (work.mining || (!work.active && pose.tool === TOOL.pick));
+    this.scan.visible = scan && !pinned;
+    if (lifting) this.cell.pose(this, dt, pose);
     for (let i = 0; i < 2; i++) {
-      const { upper, lower } = this.arms[i];
-      const side = i === 0 ? -1 : 1;
-      upper.position.set(side * 0.282, 0.447, 0);
-      const beat = side * swing;
-      let shoulder = beat * (0.61 + 0.37 * this.run) - 0.13 - 0.24 * this.run;
-      let elbow = 0.36 + 0.26 * this.pace + 0.66 * this.run + 0.2 * beat;
-      let inward = 0.08 + 0.13 * this.run;
-      if (pose.held && !(i === 1 && (draw || spray))) {
-        shoulder = 0.98 + side * Math.sin(time * 7 + pose.name) * 0.18;
-        elbow = 0.82 - side * 0.14;
-      } else if (i === 1 && digging) {
-        shoulder = 0.74 + aim * 0.5 + lift * 0.64;
-        elbow = 0.36 + lift * 0.42;
-      } else if (work) {
-        shoulder = 0.88 + aim * 0.6 + Math.sin(time * 6) * side * 0.19;
-        elbow = 0.68; inward = 0.18;
-      } else if (i === 1 && draw) {
-        const raise = THREE.MathUtils.smoothstep(pose.jobT, 0.62, 1);
-        shoulder = -0.58 * Math.sin(Math.PI * pose.jobT) + (0.7 + aim) * raise;
-        elbow = 0.28 + pose.jobT * 0.55;
-        inward = 0.13 * raise;
-      } else if (i === 0 ? scan : spray) {
-        const kick = spray ? Math.max(0, 1 - 6 * Math.abs(pose.jobT - 0.28)) : 0;
-        shoulder = 0.99 + aim - 0.14 * kick;
-        elbow = 0.56 + 0.23 * kick;
-        inward = 0.16;
-      } else if (i === 1 && pose.tool === TOOL.pick) {
-        elbow = 1.16;
+      const arm = this.arms[i], side = i ? 1 : -1;
+      if (lifting && side !== this.cell.free) continue;
+      if (i && work.mining) work.swing(this, dt);
+      else if (work.active && work.marks) work.touch(this, i, dt);
+      else if (i ? spray : scan) present(this, pose, side, dt);
+      else {
+        const beat = side * swing;
+        let shoulder = beat * (0.61 + 0.37 * this.run) - 0.13 - 0.24 * this.run;
+        let elbow = 0.36 + 0.26 * this.pace + 0.66 * this.run + 0.2 * beat;
+        let inward = 0.08 + 0.13 * this.run;
+        if (pose.held && !(i && draw)) {
+          shoulder = 0.98 + side * Math.sin(time * 7 + pose.name) * 0.18;
+          elbow = 0.82 - side * 0.14;
+        } else if (i && draw) {
+          const raise = THREE.MathUtils.smoothstep(pose.jobT, 0.5, 1);
+          const aim = clamp(pose.pitch - this.chest.rotation.x, -0.9, 0.65);
+          shoulder = -0.65 * Math.sin(Math.PI * pose.jobT) + (0.7 + aim) * raise;
+          elbow = 0.24 + pose.jobT * 0.61;
+          inward = 0.13 * raise;
+        } else if (i && this.pick.visible) {
+          elbow = 1.16;
+        }
+        const t = ease(19, dt);
+        arm.upper.position.set(side * 0.282, 0.447, 0);
+        arm.upper.quaternion.slerp(this.armGoal.setFromEuler(this.armAngle.set(shoulder, side * inward, 0)), t);
+        arm.lower.quaternion.slerp(this.armGoal.setFromEuler(this.armAngle.set(elbow, 0, 0)), t);
+        arm.hand.quaternion.slerp(arm.rest, t);
+        const tension = 0.13 - side * this.effort * 0.11;
+        const holding = i && (this.spray.visible || this.pick.visible);
+        arm.flex += ((pinned ? tension : holding ? 1 : 0.29) - arm.flex) * ease(21, dt);
+        curl(arm.hand, arm.flex);
       }
-      const t = ease(i === 1 && spray ? 38 : 19, dt);
-      upper.quaternion.slerp(this.armGoal.setFromEuler(this.armAngle.set(shoulder, side * inward, 0)), t);
-      lower.quaternion.slerp(this.armGoal.setFromEuler(this.armAngle.set(elbow, 0, 0)), t);
     }
-    const pinned = pose.held === HELD.grappled;
-    this.spray.visible = !pinned && !pose.core && !work && !scan && (pose.tool === TOOL.spray || (draw && pose.jobT > 0.48));
-    this.pick.visible = !pinned && pose.tool === TOOL.pick && (!work || digging) && !scan;
-    this.pick.rotation.set(-Math.PI / 2, digging ? -Math.PI / 2 : -0.28, 0);
-    this.scan.visible = scan;
-    for (let i = 0; i < 2; i++) {
-      const arm = this.arms[i];
-      const holding = i === 0 ? this.scan.visible : this.pick.visible || this.spray.visible;
-      const tension = 0.13 + (i === 0 ? 1 : -1) * this.effort * 0.11;
-      const target = pinned ? tension : holding ? 1 : pose.core ? 0.52 : 0.29;
-      arm.flex += (target - arm.flex) * ease(21, dt);
-      curl(arm.hand, arm.flex);
-      arm.hand.quaternion.slerp(arm.rest, ease(18, dt));
-    }
+    if (this.spray.visible) mount(this.spray, this.arms[1], 1);
+    if (this.pick.visible) mount(this.pick, this.arms[1], 1, true);
+    if (this.scan.visible) mount(this.scan, this.arms[0], -1);
   }
 }

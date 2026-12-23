@@ -172,7 +172,8 @@ export class Renderer {
       list.forEach((f, i) => this.#place(mesh, i, f));
       solid(mesh);
     });
-    this.stations = scenery.stations.map((s) => ({ ...s, mesh: add(stationGeometry(s), s.x, 0, s.z, s.yaw, objectMaterial()) }));
+    this.wheels = new Map();
+    this.stations = scenery.stations.map((s) => ({ ...s, mesh: add(stationGeometry(s), s.x, 0, s.z, s.yaw, objectMaterial({ hinged: true })) }));
     this.#consoleSign(this.stations.find((s) => s.what === STATION.lift));
     this.#cabinetSign(this.stations.find((s) => s.what === STATION.resupply));
     this.veins = scenery.veins.map((v, i) => ({ ...v, mesh: add(model(`vein.${i}`), v.x, 0, v.z, v.yaw, objectMaterial()) }));
@@ -451,8 +452,6 @@ export class Renderer {
       case 'draw': this.ping(e.x, e.z, { range: 3.6, color: [0.36, 1.0, 0.69], strength: 0.55 }); break;
       case 'pick': {
         this.ping(e.x, e.z, { range: 11, color: [1.0, 0.66, 0.22], strength: 1.1 });
-        const near = this.veins.reduce((a, b) => (Math.hypot(a.x - e.x, a.z - e.z) < Math.hypot(b.x - e.x, b.z - e.z) ? a : b));
-        P.burst(12, { x: lerp(near.x, e.x, 0.3), y: 1, z: lerp(near.z, e.z, 0.3), spread: 1.8, vy: 0.8, color: [3, 1.7, 0.4], size: 0.018, life: 0.5, gravity: 7 });
         if (e.a === self) this.cam.kick = 0.5;
         break;
       }
@@ -738,6 +737,7 @@ export class Renderer {
   #people(dt, view, me, look) {
     const { snap, actors } = view, gone = new Set(this.bodies.keys());
     this.crew.place(dt, view, this.scenery, this.opened);
+    this.wheels.clear();
     const firstPerson = me?.alive && !me.mimic && !me.escaped && !snap.outcome && !look.free;
     for (const a of actors.values()) {
       if (!a.alive || a.escaped || (a.mimic && a.set >= 1)) continue;
@@ -780,7 +780,17 @@ export class Renderer {
         const threat = pinned && [...actors.values()].find(o => o.mimic && o.partner === a.slot);
         body.root.visible = sleeves || !!look.free || a.slot !== snap.slot;
         const take = this.cells.taken.get(a.slot);
-        body.update(dt, this.time, a, { cutaway: crowd, threat, sleeves, position, scenery: this.scenery, snap, take });
+        const hit = view.events.find(e => e.what === 'pick' && e.a === a.slot);
+        body.update(dt, this.time, a, {
+          cutaway: crowd, threat, sleeves, position, scenery: this.scenery, snap, take, hit, wheels: this.wheels,
+        });
+        if (hit && body.pick.visible) {
+          const { x, y, z } = body.pick.localToWorld(body.pick.geometry.userData.tip.clone());
+          const seam = this.veins[body.work.marks?.vein];
+          if (seam) seam.impact = 1;
+          this.particles.burst(15, { x, y, z, spread: 2.6, vy: 1.1, color: [3, 1.7, 0.4], size: 0.018, life: 0.42, gravity: 7 });
+          this.particles.burst(6, { x, y, z, spread: 1.8, vy: 0.6, color: [0.49, 0.28, 0.12], size: 0.039, life: 0.54, gravity: 10 });
+        }
       }
     }
     if (firstPerson && !view.stage) this.#hands(dt, snap, me);
@@ -844,10 +854,14 @@ export class Renderer {
     }
     this.veins.forEach((v, i) => {
       const left = s.veins[i];
-      v.mesh.material.uniforms.uGlow.value = left > 0 ? 0.5 + left * 0.25 + 0.1 * Math.sin(this.time * 1.5 + i) : 0;
+      const glow = left > 0 ? 0.44 + left * 0.19 + 0.1 * Math.sin(this.time * 1.5 + i) : 0;
+      v.mesh.material.uniforms.uGlow.value = glow + 3.2 * (v.impact ?? 0);
+      if (v.impact) v.impact = Math.max(0, v.impact - dt * 8);
       v.mesh.material.uniforms.uTint.value.setScalar(left > 0 ? 1 : 0.4);
     });
     this.stations.forEach((st, i) => {
+      const crank = st.mesh.material.uniforms.uOpen;
+      crank.value = this.wheels.get(this.scenery.stations[i]) ?? crank.value * Math.exp(-dt * 14);
       const focus = s.me.focus === FOCUS.station && s.me.focusId === i && (s.me.offer || s.me.job === JOB.sabotage);
       let lit = 0.85;
       if (st.what === STATION.machine) {

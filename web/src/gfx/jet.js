@@ -4,7 +4,6 @@
 import * as THREE from 'three';
 import { shared } from './shaders.js';
 
-const TIP = new THREE.Vector3(0, 0.035, -0.211);
 const FANS = 20, STEP = 0.008;
 const LIFE = 0.25;
 const MINERS = 8;
@@ -99,7 +98,7 @@ export class Jets {
   }
 
   #emit(jet, can) {
-    const start = can.localToWorld(TIP.clone());
+    const start = can.localToWorld(can.geometry.userData.tip.clone());
     const aim = new THREE.Vector3(0, 0, -1).transformDirection(can.matrixWorld);
     // Turning away cuts off the thread. Never bend it back through the miner.
     if (jet.end.clone().sub(start).normalize().dot(aim) < 0.3) {

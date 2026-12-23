@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Box3, Mesh, Vector3 } from 'three';
+import { Box3, Mesh, Quaternion, Vector3 } from 'three';
 import '../tools/load-models.mjs';
-import { HELD, JOB, TICK, TOOL } from '../web/src/core.js';
+import { HELD, JOB, STATION, TICK, TOOL } from '../web/src/core.js';
 import { MinerBody } from '../web/src/gfx/creatures.js';
 import { CRADLE, Transfers } from '../web/src/gfx/cell.js';
 import { atHandle } from '../web/src/gfx/crew.js';
@@ -127,4 +127,52 @@ test('boots plant in the mine and leave the ground heel first', () => {
     assert.ok(planted > 10 && rolling > 10);
   }
   suit.dispose();
+});
+
+test('each blow reaches the seam, including the one that ends the job', () => {
+  const suit = new MinerBody(1);
+  const pose = { ...miner, job: JOB.mine, tool: TOOL.pick };
+  const scenery = { veins: [{ x: 0, z: -1.24, yaw: 0.2 }] };
+  const edge = new Vector3();
+  const targets = [];
+  for (let strike = 1; strike <= 3; strike++) {
+    let high = 0;
+    for (let frame = 1; frame <= 60; frame++) {
+      pose.jobT = (strike - 1 + Math.max(0, frame - 42) / 18) / 3;
+      const hit = frame === 60 ? { b: strike } : null;
+      if (hit && strike === 3) pose.job = JOB.none;
+      suit.update(TICK, strike + frame * TICK, pose, { scenery, hit });
+      suit.pick.localToWorld(edge.copy(suit.pick.geometry.userData.tip));
+      high = Math.max(high, edge.y);
+    }
+    assert.ok(high > 1.9);
+    const target = suit.work.marks.strikes[strike - 1];
+    assert.ok(target.distanceTo(edge) < 0.001);
+    targets.push(target);
+  }
+  assert.ok(targets[0].distanceTo(targets[1]) > 0.08);
+  suit.dispose();
+});
+
+test('one operator turns the actual crank and a helper braces the casing', () => {
+  const wheels = new Map(), first = new MinerBody(1), second = new MinerBody(2);
+  const desk = { x: 0, z: -1.07, yaw: 0, what: STATION.lift };
+  const context = { scenery: { stations: [desk] }, wheels };
+  const pose = { ...miner, job: JOB.callLift };
+  const pin = new Vector3(), rotation = new Quaternion();
+  for (let i = 0; i < 90; i++) {
+    pose.jobT = i / 90;
+    wheels.clear();
+    first.update(TICK, i * TICK, pose, context);
+    second.update(TICK, i * TICK, { ...pose, slot: 2, x: -0.69 }, context);
+    if (i < 24) continue;
+    const arm = first.arms[1];
+    arm.hand.getWorldQuaternion(rotation).multiply(arm.grip.clone().invert());
+    pin.set(-0.055, 0, -0.092).applyQuaternion(rotation).add(arm.hand.getWorldPosition(new Vector3()));
+    assert.ok(first.work.marks.control.distanceTo(pin) < 0.001);
+    assert.equal(wheels.get(desk), first.work.open);
+    assert.equal(second.work.marks.wheel, undefined);
+  }
+  first.dispose();
+  second.dispose();
 });
