@@ -11,7 +11,7 @@ const fixtures = {
   [STATION.manifold]: ['Manifold', '#d3a4ff', 59, 29.5],
 };
 
-function floorPlan(scenery) {
+export function floorPlan(scenery) {
   if (artCache.has(scenery)) return artCache.get(scenery);
   const { gx, gz, tx, tz } = SIZE;
   const art = document.createElement('canvas');

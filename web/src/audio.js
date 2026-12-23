@@ -303,9 +303,9 @@ export class Audio {
     const { snap } = view, me = view.actors.get(snap.slot), l = this.ctx.listener, now = this.ctx.currentTime;
     if (!me) return;
     this.game = game;
-    const { stage } = view, stand = stage?.free ?? me;
+    const { stage } = view, stand = look.free ?? me;
     this.ear = { x: stand.x, z: stand.z };
-    if (stage?.free) look = stage.free;
+    if (look.free) look = look.free;
     if (l.positionX) {
       l.positionX.value = stand.x; l.positionY.value = 1.5; l.positionZ.value = stand.z;
       l.forwardX.value = -Math.sin(look.yaw); l.forwardY.value = 0; l.forwardZ.value = -Math.cos(look.yaw);

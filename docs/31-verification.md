@@ -35,6 +35,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | rules | The rules in Rust, in release and again with overflow checks |
 | core | The JavaScript wrapper agrees with the WASM |
 | stage | The ride hands over exactly where the match begins, and no scene changes the match |
+| honours | The words on the report are true of whole matches |
 | art | Exported bounds, hinges, sockets and wall fittings against seeded walking space |
 | morph | A new copy starts invisible and a closing shell recovers the prop while a second hunter wears it |
 | server | Rooms, events, bad input and file serving, over real sockets |

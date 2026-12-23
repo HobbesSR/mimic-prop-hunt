@@ -434,6 +434,8 @@ export class Renderer {
     this.#glare(snap, me, look);
     this.particles.update(dt);
 
+    const c = this.cam;
+    c.mourned = me && !me.alive ? (c.mourned ?? 0) + dt : 0;
     const fear = hive ? 0 : clamp((snap.me.fear - 25) / 75, 0, 1), lens = this.post.lens.material.uniforms;
     lens.uFear.value += (fear - lens.uFear.value) * ease(3, dt);
     const hurt = me?.alive && snap.me.held ? 0.35 + 0.65 * snap.me.squeeze * (snap.me.held === HELD.grappled ? 1 : 0.5) : 0;
@@ -442,7 +444,7 @@ export class Renderer {
     lens.uBurn.value += ((hive && !look.free ? burn : 0) - lens.uBurn.value) * ease(10, dt);
     const ringing = snap.me.set * Math.min(snap.me.ringing, 1) * 0.5;
     lens.uDaze.value = hive && !look.free && !this.reducedMotion.matches ? Math.max(Math.sqrt(snap.me.repelled), ringing) : 0;
-    lens.uGray.value += ((me && !me.alive && !view.stage ? 0.75 : 0) - lens.uGray.value) * ease(2, dt);
+    lens.uGray.value += ((me && !me.alive && !view.stage ? (snap.me.fate && c.mourned > 5 ? 0.12 : 0.75) : 0) - lens.uGray.value) * ease(2, dt);
     lens.uExposure.value = hive ? 1.55 : 1.3;
 
     const gl = this.gl;

@@ -150,7 +150,11 @@ class Room {
       if (p.slot < 0 || p.socket.readyState !== 1 || p.socket.bufferedAmount > 256 * 1024) continue;
       over = this.#show(p);
     }
-    if (over && !this.ending) this.ending = setTimeout(() => { this.stop(); this.lobby(); }, 12000);
+    if (!over || this.ending) return;
+    // The match is finished, so there is nobody left to give away.
+    const story = this.game.report();
+    for (const p of this.players) if (p.slot >= 0 && p.socket.readyState === 1) p.socket.send(story);
+    this.ending = setTimeout(() => { this.stop(); this.lobby(); }, 12000);
   }
   /** Send a player their view. Returns the outcome. */
   #show(p) {

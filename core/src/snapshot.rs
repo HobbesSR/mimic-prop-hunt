@@ -5,6 +5,7 @@
 
 use crate::chronicle::write_fate;
 use crate::map::*;
+use crate::math::V2;
 use crate::sim::*;
 use crate::tuning::*;
 
@@ -21,10 +22,17 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     };
     let over = sim.outcome != Outcome::Playing;
 
+    // The dead look over the shoulders of whoever is left, and see what they could.
+    let eyes: Vec<V2> = if hive || me.alive {
+        vec![me.pos]
+    } else {
+        sim.actors.iter().filter(|a| a.team == Team::Miner && a.alive).map(|a| a.pos).chain([me.pos]).collect()
+    };
+    let near = |p: V2| eyes.iter().any(|e| e.dist(p) < 30.0);
     let shown: Vec<usize> = (0..sim.actors.len())
         .filter(|&j| {
             let a = &sim.actors[j];
-            hive || over || a.team == Team::Miner || !a.hidden() && a.alive && (a.pos.dist(me.pos) < 30.0 || a.victim().is_some())
+            hive || over || a.team == Team::Miner || !a.hidden() && a.alive && (near(a.pos) || a.victim().is_some())
         })
         .collect();
     let disguised: Vec<usize> = (0..sim.actors.len()).filter(|&j| sim.actors[j].hidden()).collect();

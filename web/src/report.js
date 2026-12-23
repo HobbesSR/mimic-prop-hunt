@@ -1,0 +1,191 @@
+// The shift, told back: a map that replays where everyone went, and every place something hid.
+import { KINDS, LIFT, SIZE } from './core.js';
+import { clock, hidingPlaces, honours, moments, tell } from './honours.js';
+import { floorPlan } from './map.js';
+
+const $ = (s) => document.querySelector(s);
+const el = (tag, text = '', cls = '') => { const e = document.createElement(tag); e.textContent = text; e.className = cls; return e; };
+const MINER = '#ffae3d', MIMIC = '#b78cff', CATCH = '#ff5a3c', CORE = '#4fb8ff', BONE = '#e9dfc7';
+/** Trails sit a step deeper than the dots at the end of them. */
+const TRAIL = { miner: '217 138 36', mimic: '154 107 255' };
+/** Seconds a whole match takes to play back, and seconds of trail behind each dot. */
+const LENGTH = 26, TAIL = 16;
+const FONT = 'Bahnschrift, "DIN Alternate", "Arial Narrow", sans-serif';
+
+export class Report {
+  constructor() {
+    this.canvas = $('#replay-map');
+    this.bar = $('#replay-time');
+    this.t = 0;
+    this.playing = false;
+    this.bar.addEventListener('input', () => { this.playing = false; this.pick = null; this.seek(Number(this.bar.value)); });
+    $('#replay-play').addEventListener('click', () => {
+      if (this.t >= this.report.time - 0.1) this.t = 0;
+      this.playing = !this.playing; this.pick = null;
+      this.#step(performance.now(), true);
+    });
+    this.canvas.addEventListener('pointermove', (e) => this.#hover(e));
+    this.canvas.addEventListener('pointerleave', () => { this.over = null; this.draw(); });
+  }
+
+  /** `mine` holds every slot this player has been in, because the dead come back as someone else. */
+  open({ report, scenery, actors, name, mine }) {
+    Object.assign(this, { report, scenery, actors, mine, name, over: null, pick: null, t: 0, playing: true });
+    this.places = hidingPlaces(report);
+    this.moments = moments(report, name);
+    this.deaths = this.moments.filter((m) => m.what === 'eaten');
+    this.bar.max = report.time;
+    const titles = honours(report, actors, name, mine);
+    $('#honours').replaceChildren(...titles.slice(0, 5).map((h) => {
+      const li = el('li', '', mine.has(h.slot) ? 'you' : ''), who = this.#mimic(h.slot) ? 'mimic' : 'miner';
+      li.append(el('b', h.title), el('span', name(h.slot), who), el('p', h.text));
+      return li;
+    }));
+    const best = this.places.slice(0, 3);
+    $('#hides').replaceChildren(...best.map((h) => {
+      const li = el('li'), b = el('button');
+      b.append(el('span', name(h.slot), 'mimic'), document.createTextNode(` ${tell(h, name)}`));
+      b.addEventListener('click', () => { this.playing = false; this.pick = h; this.seek(h.from + h.time * 0.6); });
+      li.append(b);
+      return li;
+    }));
+    $('#hides-title').hidden = !best.length;
+    this.#marks();
+    this.titles = titles;
+    this.#step(performance.now(), true);
+    return titles;
+  }
+  close() { this.playing = false; this.report = null; }
+
+  #mimic(slot) { return this.actors.find((a) => a.slot === slot)?.mimic; }
+  #step(now, first) {
+    if (!this.report) return;
+    const dt = first ? 0 : Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+    if (this.playing) {
+      this.t += dt * this.report.time / LENGTH;
+      if (this.t >= this.report.time) { this.t = this.report.time; this.playing = false; }
+    }
+    this.seek(this.t);
+    if (this.playing) requestAnimationFrame((n) => this.#step(n));
+  }
+  seek(t) {
+    this.t = t;
+    this.bar.value = t;
+    this.bar.setAttribute('aria-valuetext', clock(t));
+    $('#replay-play').textContent = this.playing ? 'Pause' : t >= this.report.time - 0.1 ? 'Replay' : 'Play';
+    $('#replay-clock').textContent = clock(t);
+    const last = this.moments.findLast((m) => m.time <= t && t - m.time < 14);
+    $('#replay-note').textContent = this.pick ? `${this.name(this.pick.slot)}: ${tell(this.pick, this.name)}` : last?.text ?? '';
+    this.draw();
+  }
+
+  /** What happened, along the bar. Height and shape tell the kinds apart as well as colour does. */
+  #marks() {
+    const c = $('#replay-marks'), g = c.getContext('2d'), at = (t) => 8 + (c.width - 16) * t / this.report.time;
+    g.clearRect(0, 0, c.width, c.height);
+    for (const m of this.moments) {
+      const x = at(m.time);
+      if (m.what === 'eaten') { g.strokeStyle = CATCH; g.lineWidth = 4; g.beginPath(); g.moveTo(x - 7, 8); g.lineTo(x + 7, 22); g.moveTo(x + 7, 8); g.lineTo(x - 7, 22); g.stroke(); }
+      if (m.what === 'coreFed') { g.fillStyle = CORE; g.fillRect(x - 2, 12, 4, 16); }
+      if (m.what === 'act' || m.what === 'liftCalled' || m.what === 'liftHere') { g.fillStyle = BONE; g.fillRect(x - 1, 2, 2, 28); }
+    }
+  }
+
+  /** Where someone was, or `null` before they arrived. */
+  #at(slot, t) {
+    const track = this.report.tracks[slot], last = track.length / 3 - 1, f = Math.min(last, t / this.report.every), i = Math.floor(f), j = Math.min(last, i + 1);
+    const [x, z, doing] = track.subarray(i * 3, i * 3 + 3);
+    if (doing < 0) return null;
+    const jump = track[j * 3 + 2] < 0 || Math.hypot(track[j * 3] - x, track[j * 3 + 1] - z) > 4, k = jump ? 0 : f - i;
+    return { x: x + (track[j * 3] - x) * k, z: z + (track[j * 3 + 1] - z) * k, doing };
+  }
+
+  draw() {
+    if (!this.report) return;
+    const { canvas, t, report } = this, g = canvas.getContext('2d'), k = canvas.width / SIZE.width;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1;
+    g.fillStyle = '#0b0d0f'; g.fillRect(0, 0, canvas.width, canvas.height);
+    g.globalAlpha = 0.62;
+    g.drawImage(floorPlan(this.scenery), 0, 0, canvas.width, SIZE.depth * k);
+    g.globalAlpha = 1;
+    g.lineJoin = g.lineCap = 'round';
+    g.strokeStyle = MINER; g.lineWidth = 2;
+    g.strokeRect((LIFT.x - LIFT.half) * k, (LIFT.z - LIFT.half) * k, LIFT.half * 2 * k, LIFT.half * 2 * k);
+
+    const over = t >= report.time - 0.1, focus = this.over ?? this.pick;
+    // At the end the best places stand out and the rest are a pattern behind them.
+    this.places.forEach((h, i) => {
+      if (h.from > t) return;
+      const now = !over && t <= h.to;
+      this.#place(g, k, h, h === focus || now ? 1 : i < 6 ? 0.5 : 0.18, h === focus || now || (over && i < 3));
+    });
+    for (const a of this.actors) this.#trail(g, k, a, t, over);
+    this.labels = [];
+    if (focus) this.#label(g, `${this.name(focus.slot)}, ${KINDS[focus.kind].name}`, focus.x * k, focus.z * k - 20, '#fff');
+    for (const m of this.deaths) {
+      if (m.time > t) continue;
+      const [x, y] = [m.x * k, m.z * k];
+      for (const [color, width] of [['#0b0d0f', 8], [CATCH, 4]]) { g.strokeStyle = color; g.lineWidth = width; g.beginPath(); g.moveTo(x - 7, y - 7); g.lineTo(x + 7, y + 7); g.moveTo(x + 7, y - 7); g.lineTo(x - 7, y + 7); g.stroke(); }
+      if (over || t - m.time < 14) this.#label(g, this.name(m.a), x, y - 13, BONE);
+    }
+    if (!over) {
+      // The player's own name gets its place first.
+      for (const a of [...this.actors].sort((p, q) => this.mine.has(q.slot) - this.mine.has(p.slot))) {
+        const p = this.#at(a.slot, t);
+        if (!p || p.doing >= 4) continue;
+        const mine = this.mine.has(a.slot), [x, y] = [p.x * k, p.z * k];
+        g.fillStyle = a.mimic ? MIMIC : MINER; g.strokeStyle = mine ? '#fff' : '#0b0d0f'; g.lineWidth = mine ? 3 : 2;
+        g.beginPath();
+        // Two shapes, so the sides can be told apart without the colours.
+        if (a.mimic) { g.moveTo(x, y - 8); g.lineTo(x + 8, y); g.lineTo(x, y + 8); g.lineTo(x - 8, y); g.closePath(); } else g.arc(x, y, 6.5, 0, 2 * Math.PI);
+        g.fill(); g.stroke();
+        this.#label(g, this.name(a.slot), x, y + 24, mine ? '#fff' : BONE, 14);
+      }
+    }
+  }
+  /** The shape it wore, at three times its size so that it can be seen. */
+  #place(g, k, h, alpha, bright) {
+    const { hx, hz } = KINDS[h.kind], s = 2.6 * k;
+    g.save();
+    g.translate(h.x * k, h.z * k); g.rotate(-h.yaw); g.globalAlpha = alpha;
+    g.fillStyle = bright ? `rgb(${TRAIL.mimic} / 0.55)` : `rgb(${TRAIL.mimic} / 0.25)`; g.strokeStyle = MIMIC; g.lineWidth = bright ? 2.5 : 1.5;
+    g.beginPath(); g.rect(-hx * s, -hz * s, hx * 2 * s, hz * 2 * s); g.fill(); g.stroke();
+    g.restore();
+  }
+  #trail(g, k, a, t, over) {
+    const track = this.report.tracks[a.slot], { every } = this.report, end = Math.min(track.length / 3 - 1, Math.floor(t / every));
+    const from = over ? 0 : Math.max(0, end - Math.round(TAIL / every)), mine = this.mine.has(a.slot);
+    g.lineWidth = mine ? 3 : 2;
+    const color = TRAIL[a.mimic ? 'mimic' : 'miner'];
+    for (let i = from; i < end; i++) {
+      const [x, z, doing, x2, z2, next] = track.subarray(i * 3, i * 3 + 6);
+      if (doing < 0 || next >= 4 || Math.hypot(x2 - x, z2 - z) > 4) continue;
+      g.strokeStyle = `rgb(${color} / ${over ? (mine ? 0.75 : 0.22) : 0.1 + 0.8 * (i - from) / (end - from)})`;
+      g.beginPath(); g.moveTo(x * k, z * k); g.lineTo(x2 * k, z2 * k); g.stroke();
+    }
+  }
+  #label(g, text, x, y, color, px = 16) {
+    g.font = `600 ${px}px ${FONT}`; g.textAlign = 'center';
+    const half = g.measureText(text).width / 2 + 4;
+    x = Math.max(half, Math.min(this.canvas.width - half, x));
+    // Two people side by side: stack the names, and leave out what still will not fit.
+    const free = [0, px + 2, -px - 22, 2 * px + 4].map((d) => y + d).find((at) => !this.labels.some((l) => Math.abs(l.y - at) < px && Math.abs(l.x - x) < l.half + half));
+    if (free === undefined) return;
+    y = free;
+    this.labels.push({ x, y, half });
+    g.lineWidth = 4; g.strokeStyle = '#0b0d0f'; g.strokeText(text, x, y);
+    g.fillStyle = color; g.fillText(text, x, y);
+  }
+  #hover(e) {
+    const box = this.canvas.getBoundingClientRect(), k = SIZE.width / box.width;
+    const [x, z] = [(e.clientX - box.left) * k, (e.clientY - box.top) * k];
+    const near = this.places.filter((h) => h.from <= this.t).map((h) => ({ h, d: Math.hypot(h.x - x, h.z - z) })).sort((p, q) => p.d - q.d)[0];
+    const over = near && near.d < 2.4 ? near.h : null;
+    if (over === this.over) return;
+    this.over = over;
+    if (over) $('#replay-note').textContent = `${this.name(over.slot)}: ${tell(over, this.name)}`;
+    if (!this.playing) { if (!over) this.seek(this.t); else this.draw(); }
+  }
+}

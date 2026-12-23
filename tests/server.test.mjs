@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { WebSocket } from 'ws';
 import { serve } from '../server/index.mjs';
-import { BTN, decode } from '../web/src/core.js';
+import { EventEmitter } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { Rooms } from '../server/rooms.mjs';
+import { BTN, decode, isReport, loadCore, readReport } from '../web/src/core.js';
 
 const server = await serve({ port: 0, log: () => {}, ride: 0 });
 after(() => server.close());
@@ -138,4 +141,38 @@ test('only the built game is served, and only its own page may play', async () =
   for (const path of ['/..%2f..%2fpackage.json', '/%2e%2e/%2e%2e/package.json', '/..%5c..%5cpackage.json', '/nothing.js']) assert.equal((await fetch(http + path)).status, 404, path);
   assert.equal((await fetch(`${http}/%`)).status, 400);
   await assert.rejects(client({ origin: 'http://elsewhere.example' }).open);
+});
+
+test('the match waits for the lift, and everyone gets one report once it is over', async () => {
+  const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
+  // The same rules, a few hundred steps at a time.
+  const quick = { newGame: (...of) => { const game = core.newGame(...of), step = game.step.bind(game); game.step = () => { for (let i = 0; i < 400 && !decode(game.snapshot(0)).outcome; i++) step(); }; return game; } };
+  const rooms = new Rooms(quick, { ride: 0.4 });
+  const player = () => {
+    const socket = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, terminate() {}, told: [], got: [] });
+    socket.send = (m) => (typeof m === 'string' ? socket.told.push(JSON.parse(m)) : socket.got.push({ at: performance.now(), f: Float32Array.from(m) }));
+    rooms.connect(socket);
+    socket.say = (m) => socket.emit('message', JSON.stringify(m), false);
+    return socket;
+  };
+  try {
+    const [a, b] = [player(), player()];
+    a.say({ t: 'host' });
+    b.say({ t: 'join', code: a.told[0].code });
+    a.say({ t: 'begin' });
+    const start = b.told.find((m) => m.t === 'start');
+    assert.ok(start.wait > 0.3 && start.wait <= 0.4);
+    assert.equal(decode(b.got[0].f).tick, 0, 'a first look at the mine comes straight away');
+    for (let i = 0; i < 200 && !(a.got.some(({ f }) => isReport(f)) && b.got.some(({ f }) => isReport(f))); i++) await new Promise((done) => setTimeout(done, 25));
+    for (const p of [a, b]) {
+      assert.ok(p.got[1].at - p.got[0].at > 300, 'nothing moves until the ride is over');
+      const stories = p.got.filter(({ f }) => isReport(f));
+      assert.equal(stories.length, 1);
+      assert.ok(readReport(stories[0].f).tracks.length >= 7);
+      const before = p.got.slice(0, p.got.indexOf(stories[0]));
+      assert.ok(decode(before.at(-1).f).outcome > 0, 'and it comes after the outcome');
+    }
+  } finally {
+    rooms.close();
+  }
 });

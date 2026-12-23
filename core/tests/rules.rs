@@ -907,6 +907,30 @@ fn a_miners_snapshot_never_names_a_hidden_mimic() {
 }
 
 #[test]
+fn the_dead_see_what_the_living_could_and_no_further() {
+    let (mut sim, a, m) = stage();
+    let shown = |sim: &Sim, slot: usize| {
+        let mut out = vec![];
+        mimic_core::snapshot::write(sim, slot, 0, &mut out);
+        let first = mimic_core::snapshot::FIXED_FIELDS;
+        (0..out[24] as usize).any(|k| out[first + k * 30] == m as f32)
+    };
+    sim.actors[m].pos = v2(8.0, 8.0);
+    sim.actors[a].pos = v2(88.0, 70.0);
+    let friend = 1;
+    sim.actors[friend].pos = v2(12.0, 8.0);
+    assert!(!shown(&sim, a) && shown(&sim, friend));
+    sim.actors[a].alive = false;
+    assert!(shown(&sim, a), "they are looking over a friend's shoulder");
+    sim.actors[m].set = 1.0;
+    sim.actors[m].native = false;
+    assert!(!shown(&sim, a), "a disguise holds for them too");
+    sim.actors[m].set = 0.0;
+    sim.actors[friend].pos = v2(88.0, 66.0);
+    assert!(!shown(&sim, a));
+}
+
+#[test]
 fn a_dead_player_wakes_up_in_another_body() {
     let mut sim = Sim::new(5, 3, 1);
     let a = sim.join(Team::Miner).unwrap();
@@ -1062,8 +1086,10 @@ fn a_victim_learns_how_long_the_furniture_had_been_waiting() {
     let (mut sim, a, m) = stage();
     face_off(&mut sim, a, m, 2.2);
     run(&mut sim, 0.3);
-    stroll_past(&mut sim, a);
-    stroll_past(&mut sim, a);
+    // There when it settled, then two visits with a walk between them, and the visit that goes wrong.
+    for _ in 0..3 {
+        stroll_past(&mut sim, a);
+    }
     // One clean lie to the miner it is about to catch.
     aim_and(&mut sim, a, btn::ALT);
     for _ in 0..90 {
@@ -1089,7 +1115,7 @@ fn a_victim_learns_how_long_the_furniture_had_been_waiting() {
     assert_eq!(told[0], m as f32);
     assert_eq!(told[1], CRATE as f32);
     assert_eq!(told[4], End::Opened as u8 as f32);
-    assert!(told[5] > 2.5 && told[5] < 6.0, "waited {}", told[5]);
+    assert!(told[5] > 3.0 && told[5] < 7.0, "waited {}", told[5]);
     assert_eq!((told[6], told[7]), (2.0, 2.0));
     assert_eq!(told[8], 1.0, "it lied to the scanner");
     for other in [1, 2, m] {

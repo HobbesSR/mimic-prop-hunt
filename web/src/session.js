@@ -89,7 +89,7 @@ export class NetSession {
   }
   get now() { return this.buffer.at(-1); }
   receive(bytes) {
-    const s = decode(new Float32Array(bytes));
+    const s = decode(bytes);
     // The server holds the first moment while the lift comes down, so its clock starts again after it.
     if (this.now?.tick === 0 && s.tick > 0) {
       this.offset = null;

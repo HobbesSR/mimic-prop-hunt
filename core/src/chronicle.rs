@@ -9,7 +9,7 @@ use crate::sim::*;
 
 /// Seconds between footprints on the report's map.
 pub const FOOTPRINT: f32 = 0.5;
-/// A miner this close to a disguise walked right past it. They have to leave before it counts again.
+/// A miner who comes this close to a disguise, and then gets this far away again, walked past it.
 const PASSING: f32 = 2.6;
 const PASSED: f32 = 3.8;
 pub const MAX_MINERS: usize = 8;
@@ -43,7 +43,9 @@ pub struct Hide {
     pub trusted: u16,
     /// How often each miner walked past.
     pub passes: [u8; MAX_MINERS],
+    /// Miners beside it now, and those who were already there when it settled.
     near: u16,
+    already: u16,
 }
 
 /// What got a miner, told to that miner alone until the shift is over.
@@ -101,7 +103,7 @@ impl Chronicle {
             match (self.open[i], a.hidden()) {
                 (None, true) => {
                     self.open[i] = Some(self.hides.len());
-                    let near = Self::beside(sim, a.pos, PASSED);
+                    let already = Self::beside(sim, a.pos, PASSED);
                     self.hides.push(Hide {
                         slot: i,
                         prop: a.disguise(),
@@ -111,7 +113,8 @@ impl Chronicle {
                         fooled: 0,
                         trusted: 0,
                         passes: [0; MAX_MINERS],
-                        near,
+                        near: 0,
+                        already,
                     });
                 }
                 (Some(h), true) => {
@@ -234,11 +237,12 @@ impl Chronicle {
 impl Hide {
     fn watch(&mut self, sim: &Sim) {
         let (close, around) = (Chronicle::beside(sim, self.prop.pos, PASSING), Chronicle::beside(sim, self.prop.pos, PASSED));
-        let fresh = close & !self.near;
+        let gone = self.near & !around;
         for (i, passes) in self.passes.iter_mut().enumerate() {
-            *passes = passes.saturating_add((fresh >> i & 1) as u8);
+            *passes = passes.saturating_add((gone >> i & 1) as u8);
         }
-        self.near = self.near & around | close;
+        self.already &= around;
+        self.near = self.near & around | close & !self.already;
     }
 }
 

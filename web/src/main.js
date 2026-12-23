@@ -1,5 +1,5 @@
 // Menus, the frame loop, and the socket.
-import { OUTCOME, KINDS, RIDE, STRAINS, loadCore } from './core.js';
+import { OUTCOME, KINDS, RIDE, STRAINS, isReport, loadCore, readReport } from './core.js';
 import { LocalSession, NetSession, clamp, wrap } from './session.js';
 import { Renderer } from './gfx/renderer.js';
 import { loadModels } from './gfx/models.js';
@@ -9,6 +9,7 @@ import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Hud } from './hud.js';
 import { Record, mineName } from './record.js';
+import { Report } from './report.js';
 import { RideDown, ending } from './stage.js';
 
 const $ = (s) => document.querySelector(s);
@@ -24,6 +25,7 @@ const hud = new Hud();
 let storage;
 try { storage = localStorage; } catch { /* As above. */ }
 const record = new Record(storage);
+const told = new Report();
 let core, renderer;
 
 /** `menu` shows a bot match behind the title. */
@@ -47,7 +49,8 @@ const seed = () => (query.has('seed') ? Number(query.get('seed')) >>> 0 : (Math.
 /** `down` is the rest of the ride: when it began, and whether it can be cut short. */
 function enter(session, mode, down = null) {
   game.session?.close();
-  Object.assign(game, { session, mode, view: null, paused: false, ended: 0, pull: null, stage: null, down, veil: down ? 1 : 0 });
+  Object.assign(game, { session, mode, view: null, paused: false, ended: 0, pull: null, stage: null, down, veil: down ? 1 : 0, watch: null, report: null, seats: new Set() });
+  told.close();
   const scenery = session.game.scenery();
   renderer.load(scenery, session.game);
   input.active = mode !== 'menu';
@@ -99,7 +102,7 @@ function finish(view) {
   const [title, note] = {
     [OUTCOME.escaped]: hive
       ? [snap.stowaway ? 'You rode up with them' : 'They got away', snap.stowaway ? 'There’s a whole town up there.' : `${out} of ${of} made it to the lift.`]
-      : [me.escaped ? 'You got out' : 'They left without you', snap.stowaway ? `${out} of ${of} got out. Something else was in the lift.` : `${out} of ${of} got out.`],
+      : [me.escaped ? 'You got out' : me.alive ? 'They left without you' : 'They got out. You didn’t', snap.stowaway ? `${out} of ${of} got out. Something else was in the lift.` : `${out} of ${of} got out.`],
     [OUTCOME.eaten]: hive ? ['Nobody left', 'The mine is yours.'] : ['Nobody came back up', 'The company is already hiring.'],
     [OUTCOME.dark]: hive ? ['The lights are out', 'They can’t see you now. They can’t see anything.'] : ['The lights went out', 'The grid died with you still down there.'],
     [OUTCOME.abandoned]: hive ? ['The lift left empty', 'They’re all still down here with you.'] : ['The lift left empty', 'Nobody was standing in it.'],
@@ -114,6 +117,9 @@ function finish(view) {
     row(['Mimics', 'Eaten', 'Ambushes', 'Scans fooled', 'Metres crawled', ''], 'th'),
     ...all.filter((a) => a.mimic).map((a) => row([hud.name(a), a.stats[0], a.stats[1], a.stats[2], Math.round(a.stats[3]), a.native ? STRAINS[a.strain] : KINDS[a.kind].name], 'td', a.slot === snap.slot)),
   );
+  const story = game.report ?? game.session.game.report();
+  if (story) told.open({ report: readReport(story), scenery: renderer.scenery, actors: all, name: (slot) => hud.name(actors.get(slot)), mine: game.seats });
+  $('.report').classList.toggle('untold', !story);
   $('#again').textContent = game.mode === 'net' ? 'Back to the lobby' : 'Play again';
   $('#swap').hidden = game.mode === 'net';
   $('#swap').textContent = game.team === 'miner' ? 'Play as a mimic' : 'Play as a miner';
@@ -138,7 +144,12 @@ function connect(first) {
   socket.onclose = () => { if (mine()) { game.net = null; home('Lost the connection to the server.'); } };
   socket.onmessage = ({ data }) => {
     if (!mine()) return;
-    if (typeof data !== 'string') { if (game.mode === 'net') game.session.receive(data); return; }
+    if (typeof data !== 'string') {
+      if (game.mode !== 'net') return;
+      const flat = new Float32Array(data);
+      if (isReport(flat)) game.report = flat; else game.session.receive(flat);
+      return;
+    }
     const m = JSON.parse(data);
     if (m.t === 'refused') { game.net = null; socket.close(); show('home'); notice(m.why); }
     if (m.t === 'lobby') lobby(m);
@@ -158,8 +169,10 @@ function connect(first) {
 const send = (m) => { if (game.net?.readyState === 1) game.net.send(JSON.stringify(m)); };
 function lobby(m) {
   game.lobby = m;
-  if (game.mode === 'net') attract();
-  if (screens.find((s) => s.id === 'home' && !s.hidden) || $('#menu').hidden || !$('#over').hidden || !$('#pause').hidden) show('lobby');
+  // The last scene and the report are worth finishing. The button there leads to the lobby.
+  const watching = game.mode === 'net' && (game.ended || !$('#over').hidden);
+  if (game.mode === 'net' && !watching) attract();
+  if (!watching && (screens.find((s) => s.id === 'home' && !s.hidden) || $('#menu').hidden || !$('#pause').hidden)) show('lobby');
   notice('');
   $('#lobby-code').textContent = m.code;
   $('#lobby-url').textContent = m.urls.length ? m.urls.join(' or ') : `${location.origin} (this computer only; run “npm run lan” to let others in)`;
@@ -249,6 +262,42 @@ function cinema(view, dt) {
   c.free = { x: f.x + (want.x - f.x) * k, y: want.y, z: f.z + (want.z - f.z) * k };
   return { ...c.free, yaw: Math.atan2(c.free.x - who.x, c.free.z - who.z) + 0.3, pitch: -0.12 };
 }
+
+/** After a catch: look at what did it, then over the shoulders of whoever is left. */
+function mourn(view, dt) {
+  const { snap, actors } = view, me = actors.get(snap.slot), g = game.session.game;
+  const w = game.watch ??= { t: 0, who: null, free: null, dist: 1 };
+  w.t += dt;
+  const hunter = actors.get(snap.me.fate?.by), left = [...actors.values()].filter((a) => !a.mimic && a.alive && !a.escaped);
+  const mourning = !w.moved && w.t < 5.5;
+  let who = mourning ? (hunter && Math.hypot(hunter.x - me.x, hunter.z - me.z) < 9 ? hunter : me) : actors.get(w.who);
+  if (!mourning && !left.includes(who)) {
+    // Someone in trouble first, then the nearest.
+    who = left.find((a) => a.held) ?? left.sort((a, b) => Math.hypot(a.x - me.x, a.z - me.z) - Math.hypot(b.x - me.x, b.z - me.z))[0] ?? me;
+    w.who = who.slot;
+  }
+  w.name = mourning || who === me ? '' : hud.name(who);
+  if (w.shown !== who.slot) { w.shown = who.slot; w.angle = mourning ? w.angle ?? who.yaw + 2.4 : who.yaw; w.free = null; }
+  // Round the hunter slowly, and settle in behind a miner.
+  w.angle = mourning ? w.angle + dt * 0.22 : w.angle + wrap(who.yaw - w.angle) * (1 - Math.exp(-dt * 2.2));
+  const [dx, dz] = [Math.sin(w.angle), Math.cos(w.angle)], want = mourning ? 2.9 : 2.7;
+  const room = Math.max(0.7, want * g.reach(who.x, who.z, who.x + dx * want, who.z + dz * want) - 0.25);
+  w.dist = Math.min(room, w.dist + dt * 2);
+  const y = mourning ? 1.55 : 2.05, at = { x: who.x + dx * w.dist, y, z: who.z + dz * w.dist };
+  const k = w.free ? 1 - Math.exp(-dt * 9) : 1, f = w.free ?? at;
+  w.free = { x: f.x + (at.x - f.x) * k, y: f.y + (y - f.y) * k, z: f.z + (at.z - f.z) * k };
+  return { ...w.free, yaw: Math.atan2(w.free.x - who.x, w.free.z - who.z), pitch: mourning ? -0.2 : -0.24, fov: 68 };
+}
+/** The next one along, for a click. */
+function watchNext(step) {
+  const w = game.watch, view = game.view;
+  if (!w || !view || game.stage) return;
+  const left = [...view.actors.values()].filter((a) => !a.mimic && a.alive && !a.escaped).sort((a, b) => a.slot - b.slot);
+  if (!left.length) return;
+  const at = left.findIndex((a) => a.slot === w.who);
+  Object.assign(w, { moved: true, who: left[(at + step + left.length) % left.length].slot });
+}
+$('#view').addEventListener('mousedown', (e) => { if (e.button === 0 || e.button === 2) watchNext(e.button ? -1 : 1); });
 
 let last = 0;
 const pace = { slow: 0, frames: -90 };
@@ -367,6 +416,8 @@ function drawStage(dt, { stage }) {
 function tick(dt) {
   const { session } = game;
   if (!session || (game.paused && game.mode === 'solo')) return;
+  // The report covers everything, and nothing moves behind it.
+  if (game.ended && !$('#over').hidden) return;
   // frame samples and sends input. Aim before the first packet for this body.
   if (game.mode === 'net' && session.slot !== game.view?.snap.slot) aimAsActor(session);
   const live = session.frame(game.down || game.stage?.opening ? 0 : dt, input);
@@ -383,16 +434,19 @@ function tick(dt) {
   drawStage(dt, view);
   falseEchoes(dt, view);
   game.view = view;
+  game.seats.add(view.snap.slot);
   game.time += dt;
   faceBite(dt, view);
   const look = { yaw: input.yaw, pitch: input.pitch };
   if (game.shot) look.free = game.shot;
   else if (view.stage?.free) look.free = view.stage.free;
   else if (game.mode === 'menu') look.free = cinema(view, dt);
+  else if (!view.actors.get(view.snap.slot)?.alive && !view.snap.outcome) look.free = mourn(view, dt);
+  else game.watch = null;
   renderer.draw(dt, view, look);
   if (game.mode === 'menu') { if (view.snap.outcome) attract(); return; }
   input.guide(view.snap.me.work);
-  if (!game.stage) hud.update(dt, view, renderer);
+  if (!game.stage) hud.update(dt, view, renderer, game.watch);
   audio.update(dt, view, look, session.game);
   const hive = view.actors.get(view.snap.slot)?.mimic;
   for (const e of view.events) audio.play(e, view.snap.slot, hive);

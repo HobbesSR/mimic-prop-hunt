@@ -1,6 +1,7 @@
 // What the player reads: needs, prompts, warnings, the scanner's trace and the map.
 import { DISGUISED, FOCUS, GRIP, HELD, JOB, KINDS, LIFT, LIFT_STATE, STATION, STRAINS, TOOL } from './core.js';
 import { HIVE, SUITS } from './gfx/models.js';
+import { fateLine } from './honours.js';
 import { SECTORS, clockText } from './gfx/renderer.js';
 import { drawMap } from './map.js';
 import { Mechanism } from './mechanism.js';
@@ -38,6 +39,8 @@ export class Hud {
     this.root.hidden = false;
   }
   stop() { this.root.hidden = true; }
+  /** Hive names go by seat, so a hunter out of sight still has one. */
+  absent(slot, actors) { return { slot, mimic: true, name: slot - [...actors.values()].filter((a) => !a.mimic).length }; }
   name(a) { return a ? this.names[a.slot] ?? (a.mimic ? HIVE[a.name % HIVE.length] : SUITS[a.name % SUITS.length].name) : 'Someone'; }
   feed(message, tone = '') {
     const li = document.createElement('li');
@@ -183,13 +186,14 @@ export class Hud {
     return null;
   }
 
-  update(dt, view, renderer) {
+  /** `watch` is who a dead player is looking at. */
+  update(dt, view, renderer, watch) {
     const { snap: s, actors } = view, me = actors.get(s.slot);
     if (!me) return;
     for (const e of view.events) this.react(e, view);
     const m = s.me, alive = me.alive && !me.escaped;
     const working = alive && m.work && !s.outcome;
-    this.root.className = me.mimic ? 'mimic' : working ? 'miner working' : 'miner';
+    this.root.className = me.mimic ? 'mimic' : !me.alive ? 'miner dead' : working ? 'miner working' : 'miner';
     if (working) this.mechanism.draw(m.work, this.#workName(m), m.charges > 0 && me.tool !== TOOL.spray && !m.core);
 
     this.#say('#clock', s.lift === LIFT_STATE.called ? `Lift in ${Math.ceil(s.liftT)}` : s.lift === LIFT_STATE.open ? `Leaving in ${Math.ceil(s.liftT)}` : clockText(s.clock));
@@ -261,10 +265,12 @@ export class Hud {
     this.#scanner(dt, s, me);
     this.#labels(s, me, actors, renderer, target);
 
+    this.#class('#after', 'watching', watch?.name);
     this.#class('#after', 'on', !me.alive && !me.mimic && s.outcome === 0);
     if (!me.alive) {
       const crew = [...actors.values()].some((a) => !a.mimic && a.alive && !a.human && !a.held);
-      this.#say('#after-note', 'You’re not finished yet.');
+      this.#say('#after-note', m.fate ? fateLine(m.fate, (slot) => this.name(actors.get(slot) ?? this.absent(slot, actors))) : '');
+      this.#say('#after-watch', watch?.name ? `Watching ${watch.name}. Click for someone else.` : '');
       this.#say('#after .keys', `${crew ? '<span><kbd>1</kbd> Wake up as another miner</span>' : ''}<span><kbd>2</kbd> Join the hive</span>`, true);
     }
     this.#class('#map', 'on', this.mapOn);

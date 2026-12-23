@@ -21,9 +21,16 @@ export async function wholeMatch(team) {
         mh.tick(0.1);
         if (i % 100 === 0) await new Promise((r) => setTimeout(r));
       }
-      return { outcome: game.view.snap.outcome, title: document.querySelector('#over-title').textContent, rows: document.querySelectorAll('#over-table tr').length };
+      return { outcome: game.view.snap.outcome, title: document.querySelector('#over-title').textContent, rows: document.querySelectorAll('#over-table tr').length, titles: document.querySelectorAll('#honours li').length, places: document.querySelectorAll('#hides button').length };
     });
-    assert.ok(end.outcome > 0 && end.title && end.rows >= 9, JSON.stringify(end));
+    assert.ok(end.outcome > 0 && end.title && end.rows >= 9 && end.titles >= 2 && end.places > 0, JSON.stringify(end));
+    // The replay runs by itself. A hiding place stops it at the moment something was in there.
+    await page.waitForFunction(() => Number(document.querySelector('#replay-time').value) > 5);
+    await page.click('#hides button');
+    const held = await page.inputValue('#replay-time');
+    assert.match(await page.textContent('#replay-note'), / as an? /);
+    await page.waitForTimeout(200);
+    assert.equal(await page.inputValue('#replay-time'), held);
     await page.click('#swap');
     await page.waitForFunction((t) => mh.game.team !== t && mh.game.view && document.querySelector('#menu').hidden, team);
     await page.close();

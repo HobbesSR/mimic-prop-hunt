@@ -12,7 +12,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - An exposed mimic has an amber outline through walls until its tag fades. The outline follows the shell even if the hunter changes shape or sets during the tag.
 - A grappled teammate is outlined in red and named at any distance, because rescue is the point. A miner can see both outlines when the two overlap.
 - A miner working a mechanism sees the close-up across most of the screen, with sound and some peripheral vision. Only the operator gets the layout and the clicks of locks and meters. Other players can hear rummaging and individual pick strikes.
-- A dead miner is told what caught them: which hunter, the shape it wore, how long it had waited there and whether it had lied to them. Nobody else is told, and a grappled miner learns nothing until rescue is out of the question.
+- A dead miner is told what caught them: which hunter, the shape it wore, how long it had waited there and whether it had lied to them. Nobody else is told, and a grappled miner learns nothing until rescue is out of the question. The dead also see roaming mimics near any living miner, because they are looking over that miner's shoulder. A disguise holds for them too.
 - Anyone close can see what a miner holds and hear the can coming out of its holster. A set hunter sees a small echo from the draw. Only the miner sees the charge counter.
 
 ## Mimics
