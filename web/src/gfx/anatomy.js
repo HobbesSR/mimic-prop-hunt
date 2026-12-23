@@ -2,6 +2,7 @@
 // ring, so restore the artist's point order after glTF has packed the meshes.
 import * as THREE from 'three';
 import { KINDS, STRAINS } from '../core.js';
+import { readCoxae } from './coxae.js';
 import { CUFF } from './sockets.js';
 
 // Vertex groups in the Blender mantle. Hands, arms and visor contacts
@@ -140,6 +141,7 @@ export function readAnatomy(scene) {
     return { ...skin, ...profile(skin) };
   }
   return {
+    coxae: readCoxae(roots.get('coxae'), crests, mantle, arm, RING.cheek),
     crests, mantle, arm, legs, hatchling: profile(arm),
     plant: flex('Plant'), curl: flex('Curl'),
     grasp: read('grasp', 49, 16, ['Seal', 'Haul']),

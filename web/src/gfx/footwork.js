@@ -53,10 +53,13 @@ class Limb {
     this.joint.set(0.13 * x, -0.06, 0.16 * z);
     for (const point of this.cuff) point.copy(this.joint);
     this.tendon.set(form.wide * x, 0.02, form.hz * z);
-    this.bend.set(0.28 * x, -0.17, 0.27 * z);
-    this.x = x * (form.hx + 0.44);
+    const fore = z > 0.7, hind = z < -0.7;
+    const reach = 0.35 + 0.41 * (form.hx - 0.30);
+    const fan = fore ? 2.36 : hind ? 1.55 : 1;
+    this.bend.set(x * reach * fan, hind ? -0.28 : -0.21, z * (0.38 + 0.52 * (form.hz - 0.39)));
+    this.x = x * (form.hx + (fore ? 0.67 : 0.44));
     this.z = z * (form.hz + 0.44);
-    this.width = 0.125;
+    this.width = hind ? 0.108 : 0.116;
   }
 
   attach(shell, seam, weight) {
@@ -185,13 +188,14 @@ class Limb {
     this.ground.x += dx * move - dz * arc;
     this.ground.z += dz * move + dx * arc;
     const height = sin(this.progress * Math.PI);
-    this.ground.y = (0.134 + 0.018 * speed + 0.046 * pivot) * height * (1.28 - 0.28 * height);
+    const clearance = molt.baseShell ? 1 : lerp(Math.min(1, 0.22 + 1.3 * molt.form.seam), 1, molt.form.legBlend ?? 0);
+    this.ground.y = (0.134 + 0.018 * speed + 0.046 * pivot) * clearance * height * (1.28 - 0.28 * height);
   }
 
   // Carry the sculpted knee plane with the heel as it passes under the
   // hip. Work at the authored lengths near rest. At the limits let soft
   // tissue give along the line of pull instead of locking straight.
-  flex(form) {
+  flex(form, seated) {
     const { joint, bend, heel, width } = this;
     const rest = support.set(this.x, -form.seam - 0.34, this.z);
     heelAt(rest, joint, rest, width);
@@ -214,7 +218,7 @@ class Limb {
     bend.addScaledVector(axis, along * span / distance);
     // At a sharp turn the long shin gives before the shoulder. Keep the
     // knee on its side of the body even as the ankle passes underneath.
-    bend.lerp(pole, 0.9 * pull);
+    bend.lerp(pole, 1 - (1 - 0.9 * pull) * (1 - 0.81 * seated));
   }
 
   pose(dt, time, pose, bearing, turn, gait, molt, fold, bite, compression) {
@@ -259,8 +263,12 @@ class Limb {
     support.y = this.load + 0.84 * this.impact;
     this.thrust.lerp(support, 1 - Math.exp(-23 * dt));
     this.echo = lerp(this.echo, this.thrust.y, 1 - Math.exp(-15 * dt));
-    this.bend.y += 0.019 * sin(time * 4 + this.site) + this.ground.y * 0.35;
-    this.flex(form);
+    // The bare shoulders share the wall of the body. Fan them past
+    // the cheeks as the foot lifts instead of driving them through it.
+    const seated = molt.baseShell ? 0 : 1 - (form.legBlend ?? 0);
+    this.bend.y += 0.019 * sin(time * 4 + this.site) + this.ground.y * (0.35 - 0.24 * seated);
+    this.bend.x += Math.sign(this.x) * this.ground.y * 0.24 * seated;
+    this.flex(form, seated);
     this.bend.multiplyScalar(reach * (1.85 - 0.85 * reach)).add(this.joint);
     this.toe.x = lerp(this.joint.x, this.toe.x, reach);
     this.toe.z = lerp(this.joint.z, this.toe.z, reach);

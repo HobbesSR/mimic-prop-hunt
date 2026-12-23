@@ -6,6 +6,7 @@ import { RING } from './anatomy.js';
 import { anatomy } from './models.js';
 import { objectMaterial } from './shaders.js';
 import { SITES } from './sockets.js';
+import { changeSkin, relaxShoulders, roundKnee, seatLeg, seamNormals } from './coxae.js';
 import { Mantle } from './muscle.js';
 
 const TAU = Math.PI * 2;
@@ -113,6 +114,7 @@ export class Colony {
     this.floor = new THREE.Vector3();
     this.inverse = new THREE.Matrix4();
     this.mantle = new Mantle();
+    this.seated = 0;
   }
 
   // The feeding arms emerge between the folds. Read the deformed rim,
@@ -125,6 +127,7 @@ export class Colony {
 
   refreshMantleNormals() {
     foldNormals(this.vertices.array, this.normals.array, anatomy.crests[0].rest.length, anatomy.mantle.rings);
+    if (this.seated) seamNormals(this.vertices, this.normals, anatomy.coxae);
   }
 
   dry() {
@@ -147,6 +150,7 @@ export class Colony {
       const source = mesh.worldToLocal(hit.from);
       let best = Infinity;
       for (let i = first; i < first + FOLDS * RING.seal; i++) {
+        if (this.seated && anatomy.coxae.openings[i - first]) continue;
         const d = point.fromBufferAttribute(vertices, i).distanceToSquared(source);
         if (d < best) {
           hit.index = i;
@@ -228,7 +232,7 @@ export class Colony {
 
   // Transport the cross-section over the knee. Projecting each row separately
   // would flip the skin whenever the shank passes through vertical.
-  #sweep({ rings, sides, xyz }, scale, jointed = false, leg = null, compression) {
+  #sweep({ rings, sides, xyz }, scale, jointed = false, leg = null) {
     const { path, tangent, width, normal } = this;
     const start = this.next;
     let index = 0;
@@ -265,29 +269,22 @@ export class Colony {
           this.vertices.setXYZ(i, point.x, point.y, point.z);
         }
       }
+      if (this.seated) seatLeg(this.vertices, anatomy.coxae, this.strain, leg, this.seated);
       // Flatten the underside against the floor as the two lobes splay.
       const { x, y, z } = this.floor;
       for (let i = start + 10 * sides; i < this.next; i++) {
         const ground = y + this.vertices.getZ(i) * z - this.vertices.getX(i) * x;
         this.vertices.setY(i, Math.max(ground, this.vertices.getY(i)));
       }
-      if (compression.count) {
-        // Give the wall the knee, the floor the sole. Move the bend
-        // down towards the ankle as the foot swings clear of the floor.
-        const swing = THREE.MathUtils.smoothstep(leg.ground.y, 0.026, 0.135);
-        const mobility = index => {
-          const row = Math.floor(index / sides);
-          return 1 - this.planted * THREE.MathUtils.smoothstep(row, 7 + 4 * swing, 15 + 6 * swing);
-        };
-        compression.fit(this.mesh, { first: start, last: this.next, band: 0.06, mobility });
-      }
     }
-    foldNormals(this.vertices.array, this.normals.array, start * 3, rings, sides);
+    if (!leg) foldNormals(this.vertices.array, this.normals.array, start * 3, rings, sides);
   }
 
   #legs(limbs, arm, floor, slopeX, slopeZ, compression) {
     const { path, flexed } = this;
-    const { tendon: sinew, plant, curl } = anatomy;
+    const { coxae, tendon: sinew, plant, curl } = anatomy;
+    const start = this.next;
+    const { rings, sides } = arm;
     this.floor.set(slopeX, floor, slopeZ);
     for (const leg of limbs) {
       if (!leg.active) {
@@ -310,12 +307,30 @@ export class Colony {
         }
         if (row < 12) p.y = Math.max(p.y, floor + p.z * slopeZ - p.x * slopeX + width * arm.height[row]);
       }
-      this.#sweep(flexed, width, true, leg, compression);
+      this.#sweep(flexed, width, true, leg);
+    }
+
+    if (this.seated) relaxShoulders(this.vertices.array, coxae, this.strain, this.seated);
+    for (const leg of limbs) {
+      if (!leg.active) continue;
+      const first = start + leg.site * rings * sides;
+      if (this.seated) roundKnee(this.vertices.array, first, this.seated);
+      if (compression.count) {
+        // Give the wall the knee, the floor the sole. Move the bend
+        // down towards the ankle as the foot swings clear of the floor.
+        const swing = THREE.MathUtils.smoothstep(leg.ground.y, 0.026, 0.135);
+        const mobility = index => {
+          const row = Math.floor(index / sides);
+          return 1 - this.planted * THREE.MathUtils.smoothstep(row, 7 + 4 * swing, 15 + 6 * swing);
+        };
+        compression.fit(this.mesh, { first, last: first + rings * sides, band: 0.06, mobility });
+      }
+      foldNormals(this.vertices.array, this.normals.array, first * 3, rings, sides);
     }
 
     // A second, thinner strand pulls the cuticle back up the shell.
     for (const leg of limbs) {
-      if (!leg.active) {
+      if (!leg.active || this.seated === 1) {
         this.#skip(sinew.rings * sinew.sides);
         continue;
       }
@@ -326,7 +341,7 @@ export class Colony {
         p.lerp(bend, u * (0.92 - 0.32 * u));
         p.y = Math.max(p.y, floor + p.z * slopeZ - p.x * slopeX + width * sinew.height[row]);
       }
-      this.#sweep(sinew, width, true);
+      this.#sweep(sinew, width * (1 - this.seated), true);
     }
   }
 
@@ -402,7 +417,12 @@ export class Colony {
       if (form.blend) wave += (sin(a * form.nextLobes + t * 0.8) - wave) * form.blend;
       folds[i].lobe = 0.15 * wave + folds[i].crease;
     }
+    const seat = source.native ? 1 - THREE.MathUtils.smoothstep(phase, 0.10, 0.32) : 0;
+    if (seat !== this.seated) changeSkin(g, anatomy.coxae, this.seated, seat);
+    this.strain = strain;
+    this.seated = seat;
     const from = source.native ? mantle.rest : mantle.profiles[source.kind];
+    const body = seat ? anatomy.coxae.poses[strain].back : null;
     const to = target ? mantle.profiles[target.kind] : from;
     const change = form.blend ?? 0;
     const { Flare, Distend, Bolus } = mantle.shapes;
@@ -444,6 +464,12 @@ export class Colony {
           v += (to[vertex + 1] - base[vertex + 1]) * change;
           w += (to[vertex + 2] - base[vertex + 2]) * change;
         }
+        if (back && body) {
+          const held = seat * (1 - change);
+          u += (body[vertex] - base[vertex]) * held;
+          v += (body[vertex + 1] - base[vertex + 1]) * held;
+          w += (body[vertex + 2] - base[vertex + 2]) * held;
+        }
         if (mass) {
           u += Bolus[vertex] * mass;
           v += Bolus[vertex + 1] * mass;
@@ -460,7 +486,6 @@ export class Colony {
 
     this.mantle.stretch(this.vertices.array, mantleStart, FOLDS, joints, limbs, seam, fold);
     this.#impact(t, sprayer, extension);
-    this.refreshMantleNormals();
     const slopeX = Math.tan(lean.z);
     const slopeZ = Math.tan(lean.x) / cos(lean.z);
     const floor = -seam - lift / (cos(lean.x) * cos(lean.z));
@@ -516,6 +541,7 @@ export class Colony {
     const { rows, sides, count } = g.userData.feet;
     compression.fit(this.mesh, { first: feet + count * rows * sides, last: cilia, band: 0.06 });
     compression.fit(this.mesh, { first: reaching ? fibres : cilia, last: this.next, band: 0.17 });
+    this.refreshMantleNormals();
     const start = crest > 0 ? 0 : g.userData.crestCount;
     g.setDrawRange(start, g.userData.counts[joints.length] - start);
     this.vertices.needsUpdate = this.normals.needsUpdate = true;

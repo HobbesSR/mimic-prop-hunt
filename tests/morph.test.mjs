@@ -26,6 +26,46 @@ test('a first copy at zero progress draws just the hatchling', () => {
   body.dispose();
 });
 
+test('bare legs share edges with the back, including after a broken copy', () => {
+  const body = new MimicBody(props);
+  const geometry = body.colony.mesh.geometry;
+  const { start, rows, sides, count } = geometry.userData.feet;
+  const { position, normal } = geometry.attributes;
+  const site = i => Math.floor((i - start) / (rows * sides));
+  const edge = new Vector3();
+  const indices = geometry.index.array;
+  function joins() {
+    const contacts = Array(count).fill(0);
+    const open = new Set();
+    const last = geometry.userData.crestCount + (anatomy.mantle.rings - 1) * anatomy.mantle.sides * 6;
+    for (let i = geometry.userData.crestCount; i < last; i += 3) {
+      for (let side = 0; side < 3; side++) {
+        const a = indices[i + side], b = indices[i + (side + 1) % 3];
+        if ((a < start) === (b < start)) continue;
+        const hip = Math.max(a, b);
+        assert.ok((hip - start) % (rows * sides) < sides);
+        assert.ok(edge.fromBufferAttribute(normal, hip).length() > 0.99);
+        assert.ok(edge.fromBufferAttribute(position, hip).length() > 0);
+        if (open.delete(b + '/' + a)) contacts[site(hip)]++;
+        else open.add(a + '/' + b);
+      }
+    }
+    assert.equal(open.size, 0);
+    return contacts;
+  }
+  for (const strain of [0, 1, 2]) {
+    const bare = { ...pose, native: true, strain, vz: 3.6 };
+    body.update(1 / 60, 0, bare, view);
+    assert.deepEqual(joins(), Array(count).fill(20 + sides));
+    const morph = { kind: 3, tint: 0, used: false };
+    body.update(1 / 60, 1, { ...bare, morph, jobT: 0.63 }, view);
+    assert.deepEqual(joins(), Array(count).fill(0));
+    for (let i = 1; i <= 20; i++) body.update(1 / 60, 1 + i / 60, bare, view);
+    assert.deepEqual(joins(), Array(count).fill(20 + sides));
+  }
+  body.dispose();
+});
+
 test('the moving back reaches each holdfast on the shell', () => {
   const body = new MimicBody(props);
   const { mantle, crests } = anatomy;
