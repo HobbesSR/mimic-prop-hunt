@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { DISGUISED, FOCUS, GRIP, HELD, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, lerp, wrap } from '../session.js';
 import { MimicBody, MinerBody, bitePitch, kneel } from './creatures.js';
+import { CrewSpacing } from './crew-spacing.js';
 import { Chase } from './chase.js';
 import { prepareShells } from './morph.js';
 import { formOf } from './shells.js';
@@ -112,6 +113,7 @@ export class Renderer {
     this.panels = [];
     this.shakes = new Map();
     this.bodies = new Map();
+    this.crew = new CrewSpacing(this.shapes);
     this.previousDisguises = [];
     this.lastSlot = null;
     this.cam = { x: 48, y: 1.6, z: 45, bob: 0, crouch: 0, kick: 0, roll: 0, dead: 0 };
@@ -730,6 +732,7 @@ export class Renderer {
 
   #people(dt, view, me, look) {
     const { snap, actors } = view, gone = new Set(this.bodies.keys());
+    this.crew.place(dt, view, this.scenery, this.opened);
     const firstPerson = me?.alive && !me.mimic && !me.escaped && !snap.outcome && !look.free;
     for (const a of actors.values()) {
       if (!a.alive || a.escaped || (a.mimic && a.set >= 1)) continue;
@@ -742,10 +745,11 @@ export class Renderer {
         this.bodies.set(key, body);
       }
       const partner = actors.get(a.partner);
+      const position = a.mimic ? a : this.crew.position(a.slot);
       // In a crowded rescue you can step inside another suit or a hunter holding a friend.
       // Keep your own attacker's siphon solid. Set disguises never enter this pass.
       const crowd = firstPerson && a.slot !== snap.slot && a.slot !== snap.me.heldBy
-        ? clamp((0.63 - Math.hypot(me.x - a.x, me.z - a.z)) / 0.31, 0, 1) : 0;
+        ? clamp((0.63 - Math.hypot(me.x - position.x, me.z - position.z)) / 0.31, 0, 1) : 0;
       if (a.mimic) {
         body.show(true);
         const near = [...actors.values()].filter((o) => !o.mimic && o.alive).sort((p, q) => Math.hypot(p.x - a.x, p.z - a.z) - Math.hypot(q.x - a.x, q.z - a.z))[0];
@@ -767,7 +771,7 @@ export class Renderer {
         const sleeves = pinned && firstPerson && a.slot === snap.slot;
         const threat = pinned && [...actors.values()].find(o => o.mimic && o.partner === a.slot);
         body.root.visible = sleeves || !!look.free || a.slot !== snap.slot;
-        body.update(dt, this.time, a, { cutaway: crowd, threat, sleeves });
+        body.update(dt, this.time, a, { cutaway: crowd, threat, sleeves, position });
       }
     }
     // A suit can come after its attacker in the snapshot. Solve the grip
@@ -869,10 +873,11 @@ export class Renderer {
     const { snap, actors } = view, eye = this.camera.position;
     const spots = [...actors.values()].filter((a) => !a.mimic && a.alive && !a.escaped && a.lamp && (look.free || a.slot !== snap.slot) && Math.hypot(a.x - eye.x, a.z - eye.z) < 32).slice(0, MAX_SPOTS);
     spots.forEach((a, i) => {
+      const { x, z } = this.crew.position(a.slot);
       const flat = Math.cos(a.pitch), f = [-Math.sin(a.yaw) * flat, Math.sin(a.pitch), -Math.cos(a.yaw) * flat];
       const knees = this.bodies.get(String(a.slot))?.knees ?? 0;
       const height = a.crouch && !a.held ? 1.3 : 1.72 - 0.62 * knees;
-      shared.uSpotPos.value[i].set(a.x + f[0] * 0.3, height + (a.y ?? 0), a.z + f[2] * 0.3, 1);
+      shared.uSpotPos.value[i].set(x + f[0] * 0.3, height + (a.y ?? 0), z + f[2] * 0.3, 1);
       shared.uSpotDir.value[i].set(...f);
     });
     shared.uSpots.value = spots.length;
@@ -930,7 +935,8 @@ export class Renderer {
     const feet = [...actors.values()].filter((a) => a.alive && !a.escaped && !(a.mimic && a.set >= 1)).slice(0, MAX_BLOBS);
     feet.forEach((a, i) => {
       const width = a.mimic ? this.bodies.get(`${a.slot}`).molt.form.hx : 0;
-      shared.uBlob.value[i].set(a.x, a.z, width + 0.55, a.mimic ? 0.6 : 0.5);
+      const { x, z } = a.mimic ? a : this.crew.position(a.slot);
+      shared.uBlob.value[i].set(x, z, width + 0.55, a.mimic ? 0.6 : 0.5);
       shared.uBlobFloor.value[i] = a.y ?? 0;
     });
     shared.uBlobs.value = feet.length;

@@ -6,12 +6,14 @@ import { SUITS } from './models.js';
 import { formOf } from './shells.js';
 import { Molt } from './morph.js';
 import { Footwork } from './footwork.js';
+import { MinerSteps } from './miner-steps.js';
 import { Colony } from './colony.js';
 import { Grasp } from './grasp.js';
 import { curl, foldKnee, glove, minerParts, tuck } from './crew.js';
 import { objectMaterial } from './shaders.js';
 
 const bracePoint = new THREE.Vector3();
+const sole = new THREE.Quaternion(), roll = new THREE.Euler(0, 0, 0, 'YXZ');
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 // The arms have to pull the boots out from under the miner before the
@@ -174,7 +176,10 @@ export class MinerBody {
     this.pick = mesh(parts.pick, this.arms[1].lower, -0.055, -0.363, -0.024);
     this.scan = mesh(parts.scanner, this.arms[0].lower, 0.05, -0.36, -0.079);
     this.spray.rotation.x = this.scan.rotation.x = -Math.PI / 2;
-    this.stride = 0;
+    this.steps = new MinerSteps();
+    this.pace = 0;
+    this.run = 0;
+    this.swing = 0;
     this.crouch = 0;
     this.fall = 0;
     this.knees = 0;
@@ -189,27 +194,26 @@ export class MinerBody {
     this.head.material.dispose();
     for (const { hand } of this.arms) hand.geometry.dispose();
   }
-  update(dt, time, pose, { cutaway = 0, threat, sleeves = false }) {
+  update(dt, time, pose, { cutaway = 0, threat, sleeves = false, position = pose }) {
     this.torso.visible = !sleeves;
     this.legs[0].thigh.visible = this.legs[1].thigh.visible = !sleeves;
     this.material.uniforms.uCutaway.value = cutaway;
     this.head.material.uniforms.uCutaway.value = cutaway;
     const speed = Math.hypot(pose.vx, pose.vz);
-    this.stride += speed * dt * (pose.sprint ? 2.9 : 3.6);
-    const pace = Math.min(speed / 2.6, 1);
+    this.pace += (Math.min(speed / 2.6, 1) - this.pace) * ease(13, dt);
+    this.run += ((pose.sprint ? this.pace : 0) - this.run) * ease(12, dt);
     const forward = -(pose.vx * Math.sin(pose.yaw) + pose.vz * Math.cos(pose.yaw)) / Math.max(0.1, speed);
     const side = (pose.vx * Math.cos(pose.yaw) - pose.vz * Math.sin(pose.yaw)) / Math.max(0.1, speed);
-    const swing = Math.sin(this.stride) * pace;
     this.crouch += ((pose.crouch ? 1 : 0) - this.crouch) * ease(10, dt);
     this.fall += ((pose.held === HELD.grappled ? 1 : 0) - this.fall) * ease(6, dt);
     this.knees += ((threat ? kneel(threat, pose) : 0) - this.knees) * ease(7, dt);
-    this.root.position.set(pose.x, pose.y ?? 0, pose.z);
+    this.root.position.set(position.x, pose.y ?? 0, position.z);
     // Turn from the previous pose. Blending two absolute yaws can flip a
     // victim through an entire half-turn if attacked directly from behind.
     const face = threat ? Math.atan2(pose.x - threat.x, pose.z - threat.z) : pose.yaw;
     if (this.fall < 0.01) this.root.rotation.y = face;
     else this.root.rotation.y += clamp(wrap(face - this.root.rotation.y) * ease(15, dt), -16 * dt, 16 * dt);
-    const dip = (pose.sprint ? 0.107 : 0.073) * swing * swing * (1 - side * side * 0.7);
+    const dip = (0.036 * this.pace + 0.035 * this.run) * (1 - this.fall);
     const crouch = this.crouch * (1 - this.fall);
     this.squeeze = threat?.gripT ?? 0;
     const pressure = THREE.MathUtils.smoothstep(this.squeeze, 0.34, 0.94);
@@ -222,34 +226,37 @@ export class MinerBody {
     this.shove = 0;
     this.sway.set(this.shift, 0, 0).applyQuaternion(this.root.quaternion);
     this.hips.position.x = this.shift * 0.75;
-    const stoop = -0.12 * pace - crouch * 0.34 + 0.11 * fight;
-    this.chest.rotation.set(stoop + 0.009 * Math.sin(time * 2.4 + pose.name), swing * 0.083 + 0.115 * fight,
-      -side * pace * 0.08 + 0.067 * fight - this.shift * 0.37);
+    this.legs.forEach((leg, i) => {
+      const phase = i === 0 ? 1 : -1;
+      const x = leg.thigh.position.x - this.knees * 0.12 * phase;
+      leg.ankle.set(x - this.hips.position.x, 0.125 - this.hips.position.y, -this.knees * (0.3 + phase * 0.19));
+    });
+    this.steps.update(dt, this.root, this.hips, this.legs, pose, this.fall);
+    for (const leg of this.legs) this.#plant(leg);
+    // The shoulder comes forward with the opposite boot.
+    this.swing += (this.steps.swing - this.swing) * ease(34, dt);
+    const stoop = -this.pace * 0.09 - this.run * forward * 0.205 - crouch * 0.34 + 0.11 * fight;
+    this.chest.rotation.set(stoop + 0.009 * Math.sin(time * 2.4 + pose.name),
+      this.swing * (0.104 + 0.11 * this.run) + 0.115 * fight,
+      -side * this.pace * 0.13 + this.swing * 0.038 + 0.067 * fight - this.shift * 0.37);
+    this.head.rotation.y = -this.chest.rotation.y * 0.77;
     // The captive can still look around. The helmet is pinned, visor
     // centre above the neck joint, even when a bot looks at the floor.
     if (threat) this.neck = bitePitch(threat, pose, HELD.grappled) - 0.3;
     const pitch = THREE.MathUtils.lerp(pose.pitch, this.neck, this.fall);
     this.head.rotation.x = clamp(pitch - stoop * 0.8, -0.72, 0.8);
     this.head.material.uniforms.uGlow.value = pose.lamp ? 1 : 0;
-    const step = (pose.sprint ? 0.371 : 0.293) * (1 - this.crouch * 0.3);
-    this.legs.forEach((leg, i) => {
-      const phase = i === 0 ? 1 : -1;
-      const ahead = swing * phase * forward * step + this.knees * (0.3 + phase * 0.19);
-      const across = (swing * side * 0.084 - Math.abs(side) * pace * 0.058 - this.knees * 0.12) * phase;
-      const rise = Math.max(0, Math.cos(this.stride) * phase) * pace * (pose.sprint ? 0.16 : 0.09);
-      leg.ankle.set(leg.thigh.position.x + across - this.hips.position.x, 0.125 + rise - this.hips.position.y, -ahead);
-      this.#plant(leg);
-    });
-    this.#work(dt, time, pose, swing * forward);
+    this.#work(dt, time, pose, this.swing);
   }
-  /** Solve two equal leg segments from hip to ankle. Keep each sole level as the knee bends. */
-  #plant({ thigh, shin, boot, ankle }) {
+  /** Bend the knee to reach the ankle, then apply the boot’s own roll and heading. */
+  #plant({ thigh, shin, boot, ankle, pitch, turn }) {
     const down = -ankle.y, forward = -ankle.z, across = ankle.x - thigh.position.x;
     const reach = Math.hypot(down, across);
     const bend = Math.acos(Math.min(1, Math.hypot(reach, forward) / 0.76));
     thigh.rotation.set(Math.atan2(forward, reach) + bend, 0, Math.atan2(across, down));
     shin.rotation.x = -2 * bend;
     boot.rotation.set(-thigh.rotation.x - shin.rotation.x, 0, -thigh.rotation.z);
+    boot.quaternion.multiply(sole.setFromEuler(roll.set(pitch, turn, 0)));
   }
 
   makeRoom(space, bracing) {
@@ -286,7 +293,10 @@ export class MinerBody {
       const { upper, lower } = this.arms[i];
       const side = i === 0 ? -1 : 1;
       upper.position.set(side * 0.282, 0.447, 0);
-      let shoulder = side * swing * 0.49 - 0.09, elbow = i === 0 ? 0.32 : 0.7, inward = 0;
+      const beat = side * swing;
+      let shoulder = beat * (0.61 + 0.37 * this.run) - 0.13 - 0.24 * this.run;
+      let elbow = 0.36 + 0.26 * this.pace + 0.66 * this.run + 0.2 * beat;
+      let inward = 0.08 + 0.13 * this.run;
       if (pose.held && !(i === 1 && (draw || spray))) {
         shoulder = 0.98 + side * Math.sin(time * 7 + pose.name) * 0.18;
         elbow = 0.82 - side * 0.14;

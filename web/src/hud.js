@@ -462,15 +462,16 @@ export class Hud {
     for (const a of actors.values()) {
       if (a.slot === s.slot || !a.alive || a.escaped) continue;
       const d = Math.round(Math.hypot(a.x - me.x, a.z - me.z));
+      const { x, z } = a.mimic ? a : renderer.crew.position(a.slot);
       if (!me.mimic && !a.mimic) {
-        if (a.held === HELD.grappled) add(a.x, 1.7, a.z, `${this.name(a)}, ${d} m`, 'help');
-        else if (d < 16 && renderer.game.reach(me.x, me.z, a.x, a.z) > 0.95) add(a.x, 2.05, a.z, this.name(a));
+        if (a.held === HELD.grappled) add(x, 1.7, z, `${this.name(a)}, ${d} m`, 'help');
+        else if (d < 16 && renderer.game.reach(me.x, me.z, a.x, a.z) > 0.95) add(x, 2.05, z, this.name(a));
       } else if (me.mimic && a.mimic) {
         if (holding(a)) {
           const action = a.grip === GRIP.snare ? 'Snaring' : 'Feeding';
           add(a.x, 1.65, a.z, `${this.name(a)} · ${action} · ${d} m`, 'kin holding', a.gripT);
         } else add(a.x, 1.4, a.z, `${this.name(a)}, ${d} m`, 'kin');
-      } else if (me.mimic && !blind && d < 12 && renderer.game.reach(me.x, me.z, a.x, a.z) > 0.95) add(a.x, 2.05, a.z, this.name(a));
+      } else if (me.mimic && !blind && d < 12 && renderer.game.reach(me.x, me.z, a.x, a.z) > 0.95) add(x, 2.05, z, this.name(a));
     }
     const goal = this.#goal(target, s, me, renderer);
     if (goal) want.push(goal);
