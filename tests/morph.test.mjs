@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Matrix4, Triangle, Vector3 } from 'three';
 import '../tools/load-models.mjs';
-import { GRIP, HELD, KINDS } from '../web/src/core.js';
+import { GRIP, HELD, KINDS, SIZE } from '../web/src/core.js';
 import { MimicBody, MinerBody } from '../web/src/gfx/creatures.js';
 import { anatomy, propGeometry } from '../web/src/gfx/models.js';
 
@@ -185,6 +185,46 @@ test('grasp skin follows real suit surfaces through a moving catch and peels on 
   assert.equal(hunter.grasp.skin.mesh.visible, false);
   hunter.dispose();
   miner.dispose();
+});
+
+test('a loaded cart props up the catch, even when a second hunter is wearing it', () => {
+  // The blocked haul at index 52006. The victim and all four sleeves
+  // used to pass through the ore as soon as the knees buckled.
+  const shell = { ...pose, name: 1, slot: 5, x: 35.70, z: 64.06, body: -1.95, yaw: -1.62,
+    grip: GRIP.grapple, gripT: 0.21, used: true, tint: 2 };
+  const target = { ...minerPose, name: 0, x: 37.54, z: 64.22, vx: 0, vz: 0, yaw: -11.08,
+    pitch: -0.42, held: HELD.grappled };
+  const cart = { kind: 4, x: 36.72, z: 63.93, yaw: -1.66, used: false };
+  const toCart = new Matrix4().makeRotationY(cart.yaw).setPosition(cart.x, 0, cart.z).invert();
+  const sdf = new Float32Array(SIZE.gx * SIZE.gz).fill(8);
+  const model = props[cart.kind];
+  model.computeBoundingBox();
+  let ordinary;
+  for (const disguised of [false, true]) {
+    const hunter = new MimicBody(props), miner = new MinerBody(0);
+    const scenery = { props: disguised ? [] : [cart], sdf };
+    const snap = { used: [0], disguised: disguised ? [cart] : [] };
+    for (let i = 0; i < 45; i++) {
+      hunter.update(frame, i * frame, shell, { prey: target, watch: target, cutaway: 0, scenery, snap });
+      miner.update(frame, i * frame, target, { threat: shell });
+      hunter.grasp.update(frame, shell, hunter.fold, miner);
+    }
+    assert.ok(miner.hips.position.y > 0.8);
+    const { position } = hunter.grasp.skin.mesh.geometry.attributes;
+    const point = new Vector3();
+    for (let i = 0; i < position.count; i++) {
+      point.fromBufferAttribute(position, i).applyMatrix4(toCart);
+      assert.ok(!model.boundingBox.containsPoint(point), 'sleeve clears the load');
+    }
+    for (const [i, arm] of hunter.grasp.arms.entries()) {
+      const part = arm.site.part(miner);
+      assert.ok(distanceToSurface(part, skinCentroid(hunter.grasp, i, part)) < 0.001);
+    }
+    if (disguised) assert.deepEqual(position.array, ordinary);
+    else ordinary = position.array.slice();
+    hunter.dispose();
+    miner.dispose();
+  }
 });
 
 test('grasp appears on a late join and resets immediately when the body hides', () => {

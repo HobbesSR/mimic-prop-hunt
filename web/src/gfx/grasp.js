@@ -4,6 +4,7 @@ import { CatmullRomCurve3, MathUtils, Vector3 } from 'three';
 import { GRIP } from '../core.js';
 import { clamp } from '../session.js';
 import { anatomy } from './models.js';
+import { GripSpace } from './obstacles.js';
 import { Handprint, resist } from './pressure.js';
 import { Siphon } from './siphon.js';
 import { reach, smoothAxis } from './spine.js';
@@ -87,10 +88,14 @@ class Arm {
 
   // Carry the preceding bend with its two moving ends. A travelling kink
   // leads the strike. Once attached the muscle shortens into a taut bow.
-  bend(dt, previous, pulse, tension, constrain) {
+  bend(dt, previous, pulse, tension, constrain, space) {
     const { points, root, tip, aim, extension, pole, guide, shift } = this;
     const last = points.length - 1;
     tip.lerpVectors(root, aim, extension).addScaledVector(pole, 0.58 * extension * (1 - extension));
+    if (extension < 1 && space.active) {
+      space.clear(guide.copy(tip), 0.05);
+      tip.lerp(guide, smoothstep(extension, 0, 0.19) * (1 - smoothstep(extension, 0.91, 1)));
+    }
     const span = root.distanceTo(tip);
     const bow = Math.min(0.29, span * 0.48) * (1.13 - 0.61 * tension);
     const catchUp = previous > 0 ? 1 - Math.exp(-19 * dt) : 1;
@@ -116,7 +121,7 @@ class Arm {
     return length;
   }
 
-  drape(length, scale) {
+  drape(length, scale, space) {
     const { axis, band, curl, curve, pad } = this;
     const bound = curl ? band.length * curl * this.wrap : 0;
     const total = length + bound;
@@ -130,14 +135,22 @@ class Arm {
         const radius = Math.min(scale * 0.017, bound * 0.22) * smoothstep(1 - u, 0, 0.05);
         band.sample(curl * (1 - (1 - surface) * this.wrap), radius, axis[i], pad);
       }
+      // Reach distributes its residual stretch over the whole muscle.
+      // Re-clear the skin before rounding the bend, keeping the pad fixed.
+      if (space.active && i > 0 && i < axis.length - 1) {
+        const weight = smoothstep(Math.min(d, total - d), 0, 0.13);
+        space.clear(this.guide.copy(axis[i]), scale * 0.078 + 0.01);
+        axis[i].lerp(this.guide, weight);
+      }
     }
     smoothAxis(axis);
   }
 }
 
 export class Grasp {
-  constructor(colony) {
+  constructor(colony, props) {
     this.colony = colony;
+    this.space = new GripSpace(props);
     this.skin = new TendrilSkin(colony, throat, holds);
     this.arms = holds.map(site => new Arm(site));
     this.prints = [new Handprint(0), new Handprint(1)];
@@ -149,6 +162,7 @@ export class Grasp {
         avoid(point, this.head, 0.297);
         avoid(point, this.chest, 0.238 * smoothstep(1 - u, 0, 0.19));
         avoid(point, this.siphon.bulge, this.siphon.radius);
+        this.space.clear(point, 0.066);
       }
       point.y = Math.max(0.05, point.y);
     };
@@ -185,10 +199,12 @@ export class Grasp {
     this.phase += dt * (eating ? 8 + 4 * pose.gripT : 10);
     const pulse = this.phase;
     this.drawn = this.siphon.pull(eating && suit?.head, pose.gripT, pulse, dt);
+    if (suit && this.space.active) suit.makeRoom(this.space, eating);
     if ((eating && suit) || this.pressed) {
-      this.pressed = resist(this.prints, this.colony, eating ? suit : null, fold, dt);
+      this.pressed = resist(this.prints, this.colony, eating ? suit : null, fold, dt, this.space);
     }
-    if (this.drawn || this.pressed) this.colony.refreshMantleNormals();
+    if (this.space.active) this.colony.press(this.space);
+    if (this.drawn || this.pressed || this.space.active) this.colony.refreshMantleNormals();
     if (suit) {
       suit.root.updateWorldMatrix(true, true);
       this.head.set(0, 0.17, -0.02).applyMatrix4(suit.head.matrixWorld);
@@ -204,12 +220,12 @@ export class Grasp {
       const previous = arm.advance(dt, this.age, suit, fold);
       if (arm.extension <= 0) continue;
       const beat = pulse + i * 1.7;
-      const length = arm.bend(dt, previous, beat, tension, this.constrain);
+      const length = arm.bend(dt, previous, beat, tension, this.constrain, this.space);
       // Shortening thickens a muscle. During extension the rest of its
       // volume still lies furled in the throat.
       const scale = site.width * smoothstep(arm.extension, 0, 0.4)
         * Math.sqrt(clamp(1.04 / Math.max(0.01, length), 0.55, 1.45));
-      arm.drape(length, scale);
+      arm.drape(length, scale, this.space);
       this.skin.pose(i, arm, scale, beat);
       active = i + 1;
     }

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { DISGUISED, FOCUS, GRIP, HELD, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, lerp, wrap } from '../session.js';
-import { MimicBody, MinerBody, bitePitch } from './creatures.js';
+import { MimicBody, MinerBody, bitePitch, kneel } from './creatures.js';
 import { Chase } from './chase.js';
 import { prepareShells } from './morph.js';
 import { formOf } from './shells.js';
@@ -513,6 +513,11 @@ export class Renderer {
     }
   }
 
+  bitePitch(hunter, miner, held) {
+    const body = this.bodies.get(String(hunter.slot));
+    return bitePitch(hunter, miner, held, body?.arch);
+  }
+
   #aim(dt, view, me, look) {
     const { snap } = view, c = this.cam, cam = this.camera;
     if (!me) return;
@@ -549,15 +554,15 @@ export class Renderer {
       c.crouch += ((me.crouch ? 1 : 0) - c.crouch) * ease(11, dt);
       const stride = clamp(speed / 4.7, 0, 1);
       c.bob += speed * dt * 1.9;
-      const down = snap.me.held === HELD.grappled ? 0.55 : 0;
+      const captor = view.actors.get(snap.me.heldBy);
+      const down = snap.me.held === HELD.grappled ? 0.55 * kneel(captor, me) : 0;
       c.sink = (c.sink ?? 0) + (down - (c.sink ?? 0)) * ease(7, dt);
       let shake = 0.004 * Math.max(0, snap.me.fear - 50) / 50;
       if (snap.me.held) {
         // Human input already includes the pull. Spectated bots steer independently.
-        const m = view.actors.get(snap.me.heldBy);
-        if (m && !me.human) {
-          yaw += wrap(Math.atan2(me.x - m.x, me.z - m.z) - yaw) * 0.85;
-          pitch = bitePitch(m, me, snap.me.held);
+        if (captor && !me.human) {
+          yaw += wrap(Math.atan2(me.x - captor.x, me.z - captor.z) - yaw) * 0.85;
+          pitch = this.bitePitch(captor, me, snap.me.held);
         }
         shake = 0.018 + 0.03 * snap.me.squeeze;
       }
@@ -698,6 +703,7 @@ export class Renderer {
           prey: holds ? partner : null, watch: holds ? partner : near,
           cutaway: a.slot === snap.slot ? this.cam.cutaway : crowd,
           wasSet: this.previousDisguises.some(p => p.handle === DISGUISED + a.slot),
+          scenery: this.scenery, snap, opened: this.opened,
         });
         const y = body.molt.form.seam + 0.32, bare = 1 - a.set;
         if (a.repelled && Math.random() < dt * (a.reeling ? 34 : 9)) this.particles.burst(2, { x: a.x, y, z: a.z, spread: 1.5, color: [0.16, 1.6, 0.89], size: 0.045, life: 0.55, gravity: 6 });
@@ -801,7 +807,8 @@ export class Renderer {
     const spots = [...actors.values()].filter((a) => !a.mimic && a.alive && !a.escaped && a.lamp && (look.free || a.slot !== snap.slot) && Math.hypot(a.x - eye.x, a.z - eye.z) < 32).slice(0, MAX_SPOTS);
     spots.forEach((a, i) => {
       const flat = Math.cos(a.pitch), f = [-Math.sin(a.yaw) * flat, Math.sin(a.pitch), -Math.cos(a.yaw) * flat];
-      const height = a.held === HELD.grappled ? 1.1 : a.crouch ? 1.3 : 1.72;
+      const knees = this.bodies.get(String(a.slot))?.knees ?? 0;
+      const height = a.crouch && !a.held ? 1.3 : 1.72 - 0.62 * knees;
       shared.uSpotPos.value[i].set(a.x + f[0] * 0.3, height + (a.y ?? 0), a.z + f[2] * 0.3, 1);
       shared.uSpotDir.value[i].set(...f);
     });

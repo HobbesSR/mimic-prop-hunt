@@ -71,10 +71,10 @@ try {
         mh.tick(0);
         const snap = s.now;
         const actor = snap.actors.find((a) => a.slot === slot);
-        const { job, held, grip, set, prey, guarded, bright, charges } = snap.me;
+        const { job, held, grip, set, prey, guarded, charges } = snap.me;
         const at = actor ? [actor.x, actor.z, actor.yaw].map((v) => v.toFixed(2)).join(', ') : 'offscreen';
         const state = actor?.mimic
-          ? `set ${set.toFixed(2)}, grip ${grip}, prey ${prey}, guarded ${guarded}, bright ${bright}`
+          ? `set ${set.toFixed(2)}, grip ${grip}, prey ${prey}, guarded ${guarded}, exposure ${actor.exposure.toFixed(2)}`
           : `job ${job}, held ${held}, charges ${charges}`;
         return { tick: snap.tick, time: snap.time, clock: snap.clock, outcome: snap.outcome, at, state };
       }, { seed, miners, mimics, slot, frames: frames[slotIndex] });

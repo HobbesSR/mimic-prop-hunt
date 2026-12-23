@@ -103,6 +103,7 @@ export class Colony {
     this.width = new THREE.Vector3();
     this.normal = new THREE.Vector3();
     this.heel = new THREE.Vector3();
+    this.inverse = new THREE.Matrix4();
   }
 
   // The feeding arms emerge between the folds. Read the deformed rim,
@@ -115,6 +116,22 @@ export class Colony {
 
   refreshMantleNormals() {
     foldNormals(this.vertices.array, this.normals.array, anatomy.crests[0].rest.length, anatomy.mantle.rings);
+  }
+
+  // Flatten the skin against a rim after the miner pushes back. Leave
+  // the emerging sleeves room to round the edge at their full thickness.
+  press(space) {
+    const { vertices, heel, mesh, inverse } = this;
+    const first = anatomy.crests[0].rest.length / 3;
+    const end = mesh.geometry.userData.feet.start;
+    for (let i = first; i < end; i++) {
+      heel.fromBufferAttribute(vertices, i).applyMatrix4(mesh.matrixWorld);
+      const row = Math.floor((i - first) / FOLDS);
+      const roots = 1 - THREE.MathUtils.smoothstep(Math.abs(row - 19), 2, 8);
+      space.clear(heel, 0.018 + 0.056 * roots, 0.28);
+      heel.applyMatrix4(inverse);
+      vertices.setXYZ(i, heel.x, heel.y, heel.z);
+    }
   }
 
   // A single muscle pattern feeds every socket. Blend it in step with the
@@ -244,12 +261,17 @@ export class Colony {
     foldNormals(vertices, this.normals.array, 0, rings, sides);
   }
 
-  update(t, { molt, joints, limbs, lift, fold, extension, ahead, across, lean, bite, sense, tilt, sprayed, exposure }) {
+  update(t, { molt, joints, limbs, lift, arch, space, fold, extension, ahead, across, lean, bite, sense, tilt, sprayed, exposure }) {
     const { form, source, crest } = molt;
     const { strain } = source;
     const { hz, seam, wide, high, lobes, fringe, phase = 0, brace = 0 } = form;
     const { mantle, feeler, fibre, filament } = anatomy;
     const g = this.mesh.geometry;
+    this.mesh.position.y = seam;
+    if (space.active) {
+      this.mesh.updateWorldMatrix(true, false);
+      this.inverse.copy(this.mesh.matrixWorld).invert();
+    }
     this.vertices = g.attributes.position;
     this.normals = g.attributes.normal;
     if (crest > 0) this.#crest(t, strain, crest, ahead, across, bite);
@@ -288,7 +310,7 @@ export class Colony {
       const turn = corkscrew * lip + brace * 0.72 * sin(z * 2.2 + phase * TAU);
       const ct = cos(turn), st = sin(turn);
       const dx = sense * reach + 0.032 * sin(t * 2.1 + z * 2.3);
-      const dy = tilt * reach + 0.026 * cos(t * 3.5 + z * 3);
+      const dy = tilt * reach + 0.026 * cos(t * 3.5 + z * 3) + arch * THREE.MathUtils.smoothstep(row, 2, 18);
       const relief = 1 - 0.84 * inside;
       for (let side = 0; side < FOLDS; side++) {
         const { c, s, rib, lobe } = folds[side];
@@ -332,10 +354,15 @@ export class Colony {
         const angle = base + (0.72 + 1.6 * (1 - extension)) * u + 0.26 * sin(u * 3 - t * 2 + i);
         const reach = depth * 0.72 + (0.29 + 0.07 * bite) * sin(u * 1.98) + 0.06 * sin(i * 4 + t * 2.7) * u;
         const x = cos(angle) * (wide * 0.68 + length * f);
-        const y = sin(angle) * (high * 0.71 + length * f);
+        const y = sin(angle) * (high * 0.71 + length * f) + arch * 0.92;
         const dx = (x + sense * reach) * extension, dz = (reach - tilt * y - sense * x) * extension;
         const ground = floor + dz * slopeZ - dx * slopeX;
         this.path[row].set(dx, Math.max(ground + feeler.height[row] * extension, (y + tilt * reach - 0.06 * u) * extension), dz);
+        if (space.active) {
+          const p = this.path[row].applyMatrix4(this.mesh.matrixWorld);
+          space.clear(p, 2 * feeler.height[row] + 0.017, 0.28);
+          p.applyMatrix4(this.inverse);
+        }
       }
       this.#sweep(feeler, extension);
     }
@@ -358,7 +385,6 @@ export class Colony {
     g.setDrawRange(start, g.userData.counts[joints.length] - start);
     this.vertices.needsUpdate = this.normals.needsUpdate = true;
     this.mesh.visible = fold < 1;
-    this.mesh.position.y = seam;
     const skin = this.mesh.material.uniforms;
     skin.uMolt.value = phase;
     if (sprayed) skin.uTint.value.setRGB(0.08, 1, 0.62);

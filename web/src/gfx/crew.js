@@ -8,6 +8,8 @@ const suits = new WeakMap();
 const down = new Vector3(0, -1, 0);
 const elbow = new Vector3(), wrist = new Vector3(), pole = new Vector3();
 const shoulder = new Quaternion(), forearm = new Quaternion(), palm = new Quaternion();
+const start = new Vector3(), mark = new Vector3(), target = new Vector3();
+const turn = new Quaternion();
 
 // The hand closes through the cupped pose. Interpolating just the open
 // and closed poses sends the tips straight through the tool handle.
@@ -51,6 +53,58 @@ export function brace({ upper, lower, hand }, goal, facing, side, pressure) {
   upper.quaternion.slerp(shoulder, pressure);
   hand.quaternion.slerp(palm.copy(forearm).invert().multiply(facing), pressure);
   lower.quaternion.slerp(forearm.premultiply(shoulder.invert()), pressure);
+}
+
+function steer(joint, along, radius, space) {
+  joint.localToWorld(target.set(0, -along, 0));
+  space.clear(target, radius);
+  joint.worldToLocal(target);
+  joint.quaternion.multiply(turn.setFromUnitVectors(down, target.normalize()));
+}
+
+// Give at the shoulder first. Route the sleeve past the rim, then aim
+// the cuff back at its original mark with the original hand orientation.
+export function tuck({ upper, lower, hand }, space) {
+  const chest = upper.parent;
+  hand.getWorldPosition(wrist);
+  hand.getWorldQuaternion(palm);
+
+  chest.localToWorld(start.copy(upper.position));
+  space.clear(target.copy(start), 0.12);
+  target.sub(start).clampLength(0, 0.082).add(start);
+  upper.position.copy(chest.worldToLocal(target));
+
+  // Swing about the shoulder, clearing the padded middle of the sleeve.
+  steer(upper, -lower.position.y * 0.65, 0.122, space);
+  steer(upper, -lower.position.y, 0.108, space);
+
+  // Project the knuckles as well as the joint. This also works during
+  // the snare, while the miner can still operate the sprayer.
+  mark.set(0, 0.12, 0).applyQuaternion(palm);
+  wrist.add(mark);
+  space.clear(wrist, 0.103);
+  wrist.sub(mark);
+  space.clear(wrist, 0.096);
+  lower.worldToLocal(wrist);
+  turn.setFromUnitVectors(down, wrist.normalize());
+  lower.quaternion.multiply(turn);
+  steer(lower, -hand.position.y * 0.5, 0.093, space);
+  hand.quaternion.copy(lower.getWorldQuaternion(turn).invert().multiply(palm));
+}
+
+// Turn the knee round the hip-to-ankle axis. Both soles stay planted
+// even if the miner has to fold a leg away from the corner of a crate.
+export function foldKnee({ thigh, shin, boot, ankle }, space) {
+  shin.getWorldPosition(start);
+  space.clear(target.copy(start), 0.146, 0.15, 'miner');
+  if (start.distanceToSquared(target) < 1e-8) return;
+  const hips = thigh.parent;
+  const axis = pole.subVectors(ankle, thigh.position).normalize();
+  hips.worldToLocal(start).sub(thigh.position).projectOnPlane(axis);
+  hips.worldToLocal(target).sub(thigh.position).projectOnPlane(axis);
+  const angle = Math.atan2(mark.crossVectors(start, target).dot(axis), start.dot(target));
+  thigh.quaternion.premultiply(turn.setFromAxisAngle(axis, clamp(angle, -0.96, 0.96)));
+  boot.quaternion.copy(thigh.quaternion).multiply(shin.quaternion).invert();
 }
 
 function dyed(name, [r, g, b]) {

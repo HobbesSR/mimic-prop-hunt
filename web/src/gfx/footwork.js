@@ -104,7 +104,7 @@ class Limb {
     this.ground.y = (0.116 + 0.018 * speed) * sin(this.progress * Math.PI);
   }
 
-  pose(dt, time, pose, bearing, turn, gait, molt, fold, bite) {
+  pose(dt, time, pose, bearing, turn, gait, molt, fold, bite, space) {
     const grown = this.fit(molt);
     if (!grown) return;
     const { form } = molt;
@@ -112,7 +112,9 @@ class Limb {
     this.x *= spread;
     this.z *= spread;
     this.step(dt, pose, bearing, turn, gait, molt);
-    this.toe.copy(this.ground).applyMatrix4(gait.inverse);
+    this.toe.copy(this.ground);
+    if (space.active) space.clear(this.toe, this.width * 0.88, 0.19, 'hunter');
+    this.toe.applyMatrix4(gait.inverse);
     this.toe.y -= form.seam;
     // Sweep back to this socket in waves, lifting only as the base lands.
     const delay = 0.057 * cos(this.site * 2.4);
@@ -126,6 +128,13 @@ class Limb {
     this.bend.x += (this.toe.x - this.x) * 0.23;
     this.bend.z += (this.toe.z - this.z) * 0.23;
     this.bend.multiplyScalar(reach).add(this.joint);
+    if (space.active) {
+      this.bend.y += form.seam;
+      this.bend.applyMatrix4(gait.world);
+      space.clear(this.bend, this.width, 0.19, 'hunter');
+      this.bend.applyMatrix4(gait.inverse);
+      this.bend.y -= form.seam;
+    }
     this.toe.x = lerp(this.joint.x, this.toe.x, reach);
     this.toe.z = lerp(this.joint.z, this.toe.z, reach);
     this.toe.y = lerp(this.joint.y, this.toe.y + 0.0018, tuck);
@@ -145,14 +154,15 @@ export class Footwork {
     for (const leg of this.limbs) leg.active = false;
   }
 
-  update(dt, time, pose, bearing, shell, molt, fold, bite) {
+  update(dt, time, pose, bearing, shell, molt, fold, bite, space) {
     const turn = dt > 0 ? wrap(bearing - (this.heading ?? bearing)) / dt : 0;
     this.heading = bearing;
     this.speed = Math.hypot(pose.vx, pose.vz);
     this.rate = Math.min(5.5, 1.7 + this.speed * 0.91 + Math.abs(turn) * 0.3);
     this.clock = (this.clock + dt * this.rate) % 1;
     shell.updateWorldMatrix(true, false);
-    this.inverse.copy(shell.matrixWorld).invert();
-    for (const leg of this.limbs) leg.pose(dt, time, pose, bearing, turn, this, molt, fold, bite);
+    this.world = shell.matrixWorld;
+    this.inverse.copy(this.world).invert();
+    for (const leg of this.limbs) leg.pose(dt, time, pose, bearing, turn, this, molt, fold, bite, space);
   }
 }

@@ -1,10 +1,9 @@
 // Menus, the frame loop, and the socket.
-import { LIFT_STATE, OUTCOME, KINDS, RIDE, STRAINS, isReport, loadCore, readReport } from './core.js';
+import { HELD, LIFT_STATE, OUTCOME, KINDS, RIDE, STRAINS, isReport, loadCore, readReport } from './core.js';
 import { LocalSession, NetSession, clamp, wrap } from './session.js';
 import { Renderer } from './gfx/renderer.js';
 import { loadModels } from './gfx/models.js';
 import { loadSurfaces } from './gfx/shaders.js';
-import { bitePitch } from './gfx/creatures.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Hud } from './hud.js';
@@ -379,12 +378,19 @@ function faceBite(dt, { snap, actors }) {
   if (turn || game.pull.held !== snap.me.held) {
     const dx = me.x - hunter.x, dz = me.z - hunter.z;
     const yaw = turn ? wrap(Math.atan2(dx, dz) - input.yaw) : 0;
-    // The helmet drops as a grapple tightens. Lift the sight without undoing mouse input.
-    const aim = bitePitch(hunter, me, snap.me.held);
+    const aim = renderer.bitePitch(hunter, me, snap.me.held);
     const pitch = aim - (turn ? input.pitch : game.pull.aim);
     game.pull = { by: hunter.slot, held: snap.me.held, yaw, pitch, aim, t: 0 };
   }
   const pull = game.pull;
+  // A long pull can take the miner over a cart and then to their knees.
+  // Compensate only for the change in elevation so mouse input survives.
+  if (pull.held === HELD.grappled) {
+    const aim = renderer.bitePitch(hunter, me, pull.held);
+    const shift = (aim - pull.aim) * (1 - Math.exp(-8 * dt));
+    input.pitch = clamp(input.pitch + shift, -1.45, 1.45);
+    pull.aim += shift;
+  }
   if (pull.t >= 1) return;
   const t = renderer.reducedMotion.matches ? 1 : Math.min(1, pull.t + dt / 0.18);
   const smooth = (x) => x * x * (3 - 2 * x);

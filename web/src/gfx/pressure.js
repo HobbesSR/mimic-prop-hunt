@@ -2,7 +2,7 @@
 // movement locally, so the skin rises around the edges of the hand.
 import { MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import { clamp } from '../session.js';
-import { brace } from './crew.js';
+import { brace, tuck } from './crew.js';
 import { anatomy } from './models.js';
 
 const { smoothstep } = MathUtils;
@@ -39,7 +39,7 @@ export class Handprint {
     this.depth = 0;
   }
 
-  fit(suit, vertices, centre, fold) {
+  fit(suit, vertices, centre, fold, space) {
     const { side, index, across, up, outward, pull } = this;
     const arm = suit.arms[index];
     const weight = smoothstep(suit.fall, 0.1 + index * 0.25, 0.77 + index * 0.1) * (1 - fold);
@@ -70,6 +70,16 @@ export class Handprint {
     brace(arm, wrist, facing, side, weight);
 
     this.pressure = weight * (1 - smoothstep(excess, 0.23, 0.29));
+    if (space.active) {
+      tuck(arm, space);
+      // Push with the glove that actually reached the skin. If it hits
+      // a lid first it can only draw the near folds part of the way.
+      arm.hand.localToWorld(point.copy(pad));
+      suit.chest.worldToLocal(point);
+      point.sub(anchor).sub(pull);
+      this.pressure *= 1 - smoothstep(point.length(), 0.19, 0.4);
+      pull.addScaledVector(point, this.pressure);
+    }
     this.depth = this.pressure * (0.015 + effort * 0.027);
     this.flex = arm.flex;
     pull.x += spread;
@@ -80,14 +90,14 @@ export class Handprint {
     up.transformDirection(toSkin);
   }
 
-  press(colony, start, suit, fold, dt) {
+  press(colony, start, suit, fold, dt, space) {
     const { vertices, mesh } = colony;
     const { sides } = anatomy.mantle;
     const { index, column, pull, across, up, outward } = this;
     const centre = start + lip * sides + column;
     const { uPalm, uFingers } = mesh.material.uniforms;
     if (suit) {
-      this.fit(suit, vertices, centre, fold);
+      this.fit(suit, vertices, centre, fold, space);
     } else {
       const recovery = Math.exp(-19 * dt);
       this.pressure *= recovery;
@@ -124,7 +134,7 @@ export class Handprint {
   }
 }
 
-export function resist(prints, colony, suit, fold, dt) {
+export function resist(prints, colony, suit, fold, dt, space) {
   if (suit) {
     suit.chest.updateWorldMatrix(true, false);
     toChest.copy(suit.chest.matrixWorld).invert().multiply(colony.mesh.matrixWorld);
@@ -133,7 +143,7 @@ export function resist(prints, colony, suit, fold, dt) {
   const start = anatomy.crests[0].rest.length / 3;
   let changed = false;
   for (const print of prints) {
-    if (print.press(colony, start, suit, fold, dt)) changed = true;
+    if (print.press(colony, start, suit, fold, dt, space)) changed = true;
   }
   return changed;
 }
