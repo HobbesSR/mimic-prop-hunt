@@ -1,7 +1,7 @@
 // Multiplayer rooms. The server runs the only simulation that counts; clients send inputs and
 // receive the same flat snapshots that solo play reads out of WASM memory.
 import { randomInt } from 'node:crypto';
-import { TICK } from '../web/src/core.js';
+import { RIDE, TICK } from '../web/src/core.js';
 
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
 const MAX_ROOMS = 40;
@@ -13,8 +13,9 @@ const QUEUE = 5;
 const clean = (name) => String(name ?? '').replace(/[^\p{L}\p{N} _.'-]/gu, '').trim().slice(0, 14);
 
 export class Rooms {
-  constructor(core, { urls = [], log = () => {} } = {}) {
-    Object.assign(this, { core, urls, log, rooms: new Map(), ids: 0 });
+  /** `ride` is how long a match waits for its players to come down in the lift. */
+  constructor(core, { urls = [], log = () => {}, ride = RIDE } = {}) {
+    Object.assign(this, { core, urls, log, ride, rooms: new Map(), ids: 0 });
   }
 
   connect(socket) {
@@ -107,16 +108,16 @@ class Room {
     const mimics = Math.min(4, Math.max(Math.round(miners * 0.7), count('mimic')));
     this.game = this.rooms.core.newGame(randomInt(2 ** 32), miners, mimics);
     this.ticks = 0;
+    this.due = performance.now() + this.rooms.ride * 1000;
     for (const p of this.players) p.slot = -1;
     for (const p of this.players) this.#seat(p, true);
     this.#names();
     this.rooms.log(`${this.code}: match ${this.game.seed}, ${miners} miners and ${mimics} mimics`);
-    let due = performance.now();
     this.timer = setInterval(() => {
       // Timers are coarse, so run however many steps are owed; after a stall, let the time go.
       const now = performance.now();
-      if (now - due > 250) due = now;
-      while (now >= due && this.game) { due += TICK * 1000; this.#tick(); }
+      if (now - this.due > 250) this.due = now;
+      while (now >= this.due && this.game) { this.due += TICK * 1000; this.#tick(); }
     }, 4);
   }
   #seat(p, quiet = false) {
@@ -125,7 +126,10 @@ class Room {
     if (slot < 0) return;
     Object.assign(p, { slot, queue: [], last: 0, seen: 0 });
     const { seed, miners, mimics } = this.game;
-    say(p, { t: 'start', seed, miners, mimics, slot, team: p.team, names: this.#named() });
+    const wait = this.ticks ? 0 : Math.max(0, (this.due - performance.now()) / 1000);
+    say(p, { t: 'start', seed, miners, mimics, slot, team: p.team, names: this.#named(), wait });
+    // Something to look at until the first step.
+    if (wait > 0) this.#show(p);
     if (!quiet) this.#names();
   }
   #named() { return Object.fromEntries(this.players.filter((p) => p.slot >= 0).map((p) => [p.slot, p.name])); }
@@ -144,12 +148,16 @@ class Room {
     let over = 0;
     for (const p of this.players) {
       if (p.slot < 0 || p.socket.readyState !== 1 || p.socket.bufferedAmount > 256 * 1024) continue;
-      const f = this.game.snapshot(p.slot, p.seen);
-      p.seen = f[34];
-      over = f[2];
-      p.socket.send(f);
+      over = this.#show(p);
     }
     if (over && !this.ending) this.ending = setTimeout(() => { this.stop(); this.lobby(); }, 12000);
+  }
+  /** Send a player their view. Returns the outcome. */
+  #show(p) {
+    const f = this.game.snapshot(p.slot, p.seen);
+    p.seen = f[34];
+    p.socket.send(f);
+    return f[2];
   }
   stop() {
     clearInterval(this.timer);

@@ -59,6 +59,7 @@ export class Audio {
     this.flareNoise = this.#loop(this.white, 'highpass', 3000, 0.5, 0);
     this.fizz = this.#loop(this.white, 'bandpass', 3700, 2.2, 0);
     this.siren = this.#tone(420, 'triangle', 0);
+    this.motor = [this.#loop(this.brown, 'lowpass', 260, 0.7, 0), this.#tone(62, 'sawtooth', 0), this.#loop(this.white, 'bandpass', 1150, 5, 0)];
     this.beatAt = 0;
   }
 
@@ -238,6 +239,29 @@ export class Audio {
       case 'act': { const o = flat(1, 1.4); this.#voice(o, { dur: 3.6, type: 'sawtooth', from: 55, to: 41, gain: 0.3, attack: 0.5 }); this.#voice(o, { dur: 3.6, type: 'sawtooth', from: 58.5, to: 43.5, gain: 0.3, attack: 0.5 }); break; }
       case 'liftCalled': chime([330, 247, 330, 247], 0.2, 0.4, 'square'); break;
       case 'liftHere': { const o = this.#out(LIFT, 2, 1); this.#noise(o, { dur: 0.4, type: 'lowpass', from: 400, to: 50, gain: 1.6, brown: true }); chime([523, 659, 784], 0.16, 0.14); break; }
+      case 'passing': { const o = flat(0.5 * e.b, 0.6); this.#noise(o, { dur: 0.3, from: 520, to: 1500, q: 1.1, gain: 0.5, attack: 0.13 }); break; }
+      case 'landed': {
+        const o = near(2.2, 1);
+        this.#noise(o, { dur: 0.5, type: 'lowpass', from: 420, to: 45, gain: 1.7, brown: true });
+        for (let i = 0; i < 7; i++) this.#noise(o, { t: 0.05 + i * 0.055 + r() * 0.03, dur: 0.05, from: 1400 + r() * 1900, q: 6, gain: 0.4 * (1 - i / 8) });
+        break;
+      }
+      case 'gate': {
+        const o = near(1.5, 0.9);
+        for (let i = 0; i < 9; i++) this.#noise(o, { t: i * 0.062, dur: 0.045, from: 900 + i * 90 + r() * 500, q: 4, gain: 0.55 });
+        this.#noise(o, { dur: 0.6, from: 380, to: 760, q: 2, gain: 0.35, attack: 0.05 });
+        this.#noise(o, { t: 0.6, dur: 0.22, type: 'lowpass', from: 700, to: 80, gain: 1.2, brown: true });
+        break;
+      }
+      case 'stowaway': {
+        const o = near(1.2, 0.8);
+        this.#noise(o, { dur: 1.1, from: 240, to: 1500, q: 3, gain: 0.7, attack: 0.35, brown: true });
+        for (let i = 0; i < 6; i++) this.#noise(o, { t: 0.3 + i * 0.11 + r() * 0.05, dur: 0.03, from: 2300 + r() * 2000, q: 7, gain: 0.7 });
+        this.#voice(o, { t: 1.2, dur: 1.4, type: 'sawtooth', from: 1050, to: 210, gain: 0.3, wobble: 210, rate: 47 });
+        this.#noise(o, { t: 1.2, dur: 1.4, from: 3300, to: 800, q: 2.5, gain: 0.6 });
+        this.#sting(1);
+        break;
+      }
       case 'liftGone': { const o = flat(1, 1); this.#noise(o, { dur: 1.6, type: 'lowpass', from: 200, to: 600, gain: 1, brown: true, attack: 0.3 }); break; }
       case 'flareThrown': { const o = mine ? flat(0.7) : near(0.9); this.#noise(o, { dur: 0.7, type: 'highpass', from: 900, to: 4500, gain: 0.4, attack: 0.04 }); break; }
       case 'heartbeat': { const o = near(0.9, 0.2); for (const t of [0, 0.16]) this.#voice(o, { t, dur: 0.14, from: 70, to: 38, gain: 0.7 }); break; }
@@ -279,11 +303,13 @@ export class Audio {
     const { snap } = view, me = view.actors.get(snap.slot), l = this.ctx.listener, now = this.ctx.currentTime;
     if (!me) return;
     this.game = game;
-    this.ear = { x: me.x, z: me.z };
+    const { stage } = view, stand = stage?.free ?? me;
+    this.ear = { x: stand.x, z: stand.z };
+    if (stage?.free) look = stage.free;
     if (l.positionX) {
-      l.positionX.value = me.x; l.positionY.value = 1.5; l.positionZ.value = me.z;
+      l.positionX.value = stand.x; l.positionY.value = 1.5; l.positionZ.value = stand.z;
       l.forwardX.value = -Math.sin(look.yaw); l.forwardY.value = 0; l.forwardZ.value = -Math.cos(look.yaw);
-    } else { l.setPosition(me.x, 1.5, me.z); l.setOrientation(-Math.sin(look.yaw), 0, -Math.cos(look.yaw), 0, 1, 0); }
+    } else { l.setPosition(stand.x, 1.5, stand.z); l.setOrientation(-Math.sin(look.yaw), 0, -Math.cos(look.yaw), 0, 1, 0); }
     const to = (p, v, k = 0.25) => p.setTargetAtTime(v, now, k);
     const hive = me.mimic, blind = hive && snap.me.set > 0.8, fear = hive || !me.alive ? 0 : snap.me.fear / 100;
     const over = snap.outcome > 0;
@@ -320,10 +346,14 @@ export class Audio {
     }
     to(this.fizz.g, over ? 0 : fizz * 0.066, 0.07);
     to(this.fizz.f, 3600 - age * 2100, 0.12);
+    const winch = stage?.motor ?? 0, away2 = stage?.free ? 0.55 : 1;
+    to(this.motor[0].g, 0.34 * winch * away2, 0.12); to(this.motor[0].f, 120 + 190 * winch, 0.12);
+    to(this.motor[1].g, 0.022 * winch * away2, 0.12); to(this.motor[1].f, 34 + 34 * winch, 0.12);
+    to(this.motor[2].g, 0.016 * winch * away2, 0.12); to(this.motor[2].f, 700 + 520 * winch, 0.12);
     const called = snap.lift === LIFT_STATE.called || snap.lift === LIFT_STATE.open;
     const away = Math.hypot(LIFT.x - me.x, LIFT.z - me.z);
     to(this.siren.g, called && !over ? 0.05 / (1 + away * 0.06) : 0, 0.1);
     this.siren.f.value = 400 + 130 * Math.sin(now * 2.4);
   }
-  quiet() { if (this.ctx) for (const p of [this.breath, this.hiss, this.flareNoise, this.fizz, this.siren, ...this.dread, ...this.hum]) p.g.setTargetAtTime(0, this.ctx.currentTime, 0.2); }
+  quiet() { if (this.ctx) for (const p of [this.breath, this.hiss, this.flareNoise, this.fizz, this.siren, ...this.motor, ...this.dread, ...this.hum]) p.g.setTargetAtTime(0, this.ctx.currentTime, 0.2); }
 }

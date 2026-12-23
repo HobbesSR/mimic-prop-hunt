@@ -52,7 +52,8 @@ vec3 lampLight(vec3 p) {
        + b.x * uPower[4] * uLampColor[4] + b.y * uPower[5] * uLampColor[5] + b.z * uPower[6] * uLampColor[6] + b.w * uPower[7] * uLampColor[7];
   // Lamps make pools, with real dark between them.
   float l = max(c.r, max(c.g, c.b));
-  return c * (1.25 * l / (l + 0.34));
+  // The volumes stop at the roof. Nothing they hold reaches up the hoistway.
+  return c * (1.25 * l / (l + 0.34)) * (1.0 - smoothstep(6.3, 9.0, p.y));
 }
 
 // Soft shadow from rock, walking the distance field from the light to the surface.

@@ -53,7 +53,7 @@ export class MimicBody {
     const digest = pose.grip === GRIP.digest ? 0.56 * Math.abs(Math.sin(t * 7)) : 0;
     this.bite += ((grabbing ? 1 : digest) - this.bite) * ease(grabbing ? 23 : 10, dt);
     const lift = (0.34 + 0.025 * Math.sin(t * 3.1) + Math.min(speed, 3) * 0.014 * Math.sin(t * 19)) * out;
-    this.root.position.set(pose.x, 0, pose.z);
+    this.root.position.set(pose.x, pose.y ?? 0, pose.z);
     // A settled hunter can strike in every direction. Turn into the pull.
     const angle = prey ? Math.atan2(prey.x - pose.x, prey.z - pose.z) - pose.body : 0;
     this.twist = wrap(this.twist + wrap(angle - this.twist) * ease(18, dt) * out);
@@ -151,7 +151,7 @@ export class MinerBody {
     const swing = Math.sin(this.stride) * pace;
     this.crouch += ((pose.crouch ? 1 : 0) - this.crouch) * ease(10, dt);
     this.fall += ((pose.held === HELD.grappled ? 1 : 0) - this.fall) * ease(6, dt);
-    this.root.position.set(pose.x, 0, pose.z);
+    this.root.position.set(pose.x, pose.y ?? 0, pose.z);
     this.root.rotation.y = pose.yaw;
     const dip = (pose.sprint ? 0.107 : 0.073) * swing * swing * (1 - side * side * 0.7);
     this.hips.position.y = 0.879 - 0.35 * this.crouch * (1 - this.fall) - 0.43 * this.fall - dip;

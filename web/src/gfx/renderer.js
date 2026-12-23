@@ -27,6 +27,8 @@ const QUALITY = {
   high: { scale: 1.5, samples: 4, haze: true, shadow: 1024 },
 };
 const AO_SCALE = 10;
+/** Where the lining starts, the height of one section, and its lamps above the section's foot. */
+const HOISTWAY = { from: 6.2, step: 4, lamp: 2.12 };
 const GLARE_TILES = 32;
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
@@ -165,6 +167,8 @@ export class Renderer {
     }
 
     add(model('lift.cage'), LIFT.x, 0, LIFT.z);
+    this.hoistway = Array.from({ length: 9 }, (_, i) => add(model('lift.hoistway'), LIFT.x, HOISTWAY.from + i * HOISTWAY.step, LIFT.z));
+    for (const m of this.hoistway) m.layers.disable(1);
     this.gate = add(model('lift.gate'), LIFT.x, 0, LIFT.z + LIFT.half);
     this.platform = add(model('lift.platform'), LIFT.x, 9, LIFT.z);
     this.#board();
@@ -203,7 +207,7 @@ export class Renderer {
 
   #place(mesh, i, p) {
     const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw);
-    mesh.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(p.x, 0, p.z), q, new THREE.Vector3(1, 1, 1)));
+    mesh.setMatrixAt(i, new THREE.Matrix4().compose(new THREE.Vector3(p.x, p.y ?? 0, p.z), q, new THREE.Vector3(1, 1, 1)));
   }
 
   #textures() {
@@ -376,6 +380,8 @@ export class Renderer {
         this.ping(e.x, e.z, { range: 5, color, strength: 0.86, tail: e.b ? 0.54 : 1.1, privateTo: self });
         break;
       }
+      case 'motor': this.ping(e.x, e.z, { range: 6 + 5 * e.b, speed: 9, color: [0.55, 0.62, 0.9], strength: 0.4 + 0.5 * e.b, tail: 0.8 }); break;
+      case 'landed': case 'gate': this.ping(e.x, e.z, { range: 15, speed: 13, color: [1.0, 0.72, 0.36], strength: 1.1, tail: 0.6 }); break;
       case 'heartbeat': this.ping(e.x, e.z, { range: 4.5, speed: 6, color: [1.0, 0.10, 0.16], strength: 0.9 }); break;
       case 'rummage': this.ping(e.x, e.z, { range: 7, color: [1.0, 0.66, 0.22], strength: 0.8 }); break;
       case 'draw': this.ping(e.x, e.z, { range: 3.6, color: [0.36, 1.0, 0.69], strength: 0.55 }); break;
@@ -422,9 +428,9 @@ export class Renderer {
     this.#dressProps(dt, view, me);
     this.#people(dt, view, me, look);
     this.#falseCrew(dt, view);
-    this.#fixtures(dt, snap);
+    this.#fixtures(dt, snap, view.stage);
     this.#lights(view, me, hive, look);
-    this.#echo(dt, me, snap, hive);
+    this.#echo(dt, me, snap, hive, view.stage);
     this.#glare(snap, me, look);
     this.particles.update(dt);
 
@@ -436,7 +442,7 @@ export class Renderer {
     lens.uBurn.value += ((hive && !look.free ? burn : 0) - lens.uBurn.value) * ease(10, dt);
     const ringing = snap.me.set * Math.min(snap.me.ringing, 1) * 0.5;
     lens.uDaze.value = hive && !look.free && !this.reducedMotion.matches ? Math.max(Math.sqrt(snap.me.repelled), ringing) : 0;
-    lens.uGray.value += ((me && !me.alive ? 0.75 : 0) - lens.uGray.value) * ease(2, dt);
+    lens.uGray.value += ((me && !me.alive && !view.stage ? 0.75 : 0) - lens.uGray.value) * ease(2, dt);
     lens.uExposure.value = hive ? 1.55 : 1.3;
 
     const gl = this.gl;
@@ -452,7 +458,7 @@ export class Renderer {
     gl.setClearColor(0x000000, 1);
     gl.clear();
     gl.render(this.scene, this.camera);
-    const marks = hive ? null : this.outlines.collect(view, this.bodies, this.shapes, this.post.scene.depthTexture);
+    const marks = hive || view.stage ? null : this.outlines.collect(view, this.bodies, this.shapes, this.post.scene.depthTexture);
     this.post.render(this.camera, snap.mists, marks);
     // Keep shared shader programs alive until the next mine has drawn once.
     if (this.retiringMaterials.length) this.#releaseMaterials();
@@ -496,7 +502,7 @@ export class Renderer {
       cam.position.set(look.free.x, look.free.y, look.free.z);
       cam.rotation.set(look.free.pitch, look.free.yaw, 0);
       fov = look.free.fov ?? 62;
-    } else if (!me.alive || me.escaped || snap.outcome > 0 && !me.mimic) {
+    } else if (!me.alive || me.escaped || (snap.outcome > 0 && !me.mimic && !view.stage)) {
       c.dead = Math.min(1, c.dead + dt * 0.45);
       const [x, z] = [me.x + Math.sin(this.time * 0.12) * 2.2 * c.dead, me.z + Math.cos(this.time * 0.12) * 2.2 * c.dead];
       const reach = this.game.reach(me.x, me.z, x, z) * 0.9;
@@ -525,12 +531,12 @@ export class Renderer {
       const wob = (f) => Math.sin(this.time * f) + Math.sin(this.time * f * 1.7 + 2);
       const eye = lerp(1.62, 1.05, c.crouch) - c.sink + Math.sin(c.bob * 2) * 0.028 * stride;
       const side = Math.cos(c.bob) * 0.022 * stride;
-      cam.position.set(me.x + Math.cos(yaw) * side, eye, me.z - Math.sin(yaw) * side);
+      cam.position.set(me.x + Math.cos(yaw) * side, eye + (me.y ?? 0), me.z - Math.sin(yaw) * side);
       const lean = clamp(-(me.vx * Math.cos(yaw) - me.vz * Math.sin(yaw)) * 0.006, -0.03, 0.03);
       c.roll += (lean - c.roll) * ease(8, dt);
       cam.rotation.set(pitch + c.kick * 0.025 + wob(23) * shake, yaw + wob(19) * shake, c.roll + wob(17) * shake * 0.7);
       fov = 74 + (me.sprint ? 7 : 0) * stride;
-      this.#hands(dt, snap, me, stride);
+      if (!view.stage) this.#hands(dt, snap, me, stride);
     }
     cam.fov += (fov - cam.fov) * ease(8, dt);
     cam.updateProjectionMatrix();
@@ -538,7 +544,7 @@ export class Renderer {
     shared.uEye.value.copy(cam.position);
 
     // The headlamp trails the head a little, which gives it weight.
-    const on = look.free ? !!look.free.lamp : !me.mimic && me.alive && me.lamp && snap.outcome === 0;
+    const on = look.free ? !!look.free.lamp : !me.mimic && me.alive && me.lamp && (snap.outcome === 0 || !!view.stage);
     shared.uHeadOn.value = on ? 1 - 0.25 * Math.max(0, Math.sin(this.time * 13) * Math.sin(this.time * 2.9) - 0.75) * 4 : 0;
     if (on) {
       const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
@@ -796,12 +802,16 @@ export class Renderer {
     for (; count < this.echoBodies.length; count++) this.echoBodies[count].root.visible = false;
   }
 
-  #fixtures(dt, s) {
+  #fixtures(dt, s, stage) {
     this.#drawBoard(s);
     const open = s.lift === LIFT_STATE.open;
     const y = s.lift === LIFT_STATE.waiting ? 9 : s.lift === LIFT_STATE.called ? clamp((s.liftT - 0.6) * 0.95, 0, 9) : s.lift === LIFT_STATE.gone ? 12 : 0;
     this.platform.position.y += (y - this.platform.position.y) * ease(4, dt);
     this.gate.position.y += ((open ? 2.75 : 0) - this.gate.position.y) * ease(4, dt);
+    if (stage) {
+      this.platform.position.y = stage.lift;
+      this.gate.position.y = 2.75 * stage.gate;
+    }
     this.veins.forEach((v, i) => {
       const left = s.veins[i];
       v.mesh.material.uniforms.uGlow.value = left > 0 ? 0.5 + left * 0.25 + 0.1 * Math.sin(this.time * 1.5 + i) : 0;
@@ -840,13 +850,13 @@ export class Renderer {
     spots.forEach((a, i) => {
       const flat = Math.cos(a.pitch), f = [-Math.sin(a.yaw) * flat, Math.sin(a.pitch), -Math.cos(a.yaw) * flat];
       const height = a.held === HELD.grappled ? 1.1 : a.crouch ? 1.3 : 1.72;
-      shared.uSpotPos.value[i].set(a.x + f[0] * 0.3, height, a.z + f[2] * 0.3, 1);
+      shared.uSpotPos.value[i].set(a.x + f[0] * 0.3, height + (a.y ?? 0), a.z + f[2] * 0.3, 1);
       shared.uSpotDir.value[i].set(...f);
     });
     shared.uSpots.value = spots.length;
 
     const blue = [0.35, 1.0, 1.9], points = [];
-    const add = (x, y, z, r, color, k = 1) => points.push({ x, y, z, r, color: color.map((c) => c * k), d: Math.hypot(x - eye.x, z - eye.z) - r });
+    const add = (x, y, z, r, color, k = 1) => points.push({ x, y, z, r, color: color.map((c) => c * k), d: Math.hypot(x - eye.x, y - eye.y, z - eye.z) - r });
     for (const f of snap.flares) {
       const k = (0.85 + Math.random() * 0.3) * f.strength;
       add(f.x, f.y + 0.25, f.z, 6 + 5 * f.strength, [6.5, 0.7 + f.strength, 0.12 + 0.83 * f.strength], k);
@@ -863,13 +873,22 @@ export class Renderer {
       }
     }
     this.veins.forEach((v, i) => { if (snap.veins[i] > 0) add(v.x + Math.sin(v.yaw) * 0.5, 0.9, v.z + Math.cos(v.yaw) * 0.5, 3.6, [1.5, 0.85, 0.2], 0.25 + 0.2 * snap.veins[i]); });
+    // The lift brings its own light, and passes a pair of lamps every section.
+    const lift = this.platform.position.y;
+    if (view.stage || snap.lift === LIFT_STATE.called || snap.lift === LIFT_STATE.open) add(LIFT.x, lift + 2.3, LIFT.z, 6, [0.85, 0.95, 1], 0.7);
+    if (eye.y > 2.5) {
+      for (const m of this.hoistway) {
+        const y = m.position.y + HOISTWAY.lamp;
+        if (Math.abs(y - eye.y) < 6.5) for (const side of [-1, 1]) add(LIFT.x + side * 2, y, LIFT.z, 5.5, [0.72, 0.86, 1], 2.1);
+      }
+    }
     if (hive && me.alive) add(me.x, 1.5, me.z, 9, [0.34, 0.24, 0.5], 1.4);
     points.sort((a, b) => a.d - b.d);
     const near = points.slice(0, MAX_POINTS).filter((p) => p.d < 26);
     near.forEach((p, i) => { shared.uPointPos.value[i].set(p.x, p.y, p.z, p.r); shared.uPointColor.value[i].set(...p.color); });
     shared.uPoints.value = near.length;
 
-    const feet = [...actors.values()].filter((a) => a.alive && !a.escaped && !(a.mimic && a.set >= 1)).slice(0, MAX_BLOBS);
+    const feet = [...actors.values()].filter((a) => a.alive && !a.escaped && !(a.y > 0.3) && !(a.mimic && a.set >= 1)).slice(0, MAX_BLOBS);
     feet.forEach((a, i) => {
       const width = a.mimic ? this.bodies.get(`${a.slot}`).molt.form.hx : 0;
       shared.uBlob.value[i].set(a.x, a.z, width + 0.55, a.mimic ? 0.6 : 0.5);
@@ -901,13 +920,15 @@ export class Renderer {
     texture.needsUpdate = true;
   }
 
-  #echo(dt, me, snap, hive) {
+  #echo(dt, me, snap, hive, stage) {
     // A perfect prop sees only echoes, even on the first frame after
     // taking over a bot. Daylight returns gradually on a strike.
     const want = hive && me.alive && snap.outcome === 0 ? THREE.MathUtils.smoothstep(me.set, 0.35, 1) : 0;
     shared.uEcho.value = Math.max(want, lerp(shared.uEcho.value, want, ease(9, dt)));
     if (want === 0 && shared.uEcho.value < 0.004) shared.uEcho.value = 0;
-    if (me) shared.uSelf.value.set(me.x, 0.5, me.z);
+    if (stage) shared.uEcho.value = stage.echo;
+    const ear = stage?.ear ?? me;
+    if (ear) shared.uSelf.value.set(ear.x, 0.5, ear.z);
     for (const p of this.panels) p.visible = shared.uEcho.value < 0.5;
     this.pings = this.pings.filter((p) => {
       if (p.privateTo != null && (p.privateTo !== snap.slot || want < 1 || !snap.me.ringing)) return false;
@@ -919,7 +940,7 @@ export class Renderer {
       const radius = p.t * p.speed, fade = clamp(1 - (radius - p.range * 0.4) / (p.range * 0.6 + 2.5 / p.tail), 0, 1);
       if (p.sonar === snap.slot) shared.uSweep.value.set(p.x, p.z, radius, p.range);
       // Rock muffles: a sound from the next room is a smudge, not a map.
-      p.clear ??= me ? (this.game.reach(p.x, p.z, me.x, me.z) > 0.95 ? 1 : 0.4) : 1;
+      p.clear ??= ear ? (this.game.reach(p.x, p.z, ear.x, ear.z) > 0.95 ? 1 : 0.4) : 1;
       shared.uPing.value[i].set(p.x, p.z, Math.min(radius, p.range), p.strength * fade * p.clear);
       shared.uPingColor.value[i].set(...p.color, p.tail);
     });

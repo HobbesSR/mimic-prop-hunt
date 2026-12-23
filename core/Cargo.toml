@@ -15,3 +15,7 @@ opt-level = 3
 lto = true
 codegen-units = 1
 panic = "abort"
+
+# The debug tests are there for overflow checks and assertions, not for slow arithmetic.
+[profile.dev]
+opt-level = 1

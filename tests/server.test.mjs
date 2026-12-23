@@ -5,7 +5,7 @@ import { WebSocket } from 'ws';
 import { serve } from '../server/index.mjs';
 import { BTN, decode } from '../web/src/core.js';
 
-const server = await serve({ port: 0, log: () => {} });
+const server = await serve({ port: 0, log: () => {}, ride: 0 });
 after(() => server.close());
 const http = `http://127.0.0.1:${server.port}`;
 

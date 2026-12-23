@@ -310,7 +310,11 @@ test('a solo session joins either side, and a dead player can come back as a min
     let done = false;
     for (let seed = 1; seed < 30 && !done; seed++) {
       const s = new LocalSession(core, { seed, miners: 6, mimics: 3, team: 'miner' });
-      while (!s.now.outcome && s.now.actors.find((a) => a.slot === s.slot).alive) s.step(south);
+      // Look every sixth step. Unpacking every snapshot is most of the work.
+      while (!s.now.outcome && s.now.actors.find((a) => a.slot === s.slot).alive) {
+        for (let i = 0; i < 5; i++) { s.game.input(s.slot, { ...south, seq: ++s.seq }); s.game.step(); }
+        s.step(south);
+      }
       const freeMiner = s.now.actors.some((a) => !a.mimic && a.alive && !a.human && !a.held);
       if (!s.now.outcome && !hive && !freeMiner) {
         const dead = s.slot;

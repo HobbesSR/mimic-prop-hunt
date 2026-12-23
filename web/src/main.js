@@ -1,5 +1,5 @@
 // Menus, the frame loop, and the socket.
-import { OUTCOME, KINDS, STRAINS, loadCore } from './core.js';
+import { OUTCOME, KINDS, RIDE, STRAINS, loadCore } from './core.js';
 import { LocalSession, NetSession, clamp, wrap } from './session.js';
 import { Renderer } from './gfx/renderer.js';
 import { loadModels } from './gfx/models.js';
@@ -8,21 +8,26 @@ import { bitePitch } from './gfx/creatures.js';
 import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Hud } from './hud.js';
+import { Record, mineName } from './record.js';
+import { RideDown, ending } from './stage.js';
 
 const $ = (s) => document.querySelector(s);
 const query = new URLSearchParams(location.search);
 
-const settings = { sensitivity: 1, volume: 0.8, quality: 'medium', crew: 4, hive: 3, name: '' };
+const settings = { sensitivity: 1, volume: 0.8, quality: 'medium', crew: 4, hive: 3, name: '', ride: !matchMedia('(prefers-reduced-motion: reduce)').matches };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('mimic-hunt') ?? '{}')); } catch { /* Private browsing: play with the defaults. */ }
 const remember = () => { try { localStorage.setItem('mimic-hunt', JSON.stringify(settings)); } catch { /* As above. */ } };
 
 const input = new Input($('#view'));
 const audio = new Audio();
 const hud = new Hud();
+let storage;
+try { storage = localStorage; } catch { /* As above. */ }
+const record = new Record(storage);
 let core, renderer;
 
 /** `menu` shows a bot match behind the title. */
-const game = { mode: 'menu', session: null, view: null, paused: false, team: 'miner', ended: 0, net: null, lobby: null, time: 0, shot: null };
+const game = { mode: 'menu', session: null, view: null, paused: false, team: 'miner', ended: 0, net: null, lobby: null, time: 0, shot: null, stage: null, down: null, veil: 0 };
 
 // ---- Screens ----
 
@@ -39,9 +44,10 @@ const notice = (text) => { $('#notice').textContent = text; };
 
 const seed = () => (query.has('seed') ? Number(query.get('seed')) >>> 0 : (Math.random() * 2 ** 32) >>> 0);
 
-function enter(session, mode) {
+/** `down` is the rest of the ride: when it began, and whether it can be cut short. */
+function enter(session, mode, down = null) {
   game.session?.close();
-  Object.assign(game, { session, mode, view: null, paused: false, ended: 0, pull: null });
+  Object.assign(game, { session, mode, view: null, paused: false, ended: 0, pull: null, stage: null, down, veil: down ? 1 : 0 });
   const scenery = session.game.scenery();
   renderer.load(scenery, session.game);
   input.active = mode !== 'menu';
@@ -59,7 +65,7 @@ function attract(as = seed()) { enter(new LocalSession(core, { seed: as, miners:
 function solo(team, as = seed()) {
   game.team = team;
   audio.start();
-  enter(new LocalSession(core, { seed: as, miners: settings.crew, mimics: settings.hive, team }), 'solo');
+  enter(new LocalSession(core, { seed: as, miners: settings.crew, mimics: settings.hive, team }), 'solo', settings.ride ? { skip: true } : null);
   show(null);
   input.lock();
 }
@@ -115,6 +121,7 @@ function finish(view) {
   input.release();
   hud.stop();
   audio.quiet();
+  document.body.classList.remove('staged');
   show('over');
 }
 
@@ -137,10 +144,12 @@ function connect(first) {
     if (m.t === 'lobby') lobby(m);
     if (m.t === 'names' && game.mode === 'net') hud.names = m.names;
     if (m.t === 'start') {
+      // Building the mine takes a moment, and the server's lift is already moving.
+      const down = m.wait > 0.5 ? { until: performance.now() + m.wait * 1000 } : null;
       const session = new NetSession(core, socket, m);
       session.names = m.names;
       game.team = m.team;
-      enter(session, 'net');
+      enter(session, 'net', down);
       show(null);
       input.lock();
     }
@@ -199,6 +208,8 @@ const bind = (id, key, apply = () => {}) => {
 bind('#sensitivity', 'sensitivity', (v) => { input.sensitivity = v; });
 bind('#volume', 'volume', (v) => audio.setVolume(v));
 bind('#quality', 'quality', (v) => renderer?.setQuality(v));
+$('#ride').value = settings.ride ? 'on' : 'off';
+$('#ride').addEventListener('input', () => { settings.ride = $('#ride').value === 'on'; remember(); });
 bind('#crew', 'crew');
 bind('#hive', 'hive');
 bind('#name', 'name', (v) => send({ t: 'name', name: v }));
@@ -206,6 +217,7 @@ bind('#name', 'name', (v) => send({ t: 'name', name: v }));
 input.onKey = (code, down) => {
   if (game.mode === 'menu' || game.paused) return;
   if (code === 'Tab') hud.mapOn = down;
+  if (game.stage) { if (down && (code === 'Space' || code === 'Enter')) skip(); return; }
   const me = game.view?.actors.get(game.view.snap.slot);
   if (down && me && !me.alive && !game.ended && (code === 'Digit1' || code === 'Digit2')) {
     game.session.possess(code === 'Digit2');
@@ -313,31 +325,82 @@ function falseEchoes(dt, view) {
   view.echoes = echoes;
 }
 
+// ---- The parts nobody plays ----
+
+const reach = (...line) => game.session.game.reach(...line);
+/** The ride down holds the match at its first moment. An ending holds it at its last. */
+function stageFor(live) {
+  if (game.mode === 'menu') return null;
+  if (game.down) {
+    const { until, skip } = game.down;
+    const stage = new RideDown(live, reach, { mine: mineName(game.session.game.seed), shift: record.shifts + 1 });
+    if (until) stage.t = clamp(RIDE - (until - performance.now()) / 1000, 0, RIDE);
+    Object.assign(stage, { opening: true, skip });
+    game.down = null;
+    if (!live.actors.get(live.snap.slot).mimic) Object.assign(input, { yaw: stage.facing, pitch: -0.05 });
+    return stage;
+  }
+  if (live.snap.outcome && settings.ride && !game.ended) return Object.assign(ending(live, reach), { skip: true });
+  return null;
+}
+function skip() {
+  const { stage } = game;
+  if (!stage.skip || game.paused || stage.t < 0.4) return;
+  if (stage.opening) { closeStage(); aimAsActor(game.session); game.veil = 1; } else finish(game.view);
+}
+function closeStage() {
+  game.stage = null;
+  // Whatever was pressed on the way down was not meant for the mine.
+  input.taps = input.mouse = 0;
+  document.body.classList.remove('staged');
+}
+function drawStage(dt, { stage }) {
+  game.veil = Math.max(0, game.veil - dt * 2.5);
+  document.body.classList.toggle('staged', !!stage);
+  $('#veil').style.opacity = Math.max(stage?.fade ?? 0, game.veil);
+  const title = stage?.title;
+  $('#stage-title').classList.toggle('on', !!title);
+  if (title) { $('#stage-title b').textContent = title.main; $('#stage-title span').textContent = title.note; }
+  $('#stage-skip').hidden = !game.stage?.skip;
+}
+
 function tick(dt) {
   const { session } = game;
   if (!session || (game.paused && game.mode === 'solo')) return;
   // frame samples and sends input. Aim before the first packet for this body.
   if (game.mode === 'net' && session.slot !== game.view?.snap.slot) aimAsActor(session);
-  const view = session.frame(dt, input);
-  if (!view) return;
+  const live = session.frame(game.down || game.stage?.opening ? 0 : dt, input);
+  if (!live) return;
+  game.stage ??= stageFor(live);
+  let view = live;
+  if (game.stage) {
+    view = game.stage.dress(dt, live);
+    // The stage has a lift of its own.
+    view.events.push(...live.events.filter((e) => e.what !== 'liftGone'));
+    const { turn } = view.stage;
+    input.yaw += typeof turn === 'number' ? turn : wrap(turn.to - input.yaw) * turn.part;
+  }
+  drawStage(dt, view);
   falseEchoes(dt, view);
   game.view = view;
   game.time += dt;
   faceBite(dt, view);
   const look = { yaw: input.yaw, pitch: input.pitch };
   if (game.shot) look.free = game.shot;
+  else if (view.stage?.free) look.free = view.stage.free;
   else if (game.mode === 'menu') look.free = cinema(view, dt);
   renderer.draw(dt, view, look);
   if (game.mode === 'menu') { if (view.snap.outcome) attract(); return; }
   input.guide(view.snap.me.work);
-  hud.update(dt, view, renderer);
+  if (!game.stage) hud.update(dt, view, renderer);
   audio.update(dt, view, look, session.game);
   const hive = view.actors.get(view.snap.slot)?.mimic;
   for (const e of view.events) audio.play(e, view.snap.slot, hive);
+  if (game.stage?.opening) { if (game.stage.done) closeStage(); return; }
   if (view.snap.outcome) {
     // Let the last moment play out before the results.
     game.ended += dt;
-    if (game.ended > 3.2 && $('#over').hidden) finish(view);
+    if ((game.stage ? game.stage.done : game.ended > 3.2) && $('#over').hidden) finish(live);
   }
 }
 
@@ -359,4 +422,4 @@ try {
 }
 
 // Handles for tools/shots.mjs and the browser test.
-if (query.has('debug')) Object.assign(globalThis, { mh: { game, input, hud, audio, settings, solo, show, attract, get renderer() { return renderer; }, tick } });
+if (query.has('debug')) Object.assign(globalThis, { mh: { game, input, hud, audio, settings, solo, show, attract, get renderer() { return renderer; }, tick, skip } });

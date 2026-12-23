@@ -5,9 +5,9 @@ import { after, test } from 'node:test';
 import { launch } from '../../tools/browser.mjs';
 
 /** A page on a throwaway server, once it has drawn something. Every test also fails on a warning. */
-export async function browser() {
+export async function browser(options) {
   let chrome;
-  try { chrome = await launch({ width: 960, height: 540 }); } catch (error) {
+  try { chrome = await launch({ width: 960, height: 540, ...options }); } catch (error) {
     if (error.code !== 'BROWSER_NOT_FOUND') throw error;
     return { test: (name) => test(name, { skip: error.message }) };
   }

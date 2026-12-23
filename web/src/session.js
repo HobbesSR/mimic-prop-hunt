@@ -90,6 +90,11 @@ export class NetSession {
   get now() { return this.buffer.at(-1); }
   receive(bytes) {
     const s = decode(new Float32Array(bytes));
+    // The server holds the first moment while the lift comes down, so its clock starts again after it.
+    if (this.now?.tick === 0 && s.tick > 0) {
+      this.offset = null;
+      this.buffer = [];
+    }
     const here = performance.now() / 1000 - s.time;
     // Track the least-delayed packet as the clock, easing upward so that one slow stretch heals.
     this.offset = this.offset === null || here < this.offset ? here : this.offset + (here - this.offset) * 0.01;

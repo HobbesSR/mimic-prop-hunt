@@ -20,7 +20,7 @@ const TYPES = {
   '.glb': 'model/gltf-binary', '.svg': 'image/svg+xml',
 };
 
-export async function serve({ port = 8080, lan = false, log = console.log } = {}) {
+export async function serve({ port = 8080, lan = false, log = console.log, ride } = {}) {
   const core = await readCore();
   const http = createServer(async (req, res) => {
     let file;
@@ -34,7 +34,7 @@ export async function serve({ port = 8080, lan = false, log = console.log } = {}
   await new Promise((done, fail) => http.once('error', fail).listen(port, lan ? '0.0.0.0' : '127.0.0.1', done));
   const at = http.address().port;
   const urls = lan ? Object.values(networkInterfaces()).flat().filter((i) => i.family === 'IPv4' && !i.internal).map((i) => `http://${i.address}:${at}`) : [];
-  const rooms = new Rooms(core, { urls, log });
+  const rooms = new Rooms(core, { urls, log, ride });
   // A page on another site must not be able to drive a player's game server.
   const sockets = new WebSocketServer({
     server: http, path: '/play', maxPayload: 8 * 1024,

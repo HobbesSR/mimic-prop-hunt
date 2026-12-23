@@ -23,14 +23,15 @@ function pretendPointerLock() {
   Document.prototype.exitPointerLock = () => set(null);
 }
 
-export async function launch({ width = 1600, height = 900 } = {}) {
+/** Scripts go straight into the mine unless they ask for the `ride` down, in seconds. */
+export async function launch({ width = 1600, height = 900, ride = 0 } = {}) {
   const executablePath = BROWSERS.find((p) => p && existsSync(p));
   if (!executablePath) {
     const error = new Error('No Chrome or Edge found. Set CHROME to one.');
     error.code = 'BROWSER_NOT_FOUND';
     throw error;
   }
-  const server = await serve({ port: 0, log: () => {} });
+  const server = await serve({ port: 0, log: () => {}, ride });
   let browser;
   try {
     browser = await chromium.launch({ executablePath, headless: true, args: ['--ignore-gpu-blocklist', '--enable-gpu', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : []), '--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
@@ -43,6 +44,7 @@ export async function launch({ width = 1600, height = 900 } = {}) {
     const page = await browser.newPage({ viewport: { width, height } });
     try {
       await page.addInitScript(pretendPointerLock);
+      await page.addInitScript((on) => localStorage.setItem('mimic-hunt', JSON.stringify({ ...JSON.parse(localStorage.getItem('mimic-hunt') ?? '{}'), ride: on })), ride > 0);
       page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text()}`); });
       page.on('pageerror', (e) => problems.push(`uncaught: ${e.stack ?? e}`));
       await page.goto(`http://localhost:${server.port}/?debug${search}`);

@@ -3,6 +3,8 @@
 
 export const VERSION = 17;
 export const TICK = 1 / 60;
+/** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
+export const RIDE = 7.2;
 export const DISGUISED = 1000;
 export const SIZE = { width: 96, depth: 80, gx: 384, gz: 320, tx: 192, ty: 8, tz: 160, layer: 0.85, peak: 1.6 };
 export const LIFT = { x: 48, z: 40, half: 2.3 };

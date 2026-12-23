@@ -46,6 +46,12 @@
   <div id="work"><canvas aria-label="Hold E and work with the mouse or arrow keys"></canvas></div>
 </div>
 
+<div id="veil"></div>
+<div id="stage">
+  <p id="stage-title"><b></b><span></span></p>
+  <p id="stage-skip" hidden><kbd>Space</kbd> Skip</p>
+</div>
+
 <main id="menu">
   <section id="home">
     <h1><img src="assets/wordmark.svg" alt="Mimic Hunt" width="917" height="132"></h1>
@@ -110,6 +116,7 @@
     <label class="field">Mouse speed <input id="sensitivity" type="range" min="0.2" max="3" step="0.05"></label>
     <label class="field">Volume <input id="volume" type="range" min="0" max="1" step="0.02"></label>
     <label class="field">Graphics <select id="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+    <label class="field">Lift scenes <select id="ride"><option value="on">Shown</option><option value="off">Skipped</option></select></label>
     <label class="field">Miners in solo games <select id="crew"><option>3</option><option>4</option><option>5</option><option>6</option></select></label>
     <label class="field">Mimics in solo games <select id="hive"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
     <p class="hint">Mimic Hunt is open source under the <a href="LICENSE.txt" target="_blank" rel="noopener">MIT licence</a>. It includes <a href="THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener">other people’s work</a>, with thanks.</p>

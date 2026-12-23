@@ -5,6 +5,9 @@
 use crate::map::*;
 use crate::math::*;
 
+/// Half the width of the opening above the lift, in whole tiles.
+const HOISTWAY: f32 = 5.0 * TILE;
+
 const STRIDE: usize = 10;
 const WALL_ROWS: usize = 9;
 
@@ -56,6 +59,11 @@ fn flat(map: &Map, out: &mut Out, tri: [V2; 3]) {
     for p in [tri[0], tri[2], tri[1]] {
         let open = (map.sd(p) / 1.2).clamp(0.0, 1.0);
         out.push([p.x, 0.0, p.z], [0.0, 1.0, 0.0], 0.0, map.rock_at(p), open);
+    }
+    // The lift comes down through the roof. Its lining meets the edge of the opening.
+    let middle = (tri[0] + tri[1] + tri[2]) * (1.0 / 3.0) - LIFT;
+    if middle.x.abs().max(middle.z.abs()) < HOISTWAY {
+        return;
     }
     for p in tri {
         let h = map.ceiling_at(p);

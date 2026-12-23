@@ -22,6 +22,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | Anything drawn | [22.4](22.4-rendering.md) | `npm run shots` with the scenes it touches, and look at them |
 | Blender sources or exports | [22.4.2](22.4.2-assets.md) | Re-export, `npm run build`, then `node --test tests/art.test.mjs` |
 | Mimic meshes | [22.4.1](22.4.1-morphing.md) | `node --test tests/morph.test.mjs`, then [motion probes](31.1-tools.md#shell-changes) |
+| The ride down, the endings | [22.3.1](22.3.1-stages.md) | `node --test tests/stage.test.mjs`, then look at one from each side |
 | Menus, HUD, input, sound | [22.3](22.3-client.md) | `node --test "tests/browser/*.test.mjs"`, or just the file in question |
 | Server or netcode | [22.5](22.5-server.md) | `node --test tests/server.test.mjs` |
 | A dependency | [21.1](21.1-licences.md) | `npm run notices` |
@@ -33,6 +34,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | --- | --- |
 | rules | The rules in Rust, in release and again with overflow checks |
 | core | The JavaScript wrapper agrees with the WASM |
+| stage | The ride hands over exactly where the match begins, and no scene changes the match |
 | art | Exported bounds, hinges, sockets and wall fittings against seeded walking space |
 | morph | A new copy starts invisible and a closing shell recovers the prop while a second hunter wears it |
 | server | Rooms, events, bad input and file serving, over real sockets |
