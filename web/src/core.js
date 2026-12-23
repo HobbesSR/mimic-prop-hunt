@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 13;
+export const VERSION = 14;
 export const TICK = 1 / 60;
 export const DISGUISED = 1000;
 export const SIZE = { width: 96, depth: 80, gx: 384, gz: 320, tx: 192, ty: 8, tz: 160, layer: 0.85, peak: 1.6 };
@@ -155,6 +155,9 @@ export function decode(f) {
     crouch: !!(a[11] & 1), sprint: !!(a[11] & 2), lamp: !!(a[11] & 4), core: !!(a[11] & 8), seen: !!(a[11] & 16),
     repelled: !!(a[11] & 32), stagger: !!(a[11] & 64), setting: !!(a[11] & 128), escaped: !!(a[11] & 256), scorched: !!(a[11] & 512),
     tool: (a[11] >> 10) & 3, native: !!(a[11] & 4096), strain: (a[11] >> 13) & 3, job: a[12], jobT: a[13],
+    morph: (a[11] >> 15) & 31 ? {
+      kind: ((a[11] >> 15) & 31) - 1, tint: (a[11] >> 20) & 3, used: !!(a[11] & (1 << 22)),
+    } : null,
     kind: a[14], tint: a[15], used: a[16] === 1, body: a[17], set: a[18],
     grip: a[19], gripT: a[20], partner: a[21], tag: a[22], held: a[23], ore: a[24], stats: Array.from(a.subarray(25, 29)), heat: a[29],
   }));

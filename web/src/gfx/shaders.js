@@ -347,6 +347,10 @@ uniform float uOpen;
 #ifdef HINGED
 in vec4 hinge;
 #endif
+#ifdef SHELL
+in float growth;
+out float vGrowth;
+#endif
 out vec3 vWorld;
 out vec3 vNormal;
 out vec3 vObject;
@@ -356,6 +360,9 @@ out vec4 vMat;
 out vec4 vState;
 void main() {
   vec3 p = position, n = normal;
+#ifdef SHELL
+  vGrowth = growth;
+#endif
 #ifdef INSTANCED
   float opened = state.y;
 #else
@@ -404,6 +411,12 @@ in vec3 vObjectNormal;
 in vec3 vColor;
 in vec4 vMat;
 in vec4 vState;
+#ifdef SHELL
+in float vGrowth;
+#endif
+#ifdef LIVING
+uniform float uMolt;
+#endif
 uniform vec3 uTint;
 uniform float uGlow;
 uniform float uFlash;
@@ -451,6 +464,21 @@ void main() {
   glow *= 1.0 - vState.y;
 #endif
   s.glow = vColor * vMat.z * glow;
+#ifdef SHELL
+  // A wet meniscus runs ahead of the paint. The intact shell uses the
+  // same wear, tint and metal as its model.
+  if (vGrowth < 1.0) {
+    float tide = vGrowth - 0.5 + 0.33 * (wear.w - 0.5) + 0.14 * (wear.z - 0.5);
+    float tissue = 1.0 - smoothstep(-0.115, 0.17, tide);
+    float edge = 1.0 - smoothstep(0.012, 0.087, abs(tide));
+    float film = 1.0 - abs(dot(N, normalize(uEye - vWorld)));
+    s.albedo = mix(s.albedo, vec3(0.032, 0.066, 0.108) * (0.7 + wear.y), tissue);
+    s.rough = mix(s.rough, 0.17, tissue);
+    s.metal *= 1.0 - tissue;
+    s.glow = mix(s.glow, vec3(0.035, 0.22, 0.28) * (0.12 + film * film), tissue);
+    s.glow += mix(vec3(0.05, 0.49, 0.54), vec3(0.88, 0.32, 0.06), smoothstep(-0.01, 0.06, tide)) * edge;
+  }
+#endif
 #ifdef LIVING
   // Cold highlights follow the wet folds. Warm specks race inwards along
   // the ridges as pressure builds, anchored to the skin as it bends.
@@ -461,6 +489,13 @@ void main() {
   s.glow *= 0.4 + veinLight * (0.69 + 0.37 * pulse);
   s.glow += vec3(0.033, 0.111, 0.145) * film * (0.31 + 0.69 * wear.z) * glow;
   s.glow += vec3(0.9, 0.28, 0.088) * smoothstep(0.88, 1.0, pulse) * veinLight * glow;
+  if (uMolt > 0.0) {
+    // The same colour rises from the feet into the new shell.
+    float trail = 2.85 * uMolt - 1.38 - vObject.y + vObject.z * 0.24;
+    float charge = 1.0 - smoothstep(0.0, 0.36, abs(trail));
+    charge *= 4.0 * uMolt * (1.0 - uMolt) * (0.08 + 0.85 * smoothstep(0.12, 0.49, vMat.z));
+    s.glow = mix(s.glow, vec3(0.012, 0.51, 0.53), charge);
+  }
 #endif
   if (uFlash > 0.0) {
     // The chemical burn catches the gills and travels down the arms.
@@ -496,6 +531,7 @@ const own = () => ({
   uTint: { value: new THREE.Color(1, 1, 1) },
   uGlow: { value: 1 },
   uFlash: { value: 0 },
+  uMolt: { value: 0 },
   uCutaway: { value: 0 },
   uTintIndex: { value: -1 },
   uOpen: { value: 0 },
@@ -505,12 +541,13 @@ export function worldMaterial() {
   return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: WORLD_VERTEX, fragmentShader: WORLD_FRAGMENT, uniforms: { ...shared } });
 }
 
-export function objectMaterial({ hinged = false, instanced = false, inHand = false, ghost = false, twoSided = false, living = false } = {}) {
+export function objectMaterial({ hinged = false, instanced = false, inHand = false, ghost = false, twoSided = false, living = false, shell = false } = {}) {
   const defines = {};
   if (hinged) defines.HINGED = '';
   if (instanced) defines.INSTANCED = '';
   if (inHand) defines.IN_HAND = '';
   if (living) defines.LIVING = '';
+  if (shell) defines.SHELL = '';
   return new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3,
     defines,

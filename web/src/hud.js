@@ -92,6 +92,7 @@ export class Hud {
       if (s.me.prey >= 0 && s.me.set < 1 && s.me.cooldown <= 0) return ['Their back is open', 'Grab before they turn around.'];
       if (s.me.guarded && s.me.prey < 0) return ['They’re facing you', 'You can’t set this close. Get behind a miner or back off.'];
       if (s.me.bright) return ['Slip out of the light', 'Heat slows your legs and shape changes. Grab before your tendrils seize.'];
+      if (me.morph) return ['Keep moving', 'Let the shell click into place before you hide.'];
       if (s.me.set >= 1 && s.me.ringing > 0) return ['Listen twice', 'A green second step is false. Trust the Grab prompt.'];
       if (s.lift !== LIFT_STATE.waiting) return ['The lift is coming. Don’t let them board', 'They have to stand close to the shaft and wait.'];
       if (me.native) return ['Choose your first shell', 'Face a prop and tap E to copy it. A closed lid makes good bait.'];
@@ -124,7 +125,10 @@ export class Hud {
     if (me.mimic) {
       if (m.grip === GRIP.digest) return ['', 'Digesting', m.gripT];
       if (m.grip !== GRIP.open || m.stagger > 0) return null;
-      if (m.job === JOB.morph) return ['', me.heat > 0 ? 'Changing slowly' : 'Changing', m.jobT];
+      if (m.job === JOB.morph && me.morph) {
+        const name = KINDS[me.morph.kind].name;
+        return ['', `Growing ${me.morph.used ? 'open ' : ''}${name}${me.heat > 0 ? ' · Slowed' : ''}`, m.jobT];
+      }
       if (m.job === JOB.sabotage) return ['E', 'Cutting the power', m.jobT];
       if (m.prey >= 0 && m.cooldown <= 0) return ['Left mouse', 'Grab', 0];
       if (m.guarded && m.prey < 0) return ['', 'Circle behind them', 0];

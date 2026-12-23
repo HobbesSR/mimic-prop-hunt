@@ -26,6 +26,46 @@ test('fresh mimic snapshots identify the native form', () => {
   }
 });
 
+test('a visible copy stays tied to the chosen prop when the hunter looks elsewhere', () => {
+  const game = core.newGame(7, 4, 3);
+  try {
+    const hunter = game.join(1), miner = game.join(0);
+    const view = () => decode(game.snapshot(hunter));
+    const seen = () => decode(game.snapshot(miner)).actors.find(a => a.slot === hunter);
+    const props = game.table(2);
+    const input = still.sample();
+    input.yaw = seen().yaw;
+    const step = (buttons = 0) => {
+      game.input(hunter, { ...input, buttons });
+      game.step();
+    };
+    step();
+    assert.equal(seen().morph, null);
+    for (const turn of [2.4, 1.3]) {
+      const { me, used } = view();
+      const index = me.focusId;
+      assert.ok(index >= 0);
+      const copy = { kind: props[index * 5], tint: props[index * 5 + 1], used: !!used[index] };
+      const before = seen();
+      step(BTN.use);
+      input.yaw = turn;
+      step();
+      const growing = seen();
+      assert.notEqual(view().me.focusId, index);
+      assert.deepEqual(growing.morph, copy);
+      assert.equal(growing.native, before.native);
+      assert.equal(growing.kind, before.kind);
+      for (let i = 0; i < 90 && seen().morph; i++) step();
+      const { kind, tint, used: open, native, morph } = seen();
+      assert.equal(morph, null);
+      assert.equal(native, false);
+      assert.deepEqual({ kind, tint, used: open }, copy);
+    }
+  } finally {
+    game.free();
+  }
+});
+
 test('names and numbers copied from Rust still match it', async () => {
   const sim = await rust('sim.rs');
   const variants = sim.match(/pub enum What \{([\s\S]*?)\n\}/)[1].replace(/\/\/.*$/gm, '').split(',').map((s) => s.trim()).filter(Boolean);

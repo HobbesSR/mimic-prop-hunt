@@ -15,6 +15,7 @@ function blend(a, b, t) {
     x: lerp(a.x, b.x, t), z: lerp(a.z, b.z, t),
     yaw: a.yaw + wrap(b.yaw - a.yaw) * t, pitch: lerp(a.pitch, b.pitch, t),
     body: a.body + wrap(b.body - a.body) * t, set: lerp(a.set, b.set, t),
+    jobT: b.morph ? lerp(a.morph ? a.jobT : 0, b.jobT, t) : b.jobT,
   };
 }
 
@@ -143,14 +144,24 @@ export class NetSession {
     this.error.x *= fade;
     this.error.z *= fade;
 
-    const t = performance.now() / 1000 - this.offset - 0.09;
+    const now = performance.now() / 1000 - this.offset;
+    const t = now - 0.09;
     let k = this.buffer.findIndex((s) => s.time > t);
     if (k < 0) k = this.buffer.length - 1;
     const [a, b] = [this.buffer[Math.max(0, k - 1)], this.buffer[k]];
     const actors = poses(a, b, clamp((t - a.time) / Math.max(1e-3, b.time - a.time), 0, 1));
     if (mine) {
       const at = mine.alive && this.self ? { x: this.self.x + this.error.x, z: this.self.z + this.error.z, vx: this.self.vx, vz: this.self.vz } : {};
-      actors.set(mine.slot, { ...(actors.get(mine.slot) ?? mine), ...mine, ...at });
+      const pose = { ...mine, ...at };
+      // Fill the frames between server samples on the owner's growing
+      // shell too. A cancellation or a finished copy takes effect at once.
+      const previous = this.buffer.at(-2);
+      if (mine.morph && previous && previous.slot === mine.slot) {
+        const was = previous.actors.find(a => a.slot === mine.slot);
+        const fraction = clamp((now - last.time) / Math.max(TICK, last.time - previous.time), 0, 1);
+        pose.jobT = lerp(was?.morph ? was.jobT : 0, mine.jobT, fraction);
+      }
+      actors.set(mine.slot, pose);
     }
     const events = this.events;
     this.events = [];

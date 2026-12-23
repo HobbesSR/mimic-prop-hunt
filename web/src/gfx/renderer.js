@@ -62,6 +62,7 @@ export class Renderer {
 
   /** Build a new mine. */
   load(scenery, game) {
+    this.bodies?.forEach(body => body.dispose?.());
     this.scenery = scenery;
     this.game = game;
     this.scene = new THREE.Scene();
@@ -362,7 +363,7 @@ export class Renderer {
       case 'coreFed': P.burst(50, { x: e.x, y: 1.1, z: e.z, spread: 1.6, vy: 1.2, color: [0.4, 1.3, 2.4], size: 0.03, life: 0.9, gravity: 2 }); break;
       case 'loot': if (e.a > 0) P.burst(16, { x: e.x, y: 0.9, z: e.z, spread: 0.6, vy: 0.9, color: [0.9, 0.8, 0.5], size: 0.02, life: 0.7 }); break;
       case 'twitch': this.shakes.set(e.a, 1); break;
-      case 'morph': P.burst(26, { x: e.x, y: 0.5, z: e.z, spread: 1.2, color: [0.35, 0.10, 0.5], size: 0.08, life: 0.5, jitter: 0.4, grow: 1 }); break;
+      case 'morph': P.burst(14, { x: e.x, y: 0.85, z: e.z, spread: 1.4, vy: 0.25, color: [0.09, 0.68, 0.72], size: 0.025, life: 0.38, jitter: 0.52, gravity: 7 }); break;
       case 'burned': if (e.b) P.burst(30, { x: e.x, y: 0.7, z: e.z, spread: 0.7, vy: 1.5, color: [0.7, 0.35, 0.2], size: 0.07, life: 0.8, jitter: 0.4, grow: 1.5 }); break;
     }
   }
@@ -509,7 +510,9 @@ export class Renderer {
 
   #chase(dt, { snap, actors }, me, yaw, pitch) {
     const c = this.cam;
-    c.height += (formOf(me).h - c.height) * ease(10, dt);
+    const body = this.bodies.get(`${me.slot}`);
+    const shape = body?.root.visible ? body.molt.form : formOf(me);
+    c.height += (shape.h - c.height) * ease(10, dt);
     const h = c.height;
     const py = clamp(h + 0.6 - me.set * 0.22, 1.38, 2.18);
     const want = 3.1 + h * 0.35, flat = Math.cos(pitch);
@@ -704,7 +707,7 @@ export class Renderer {
           tagged: !me?.mimic && a.tag > 0, cutaway: a.slot === snap.slot ? this.cam.cutaway : crowd,
         });
         if ((a.repelled || a.scorched) && Math.random() < dt * 20) {
-          const y = formOf(a).seam + 0.32;
+          const y = body.molt.form.seam + 0.32;
           if (a.repelled) this.particles.burst(2, { x: a.x, y, z: a.z, spread: 1.5, color: [0.16, 1.6, 0.89], size: 0.045, life: 0.55, gravity: 6 });
           else this.particles.burst(1, { x: a.x, y, z: a.z, spread: 1, vy: 0.9, color: [2.4, 0.4, 0.04], size: 0.033, life: 0.75, jitter: 0.3 });
         }
@@ -808,7 +811,10 @@ export class Renderer {
     for (const p of snap.disguised) if (p.kind === 11 && !p.used) cradle(p);
     for (const a of actors.values()) {
       if (a.alive && a.core) add(a.x - Math.sin(a.yaw) * 0.5, 0.95, a.z - Math.cos(a.yaw) * 0.5, 6.5, blue, 1.1);
-      if (a.alive && a.mimic && !a.native && a.kind === 11 && !a.used && a.set < 1) add(a.x, 1.2, a.z, 5, blue, 0.9);
+      if (a.alive && a.mimic && !a.escaped && a.set < 1) {
+        const light = this.bodies.get(`${a.slot}`).molt.light;
+        if (light > 0) add(a.x, 1.2, a.z, 5, blue, 0.9 * light);
+      }
     }
     this.veins.forEach((v, i) => { if (snap.veins[i] > 0) add(v.x + Math.sin(v.yaw) * 0.5, 0.9, v.z + Math.cos(v.yaw) * 0.5, 3.6, [1.5, 0.85, 0.2], 0.25 + 0.2 * snap.veins[i]); });
     if (hive && me.alive) add(me.x, 1.5, me.z, 9, [0.34, 0.24, 0.5], 1.4);
@@ -818,7 +824,10 @@ export class Renderer {
     shared.uPoints.value = near.length;
 
     const feet = [...actors.values()].filter((a) => a.alive && !a.escaped && !(a.mimic && a.set >= 1)).slice(0, MAX_BLOBS);
-    feet.forEach((a, i) => shared.uBlob.value[i].set(a.x, a.z, a.mimic ? formOf(a).hx + 0.55 : 0.55, a.mimic ? 0.6 : 0.5));
+    feet.forEach((a, i) => {
+      const width = a.mimic ? this.bodies.get(`${a.slot}`).molt.form.hx : 0;
+      shared.uBlob.value[i].set(a.x, a.z, width + 0.55, a.mimic ? 0.6 : 0.5);
+    });
     shared.uBlobs.value = feet.length;
   }
 

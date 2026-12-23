@@ -1,7 +1,7 @@
 // Every sound is synthesised here, so the game ships no audio files. Sounds in the mine are placed in
 // 3D and muffled by however much rock the core says is in the way.
 import { clamp } from './session.js';
-import { LIFT, LIFT_STATE } from './core.js';
+import { KINDS, LIFT, LIFT_STATE } from './core.js';
 
 export class Audio {
   constructor() { this.volume = 0.8; }
@@ -130,7 +130,15 @@ export class Audio {
       case 'phantom': { const o = near(2.6, 1); for (let i = 0; i < 6; i++) this.#noise(o, { t: i * 0.05 + r() * 0.03, dur: 0.025, from: 2300 + r() * 2000, q: 7, gain: 0.7 }); break; }
       case 'setDown': { const o = near(1.5, 0.4); this.#noise(o, { dur: 0.13, type: 'lowpass', from: 300, to: 70, gain: 1, brown: true }); this.#noise(o, { t: 0.03, dur: 0.02, from: 1800, q: 5, gain: 0.5 }); break; }
       case 'getUp': { const o = near(1.8, 0.4); this.#noise(o, { dur: 0.22, from: 500, to: 1700, q: 3, gain: 0.5 }); break; }
-      case 'morph': { const o = near(1.8, 0.4); this.#noise(o, { dur: 0.35, from: 260, to: 1300, q: 5, gain: 0.8 }); this.#voice(o, { dur: 0.35, type: 'sawtooth', from: 70, to: 160, gain: 0.12, wobble: 30, rate: 24 }); break; }
+      case 'morph': {
+        // The last seam catches. This is the part the miners hear.
+        const o = mine ? flat(0.93, 0.35) : near(0.9, 0.43);
+        this.#voice(o, { dur: 0.21, from: 152, to: 46, gain: 0.21, wobble: 13, rate: 32 });
+        this.#noise(o, { dur: 0.14, from: 1700, to: 190, q: 2.2, gain: 0.37 });
+        this.#noise(o, { t: 0.043, dur: 0.07, from: 2560, to: 980, q: 4, gain: 0.45 });
+        this.#voice(o, { t: 0.042, dur: 0.18, type: 'triangle', from: 364, to: 258, gain: 0.083 });
+        break;
+      }
       case 'sonar': { const o = mine ? flat(0.8, 1) : near(0.9, 1); this.#voice(o, { dur: 0.9, from: 128, to: 44, gain: 0.8, attack: 0.02 }); this.#voice(o, { dur: 0.5, from: 512, to: 176, gain: 0.08 }); break; }
       case 'scanStart': { const o = mine ? flat(1.6, 0.2) : near(2.4, 0.3); for (let i = 0; i < 9; i++) this.#voice(o, { t: i * 0.1, dur: 0.05, type: 'square', from: 900 + i * 45, gain: 0.05 }); break; }
       case 'scanClear': {
@@ -245,6 +253,27 @@ export class Audio {
 
   // ---- The slow sounds ----
 
+  // From inside the shell, hear it stretch and harden. Trigger each
+  // contraction as the job advances so heat and interruptions are audible.
+  #molt(me) {
+    if (!me.morph) {
+      this.contraction = null;
+      return;
+    }
+    const step = Math.floor(me.jobT ** 2 * 5);
+    if (step === this.contraction) return;
+    this.contraction = step;
+    const o = this.#out(null, 0.62, 0.11);
+    if (!step) {
+      this.#noise(o, { dur: 0.32, from: 240, to: 1270, q: 3, gain: 0.45, attack: 0.09, brown: true });
+      this.#voice(o, { dur: 0.26, from: 62, to: 190, gain: 0.16, wobble: 26, rate: 17, attack: 0.062 });
+    } else {
+      const pitch = (286 + 104 * step) / Math.sqrt(KINDS[me.morph.kind].h);
+      this.#voice(o, { dur: 0.065, from: pitch, to: pitch * 0.45, gain: 0.12 });
+      this.#noise(o, { dur: 0.047, from: pitch * 3, to: pitch, q: 2, gain: 0.34 });
+    }
+  }
+
   update(dt, view, look, game) {
     if (!this.ctx) return;
     const { snap } = view, me = view.actors.get(snap.slot), l = this.ctx.listener, now = this.ctx.currentTime;
@@ -258,6 +287,7 @@ export class Audio {
     const to = (p, v, k = 0.25) => p.setTargetAtTime(v, now, k);
     const hive = me.mimic, blind = hive && snap.me.set > 0.8, fear = hive || !me.alive ? 0 : snap.me.fear / 100;
     const over = snap.outcome > 0;
+    this.#molt(me);
     to(this.air.g, blind ? 0.04 : 0.13); to(this.air.f, blind ? 90 : 190);
     to(this.vent.g, over ? 0 : 0.006 * snap.ambient);
     const buzz = clamp(snap.me.light, 0, 1) * 0.013;

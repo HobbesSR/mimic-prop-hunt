@@ -94,9 +94,10 @@ function tissue() {
       return [side % 2 ? OIL : FIN, 0.07, 1];
     });
   }
-  // Three fibres attach each of up to three plates to the mantle.
+  // Three fibres attach each plate to the mantle.
   const counts = [indices.length];
-  for (let i = 0; i < 3 * ROOTS; i++) {
+  // Up to three outgoing plates and three arriving at the same time.
+  for (let i = 0; i < 6 * ROOTS; i++) {
     tube(ROOT_ROWS, FIN_SIDES, (row, side) => {
       if (side === 2) return [row % 3 === 0 ? GILL : VIOLET, 0.41, 1];
       return [side === 5 ? OIL : FIN, 0.07, 0.8];
@@ -223,7 +224,7 @@ export class Colony {
   }
 
   update(dt, t, { hx, hz, form, joints, crest, strain, lift, out, ahead, across, lean, bite, sense, tilt, sprayed, burnt }) {
-    const { seam, wide, high, lobes, fringe } = form;
+    const { seam, wide, high, lobes, fringe, phase: molt = 0, brace = 0 } = form;
     const g = this.mesh.geometry;
     this.vertices = g.attributes.position;
     this.normals = g.attributes.normal;
@@ -243,7 +244,10 @@ export class Colony {
     for (let i = 0; i < FOLDS; i++) {
       const a = i * TAU / FOLDS;
       folds[i].rib = folds[i].edge + 0.028 * cos(a * 9 + t * 2);
-      folds[i].lobe = 0.15 * sin(a * lobes + t * 0.8) + folds[i].crease;
+      // Blend two whole waves. A fractional frequency would tear at the join.
+      let wave = sin(a * lobes + t * 0.8);
+      if (form.blend) wave += (sin(a * form.nextLobes + t * 0.8) - wave) * form.blend;
+      folds[i].lobe = 0.15 * wave + folds[i].crease;
     }
     for (let row = 0; row < MANTLE.length; row++) {
       const [z, radius, twist] = MANTLE[row];
@@ -251,7 +255,7 @@ export class Colony {
       const throat = Math.max(0, Math.min(1, (row - 13) / 5));
       const size = radius * (1 + breath - throat * (1 - spread));
       const reach = z * depth + Math.max(z, 0) * bite * 0.058;
-      const turn = twist + corkscrew * lip;
+      const turn = twist + corkscrew * lip + brace * 0.72 * sin(z * 2.2 + molt * TAU);
       const ct = cos(turn), st = sin(turn);
       const dx = sense * reach + 0.032 * sin(t * 2.1 + z * 2.3);
       const dy = tilt * reach + 0.026 * cos(t * 3.5 + z * 3);
@@ -273,7 +277,7 @@ export class Colony {
       const angle = (i + 0.47) * TAU / FEET;
       const x = cos(angle), z = sin(angle), phase = i * 2.51 + this.stride;
       const step = Math.max(0, sin(phase)) * pace * 0.047;
-      const toe = 0.32 + 0.1 * cos(i * 7.5) + bite * 0.095;
+      const toe = 0.32 + 0.1 * cos(i * 7.5) + bite * 0.095 + 0.09 * brace;
       for (let row = 0; row < ARM_ROWS; row++) {
         const u = row / (ARM_ROWS - 1);
         const wave = sin(u * 7 - t * 3.3 + i * 1.8);
@@ -302,22 +306,24 @@ export class Colony {
         const reach = depth * 0.72 + (0.29 + 0.07 * bite) * sin(u * 1.98) + 0.06 * sin(i * 4 + t * 2.7) * u;
         const x = cos(angle) * (wide * 0.68 + length * f);
         const y = sin(angle) * (high * 0.71 + length * f);
-        this.path[row].set(x + sense * reach, y + tilt * reach - 0.06 * u, reach - tilt * y - sense * x);
+        const dx = x + sense * reach, dz = reach - tilt * y - sense * x;
+        const ground = floor + dz * slopeZ - dx * slopeX;
         this.radii[row] = (0.068 - u * 0.06) * (row === FIN_ROWS - 1 ? 0.1 : 1);
+        this.path[row].set(dx, Math.max(ground + this.radii[row], y + tilt * reach - 0.06 * u), dz);
       }
       this.#sweep(FIN_ROWS, finRing, 0.53);
     }
 
-    for (const { joint } of joints) {
+    for (const { joint, reach } of joints) {
       const { x, y, z } = joint.position;
       for (let i = 0; i < ROOTS; i++) {
         const a = i * TAU / ROOTS;
         for (let row = 0; row < ROOT_ROWS; row++) {
           const u = row / (ROOT_ROWS - 1);
-          const r = 0.17 - u * 0.09 + 0.025 * sin(t * 4 - u * 6 + i);
+          const r = (0.17 - u * 0.09 + 0.025 * sin(t * 4 - u * 6 + i)) * reach;
           this.path[row].set(x * u + r * cos(a + u), (y - seam) * u,
             z * u + r * sin(a + u) - hz * 0.42 * (1 - u));
-          this.radii[row] = i === 0 ? 0.125 - 0.048 * sin(u * Math.PI) : 0.052 - 0.03 * sin(u * Math.PI);
+          this.radii[row] = reach * (i === 0 ? 0.125 - 0.048 * sin(u * Math.PI) : 0.052 - 0.03 * sin(u * Math.PI));
         }
         this.#sweep(ROOT_ROWS, finRing, 0.84);
       }
@@ -329,6 +335,7 @@ export class Colony {
     this.mesh.scale.setScalar(out);
     this.mesh.position.y = seam;
     const skin = this.mesh.material.uniforms;
+    skin.uMolt.value = molt;
     if (sprayed) skin.uTint.value.setRGB(0.08, 1, 0.62);
     else if (burnt) skin.uTint.value.setRGB(1, 0.16, 0.035);
     else skin.uTint.value.setScalar(1);
