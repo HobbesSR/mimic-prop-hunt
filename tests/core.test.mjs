@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { BTN, KINDS, LIFT, SIZE, WHAT, decode, loadCore } from '../web/src/core.js';
-import { LocalSession } from '../web/src/session.js';
+import { BTN, DISGUISED, KINDS, LIFT, SIZE, WHAT, decode, loadCore } from '../web/src/core.js';
+import { LocalSession, NetSession } from '../web/src/session.js';
 
 const read = (p) => readFile(new URL(`../${p}`, import.meta.url));
 const core = await loadCore(await read('web/dist/mimic.wasm'));
@@ -294,4 +294,39 @@ test('memory does not grow without end as matches come and go', () => {
   const before = memory.buffer.byteLength;
   for (let i = 0; i < 20; i++) size().free();
   assert.equal(memory.buffer.byteLength, before);
+});
+
+test('local and buffered views draw a disguise exactly once through setting and rising', () => {
+  const setup = { seed: 7, miners: 4, mimics: 3 };
+  for (const hive of [false, true]) {
+    const local = new LocalSession(core, { ...setup, team: 'spectate' });
+    const hunter = local.game.join(1);
+    const yaw = local.now.actors.find(a => a.slot === hunter).yaw;
+    local.slot = hive ? hunter + 1 : 0;
+    const net = new NetSession(core, { readyState: 0 }, { ...setup, slot: local.slot });
+    let settled = false, revealed = false;
+    try {
+      for (let tick = 0; tick < 270; tick++) {
+        const buttons = tick === 4 ? BTN.use : tick === 100 || tick === 230 ? BTN.set : 0;
+        local.game.input(hunter, { ...still.sample(), yaw, buttons });
+        local.step(still.sample());
+        // Deliver snapshots at server cadence. Hold the interpolation clock
+        // at the arrival of the last packet to exercise the full delay.
+        if (tick % 2 === 0) net.receive(local.game.snapshot(local.slot));
+        net.offset = performance.now() / 1000 - net.buffer.at(-1).time;
+        for (const view of [local.frame(0, still), net.frame(0, still)]) {
+          const prop = view.snap.disguised.some(p => p.handle === DISGUISED + hunter);
+          const actor = view.actors.get(hunter);
+          assert.equal(view.actors.has(hunter), hive || !prop, `roster at tick ${tick}`);
+          assert.equal(!!actor && actor.set < 1, !prop, `draw at tick ${tick}`);
+          if (prop) settled = true;
+          else if (settled && tick >= 230) revealed = true;
+        }
+      }
+      assert.ok(settled && revealed, 'hunter completed both transitions');
+    } finally {
+      local.close();
+      net.close();
+    }
+  }
 });

@@ -74,6 +74,7 @@ export class Renderer {
     this.panels = [];
     this.shakes = new Map();
     this.bodies = new Map();
+    this.previousDisguises = [];
     this.lastSlot = null;
     this.cam = { x: 48, y: 1.6, z: 45, bob: 0, crouch: 0, dist: 3, kick: 0, roll: 0, dead: 0, swing: 0 };
     this.headDir = new THREE.Vector3(0, 0, -1);
@@ -428,6 +429,7 @@ export class Renderer {
     if (!me) return;
     if (this.lastSlot !== snap.slot) {
       this.lastSlot = snap.slot;
+      shared.uEcho.value = 0;
       c.x = me.x; c.z = me.z; c.dead = 0;
       c.swing = 0;
       c.sight = 0;
@@ -690,6 +692,7 @@ export class Renderer {
         body.update(dt, this.time, a, {
           prey: holds ? partner : null, watch: holds ? partner : near,
           cutaway: a.slot === snap.slot ? this.cam.cutaway : crowd,
+          wasSet: this.previousDisguises.some(p => p.handle === DISGUISED + a.slot),
         });
         if ((a.repelled || a.scorched) && Math.random() < dt * 20) {
           const y = body.molt.form.seam + 0.32;
@@ -700,14 +703,17 @@ export class Renderer {
           const t = this.tendrils[rope++], mine = partner.slot === snap.slot;
           const to = new THREE.Vector3(partner.x, mine ? 1.02 - (this.cam.sink ?? 0) : 1.0 - (a.grip === GRIP.grapple ? 0.4 : 0), partner.z);
           const grapple = a.grip === GRIP.grapple;
-          t.update(this.time, body.pore, to, grapple ? 1 : clamp(a.gripT * 3.5, 0, 1), grapple ? 1 : clamp(a.gripT * 1.5 - 0.4, 0, 1));
-          t.mesh.visible = true;
+          const reach = grapple ? 1 - THREE.MathUtils.smoothstep(body.fold, 0.19, 0.98) : clamp(a.gripT * 3.5, 0, 1);
+          const coil = grapple ? 1 - THREE.MathUtils.smoothstep(body.fold, 0, 0.62) : clamp(a.gripT * 1.5 - 0.4, 0, 1);
+          t.mesh.visible = reach > 0;
+          if (reach > 0) t.update(this.time, body.pore, to, reach, coil);
         }
       } else {
         body.root.visible = !!look.free || a.slot !== snap.slot;
         body.update(dt, this.time, a, { cutaway: crowd });
       }
     }
+    this.previousDisguises = snap.disguised;
     for (; rope < this.tendrils.length; rope++) this.tendrils[rope].mesh.visible = false;
     for (const key of gone) {
       const body = this.bodies.get(key);
@@ -797,8 +803,8 @@ export class Renderer {
     for (const a of actors.values()) {
       if (a.alive && a.core) add(a.x - Math.sin(a.yaw) * 0.5, 0.95, a.z - Math.cos(a.yaw) * 0.5, 6.5, blue, 1.1);
       if (a.alive && a.mimic && !a.escaped && a.set < 1) {
-        const light = this.bodies.get(`${a.slot}`).molt.light;
-        if (light > 0) add(a.x, 1.2, a.z, 5, blue, 0.9 * light);
+        const body = this.bodies.get(`${a.slot}`);
+        if (body.molt.light > 0) add(a.x, 1.2 - 0.2 * body.fold, a.z, 5, blue, 0.9 * body.molt.light);
       }
     }
     this.veins.forEach((v, i) => { if (snap.veins[i] > 0) add(v.x + Math.sin(v.yaw) * 0.5, 0.9, v.z + Math.cos(v.yaw) * 0.5, 3.6, [1.5, 0.85, 0.2], 0.25 + 0.2 * snap.veins[i]); });
@@ -841,9 +847,10 @@ export class Renderer {
   }
 
   #echo(dt, me, snap, hive) {
-    // Losing your eyes is quicker than getting them back.
-    const want = hive && me.alive && snap.outcome === 0 ? clamp((snap.me.set - 0.35) / 0.65, 0, 1) : 0;
-    shared.uEcho.value += (want - shared.uEcho.value) * ease(9, dt);
+    // A perfect prop sees only echoes, even on the first frame after
+    // taking over a bot. Daylight returns gradually on a strike.
+    const want = hive && me.alive && snap.outcome === 0 ? THREE.MathUtils.smoothstep(me.set, 0.35, 1) : 0;
+    shared.uEcho.value = Math.max(want, lerp(shared.uEcho.value, want, ease(9, dt)));
     if (want === 0 && shared.uEcho.value < 0.004) shared.uEcho.value = 0;
     if (me) shared.uSelf.value.set(me.x, 0.5, me.z);
     for (const p of this.panels) p.visible = shared.uEcho.value < 0.5;

@@ -81,7 +81,7 @@ if (chrome) {
     await page.close();
   });
 
-  test('a bite from behind turns the view once and leaves aim under mouse control', async () => {
+  test('a bite clears the scanner, turns the view once and leaves aim under mouse control', async () => {
     const page = await ready('&seed=7');
     const result = await page.evaluate(() => {
       mh.solo('miner', 7);
@@ -93,8 +93,15 @@ if (chrome) {
       view.actors.set(hunter.slot, hunter);
       game.session.frame = () => view;
       input.yaw = 0;
+      const trace = () => !!document.querySelector('#trace.on:not([hidden])');
+      view.events = [{ what: 'scanClear', a: miner.slot, b: 1, x: hunter.x, z: hunter.z }];
+      tick(1 / 60);
+      const clear = trace();
+      view.events = [];
       Object.assign(view.snap.me, { held: 1, heldBy: hunter.slot });
-      for (let i = 0; i < 12; i++) tick(1 / 60);
+      tick(1 / 60);
+      const snared = trace();
+      for (let i = 1; i < 12; i++) tick(1 / 60);
       const turned = Math.cos(renderer.camera.rotation.y);
       input.yaw += 0.75;
       const aim = input.yaw;
@@ -102,8 +109,9 @@ if (chrome) {
       for (let i = 0; i < 12; i++) tick(1 / 60);
       hunter.grip = view.snap.me.held = 0;
       tick(1 / 60);
-      return { turned, moved: input.yaw - aim, camera: renderer.camera.rotation.y - aim };
+      return { traces: [clear, snared, trace()], turned, moved: input.yaw - aim, camera: renderer.camera.rotation.y - aim };
     });
+    assert.deepEqual(result.traces, [true, false, false]);
     assert.ok(result.turned < -0.97);
     assert.equal(result.moved, 0);
     assert.ok(Math.abs(result.camera) < 0.02);
@@ -170,6 +178,7 @@ if (chrome) {
     await page.keyboard.press('Space');
     await page.waitForFunction(() => mh.game.view.snap.me.set >= 1, null, { timeout: 6000 });
     await page.waitForFunction(() => /Set/.test(document.querySelector('#state').textContent), null, { timeout: 3000 });
+    assert.equal(await page.evaluate(() => mh.renderer.post.lens.material.uniforms.uEcho.value), 1);
     await page.close();
   });
 

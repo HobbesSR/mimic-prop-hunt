@@ -16,8 +16,9 @@ function bud({ geometry, pivot, shift, turn }, skin, height) {
   const moving = geometry.clone();
   const rest = geometry.attributes.position;
   const distance = new Float32Array(rest.count);
-  let far = 0;
+  let far = 0, bottom = height;
   for (let i = 0; i < rest.count; i++) {
+    bottom = Math.min(bottom, rest.getY(i));
     distance[i] = Math.hypot(rest.getX(i) - pivot[0], rest.getY(i) - pivot[1], rest.getZ(i) - pivot[2]);
     far = Math.max(far, distance[i]);
   }
@@ -34,7 +35,8 @@ function bud({ geometry, pivot, shift, turn }, skin, height) {
   joint.add(mesh);
   // On a cart the wheels arrive first, then the two sides of the hopper.
   const delay = 0.14 * pivot[1] / height + 0.06 * (pivot[0] + 0.5);
-  return { joint, mesh, pivot, shift, turn, delay, distance, rest: geometry.attributes, phase: 1, reach: 1, repaint: 0 };
+  const seat = clamp(0.22 * bottom / height + 0.04 * (pivot[0] + 0.5), 0, 0.24);
+  return { joint, mesh, pivot, shift, turn, delay, seat, distance, rest: geometry.attributes, phase: 1, reach: 1, repaint: 0 };
 }
 
 function unfurl(part, phase, repaint) {
@@ -139,7 +141,7 @@ export class Molt {
     return this.form;
   }
 
-  pose(out, bite, speed, time) {
+  pose(fold, bite, speed, time) {
     this.joints.length = 0;
     this.light = 0;
     for (const child of this.group.children) child.visible = false;
@@ -147,26 +149,28 @@ export class Molt {
     if (target && !source.native && source.kind === target.kind) {
       // A change of paint or contents can share the same physical plates.
       const wave = Math.sin(Math.PI * phase) ** 2;
-      this.#wear(phase < 0.5 ? source : target, 1 - 0.32 * wave, out, bite, speed, time, wave);
+      this.#wear(phase < 0.5 ? source : target, 1 - 0.32 * wave, fold, bite, speed, time, wave);
     } else {
-      if (!source.native) this.#wear(source, 1 - phase, out, bite, speed, time);
-      if (target) this.#wear(target, phase + 0.43 * phase * (1 - phase), out, bite, speed, time);
+      if (!source.native) this.#wear(source, 1 - phase, fold, bite, speed, time);
+      if (target) this.#wear(target, phase + 0.43 * phase * (1 - phase), fold, bite, speed, time);
     }
     return this.joints;
   }
 
-  #wear(copy, age, out, bite, speed, time, repaint = 0) {
+  #wear(copy, age, fold, bite, speed, time, repaint = 0) {
     if (age <= 0) return;
     const { group, parts, skin } = this.#shell(copy.kind);
     group.visible = true;
     skin.uniforms.uTintIndex.value = copy.tint;
     skin.uniforms.uGlow.value = copy.used ? 0 : ease(age) * (1 - repaint);
-    skin.uniforms.uOpen.value = copy.used ? 1 - out : 0;
+    skin.uniforms.uOpen.value = copy.used ? ease((fold - 0.38) / 0.62) : 0;
     if (copy.kind === 11) this.light = skin.uniforms.uGlow.value;
     parts.forEach((part, i) => {
       const { joint, pivot, shift, turn, delay } = part;
       unfurl(part, clamp((age - delay) / (1 - delay), 0, 1), repaint);
       if (!joint.visible) return;
+      // Seat the floor plates first. A loose lid is the last thing to stop.
+      const out = 1 - ease((fold - part.seat) / 0.76);
       const heave = Math.sin(time * 3.6 - i * 0.84) * 0.048;
       const amount = out * (0.82 + bite * 0.37 + heave + speed * 0.025);
       joint.position.set(pivot[0] + shift[0] * amount, pivot[1] + shift[1] * amount,

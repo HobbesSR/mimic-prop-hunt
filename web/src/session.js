@@ -1,6 +1,6 @@
 // Where a match runs. Both kinds answer `frame()` with the same view: the newest snapshot, every
 // actor's pose for this instant, and the events since the last frame.
-import { BTN, TICK, LIFT_STATE, GRIP, decode } from './core.js';
+import { BTN, TICK, DISGUISED, LIFT_STATE, GRIP, decode } from './core.js';
 
 const TAU = Math.PI * 2;
 export const wrap = (a) => a - TAU * Math.round(a / TAU);
@@ -9,12 +9,14 @@ export const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 function blend(a, b, t) {
   // A pose that jumped (a new body, a new match) should cut, not slide across the map.
-  if (!a || Math.hypot(a.x - b.x, a.z - b.z) > 4) return { ...b };
+  if (!a || a.mimic !== b.mimic || Math.hypot(a.x - b.x, a.z - b.z) > 4) return { ...b };
   return {
     ...b,
     x: lerp(a.x, b.x, t), z: lerp(a.z, b.z, t),
     yaw: a.yaw + wrap(b.yaw - a.yaw) * t, pitch: lerp(a.pitch, b.pitch, t),
-    body: a.body + wrap(b.body - a.body) * t, set: lerp(a.set, b.set, t),
+    body: a.body + wrap(b.body - a.body) * t,
+    // At either edge the disguise and the body must swap on the same frame.
+    set: b.set > 0 && b.set < 1 && a.set < 1 ? lerp(a.set, b.set, t) : b.set,
     jobT: b.morph ? lerp(a.morph ? a.jobT : 0, b.jobT, t) : b.jobT,
   };
 }
@@ -101,7 +103,7 @@ export class NetSession {
     if (!mine) return;
     const roaming = mine.mimic && mine.set < 1 && mine.grip === GRIP.open;
     const miners = roaming ? s.actors.filter((a) => !a.mimic && a.alive && !a.escaped && !a.held) : [];
-    this.game.walls(s.lift === LIFT_STATE.open, s.disguised.filter((p) => p.handle !== 1000 + s.slot), miners);
+    this.game.walls(s.lift === LIFT_STATE.open, s.disguised.filter((p) => p.handle !== DISGUISED + s.slot), miners);
     const was = this.self;
     let at = { x: mine.x, z: mine.z, vx: mine.vx, vz: mine.vz };
     this.pending = this.pending.filter((i) => i.seq > s.ack);
@@ -149,19 +151,28 @@ export class NetSession {
     let k = this.buffer.findIndex((s) => s.time > t);
     if (k < 0) k = this.buffer.length - 1;
     const [a, b] = [this.buffer[Math.max(0, k - 1)], this.buffer[k]];
-    const actors = poses(a, b, clamp((t - a.time) / Math.max(1e-3, b.time - a.time), 0, 1));
-    if (mine) {
-      const at = mine.alive && this.self ? { x: this.self.x + this.error.x, z: this.self.z + this.error.z, vx: this.self.vx, vz: this.self.vz } : {};
-      const pose = { ...mine, ...at };
-      // Fill the frames between server samples on the owner's growing
-      // shell too. A cancellation or a finished copy takes effect at once.
-      const previous = this.buffer.at(-2);
-      if (mine.morph && previous && previous.slot === mine.slot) {
-        const was = previous.actors.find(a => a.slot === mine.slot);
-        const fraction = clamp((now - last.time) / Math.max(TICK, last.time - previous.time), 0, 1);
-        pose.jobT = lerp(was?.morph ? was.jobT : 0, mine.jobT, fraction);
+    const delayed = poses(a, b, clamp((t - a.time) / Math.max(1e-3, b.time - a.time), 0, 1));
+    const previous = this.buffer.at(-2);
+    const fraction = previous ? clamp((now - last.time) / Math.max(TICK, last.time - previous.time), 0, 1) : 1;
+    const actors = new Map();
+    // The newest snapshot owns visibility, props and the instant of a catch.
+    // Buffer ordinary movement, but match a folding body to the live prop list.
+    for (const actor of last.actors) {
+      const past = delayed.get(actor.slot);
+      if (actor !== mine && past && past.mimic === actor.mimic && !past.set && !actor.set &&
+          past.grip === actor.grip && past.held === actor.held) {
+        past.tag = actor.tag;
+        actors.set(actor.slot, past);
+        continue;
       }
-      actors.set(mine.slot, pose);
+      const was = previous?.actors.find(p => p.slot === actor.slot);
+      const pose = blend(was, actor, fraction);
+      if (actor === mine) {
+        const at = mine.alive && this.self ? { x: this.self.x + this.error.x, z: this.self.z + this.error.z, vx: this.self.vx, vz: this.self.vz } : {};
+        actors.set(mine.slot, { ...mine, ...at, jobT: pose.jobT, set: pose.set });
+      } else {
+        actors.set(actor.slot, pose);
+      }
     }
     const events = this.events;
     this.events = [];

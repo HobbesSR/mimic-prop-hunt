@@ -30,16 +30,21 @@ export class MimicBody {
     this.colony.mesh.material.uniforms.uCutaway = this.cutaway;
     this.molt = new Molt(props, this.cutaway);
     this.shell.add(this.molt.group);
+    this.fold = 0;
     this.twist = this.bite = this.sense = 0;
     this.tilt = new THREE.Vector2();
     this.pore = new THREE.Vector3();
   }
 
-  update(dt, time, pose, { prey, watch, cutaway }) {
+  update(dt, time, pose, { prey, watch, cutaway, wasSet }) {
     this.cutaway.value = cutaway;
     const form = this.molt.sample(dt, pose);
     const { hx, hz, seam } = form;
-    const out = 1 - pose.set * pose.set * (3 - 2 * pose.set);
+    // The core springs a trap or strips a disguise in one tick. Unpack
+    // the shell over the first fraction of the catch, even on a new body.
+    this.fold = Math.max(pose.set, (wasSet ? 1 : this.fold) - dt * 6.25);
+    const out = 1 - THREE.MathUtils.smoothstep(this.fold, 0.03, 0.84);
+    const extension = 1 - THREE.MathUtils.smoothstep(this.fold, 0.07, 0.9);
     const speed = Math.hypot(pose.vx, pose.vz);
     const t = time + pose.name * 1.78;
     const grabbing = pose.grip === GRIP.snare || pose.grip === GRIP.grapple;
@@ -49,7 +54,7 @@ export class MimicBody {
     this.root.position.set(pose.x, 0, pose.z);
     // A settled hunter can strike in every direction. Turn into the pull.
     const angle = prey ? Math.atan2(prey.x - pose.x, prey.z - pose.z) - pose.body : 0;
-    this.twist = wrap(this.twist + wrap(angle - this.twist) * ease(18, dt)) * out;
+    this.twist = wrap(this.twist + wrap(angle - this.twist) * ease(18, dt) * out);
     const bearing = pose.body + this.twist;
     this.root.rotation.y = bearing;
     const c = Math.cos(bearing), s = Math.sin(bearing);
@@ -57,25 +62,29 @@ export class MimicBody {
     const room = prey ? Math.hypot(prey.x - pose.x, prey.z - pose.z) - hz : 0;
     const lunge = prey ? clamp((room - 0.55) / 0.48, 0, 1) : 0;
     this.tilt.lerp(new THREE.Vector2(ahead * 0.03 + lunge * 0.1, across * 0.032), ease(8, dt));
-    this.shell.position.set(0, lift, prey ? clamp(room - 0.78, -0.42, 0.04) : 0);
+    this.shell.position.set(0, lift, prey ? clamp(room - 0.78, -0.42, 0.04) * out : 0);
     this.shell.rotation.set(this.tilt.x * out, 0, -this.tilt.y * out);
-    if (pose.stagger) this.shell.rotation.z += Math.sin(t * 45) * 0.09;
+    if (pose.stagger) this.shell.rotation.z += Math.sin(t * 45) * 0.09 * out;
 
-    const joints = this.molt.pose(out, this.bite, speed, t);
+    const joints = this.molt.pose(this.fold, this.bite, speed, t);
     const listen = watch ? Math.atan2(watch.x - pose.x, watch.z - pose.z) - bearing : 0;
     this.sense += (Math.sin(listen) * 0.21 - this.sense) * ease(6, dt);
     const tilt = watch ? clamp((watch.held === 2 || watch.crouch ? 1.02 : 1.62) - seam - lift, -0.19, 0.26) : 0.06;
     const crest = this.molt.crest;
-    this.colony.update(dt, t, { hx, hz, form, joints, crest, strain: pose.strain, lift, out, ahead, across, lean: this.shell.rotation, bite: this.bite,
-      sense: this.sense, tilt, sprayed: pose.repelled, burnt: pose.scorched });
-    this.pore.set(0, seam + tilt * hz, hz * 0.72);
+    this.colony.update(dt, t, { hx, hz, form, joints, crest, strain: pose.strain, lift, fold: this.fold, extension,
+      ahead, across, lean: this.shell.rotation, bite: this.bite, sense: this.sense, tilt, sprayed: pose.repelled, burnt: pose.scorched });
+    this.pore.set(0, seam + tilt * hz * extension, hz * 0.72 * extension);
     if (prey) this.shell.localToWorld(this.pore);
   }
 
   addTo(scene) { scene.add(this.root); }
   show(on) {
+    if (this.root.visible && !on) {
+      this.molt.reset();
+      this.fold = this.twist = this.bite = this.sense = 0;
+      this.tilt.set(0, 0);
+    }
     this.root.visible = on;
-    if (!on) this.molt.reset();
   }
 
   dispose() {

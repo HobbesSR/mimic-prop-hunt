@@ -93,10 +93,11 @@ export class Hud {
       if (s.me.guarded && s.me.prey < 0) return ['They’re facing you', 'You can’t set this close. Get behind a miner or back off.'];
       if (s.me.bright) return ['Slip out of the light', 'Heat slows your legs and shape changes. Grab before your tendrils seize.'];
       if (me.morph) return ['Keep moving', 'Let the shell click into place before you hide.'];
+      if (s.me.setting && s.me.tag > 0) return ['They can see your outline', 'Press Space to get away, or grab before they spray.'];
       if (s.me.set >= 1 && s.me.ringing > 0) return ['Listen twice', 'A green second step is false. Trust the Grab prompt.'];
       if (s.lift !== LIFT_STATE.waiting) return ['The lift is coming. Don’t let them board', 'They have to stand close to the shaft and wait.'];
       if (me.native) return ['Choose your first shell', 'Face a prop and tap E to copy it. A closed lid makes good bait.'];
-      if (s.me.set >= 1) {
+      if (s.me.setting) {
         const tempting = KINDS[me.kind].opens && !me.used;
         return ['Wait for footsteps', tempting ? 'Let a hand reach in, or grab whoever comes close.' : 'Right mouse sharpens echoes. Miners can hear the pulse.'];
       }
@@ -132,6 +133,7 @@ export class Hud {
       if (m.job === JOB.sabotage) return ['E', 'Cutting the power', m.jobT];
       if (m.prey >= 0 && m.cooldown <= 0) return ['Left mouse', 'Grab', 0];
       if (m.guarded && m.prey < 0) return ['', 'Circle behind them', 0];
+      if (m.set > 0 && m.set < 1) return m.setting ? ['', 'Folding away', m.set] : ['', 'Unfolding', 1 - m.set];
       if (m.set > 0) return null;
       if (m.focus === FOCUS.prop) {
         const p = this.scenery.props[m.focusId], used = !!s.used[m.focusId];
@@ -196,7 +198,8 @@ export class Hud {
 
     const p = alive && !m.held ? this.#prompt(s, me) : null;
     this.#class('#prompt', 'on', p);
-    this.#class('#prompt', 'copy', me.mimic && (m.job === JOB.morph || (m.focus === FOCUS.prop && p?.[0] === 'E')));
+    const changing = m.job === JOB.morph || (m.set > 0 && m.set < 1 && !p?.[0]);
+    this.#class('#prompt', 'copy', me.mimic && (changing || (m.focus === FOCUS.prop && p?.[0] === 'E')));
     if (p) {
       $('#prompt kbd').hidden = !p[0];
       this.#say('#prompt kbd', p[0]);
@@ -224,6 +227,8 @@ export class Hud {
       else if (m.set >= 1) state = 'Set. Space to get up';
       else if (m.bright) state = 'Too bright to set';
       else if (m.guarded) state = 'Too close to set';
+      else if (m.setting) state = 'Space to cancel';
+      else if (m.set > 0) state = 'Space to fold again';
       else if (me.native && !m.seen) state = 'No shell. Grab from behind';
       this.#say('#state', state);
       const hold = m.scanned && alive;
@@ -324,6 +329,9 @@ export class Hud {
 
   #scanner(dt, s, me) {
     const t = this.trace, busy = s.me.job === JOB.scan;
+    // A clean trace can turn into a catch on the very next tick.
+    $('#trace').hidden = !!s.me.held;
+    if (s.me.held) t.result = null;
     t.t += dt;
     const on = !me.mimic && me.alive && (busy || (t.result && t.t < 2.2));
     this.#class('#trace', 'on', on);

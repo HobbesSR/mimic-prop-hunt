@@ -223,7 +223,7 @@ export class Colony {
     foldNormals(this.vertices.array, this.normals.array, 0, CREST);
   }
 
-  update(dt, t, { hx, hz, form, joints, crest, strain, lift, out, ahead, across, lean, bite, sense, tilt, sprayed, burnt }) {
+  update(dt, t, { hx, hz, form, joints, crest, strain, lift, fold, extension, ahead, across, lean, bite, sense, tilt, sprayed, burnt }) {
     const { seam, wide, high, lobes, fringe, phase: molt = 0, brace = 0 } = form;
     const g = this.mesh.geometry;
     this.vertices = g.attributes.position;
@@ -237,7 +237,7 @@ export class Colony {
     const depth = hz + 0.105;
     const pulse = sin(t * (3.6 + bite * 10));
     const spread = 0.7 + breath + 0.06 * pulse;
-    const corkscrew = 0.24 * sin(t * 1.8) + 0.28 * sin(t * 8) * bite;
+    const corkscrew = 0.24 * sin(t * 1.8) + 0.28 * sin(t * 8) * bite + 1.45 * (1 - extension);
 
     // The whole rim inverts on a strike. Three large folds underneath fine
     // ribs keep its silhouette asymmetrical as it rolls.
@@ -264,8 +264,8 @@ export class Colony {
         const r = size * (1 + lobe * (0.6 + lip * 0.8) + rib);
         const x = (c * ct - s * st) * wide * r, y = (s * ct + c * st) * high * r;
         this.vertices.setXYZ(this.next++,
-          x + dx, y + dy,
-          reach + (rib + 0.55 * lobe) * radius * 0.47 - tilt * y - sense * x);
+          (x + dx) * extension, (y + dy) * extension,
+          (reach + (rib + 0.55 * lobe) * radius * 0.47 - tilt * y - sense * x) * extension);
       }
     }
 
@@ -274,23 +274,28 @@ export class Colony {
     const slopeZ = Math.tan(lean.x) / cos(lean.z);
     const floor = -seam - lift / (cos(lean.x) * cos(lean.z));
     for (let i = 0; i < FEET; i++) {
-      const angle = (i + 0.47) * TAU / FEET;
+      // Brace as the shell drops. Sweep the feet underneath in waves,
+      // then lift the tips only once the base can carry the weight.
+      const delay = 0.065 * cos(i * 2.4);
+      const sweep = THREE.MathUtils.smoothstep(fold - delay, 0.18, 0.87);
+      const planted = 1 - THREE.MathUtils.smoothstep(fold - delay, 0.75, 0.93);
+      const angle = (i + 0.47) * TAU / FEET + sweep * 0.96;
       const x = cos(angle), z = sin(angle), phase = i * 2.51 + this.stride;
       const step = Math.max(0, sin(phase)) * pace * 0.047;
       const toe = 0.32 + 0.1 * cos(i * 7.5) + bite * 0.095 + 0.09 * brace;
       for (let row = 0; row < ARM_ROWS; row++) {
         const u = row / (ARM_ROWS - 1);
         const wave = sin(u * 7 - t * 3.3 + i * 1.8);
-        const curl = u * 0.13 * wave + u * u * 0.09 * sin(phase * 0.5);
+        const curl = u * 0.13 * wave + u * u * (0.09 * sin(phase * 0.5) + 0.64 * sweep);
         const drag = u * (0.035 + 0.045 * cos(phase));
-        const dx = x * (0.11 + (hx + toe) * u) - z * curl - across * drag;
-        const dz = z * (0.08 + (hz + toe) * u) + x * curl - ahead * drag;
+        const dx = (x * (0.11 + (hx + toe) * u) - z * curl - across * drag) * (1 - sweep);
+        const dz = (z * (0.08 + (hz + toe) * u) + x * curl - ahead * drag) * (1 - sweep);
         const land = Math.min(1, u * 1.24);
         const ground = floor + dz * slopeZ - dx * slopeX;
-        const r = (0.16 * (1 - u) + 0.028) * (1 + 0.18 * wave);
+        const r = (0.16 * (1 - u) + 0.028) * (1 + 0.18 * wave) * (1 - 0.61 * sweep);
         const y = land * land * (3 - 2 * land) * (ground + 0.7 * r);
-        this.path[row].set(dx, Math.max(ground + 0.63 * r, y + 0.06 * wave * sin(u * Math.PI)) + step * u, dz);
-        this.radii[row] = row === ARM_ROWS - 1 ? 0.003 : r;
+        this.path[row].set(dx, (Math.max(ground + 0.63 * r, y + 0.06 * wave * sin(u * Math.PI)) + step * u) * planted, dz);
+        this.radii[row] = (row === ARM_ROWS - 1 ? 0.003 : r) * planted;
       }
       this.#sweep(ARM_ROWS, armRing, 0.72);
     }
@@ -302,14 +307,14 @@ export class Colony {
       for (let row = 0; row < FIN_ROWS; row++) {
         const u = row / (FIN_ROWS - 1);
         const f = u * (1.12 + 0.31 * bite);
-        const angle = base + 0.72 * u + 0.26 * sin(u * 3 - t * 2 + i);
+        const angle = base + (0.72 + 1.6 * (1 - extension)) * u + 0.26 * sin(u * 3 - t * 2 + i);
         const reach = depth * 0.72 + (0.29 + 0.07 * bite) * sin(u * 1.98) + 0.06 * sin(i * 4 + t * 2.7) * u;
         const x = cos(angle) * (wide * 0.68 + length * f);
         const y = sin(angle) * (high * 0.71 + length * f);
-        const dx = x + sense * reach, dz = reach - tilt * y - sense * x;
+        const dx = (x + sense * reach) * extension, dz = (reach - tilt * y - sense * x) * extension;
         const ground = floor + dz * slopeZ - dx * slopeX;
-        this.radii[row] = (0.068 - u * 0.06) * (row === FIN_ROWS - 1 ? 0.1 : 1);
-        this.path[row].set(dx, Math.max(ground + this.radii[row], y + tilt * reach - 0.06 * u), dz);
+        this.radii[row] = (0.068 - u * 0.06) * (row === FIN_ROWS - 1 ? 0.1 : 1) * extension;
+        this.path[row].set(dx, Math.max(ground + this.radii[row], (y + tilt * reach - 0.06 * u) * extension), dz);
       }
       this.#sweep(FIN_ROWS, finRing, 0.53);
     }
@@ -323,7 +328,7 @@ export class Colony {
           const r = (0.17 - u * 0.09 + 0.025 * sin(t * 4 - u * 6 + i)) * reach;
           this.path[row].set(x * u + r * cos(a + u), (y - seam) * u,
             z * u + r * sin(a + u) - hz * 0.42 * (1 - u));
-          this.radii[row] = reach * (i === 0 ? 0.125 - 0.048 * sin(u * Math.PI) : 0.052 - 0.03 * sin(u * Math.PI));
+          this.radii[row] = reach * extension * (i === 0 ? 0.125 - 0.048 * sin(u * Math.PI) : 0.052 - 0.03 * sin(u * Math.PI));
         }
         this.#sweep(ROOT_ROWS, finRing, 0.84);
       }
@@ -332,7 +337,7 @@ export class Colony {
     const start = crest > 0 ? 0 : g.userData.crestCount;
     g.setDrawRange(start, g.userData.counts[joints.length] - start);
     this.vertices.needsUpdate = this.normals.needsUpdate = true;
-    this.mesh.scale.setScalar(out);
+    this.mesh.visible = fold < 1;
     this.mesh.position.y = seam;
     const skin = this.mesh.material.uniforms;
     skin.uMolt.value = molt;

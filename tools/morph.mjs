@@ -2,14 +2,17 @@
 import { Box3, Vector3 } from 'three';
 import { propGeometry } from '../web/src/gfx/models.js';
 import { MimicBody } from '../web/src/gfx/creatures.js';
-import { JOB, KINDS } from '../web/src/core.js';
+import { GRIP, JOB, KINDS } from '../web/src/core.js';
 
 const props = propGeometry(), point = new Vector3();
+const fold = process.argv.includes('--fold');
 const interrupt = process.argv.includes('--interrupt');
-const finish = interrupt ? 24 : 33;
+const event = fold ? 'strike' : interrupt ? 'interruption' : 'completion';
+const finish = { strike: 39, interruption: 24, completion: 33 }[event];
 const changes = [], completions = [];
 let nonfinite = 0, floor = Infinity, updates = 0, updateMs = 0;
-const options = { prey: null, watch: null, cutaway: 0 };
+let clearance = -Infinity;
+const prey = { x: 0, z: 1.15, held: 2 };
 
 function bounds(body) {
   const box = new Box3();
@@ -26,26 +29,39 @@ function bounds(body) {
     }
   });
   floor = Math.min(floor, box.min.y);
+  clearance = Math.max(clearance, box.min.y);
   return box;
 }
 
-for (let source = 0; source < 3 + KINDS.length; source++) {
-  for (let target = 0; target < KINDS.length; target++) {
-    if (source >= 3 && source - 3 === target) continue;
+const hatchlings = [0, 1, 2].map(strain => ({ native: true, strain, kind: 0, name: `native${strain}` }));
+const shells = KINDS.map(({ name }, kind) => ({ native: false, strain: 0, kind, name }));
+for (const source of fold ? shells : [...hatchlings, ...shells]) {
+  const targets = fold ? [source] : shells.filter(shell => shell !== source);
+  for (const target of targets) {
     const body = new MimicBody(props);
-    const pose = { name: 0, tag: 0, x: 0, z: 0, body: 0, vx: 0, vz: 0,
+    const options = { prey: null, watch: null, cutaway: 0 };
+    const pose = { ...source, name: 0, tag: 0, x: 0, z: 0, body: 0, vx: 0, vz: 0,
       set: 0, tint: 0, used: false, grip: 0, stagger: 0, repelled: false,
-      scorched: false, native: source < 3, strain: source < 3 ? source : 0,
-      kind: source < 3 ? 0 : source - 3, job: 0, jobT: 0, morph: null };
-    const pair = `${source < 3 ? `native${source}` : KINDS[source - 3].name} -> ${KINDS[target].name}`;
+      scorched: false, job: JOB.none, jobT: 0, morph: null };
+    const pair = fold ? source.name : `${source.name} -> ${target.name}`;
     let previous;
     for (let frame = 0; frame <= 53; frame++) {
-      if (frame > 0 && frame < finish) {
+      if (fold) {
+        // Set, stay still as a prop, then spring a trap on the next tick.
+        pose.set = frame < finish ? Math.min(1, frame / 36) : 0;
+        options.wasSet = frame === finish;
+        if (options.wasSet) {
+          body.show(false);
+          body.show(true);
+          pose.grip = GRIP.grapple;
+          options.prey = options.watch = prey;
+        }
+      } else if (frame > 0 && frame < finish) {
         pose.job = JOB.morph;
         pose.jobT = frame / 33;
-        pose.morph = { kind: target, tint: 2, used: false };
+        pose.morph = { kind: target.kind, tint: 2, used: false };
       } else if (frame === finish) {
-        if (!interrupt) Object.assign(pose, { native: false, kind: target, tint: 2 });
+        if (!interrupt) Object.assign(pose, { native: false, kind: target.kind, tint: 2 });
         Object.assign(pose, { job: JOB.none, jobT: 0, morph: null });
       }
       const start = performance.now();
@@ -75,6 +91,6 @@ function report(label, entries) {
   }
 }
 report('all ticks', changes);
-report(interrupt ? 'interruption' : 'completion', completions);
-console.log({ transitions: completions.length / 3, nonfinite, minimumFloor: floor, meanUpdateMs: updateMs / updates });
+report(event, completions);
+console.log({ transitions: completions.length / 3, nonfinite, minimumFloor: floor, maximumClearance: clearance, meanUpdateMs: updateMs / updates });
 if (nonfinite) process.exitCode = 1;
