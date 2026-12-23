@@ -7,6 +7,7 @@ import { Chase } from './chase.js';
 import { prepareShells } from './morph.js';
 import { formOf } from './shells.js';
 import { FootShadows, Particles, dust } from './fx.js';
+import { Jets } from './jet.js';
 import { model, propGeometry } from './models.js';
 import { Post } from './post.js';
 import { Outlines } from './outlines.js';
@@ -175,6 +176,9 @@ export class Renderer {
     this.soles = new FootShadows();
     this.mineResources.add(this.soles.mesh.geometry);
     this.scene.add(this.soles.mesh);
+    this.jets = new Jets();
+    this.scene.add(this.jets.mesh);
+    this.mineResources.add(this.jets.mesh.geometry);
     this.particles = new Particles();
     this.particles.resize(this.gl.domElement.height);
     const motes = dust();
@@ -389,7 +393,6 @@ export class Renderer {
 
   react(e, view) {
     const P = this.particles, self = view.snap.slot;
-    const who = view.actors.get(e.a);
     switch (e.what) {
       case 'footstep': this.ping(e.x, e.z, { range: 4 + 6 * e.b, color: [0.22, 0.75, 1.0], strength: 0.5 + 0.6 * e.b }); break;
       case 'falseStep': {
@@ -414,15 +417,10 @@ export class Renderer {
       case 'sonar': this.ping(e.x, e.z, { range: e.b, speed: 13, color: [0.62, 0.36, 1.0], strength: 1.5, tail: 0.28, sonar: e.a }); break;
       case 'spray': {
         this.ping(e.x, e.z, { range: 7, color: [0.3, 1.0, 0.6], strength: 1 });
-        if (!who) break;
-        const [fx, fz] = [-Math.sin(who.yaw), -Math.cos(who.yaw)];
-        const y = who.held === HELD.grappled || who.crouch ? 0.9 : 1.4;
-        P.burst(110, { x: e.x + fx * 0.5, y: y - 0.08, z: e.z + fz * 0.5, vx: fx * 7, vy: Math.sin(who.pitch) * 6, vz: fz * 7, spread: 1.5, color: [0.10, 0.34, 0.20], size: 0.12, life: 0.75, drag: 2.6, grow: 2.6 });
         if (e.a === self) this.cam.kick = 1;
         break;
       }
-      case 'misted':
-      case 'repelled': P.burst(60, { x: e.x, y: 0.7, z: e.z, spread: 2.2, vy: 0.8, color: [0.12, 0.5, 0.26], size: 0.11, life: 1.2, drag: 2, grow: 2, jitter: 0.4 }); break;
+      case 'misted': P.burst(60, { x: e.x, y: 0.7, z: e.z, spread: 2.2, vy: 0.8, color: [0.12, 0.5, 0.26], size: 0.11, life: 1.2, drag: 2, grow: 2, jitter: 0.4 }); break;
       case 'seared': P.burst(26, { x: e.x, y: 0.7, z: e.z, spread: 1.7, vy: 1.1, color: [3.2, 0.8, 0.2], size: 0.026, life: 0.7, gravity: 4 }); break;
       case 'eaten': P.burst(22, { x: e.x, y: 0.9, z: e.z, spread: 1.3, vy: 0.8, color: [1.3, 0.54, 0.21], size: 0.025, life: 0.65, gravity: 5, jitter: 0.19 }); break;
       case 'snare': case 'grapple': this.ping(e.x, e.z, { range: 9, color: [1, 0.2, 0.3], strength: 1.3 }); break;
@@ -464,6 +462,7 @@ export class Renderer {
     this.#fixtures(dt, snap, view.stage);
     this.#lights(view, me, hive, look);
     this.#echo(dt, me, snap, hive, view.stage);
+    this.jets.update(dt, view, this.bodies, this.hands.visible ? this.spray : null);
     this.particles.update(dt);
 
     const c = this.cam;
@@ -630,7 +629,8 @@ export class Renderer {
     // The last graduation is the extra charge you can scavenge above a refill.
     this.spray.material.uniforms.uOpen.value = s.charges / (s.fullCharges + 1);
     this.spray.position.set(0.23 - up * 0.10 + bx, -0.20 + up * 0.05 - away * 0.35 + by, -0.44 - up * 0.08 + this.cam.kick * 0.05);
-    this.spray.rotation.set(0.08 + this.cam.kick * 0.18 - (me.sprint ? 0.35 : 0), 0.1 - up * 0.1, -0.62 * away - (me.sprint ? 0.25 : 0));
+    const running = me.sprint ? 1 - up : 0;
+    this.spray.rotation.set(0.08 - up * 0.085 + this.cam.kick * 0.065 - running * 0.35, 0.1, -0.62 * away - running * 0.25);
     this.pick.visible = poses.pick > 0.03;
     this.pick.position.set(0.30 + bx, -0.77 + poses.pick * 0.50 + by, -0.49);
     this.pick.rotation.set(-0.32 - (me.sprint ? 0.34 : 0), -0.51, -0.24 - 0.4 * (1 - poses.pick));
@@ -704,9 +704,10 @@ export class Renderer {
       if (a.mimic) {
         body.show(true);
         const near = [...actors.values()].filter((o) => !o.mimic && o.alive).sort((p, q) => Math.hypot(p.x - a.x, p.z - a.z) - Math.hypot(q.x - a.x, q.z - a.z))[0];
+        const sprayer = actors.get(view.events.findLast(e => e.what === 'repelled' && e.a === a.slot)?.b);
         const holds = a.grip === GRIP.snare || a.grip === GRIP.grapple;
         body.update(dt, this.time, a, {
-          prey: holds ? partner : null, watch: holds ? partner : near,
+          prey: holds ? partner : null, watch: holds ? partner : near, sprayer,
           cutaway: a.slot === snap.slot ? this.cam.cutaway : crowd,
           wasSet: this.previousDisguises.some(p => p.handle === DISGUISED + a.slot),
           scenery: this.scenery, snap, opened: this.opened,
@@ -732,6 +733,11 @@ export class Renderer {
       const holding = a.grip === GRIP.snare || a.grip === GRIP.grapple;
       const suit = holding && target?.alive && !target.escaped ? this.bodies.get(`${target.slot}`) : null;
       body.grasp.update(dt, a, body.fold, suit);
+      const splash = body.colony.splash();
+      if (splash) {
+        const { x, y, z } = splash;
+        this.particles.burst(38, { x, y, z, spread: 3.1, vy: 1.5, color: [0.26, 1.46, 0.62], size: 0.029, life: 0.54, gravity: 7, drag: 2 });
+      }
     }
     this.previousDisguises = snap.disguised;
     for (const key of gone) {

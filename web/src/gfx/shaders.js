@@ -545,6 +545,9 @@ float falling(vec3 at, vec3 n) {
 uniform vec3 uTint;
 uniform float uGlow;
 uniform float uFlash;
+#if defined(LIVING) || defined(SHELL)
+uniform vec4 uImpact;
+#endif
 uniform float uCutaway;
 uniform mat4 viewMatrix;
 uniform int uTintIndex;
@@ -672,6 +675,19 @@ void main() {
     s.glow = mix(s.glow, vec3(0.012, 0.51, 0.53), charge);
   }
 #endif
+#if defined(LIVING) || defined(SHELL)
+  // Follow the same travelling front on the skin and the plates.
+  if (uImpact.w >= 0.0) {
+    float arrive = uImpact.w - 0.19 * distance(vWorld, uImpact.xyz) + 0.13 * (wear.w - 0.4);
+    float wash = smoothstep(-0.021, 0.032, arrive) * (1.0 - smoothstep(0.032, 0.24, arrive));
+    wash *= 1.0 - smoothstep(0.59, 0.81, uImpact.w);
+    float foam = smoothstep(0.45, 0.83, wear.y * wear.w + wear.z * 0.62);
+    float wake = 1.0 - smoothstep(0.0, 0.07, abs(arrive - 0.032));
+    s.albedo = mix(s.albedo, vec3(0.017, 0.138, 0.081), wash * (0.39 + 0.36 * foam));
+    s.rough = mix(s.rough, 0.16, wash);
+    s.glow += vec3(0.092, 0.84, 0.36) * wash * (0.12 + wake * foam);
+  }
+#endif
   if (uFlash > 0.0) {
     // The chemical burn catches the gills and travels down the arms.
     float rim = 1.0 - abs(dot(N, normalize(uEye - vWorld)));
@@ -737,6 +753,7 @@ export function objectMaterial({ hinged = false, instanced = false, inHand = fal
   if (hinged) defines.HINGED = '';
   if (instanced) defines.INSTANCED = '';
   if (inHand) defines.IN_HAND = '';
+  if (living || shell) uniforms.uImpact = { value: new THREE.Vector4(0, 0, 0, -1) };
   if (living) {
     defines.LIVING = '';
     uniforms.uSeal = { value: 0 };

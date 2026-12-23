@@ -127,6 +127,76 @@ export class Colony {
     foldNormals(this.vertices.array, this.normals.array, anatomy.crests[0].rest.length, anatomy.mantle.rings);
   }
 
+  dry() {
+    this.strike = null;
+    this.mesh.material.uniforms.uImpact.value.w = -1;
+  }
+
+  // Choose a fold only once. Keep the same patch through the roll,
+  // the recoil and the turn, even when another part comes closer.
+  #impact(time, from, extension) {
+    const { mesh, vertices } = this;
+    if (from) this.strike = { from: new THREE.Vector3(from.x, from.crouch ? 0.92 : 1.34, from.z) };
+    const hit = this.strike;
+    if (!hit) return;
+    const first = anatomy.crests[0].rest.length / 3;
+    const point = this.heel;
+    if (!hit.direction) {
+      // A hunter stripped of its disguise can still be folded to a point.
+      if (extension < 0.45) return;
+      const source = mesh.worldToLocal(hit.from);
+      let best = Infinity;
+      for (let i = first; i < first + FOLDS * RING.seal; i++) {
+        const d = point.fromBufferAttribute(vertices, i).distanceToSquared(source);
+        if (d < best) {
+          hit.index = i;
+          best = d;
+        }
+      }
+      hit.direction = source.negate().normalize();
+      hit.time = time;
+      hit.patch = new THREE.Vector3();
+    }
+    hit.age = time - hit.time;
+    hit.extension = extension;
+    if (hit.age > 0.82) this.dry();
+  }
+
+  // Let the lip peel off the helmet before bending it. Otherwise the
+  // last few attached rows fold over as the pressure front passes.
+  recoil() {
+    const hit = this.strike;
+    if (!hit?.direction) return false;
+    const { mesh, vertices, heel: point } = this;
+    const { age, extension } = hit;
+    const first = anatomy.crests[0].rest.length / 3;
+    const patch = hit.patch.fromBufferAttribute(vertices, hit.index);
+    // A sharp dent spreads down the wet muscle, then rebounds more softly.
+    const end = mesh.geometry.userData.feet.start;
+    for (let i = first; i < end; i++) {
+      const d = point.fromBufferAttribute(vertices, i).distanceTo(patch);
+      const phase = (age - d * 0.19) / 0.42;
+      if (phase <= 0 || phase >= 1) continue;
+      const pulse = sin(phase * Math.PI) * sin(phase * TAU) * (1 - phase);
+      point.addScaledVector(hit.direction, 0.16 * pulse * extension / (1 + d * d * 4.6));
+      vertices.setXYZ(i, point.x, point.y, point.z);
+    }
+    return true;
+  }
+
+  // A glove or a wall can still move the fold. Read its final position
+  // after the grip solver, and throw drops only on first contact.
+  splash() {
+    const hit = this.strike;
+    if (!hit?.direction) return;
+    const point = this.mesh.localToWorld(this.heel.fromBufferAttribute(this.vertices, hit.index));
+    const mark = this.mesh.material.uniforms.uImpact.value;
+    mark.set(point.x, point.y, point.z, hit.age);
+    if (hit.splashed) return;
+    hit.splashed = true;
+    return point;
+  }
+
   // Flatten the skin against a rim after the miner pushes back. Leave
   // the emerging sleeves room to round the edge at their full thickness.
   press(space) {
@@ -299,7 +369,7 @@ export class Colony {
     foldNormals(vertices, this.normals.array, 0, rings, sides);
   }
 
-  update(t, { molt, joints, limbs, lift, arch, space, fold, extension, swallow, ahead, across, lean, bite, sense, tilt, sprayed, exposure }) {
+  update(t, { molt, joints, limbs, lift, arch, space, fold, extension, swallow, ahead, across, lean, bite, sense, tilt, sprayed, exposure, sprayer }) {
     const { form, source, target, crest } = molt;
     const { strain } = source;
     const { hz, seam, wide, high, lobes, fringe, phase = 0, brace = 0 } = form;
@@ -389,6 +459,7 @@ export class Colony {
     }
 
     this.mantle.stretch(this.vertices.array, mantleStart, FOLDS, joints, limbs, seam, fold);
+    this.#impact(t, sprayer, extension);
     this.refreshMantleNormals();
     const slopeX = Math.tan(lean.z);
     const slopeZ = Math.tan(lean.x) / cos(lean.z);
@@ -454,7 +525,8 @@ export class Colony {
     if (sprayed) skin.uTint.value.setRGB(0.08, 1, 0.62);
     else skin.uTint.value.setScalar(1);
     skin.uSear.value = exposure;
-    skin.uFlash.value = sprayed ? 0.28 + 0.07 * sin(t * 10) : 0;
+    const coating = this.strike ? THREE.MathUtils.smoothstep(this.strike.age ?? 0, 0.03, 0.35) : 1;
+    skin.uFlash.value = sprayed ? (0.28 + 0.07 * sin(t * 10)) * coating : 0;
     skin.uGlow.value = sprayed ? 0.13 : 0.68 + 0.17 * pulse + bite * 0.51;
   }
 }

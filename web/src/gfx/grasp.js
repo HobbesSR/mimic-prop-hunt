@@ -209,11 +209,13 @@ export class Grasp {
 
   update(dt, pose, fold, suit) {
     if (this.meal) {
+      this.colony.recoil();
       this.meal.pose(this);
       return;
     }
     if (!suit && !this.skin.mesh.visible && !this.pressed && !this.drawn) {
       this.suit = null;
+      if (this.colony.recoil()) this.colony.refreshMantleNormals();
       return;
     }
     const eating = pose.grip === GRIP.grapple;
@@ -233,8 +235,9 @@ export class Grasp {
     if ((eating && suit) || this.pressed) {
       this.pressed = resist(this.prints, this.colony, eating ? suit : null, fold, dt, this.space);
     }
+    const recoil = this.colony.recoil();
     if (this.space.active) this.colony.press(this.space);
-    if (this.drawn || this.pressed || this.space.active) this.colony.refreshMantleNormals();
+    if (this.drawn || this.pressed || this.space.active || recoil) this.colony.refreshMantleNormals();
     if (suit) {
       suit.root.updateWorldMatrix(true, true);
       this.head.set(0, 0.17, -0.02).applyMatrix4(suit.head.matrixWorld);

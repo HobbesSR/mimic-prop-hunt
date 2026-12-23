@@ -188,6 +188,7 @@ export class Molt {
     const prop = this.props[kind];
     const skin = objectMaterial({ twoSided: true, hinged: !!prop.attributes.hinge, shell: true });
     skin.uniforms.uCutaway = this.cutaway;
+    skin.uniforms.uImpact = this.tissue.uniforms.uImpact;
     this.film.bind(skin);
     const group = new THREE.Group();
     group.visible = false;

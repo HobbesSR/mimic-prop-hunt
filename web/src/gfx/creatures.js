@@ -49,7 +49,7 @@ export class MimicBody {
     this.arch = 0;
   }
 
-  update(dt, time, pose, { prey, watch, cutaway, wasSet, scenery, snap, opened }) {
+  update(dt, time, pose, { prey, watch, cutaway, wasSet, scenery, snap, opened, sprayer }) {
     // Let the last pressure on the glass carry into the swallow.
     const swallow = this.grasp.advanceMeal(dt, pose);
     const focus = prey ?? swallow?.target;
@@ -109,7 +109,7 @@ export class MimicBody {
     const tilt = watch ? clamp(1.62 - 0.6 * down - seam - lift - this.arch, -0.19, 0.26) : 0.06;
     this.colony.update(t, { molt: this.molt, joints, limbs: this.steps.limbs, lift, arch: this.arch,
       space, fold: this.fold, extension, swallow,
-      ahead, across, lean: this.shell.rotation, bite: this.bite, sense: this.sense, tilt, sprayed: pose.repelled, exposure: pose.exposure });
+      ahead, across, lean: this.shell.rotation, bite: this.bite, sense: this.sense, tilt, sprayed: pose.repelled, exposure: pose.exposure, sprayer });
   }
 
   addTo(scene) { scene.add(this.root, this.grasp.skin.mesh); }
@@ -117,6 +117,7 @@ export class MimicBody {
     if (this.root.visible && !on) {
       this.grasp.reset();
       this.molt.reset();
+      this.colony.dry();
       this.steps.reset();
       this.fold = this.twist = this.bite = this.sense = this.arch = 0;
       this.shell.position.z = 0;
@@ -298,14 +299,19 @@ export class MinerBody {
         shoulder = 0.88 + aim * 0.6 + Math.sin(time * 6) * side * 0.19;
         elbow = 0.68; inward = 0.18;
       } else if (i === 1 && draw) {
-        shoulder = -0.58 * Math.sin(Math.PI * pose.jobT);
+        const raise = THREE.MathUtils.smoothstep(pose.jobT, 0.62, 1);
+        shoulder = -0.58 * Math.sin(Math.PI * pose.jobT) + (0.7 + aim) * raise;
         elbow = 0.28 + pose.jobT * 0.55;
+        inward = 0.13 * raise;
       } else if (i === 0 ? scan : spray) {
-        shoulder = 0.99 + aim; elbow = 0.56; inward = 0.16;
+        const kick = spray ? Math.max(0, 1 - 6 * Math.abs(pose.jobT - 0.28)) : 0;
+        shoulder = 0.99 + aim - 0.14 * kick;
+        elbow = 0.56 + 0.23 * kick;
+        inward = 0.16;
       } else if (i === 1 && pose.tool === TOOL.pick) {
         elbow = 1.16;
       }
-      const t = ease(19, dt);
+      const t = ease(i === 1 && spray ? 38 : 19, dt);
       upper.quaternion.slerp(this.armGoal.setFromEuler(this.armAngle.set(shoulder, side * inward, 0)), t);
       lower.quaternion.slerp(this.armGoal.setFromEuler(this.armAngle.set(elbow, 0, 0)), t);
     }

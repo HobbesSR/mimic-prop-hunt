@@ -223,6 +223,36 @@ test('the turning lip finds the visor and stays on the same glass as the miner s
   miner.dispose();
 });
 
+test('spray stays on the same fold as the lip comes off the visor', () => {
+  const hunter = new MimicBody(props), miner = new MinerBody(1);
+  const shell = { ...pose, slot: 4, grip: GRIP.grapple, gripT: 0.81 };
+  const target = { ...minerPose, held: HELD.grappled, z: 0.94 };
+  for (let i = 0; i < 40; i++) updateCatch(hunter, miner, shell, target, i * frame);
+
+  const { colony } = hunter;
+  const mark = colony.mesh.material.uniforms.uImpact.value;
+  const point = new Vector3();
+  const sprayer = { x: -0.65, z: 2.1 };
+  shell.grip = GRIP.open;
+  shell.repelled = true;
+  let index;
+  for (let i = 0; i < 55; i++) {
+    shell.body += 0.016;
+    shell.z -= 0.035;
+    hunter.update(frame, (40 + i) * frame, shell, i ? view : { ...view, sprayer });
+    hunter.grasp.update(frame, shell, 0, null);
+    assert.equal(!!colony.splash(), i === 0);
+    if (i === 0) index = colony.strike.index;
+    if (i < 36) {
+      colony.mesh.localToWorld(point.fromBufferAttribute(colony.vertices, index));
+      assert.ok(point.distanceTo(mark) < 0.001, 'finish the grip solve before wetting the skin');
+    }
+  }
+  assert.ok(mark.w < 0);
+  hunter.dispose();
+  miner.dispose();
+});
+
 test('the last grip takes the actual suit with it and retires after a late spray', () => {
   const hunter = new MimicBody(props), miner = new MinerBody(1);
   const shell = { ...pose, slot: 4, grip: GRIP.grapple, gripT: 0.999 };
