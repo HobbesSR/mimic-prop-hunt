@@ -61,15 +61,15 @@ When the grid fails, the lift falls. Finish loading and catch the brake at the c
 
 ### Inside the toolbox
 
-The box on the left is listening. Select a frame to get a closer look.
+An amber case calls from a dark room. This one is listening. Select a frame to get a closer look.
 
 | 1 · The bluff | 2 · The scan |
 | :---: | :---: |
-| [![The mimic hears a miner approach and steadies the needle in the green band.](media/bluff.jpg)](media/bluff.jpg) | [![Two red toolboxes. The miner’s scanner marks the one on the left clear.](media/clear.jpg)](media/clear.jpg) |
+| [![The mimic hears a miner approach and steadies the needle in the green band.](media/bluff.jpg)](media/bluff.jpg) | [![A headlamp picks an amber case out of the dark. The miner’s scanner marks it clear.](media/clear.jpg)](media/clear.jpg) |
 | The mimic steers with **A** or **D** and lets go in the green. | Lindqvist holds **right mouse** to scan. The display reads **Clear**. |
 | **3 · The lock** | **4 · The rescue** |
-| [![The lock fills the screen. One rightward pull will slide the bolt open.](media/bolt.jpg)](media/bolt.jpg) | [![A second miner sprays the unfolded mimic and frees Lindqvist.](media/save.jpg)](media/save.jpg) |
-| Hold **E** and slide the bolt with the mouse or arrow keys. Release **E** now to back out. | The last pull traps Lindqvist. A teammate leaves another lock, draws spray with **R** and **left-clicks** to free them. |
+| [![The lock fills the screen. One rightward pull will slide the bolt open.](media/bolt.jpg)](media/bolt.jpg) | [![By the light of a flare, a second miner sprays the unfolded mimic and frees Lindqvist.](media/save.jpg)](media/save.jpg) |
+| Hold **E** and slide the bolt with the mouse or arrow keys. Release **E** now to back out. | The last pull traps Lindqvist. A teammate throws a flare with **G**, draws spray with **R** and **left-clicks** to free them. |
 
 Searching and mining put your spray away. Drawing it again takes a moment and drops any cell you’re carrying. Keep a partner close.
 

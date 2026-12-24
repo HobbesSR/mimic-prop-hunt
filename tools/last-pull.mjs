@@ -48,10 +48,15 @@ function play({ slot, tick, buttons, disguised, dt }) {
       const [, action, mx = 0, mz = 0] = moves.findLast(([from]) => from <= t);
       Object.assign(reach, { buttons: action, mx, mz });
     }
+    // The region is dark. Each lights up the lid on the way in.
+    if (t === 480) reach.buttons = buttons.lamp;
     steer(miner, reach);
     if (t >= 170) {
       const rescue = walk(rescuer, cover, -0.31);
       if (t >= 902) rescue.buttons = buttons.fire;
+      if (t === 480) rescue.buttons = buttons.lamp;
+      // A flare for the rescue, once the bolt has caught.
+      if (t === 800) rescue.buttons = buttons.flare;
       steer(rescuer, rescue);
     }
     if (t < Math.min(520, tick - 90)) {
