@@ -1,5 +1,5 @@
-//! Only spend spray on a visible growth. Hunters plant in quiet
-//! moments and can turn to find a clear patch without unfolding.
+//! Only spend spray on a visible growth. Hunters plant every
+//! bud they can and turn to find a clear patch without unfolding.
 use super::*;
 
 impl Sim {
@@ -41,12 +41,9 @@ impl Sim {
         if me.incubation < 1.0 || self.clock == 0.0 {
             return false;
         }
-        if let Some(site) = self.plant_site(i) {
-            let sector = self.map.sector_at(site);
-            // Only the strongest root in this branch drains the grid.
-            if self.gas.spores.iter().any(|s| s.stage > 0 && self.map.sector_at(s.gas.pos) == sector) {
-                return false;
-            }
+        // Always plant. A second root in a region drains nothing extra while the first is
+        // stronger, but it is there when that one dies and costs the crew another spray.
+        if self.plant_site(i).is_some() {
             input.buttons |= btn::FLARE;
             return true;
         }

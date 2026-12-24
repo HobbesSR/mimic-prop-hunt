@@ -62,6 +62,33 @@ fn sow(sim: &mut Sim) -> V2 {
     at
 }
 
+#[test]
+fn a_bot_plants_beside_its_own_root_with_a_miner_walking_past() {
+    let mut sim = shift();
+    let first = plant(&mut sim);
+    let hunter = sim.actors[3].pos;
+    // Somebody paces up and down in full view, so it hears them and stays folded.
+    let beat = sim.nav.nearest(hunter + (LIFT - hunter).norm() * 5.0);
+    let pace = |sim: &mut Sim, seconds: f32| for k in 0..(seconds / DT) as u32 {
+        let yaw = (hunter - sim.actors[0].pos).yaw();
+        let x = if k / 20 % 2 == 0 { 1.0 } else { -1.0 };
+        sim.steer(0, Input { yaw, mx: x, ..Input::default() });
+        sim.step();
+    };
+    sim.actors[0].pos = beat;
+    sim.actors[3].human = false;
+    pace(&mut sim, 1.0);
+    assert!(sim.actors[3].hidden());
+    assert!(sim.actors[0].pos.dist(hunter) < 9.0);
+    assert_eq!(sim.gas.spores.len(), 1);
+    sim.actors[3].incubation = 1.0;
+    pace(&mut sim, 4.0);
+    assert_eq!(sim.gas.spores.len(), 2, "a second root in the same room is still worth a spray");
+    let second = sim.gas.spores[1].gas.pos;
+    assert_eq!(sim.map.sector_at(first), sim.map.sector_at(second));
+    assert!(sim.gas.spores[0].stage > 0 && first.dist(second) >= SPORE_GAP);
+}
+
 fn spray(sim: &mut Sim, at: V2, slot: usize) {
     let miner = &mut sim.actors[slot];
     miner.pos = at;

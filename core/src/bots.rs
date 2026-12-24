@@ -1003,7 +1003,7 @@ impl Sim {
                 // This room has been picked clean. Nobody is coming back to it.
                 b.patience = b.patience.min(now + 5.0);
             }
-            if hidden && near.is_none() && self.sow(i, &me, &mut input) {
+            if hidden && self.sow(i, &me, &mut input) {
                 return input;
             }
             if hidden && !me.seen && !repair && self.tick % 60 == i as u32
