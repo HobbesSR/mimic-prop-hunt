@@ -404,7 +404,8 @@ const { values, positionals } = parseArgs({
 if (values.seed?.length > 1) throw new Error('Specify only one seed per run');
 const seed = values.seed?.[0] ?? '7';
 if (!/^\d+$/.test(seed) || Number(seed) > 0xffffffff) throw new Error('Expected --seed= followed by a 32-bit unsigned integer');
-const names = positionals.length ? [...new Set(positionals)] : Object.keys(SCENES);
+// The last pull replays an encounter in a mine from before wires and pipes. Ask for it by name, on 421b333.
+const names = positionals.length ? [...new Set(positionals)] : Object.keys(SCENES).filter((name) => !lastPull[name]);
 const { open, problems, close } = await launch();
 async function capture(name) {
   if (!Object.hasOwn(SCENES, name)) throw new Error('Unknown scene');
