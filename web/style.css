@@ -201,6 +201,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 .bar i { height: 9px; border-radius: 2px; background: linear-gradient(90deg, var(--tone, var(--amber)) calc(var(--v, 1) * 100%), #38343bc9 0); }
 .row label, .bar label { color: #cfc6b1; display: inline-block; width: 4rem; }
 #fuel.low { --tone: var(--raw); }
+#lamp.low { color: var(--raw); }
 #fuel.burning i { box-shadow: 0 0 9px 1px var(--tone, var(--amber)); }
  #blend { --tone: var(--mist); } #dark { --tone: #3fc7bf; } #sonar { --tone: var(--bruise); }
 #carry { font-weight: 600; color: var(--cell); }
@@ -238,7 +239,15 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #marks .goal.left::after { top: 50%; right: 102%; transform: translateY(-50%) rotate(135deg); }
 #marks .goal.right::after { top: 50%; left: 102%; transform: translateY(-50%) rotate(-45deg); }
 #marks span.kin { color: var(--bruise); }
-#marks span.seed { font-size: 0.86rem; color: #acffdd; border: 1px solid #6efec68c; border-radius: 4px; background: #031e19d6; }
+#marks span.seed {
+  margin-top: -1.55rem; padding: 0.13rem 0.44rem; border: 1px solid #7de2beac; border-radius: 4px;
+  font-weight: 600; font-variant-numeric: tabular-nums; color: #c0ffe6; background: #021b16ee;
+}
+#marks .seed::before, #marks .seed::after {
+  content: ""; position: absolute; left: 50%; translate: -50%; background: #8cffc8; box-shadow: 0 0 5px #18f9a5;
+}
+#marks .seed::before { top: 100%; width: 2px; height: 1.55rem; }
+#marks .seed::after { top: calc(100% + 1.3rem); width: 0.5rem; height: 0.5rem; rotate: 45deg; }
 #marks span.holding { color: #efe1ff; background: rgb(31 13 44 / 0.9); padding: 0.14rem 0.45rem; border-radius: 3px; }
 #marks .holding::after { content: ""; position: absolute; height: 3px; inset: auto 0 0; background: var(--bruise); scale: var(--grip, 0) 1; transform-origin: left; }
 #after { left: 50%; bottom: 8%; translate: -50%; width: min(44rem, 90vw); text-align: center; opacity: 0; font-size: 1.15rem; }

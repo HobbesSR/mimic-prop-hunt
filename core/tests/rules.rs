@@ -836,6 +836,30 @@ fn a_new_grip_leaves_a_close_bystander_room_to_back_out() {
 }
 
 #[test]
+fn the_rescue_prompt_measures_the_hunter_in_the_spray_cone() {
+    use mimic_core::snapshot::{FIXED_FIELDS, write};
+
+    let (mut sim, victim, hunter) = stage();
+    face_off(&mut sim, victim, hunter, 1.4);
+    sim.grapple(hunter, victim, false);
+    let can_free = |sim: &Sim, viewer| {
+        let mut row = vec![];
+        write(sim, viewer, sim.event_seq, &mut row);
+        (row[FIXED_FIELDS + victim * 30 + 11] as u32) & (1 << 23) != 0
+    };
+    let pos = sim.actors[hunter].pos;
+    sim.actors[1].yaw = 0.0;
+    sim.actors[1].pos = pos + v2(0.0, SPRAY_RANGE + 0.5);
+    assert!(!can_free(&sim, 1), "only the victim is in reach");
+    sim.actors[1].pos = pos + v2(0.0, 2.6);
+    assert!(can_free(&sim, 1));
+    assert!(!can_free(&sim, victim));
+    assert!(!can_free(&sim, hunter));
+    sim.actors[1].yaw = std::f32::consts::PI;
+    assert!(!can_free(&sim, 1));
+}
+
+#[test]
 fn a_teammate_can_spray_a_victim_free() {
     let (mut sim, a, m) = stage();
     face_off(&mut sim, a, m, 1.4);

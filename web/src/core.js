@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 27;
+export const VERSION = 28;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
@@ -187,6 +187,7 @@ export function decode(f) {
     reeling: !!(m[35] & 1), guarded: !!(m[35] & 2), guarding: !!(m[35] & 4),
     seized: !!(m[35] & 8), inMist: !!(m[35] & 16), noRoom: !!(m[35] & 32),
     canSignal: !!(m[35] & 64), calling: !!(m[35] & 128),
+    lowFuel: !!(m[35] & 256), belowSpare: !!(m[35] & 512),
     latch: m[36], ringing: m[37], breakaway: m[38], daze: m[39], fate: readFate(m.subarray(40, 49)),
   };
   let o = HEAD + SELF;
@@ -207,6 +208,7 @@ export function decode(f) {
     repelled: !!(a[11] & 32), reeling: !!(a[11] & 64), setting: !!(a[11] & 128), escaped: !!(a[11] & 256), seared: !!(a[11] & 512),
     tool: (a[11] >> 10) & 3, native: !!(a[11] & 4096), job: a[12], jobT: a[13],
     strain: a[1] ? (a[11] >> 13) & 3 : 0, kit: a[1] ? KIT.none : (a[11] >> 13) & 3,
+    sprayRescue: !!(a[11] & (1 << 23)),
     morph: (a[11] >> 15) & 31 ? {
       kind: ((a[11] >> 15) & 31) - 1, tint: (a[11] >> 20) & 3, used: !!(a[11] & (1 << 22)),
     } : null,

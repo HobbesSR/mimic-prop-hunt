@@ -41,6 +41,40 @@ test('a bite clears the scanner, turns the view once and leaves aim under mouse 
   await page.close();
 });
 
+test('a rescue takes priority over a spore in the same spray cone', async () => {
+  const page = await ready('&seed=7');
+  const prompts = await page.evaluate(() => {
+    mh.solo('miner', 7);
+    const { game, input, tick } = mh;
+    const view = game.session.frame(1 / 60, input);
+    game.session.frame = () => view;
+    const { snap } = view;
+    const self = view.actors.get(snap.slot);
+    const friend = snap.actors.find(a => !a.mimic && a.slot !== snap.slot);
+    snap.clouds.push({ kind: 2, x: self.x, z: self.z - 2, stage: 1, level: 0.27, growth: 0, inCone: true });
+    Object.assign(snap.me, { charges: 1, focus: 0, offer: 0, job: 0, lamp: false, belowSpare: true });
+    self.tool = 1;
+    const prompt = () => {
+      tick(1 / 60);
+      return document.querySelector('#prompt.on span')?.textContent;
+    };
+    const alone = prompt();
+    friend.sprayRescue = true;
+    const both = prompt();
+    self.tool = 0;
+    const draw = prompt();
+    snap.me.charges = 0;
+    const empty = prompt();
+    return { alone, both, draw, empty, lamp: document.querySelector('#lamp span').textContent };
+  });
+  assert.equal(prompts.alone, 'Kill the root');
+  assert.match(prompts.both, /^Free .+ · Kill root$/);
+  assert.match(prompts.draw, /^Draw spray to free /);
+  assert.equal(prompts.empty, 'Light slows the grip');
+  assert.equal(prompts.lamp, 'Lamp off · Recovering');
+  await page.close();
+});
+
 test('a tag on an open disguise disappears on expiry, including when a rescue still needs an outline', async () => {
   const page = await ready('&seed=7');
   const result = await page.evaluate(() => {

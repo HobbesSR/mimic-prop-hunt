@@ -39,6 +39,7 @@ export class Hud {
     this.scenery = scenery;
     this.mechanism.key = null;
     this.names = names;
+    this.lampWas = this.litOnce = false;
     this.desk = scenery.stations.find((st) => st.what === STATION.lift);
     this.refill = scenery.stations.find((st) => st.what === STATION.resupply);
     this.wall = scenery.stations.find((st) => st.what === STATION.harness);
@@ -147,7 +148,7 @@ export class Hud {
   }
 
   /** The next action, its explanation and an optional destination. */
-  #task(s, me) {
+  #task(s, me, rescue) {
     if (me.mimic) {
       if (s.me.grip !== GRIP.open || s.me.scanned || s.me.latch >= 0) return ['', ''];
       if (s.me.job === JOB.spring) return ['Opening for the catch', 'They can still turn or get away.'];
@@ -167,7 +168,7 @@ export class Hud {
       }
       if (s.lift !== LIFT_STATE.waiting) return ['The lift is coming. Don’t let them board', 'The mine is dark, and the Shaft is next. They have to wait there.'];
       if (!s.grid) return ['Keep them off the console', 'The car will pass them by. Your legs are faster in the dark.'];
-      if (s.me.site && !s.clouds.some(c => c.own && c.stage)) return ['Plant your spore', 'G roots it on the green ring. Look down to bring it closer. Gas eats their tools.'];
+      if (s.me.site && !s.clouds.some(c => c.own && c.stage)) return ['Plant your spore', 'Look down to bring the green marker closer. Press G to plant. Gas eats their tools.'];
       if (s.me.calling) return ['Imitating a field case', 'Each click lights up nearby shapes. Stay shut for the last pull. Sonar stops the call.'];
       if (s.me.canSignal) return ['Make the lid worth opening', 'Press E to imitate a field case. Miners use them for repairs and salvage.'];
       if (s.me.job === JOB.sabotage || s.me.offer === JOB.sabotage) return ['Short the circuit', 'Their lights go out, the cell locks and the grid drains faster.'];
@@ -194,6 +195,8 @@ export class Hud {
     if (m.ore && (m.ore >= 4 || s.ore + m.ore >= s.quota || nearShaft)) return ['Bank richium at the lift console', 'Hold E at the yellow desk beside the gate.', this.desk];
     if (!s.grid) return s.cores < s.coresNeeded ? this.#region(s, me)
       : ['Finish the quota', 'Get the last richium to the lift and catch the brake before the car passes.'];
+    const caught = rescue || s.actors.find(a => a.held === HELD.grappled && Math.hypot(me.x - a.x, me.z - a.z) < 10);
+    if (caught) return [`Help ${this.name(caught)}`, m.charges ? 'Get close. Aim at the hunter and spray it off.' : 'Light slows the grip. Shine your lamp on the hunter to buy time.'];
     if (!this.litOnce && m.light < 0.2 && m.fuel > 0) return ['Press F for your headlamp', 'It burns the fuel you run on. Switch off in the light to save it.'];
     const valve = this.scenery.stations.find(st => st.what === STATION.valve && s.regions[st.sector].leaking
       && Math.hypot(st.x - me.x, st.z - me.z) < 10 && sectorAt(this.scenery, me.x, me.z) === st.sector);
@@ -203,7 +206,7 @@ export class Hud {
     if (m.charges === 0) return s.stock
       ? ['You’re out of repellent', `The green cabinet in the Shaft has ${sprays(s.stock)}.`, this.refill]
       : ['You’re out of repellent, and so is the cabinet', m.ore ? 'Bank your richium to stock it.' : 'Mine richium and bank it to stock more.', m.ore ? this.desk : undefined];
-    if (m.fuel < 14) return m.lamp ? ['Your lamp is dying', 'Refill at the green cabinet in the Shaft, or switch off to get a little back.', this.refill] : ['Low fuel', 'Walk with the lamp off to recover a little, or fill up at the green cabinet.', this.refill];
+    if (m.lowFuel) return m.lamp ? ['Your lamp is dying', 'Refill at the green cabinet in the Shaft, or switch off to get a little back.', this.refill] : ['Low fuel', 'Walk with the lamp off to recover a little, or fill up at the green cabinet.', this.refill];
     if (s.fault >= 0) {
       const machine = this.scenery.stations.find((st) => st.what === STATION.machine && st.sector === s.fault);
       const name = MACHINES[s.fault].name.toLowerCase();
@@ -235,7 +238,7 @@ export class Hud {
       : ['Bring the last cells to the lift', 'They’re all out of their cradles. Find any that were dropped.'];
   }
 
-  #prompt(s, me) {
+  #prompt(s, me, rescue, bud) {
     const m = s.me;
     if (me.mimic) {
       if (m.grip !== GRIP.open || m.reeling) return null;
@@ -279,13 +282,22 @@ export class Hud {
     if (busy) return ['E', busy, m.jobT];
     if (m.job === JOB.draw) return ['', 'Drawing · Hold left mouse to spray', m.jobT];
     if (m.breakaway > 0) return null;
+    if (rescue && m.job !== JOB.spray) {
+      const name = this.name(rescue);
+      if (!m.charges) {
+        if (m.flares && m.lowFuel) return ['G', 'Flare to slow the grip', 0];
+        return m.lamp ? ['', 'Keep the beam on the hunter', 0] : ['F', 'Light slows the grip', 0];
+      }
+      if (me.tool !== TOOL.spray) return ['R', `${m.core ? 'Drop cell & draw' : 'Draw spray'} to free ${name}`, 0];
+      const extra = bud ? (bud.stage === 1 ? ' · Kill root' : ' · Shrink spore') : '';
+      return ['Left mouse', `Free ${name}${extra}`, 0];
+    }
     if (m.guarding) {
       if (!m.charges) return ['', 'Keep facing it', 0];
       if (me.tool !== TOOL.spray) return ['R', m.core ? 'Drop the cell & draw spray' : 'Draw spray · Keep facing it', 0];
       return ['Left mouse', 'Spray or keep facing it', 0];
     }
     if (m.focus === FOCUS.core) return m.core ? null : ['E', 'Pick up the cell', 0];
-    const bud = s.clouds.find(c => c.inCone);
     if (bud && !m.core && (!m.offer || me.pitch < -0.42)) {
       const label = bud.stage === 1 ? 'Kill the root' : `Shrink spore · ${sprays(bud.stage)} to kill`;
       if (!m.charges) return ['', `Spore · Need ${sprays(bud.stage)}`, 0];
@@ -373,13 +385,15 @@ export class Hud {
     const pips = (n, of) => `<span class="pips">${Array.from({ length: of }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
     this.#say('#cores', `Cells ${pips(s.cores, s.coresNeeded)}`, true);
     this.#say('#ore', `Richium ${s.ore} of ${s.quota}`);
-    const [main, note, target] = alive ? this.#task(s, me) : ['', ''];
+    const rescue = s.actors.find(a => a.sprayRescue);
+    const bud = s.clouds.find(c => c.inCone);
+    const [main, note, target] = alive ? this.#task(s, me, rescue) : ['', ''];
     this.#say('#task-main', main);
     this.#say('#task-note', note);
 
-    const p = alive && !m.held ? this.#prompt(s, me) : null;
+    const p = alive && !m.held ? this.#prompt(s, me, rescue, bud) : null;
     this.#class('#prompt', 'on', p);
-    this.#class('#prompt', 'spore', !me.mimic && s.clouds.some(c => c.inCone));
+    this.#class('#prompt', 'spore', !me.mimic && bud);
     this.#class('#prompt', 'breakaway', me.mimic && m.breakaway > 0 && m.job === JOB.none);
     const changing = changingShape(m.job) || (m.set > 0 && m.set < 1 && !p?.[0]);
     this.#class('#prompt', 'copy', me.mimic && (changing || m.offer === JOB.morph || m.canSignal && p?.[0] === 'E'));
@@ -438,8 +452,13 @@ export class Hud {
       }
     } else {
       $('#fuel').style.setProperty('--v', m.fuel / 100);
-      this.#class('#fuel', 'low', m.fuel < 15);
+      this.#class('#fuel', 'low', m.lowFuel);
       this.#class('#fuel', 'burning', m.lamp);
+      let lamp = m.lamp ? 'Lamp on' : 'Lamp off';
+      if (m.lamp && m.lowFuel) lamp = 'Lamp low · Switch off';
+      else if (!m.lamp && m.belowSpare && !m.held) lamp = me.sprint ? 'Lamp off · Walk for fuel' : 'Lamp off · Recovering';
+      this.#say('#lamp span', lamp);
+      this.#class('#lamp', 'low', m.lamp && m.lowFuel);
       if (this.lampWas && !m.lamp && m.fuel < 1) this.feed('Your lamp is out of fuel', 'bad');
       this.lampWas = m.lamp;
       this.#say('#charges', pips(m.charges, Math.max(m.fullCharges, m.charges)), true);
@@ -595,7 +614,11 @@ export class Hud {
       if (p) want.push({ ...p, text, kind, progress });
     };
     const blind = me.mimic && s.me.set > 0.4;
-    if (me.mimic && s.me.site) add(s.me.site.x, 0.28, s.me.site.z, 'G', 'seed');
+    if (me.mimic && s.me.site && !s.me.scanned && s.me.latch < 0) {
+      const { x, z } = s.me.site;
+      const range = Math.hypot(x - me.x, z - me.z).toFixed(1);
+      add(x, 0.04, z, `G · ${range} m`, 'seed');
+    }
     for (const c of s.clouds) {
       if (c.kind !== GAS.spore || !c.stage || Math.hypot(c.x - me.x, c.z - me.z) > 7) continue;
       if (!me.mimic && !c.inCone || renderer.game.reach(me.x, me.z, c.x, c.z) < 0.95) continue;

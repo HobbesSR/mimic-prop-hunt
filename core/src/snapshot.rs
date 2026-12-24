@@ -4,6 +4,7 @@
 //! A miner's snapshot never lists a set mimic as an actor. It is one more prop.
 
 use crate::chronicle::write_fate;
+use crate::gas::spray_reaches;
 use crate::map::*;
 use crate::math::V2;
 use crate::sim::*;
@@ -182,7 +183,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         sim.tune().charges as f32,
         flag(me.reeling()) + 2.0 * flag(contact.guarded) + 4.0 * flag(sim.guarding(slot))
             + 8.0 * flag(me.seized()) + 16.0 * flag(me.in_mist) + 32.0 * flag(no_room)
-            + 64.0 * flag(sim.can_signal(slot)) + 128.0 * flag(me.calling),
+            + 64.0 * flag(sim.can_signal(slot)) + 128.0 * flag(me.calling)
+            + 256.0 * flag(me.fuel < LAMP_LOW) + 512.0 * flag(me.fuel < FUEL_SPARE),
         sim.latch_progress(slot).unwrap_or(-1.0),
         me.ringing,
         breakaway,
@@ -217,13 +219,19 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         } else {
             0
         };
+        // Aim at the hunter, even when the miner in its grip is closer.
+        let rescue = me.free_miner() && match a.held {
+            Held::Grappled(m) | Held::Snared(m) => spray_reaches(&sim.map, me.pos, V2::facing(me.yaw), sim.actors[m].pos),
+            Held::No => false,
+        };
         // A lamp that has stuttered is out for everyone who looks at it, its wearer too.
         let bits = [a.crouch, a.sprint, sim.shining(a), a.core, a.seen, a.repelled > 0.0, a.reeling(), a.setting, a.escaped, a.seared];
         let flags = bits.iter().enumerate().map(|(k, &b)| (b as u32) << k).sum::<u32>()
             | ((a.tool as u32) << 10)
             | ((a.native as u32) << 12)
             | (variant << 13)
-            | (growing << 15);
+            | (growing << 15)
+            | ((rescue as u32) << 23);
         let (grip, squeeze, partner) = grip_on(a);
         let (held, by, _) = held_by(sim, a);
         out.extend_from_slice(&[
