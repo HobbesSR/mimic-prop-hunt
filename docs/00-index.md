@@ -19,6 +19,7 @@ Written for agents first. A fresh session should reach the one or two documents 
 | Change how it looks | [22.4](22.4-rendering.md) |
 | Edit models, joints, surfaces or the level plan in Blender | [22.4.2](22.4.2-assets.md) |
 | Change menus, HUD, input or sound | [22.3](22.3-client.md) |
+| Add a First shift film or practice drill | [22.3.4](22.3.4-first-shift.md) |
 | Change the mine, props, loot or lamps | [22.6](22.6-mine-and-light.md) |
 | Change the bots | [22.7](22.7-bots.md) |
 | Change multiplayer | [22.5](22.5-server.md) |

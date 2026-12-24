@@ -15,6 +15,10 @@ import { Report } from './report.js';
 import { endingScene, reportScene } from './score.js';
 import { RideDown, ending } from './stage.js';
 import { fieldCalls } from './workshop.js';
+import { lessons } from './first-shift/course.js';
+import { Practice } from './first-shift/practice.js';
+import { Film } from './first-shift/film.js';
+import { Coach } from './first-shift/coach.js';
 
 const $ = (s) => document.querySelector(s);
 const query = new URLSearchParams(location.search);
@@ -29,6 +33,7 @@ const hud = new Hud();
 let storage;
 try { storage = localStorage; } catch { /* As above. */ }
 const record = new Record(storage);
+const coach = new Coach(storage);
 const told = new Report();
 let core, renderer;
 
@@ -43,7 +48,10 @@ function show(id) {
   $('#menu').hidden = !id;
   for (const s of screens) s.hidden = s.id !== id;
   if (id && id !== 'how' && id !== 'settings') back = id;
-  if (id === 'how') guide(game.team);
+  if (id === 'how') {
+    guide(game.team);
+    $('#how [data-drills]').hidden = back !== 'home';
+  }
   if (id === 'home') remembered();
 }
 /** One side of the rules at a time. It opens on the side being played. */
@@ -74,6 +82,13 @@ const seed = () => (query.has('seed') ? Number(query.get('seed')) >>> 0 : (Math.
 
 /** `down` is the rest of the ride: when it began, and whether it can be cut short. */
 function enter(session, mode, down = null) {
+  if (game.mode === 'practice') {
+    coach.stop();
+    audio.quiet();
+    input.keys.clear();
+    input.taps = input.mouse = 0;
+    hud.mapOn = false;
+  }
   game.session?.close();
   Object.assign(game, { session, mode, view: null, paused: false, ended: 0, pull: null, stage: null, down, veil: down ? 1 : 0, watch: null, report: null, seats: new Set() });
   told.close();
@@ -107,16 +122,79 @@ function home(text = '') {
   notice(text);
 }
 
+function drills() {
+  if (game.mode === 'practice') {
+    input.active = false;
+    input.release();
+    attract();
+  }
+  show('drills');
+}
+
+function practise(id, watch) {
+  const lesson = id ? lessons.find(l => l.id === id) : game.session.lesson;
+  let session, film;
+  try {
+    session = new Practice(core, lesson);
+    if (watch) film = new Film(session, renderer.reducedMotion.matches);
+  } catch (error) {
+    session?.close();
+    console.error(error);
+    home('Could not set up this drill. Try another from First shift.');
+    return;
+  }
+  game.team = session.team;
+  enter(session, 'practice');
+  coach.start(session, film);
+  input.active = !watch;
+  show(null);
+  if (watch) input.release();
+  else {
+    faceMark(session);
+    if (!input.locked) input.lock();
+  }
+  last = performance.now();
+}
+
+function faceMark(session) {
+  if (!session.aim) return;
+  input.yaw = session.aim.yaw;
+  input.pitch = session.aim.pitch;
+  input.guide(null);
+  session.aim = null;
+}
+
+function debrief(session) {
+  game.paused = true;
+  input.active = false;
+  input.release();
+  audio.quiet();
+  hud.stop();
+  coach.debrief(session);
+  show('debrief');
+}
+
 function pause() {
   if (game.mode === 'menu' || game.ended) return;
   game.paused = true;
   input.active = false;
-  $('#pause-note').textContent = game.mode === 'net' ? 'The match carries on without you.' : '';
+  const training = game.mode === 'practice';
+  for (const b of document.querySelectorAll('#pause :is([data-practise], [data-film-for], [data-drills])')) b.hidden = !training;
+  $('#pause-note').textContent = training ? game.session.lesson.title : game.mode === 'net' ? 'The match carries on without you.' : '';
+  if (training) {
+    input.keys.clear();
+    input.mouse = input.taps = 0;
+    input.guide(null);
+    hud.mapOn = false;
+    $('#coach').hidden = true;
+    audio.quiet();
+  }
   show('pause');
 }
 function resume() {
   game.paused = false;
   input.active = true;
+  if (game.mode === 'practice') $('#coach').hidden = false;
   show(null);
   input.lock();
 }
@@ -237,6 +315,10 @@ document.addEventListener('click', (e) => {
   const { play, open, side } = b.dataset;
   if (b.dataset.guide) guide(b.dataset.guide);
   if (play) solo(play);
+  else if ('drills' in b.dataset) drills();
+  else if ('filmFor' in b.dataset) practise(b.dataset.filmFor, true);
+  else if ('practise' in b.dataset) practise(b.dataset.practise, false);
+  else if (b.dataset.film) coach.control(b.dataset.film);
   else if (open) show(open === 'home' ? back : open);
   else if (side) send({ t: 'side', team: side });
   else if ('host' in b.dataset) connect({ t: 'host' });
@@ -275,6 +357,18 @@ bind('#name', 'name', (v) => send({ t: 'name', name: v }));
 
 input.onKey = (code, down) => {
   if (game.mode === 'menu' || game.paused) return;
+  if (game.mode === 'practice') {
+    if (!coach.film && code === 'Tab') hud.mapOn = down;
+    if (!down) return;
+    if (coach.film) {
+      if (code === 'Escape') drills();
+      if (code === 'ArrowLeft') coach.control('back');
+      if (code === 'ArrowRight') coach.control('forward');
+      if (code === 'Space' && !(document.activeElement instanceof HTMLButtonElement)) coach.control('play');
+    } else if (code === 'Backspace') practise('', false);
+    else if (code === 'Escape' && !input.locked) pause();
+    return;
+  }
   if (code === 'Tab') hud.mapOn = down;
   if (game.stage) { if (down && (code === 'Space' || code === 'Enter')) skip(); return; }
   const me = game.view?.actors.get(game.view.snap.slot);
@@ -447,7 +541,7 @@ function score() {
     scene = 'siege';
     s.tension = snap.lift === LIFT_STATE.open ? 1 : clamp(1 - snap.liftT / snap.eta, 0, 1) * 0.6;
   }
-  if (game.paused && game.mode === 'solo') scene = null;
+  if (game.mode === 'practice' || game.paused && game.mode === 'solo') scene = null;
   s.play(scene, fade);
   s.update();
 }
@@ -493,14 +587,21 @@ function drawStage(dt, { stage }) {
 
 function tick(dt) {
   const { session } = game;
-  if (!session || (game.paused && game.mode === 'solo')) return;
+  const training = game.mode === 'practice';
+  if (!session || (game.paused && (game.mode === 'solo' || training))) return;
   // The report covers everything, and nothing moves behind it.
   if (game.ended && !$('#over').hidden) return;
   // frame samples and sends input. Aim before the first packet for this body.
   if (game.mode === 'net' && session.slot !== game.view?.snap.slot) aimAsActor(session);
-  const live = session.frame(game.down || game.stage?.opening ? 0 : dt, input);
+  const frame = coach.film?.frame(dt);
+  if (frame) hud.mapOn = !!frame.cue.map;
+  const live = frame?.view ?? session.frame(game.down || game.stage?.opening ? 0 : dt, input);
   if (!live) return;
-  game.stage ??= stageFor(live);
+  if (!training) game.stage ??= stageFor(live);
+  else if (!frame) faceMark(session);
+  if (frame?.history) hud.seek(live, frame.history);
+  if (frame?.quiet) audio.quiet();
+  if (frame && !coach.film.playing && game.view?.snap === live.snap) dt = 0;
   let view = live;
   if (game.stage) {
     view = game.stage.dress(dt, live);
@@ -511,25 +612,30 @@ function tick(dt) {
   }
   drawStage(dt, view);
   falseEchoes(dt, view);
-  if (!game.stage) fieldCalls(view, game.view?.snap);
+  if (!game.stage && !frame) fieldCalls(view, game.view?.snap);
   game.view = view;
   game.seats.add(view.snap.slot);
   game.time += dt;
   faceBite(dt, view);
-  const look = { yaw: input.yaw, pitch: input.pitch };
+  const look = frame?.look ?? { yaw: input.yaw, pitch: input.pitch };
   if (game.shot) look.free = game.shot;
   else if (view.stage?.free) look.free = view.stage.free;
   else if (game.mode === 'menu') look.free = cinema(view, dt);
   // With the lift scenes off, they go on watching until the results.
   else if (!view.actors.get(view.snap.slot)?.alive && !game.stage) look.free = mourn(view, dt);
   else game.watch = null;
-  renderer.draw(dt, view, look);
+  renderer.draw(dt, view, look, frame?.history);
   if (game.mode === 'menu') { if (view.snap.outcome) attract(); return; }
-  input.guide(view.snap.me.work);
+  if (!frame) input.guide(view.snap.me.work);
   if (!game.stage) hud.update(dt, view, renderer, game.watch);
-  audio.update(dt, view, look, session.game);
+  if (!frame || coach.film.playing) audio.update(dt, view, look, session.game);
   const hive = view.actors.get(view.snap.slot)?.mimic;
   for (const e of view.events) audio.play(e, view.snap.slot, hive);
+  if (training) {
+    coach.update(session, frame);
+    if (!frame && session.readyForDebrief) debrief(session);
+    return;
+  }
   if (game.stage?.opening) { if (game.stage.done) closeStage(); return; }
   if (view.snap.outcome) {
     // Let the last moment play out before the results.
@@ -557,4 +663,4 @@ try {
 }
 
 // Handles for tools/shots.mjs and the browser test.
-if (query.has('debug')) Object.assign(globalThis, { mh: { game, input, hud, audio, settings, solo, show, attract, get renderer() { return renderer; }, tick, skip } });
+if (query.has('debug')) Object.assign(globalThis, { mh: { game, input, hud, audio, settings, solo, show, attract, coach, get renderer() { return renderer; }, tick, skip } });

@@ -26,6 +26,8 @@ npm start
 
 Open [localhost:8080](http://localhost:8080) and choose **Play as a miner** or **Play as a mimic**. Bots take the other seats.
 
+New to the mine? Choose **First shift**. Watch a short scene, drag back to the moment that matters and choose **Try it**. Rescue a miner, then take the hunter’s side and steer through the spray.
+
 To host, use `npm run lan` in place of `npm start`. Choose **Host a game**, share the address and code from the lobby, then press **Start**. Set `PORT` to change the port. Play with people you trust. [Network play](docs/22.5-server.md) · [Information limits](docs/15-information-rules.md#known-leak)
 
 ## Play both sides

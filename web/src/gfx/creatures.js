@@ -205,6 +205,16 @@ export class MinerBody {
     this.scan.material = objectMaterial({ hinged: true });
     this.scan.material.uniforms.uCutaway = this.material.uniforms.uCutaway;
     for (const { material } of [this, this.head, this.scan]) material.uniforms.uWarm.value = 1;
+    this.breath = name * 1.7;
+    this.armAngle = new THREE.Euler(0, 0, 0, 'YXZ');
+    this.armGoal = new THREE.Quaternion();
+    this.resetMotion();
+  }
+  // A cut can cross a rescue, a change of equipment or a whole room.
+  // Keep the same suit, but leave its old grips and footfalls behind.
+  resetMotion() {
+    this.faced = this.job = undefined;
+    this.turned = 0;
     this.steps = new MinerSteps();
     this.work = new MinerWork();
     this.cell = new CellLift();
@@ -225,9 +235,6 @@ export class MinerBody {
     this.lean = this.twisted = this.bounce = this.lateral = 0;
     this.free = 1;
     this.wind = 0;
-    this.breath = name * 1.7;
-    this.armAngle = new THREE.Euler(0, 0, 0, 'YXZ');
-    this.armGoal = new THREE.Quaternion();
     this.whip = [0, 0];
   }
   dispose() {

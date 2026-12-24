@@ -25,7 +25,7 @@ use math::*;
 use sim::*;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 28;
+pub const VERSION: u32 = 29;
 
 pub struct Game {
     sim: Sim,
@@ -236,7 +236,7 @@ pub unsafe extern "C" fn game_glare(game: *mut Game, x: f32, z: f32) -> f32 {
     game!(game).sim.glare_at(v2(x, z))
 }
 
-/// Empty the match of people and loose lights. This and the four after it are only for the test bed.
+/// Empty a local scene of people and loose lights before placing the cast.
 ///
 /// # Safety
 /// See `game!`.
@@ -280,6 +280,13 @@ pub unsafe extern "C" fn testbed_put(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn testbed_sonar(game: *mut Game, slot: u32) -> f32 {
     game!(game).sim.testbed_sonar(slot as usize)
+}
+
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn testbed_last_cell(game: *mut Game, slot: u32) {
+    game!(game).sim.testbed_last_cell(slot as usize);
 }
 
 /// Start a predicting client's list of boxes again: the cage, with or without its gate.

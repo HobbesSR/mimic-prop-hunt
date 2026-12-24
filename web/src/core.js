@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 28;
+export const VERSION = 29;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
@@ -99,8 +99,8 @@ export class Game {
   glare(x, z) { return this.wasm.game_glare(this.ptr, x, z); }
 
   /**
-   * The test bed's hands: these people, flares and lamps in the mine, in place of whatever was there.
-   * No match calls it. `sonar` pulses for that slot and returns the wait that the rules ask for.
+   * Place the cast and lights for the test bed or a local practice scene.
+   * `sonar` pulses for that slot and returns the wait that the rules ask for.
    */
   pose({ power, flares = [], actors = [], tick = 0 }) {
     const { wasm, ptr } = this;
@@ -114,6 +114,7 @@ export class Game {
     }
   }
   sonar(slot) { return this.wasm.testbed_sonar(this.ptr, slot); }
+  lastCell(slot) { this.wasm.testbed_last_cell(this.ptr, slot); }
 
   /** Tell a predicting copy what the server says is solid. */
   walls(gateOpen, disguised, players = []) {

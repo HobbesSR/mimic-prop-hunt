@@ -1,12 +1,11 @@
-//! Hands for the test bed (docs/31.1.3-test-bed.md), which looks at a match that is never stepped.
-//! They empty the mine, then put people, flares and power where a scene wants them. What the test
-//! bed draws is then the rules' own snapshot and light map. No match calls any of this.
+//! Stage a scene for the test bed or the start of a local First Shift drill.
+//! The test bed holds the pose. In practice the normal rules take over from there.
 
 use crate::light::CHANNELS;
-use crate::map::SECTORS;
+use crate::map::{BASE, SECTORS};
 use crate::math::*;
 use crate::sim::*;
-use crate::tuning::{SEAR, SONAR_RANGE};
+use crate::tuning::{LIFT_CORES, SEAR, SONAR_RANGE};
 
 #[derive(Clone, Copy, Default)]
 pub struct Pose {
@@ -48,6 +47,21 @@ impl Sim {
 
     pub fn testbed_flare(&mut self, pos: V2, left: f32) {
         self.flares.push(Flare { pos, y: 0.05, vel: V2::default(), vy: 0.0, left });
+    }
+
+    /// Start a fresh console drill with the last cell in the miner's hands.
+    pub fn testbed_last_cell(&mut self, slot: usize) {
+        let Some(miner) = self.actors.get_mut(slot).filter(|a| a.free_miner()) else { return };
+        for sector in 0..SECTORS {
+            if sector == BASE { continue; }
+            self.map.props[self.map.cradles[sector]].used = true;
+            self.dark[sector] = true;
+            self.power[sector] = 0.0;
+        }
+        self.ore = self.quota;
+        self.lift_cores = LIFT_CORES - 1;
+        miner.tool = Tool::Hands;
+        miner.core = true;
     }
 
     /// Put hunters last. Each one feels whatever light is there already, for as long as it takes.

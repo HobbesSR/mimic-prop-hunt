@@ -23,6 +23,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | Blender sources or exports | [22.4.2](22.4.2-assets.md) | Re-export, `npm run build`, then `node --test tests/art.test.mjs` |
 | Mimic meshes | [22.4.1](22.4.1-morphing.md) | `node --test tests/morph.test.mjs`, then [motion probes](31.1-tools.md#shell-changes) |
 | The ride down, the endings | [22.3.1](22.3.1-stages.md) | `node --test tests/stage.test.mjs`, then look at one from each side |
+| First shift | [22.3.4](22.3.4-first-shift.md) | `node --test tests/first-shift.test.mjs tests/browser/first-shift.test.mjs`, then try the drill and its opposite |
 | A look that needs a person to judge it | [31.1.3](31.1.3-test-bed.md) | Set it up as a scene in the test bed, and send the link |
 | Shaders, light, levels of graphics | [22.4](22.4-rendering.md) | `node --test tests/browser/light.test.mjs`, then [the light and the frame time](31.1.2-picture.md) |
 | Menus, HUD, input, sound | [22.3](22.3-client.md) | `node --test "tests/browser/*.test.mjs"`, or just the file in question |
@@ -37,6 +38,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | rules | The rules in Rust, in release and again with overflow checks |
 | core | The JavaScript wrapper agrees with the WASM |
 | stage | The ride hands over exactly where the match begins, and no scene changes the match |
+| first-shift | Every lesson plays through from ordinary inputs. Seeking, wrong moves, retries and the two views of a trap |
 | honours | The words on the report are true of whole matches |
 | record | What the browser remembers adds up, and survives nonsense in storage |
 | grounding | Props throw shadows away from their lamps, and a settled mimic throws the same one |

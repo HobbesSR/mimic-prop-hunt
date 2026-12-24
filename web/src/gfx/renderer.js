@@ -598,7 +598,34 @@ export class Renderer {
     gl.setRenderTarget(null);
   }
 
-  draw(dt, view, look) {
+  /** Move a recorded view to another instant without carrying a jet,
+   * an open lid or the previous camera through the cut. */
+  #seek(view, history) {
+    this.time = view.snap.time;
+    this.#cage(view.snap, view.stage, 1);
+    this.lastSlot = null;
+    this.opened = null;
+    this.previousDisguises = [];
+    this.cam.kick = this.cam.bob = 0;
+    this.shakes.clear();
+    this.crew.spots.clear();
+    this.cells.ground.length = 0;
+    for (const body of this.bodies.values()) {
+      if (body instanceof MimicBody) body.show(false);
+      else body.resetMotion();
+    }
+    this.jets.live.clear();
+    this.particles.live.length = 0;
+    this.pings.length = 0;
+    for (const { event, age } of history) {
+      if (!['sonar', 'fieldCall', 'footstep', 'rummage', 'heartbeat', 'snare', 'grapple'].includes(event.what)) continue;
+      this.react(event, view);
+      this.pings.at(-1).t = age;
+    }
+  }
+
+  draw(dt, view, look, history = null) {
+    if (history) this.#seek(view, history);
     const { snap, actors } = view, me = actors.get(snap.slot), hive = me?.mimic ?? false;
     this.time += dt;
     shared.uTime.value = this.time;
@@ -616,7 +643,7 @@ export class Renderer {
     this.#fixtures(dt, snap, view.stage);
     this.#lights(view, me, hive, look);
     this.#echo(dt, me, snap, hive, view.stage);
-    this.#night(dt, me, snap, hive, view.stage, look);
+    this.#night(dt, me, snap, hive, view.stage, look, !!history);
     this.#harm(dt, view.harm);
     this.gl.info.reset();
     this.#cast(view);
@@ -922,22 +949,26 @@ export class Renderer {
     for (; count < this.echoBodies.length; count++) this.echoBodies[count].root.visible = false;
   }
 
-  #fixtures(dt, s, stage) {
-    this.#drawBoard(s);
-    this.#drawBays(s);
-    const cabinetOn = s.regions[0].cell;
-    this.#drawShelf(cabinetOn ? s.stock : null);
+  #cage(s, stage, mix) {
     const open = s.lift === LIFT_STATE.open;
     const descent = s.descent >= 0 ? s.descent : s.liftT;
     const y = s.lift === LIFT_STATE.waiting && s.descent < 0 ? 9
       : s.lift === LIFT_STATE.called || s.descent >= 0 ? clamp((descent - 0.6) * 0.95, 0, 9)
       : s.lift === LIFT_STATE.gone ? 12 : 0;
-    this.platform.position.y += (y - this.platform.position.y) * ease(4, dt);
-    this.gate.position.y += ((open ? 2.75 : 0) - this.gate.position.y) * ease(4, dt);
+    this.platform.position.y += (y - this.platform.position.y) * mix;
+    this.gate.position.y += ((open ? 2.75 : 0) - this.gate.position.y) * mix;
     if (stage) {
       this.platform.position.y = stage.lift;
       this.gate.position.y = 2.75 * stage.gate;
     }
+  }
+
+  #fixtures(dt, s, stage) {
+    this.#drawBoard(s);
+    this.#drawBays(s);
+    const cabinetOn = s.regions[0].cell;
+    this.#drawShelf(cabinetOn ? s.stock : null);
+    this.#cage(s, stage, ease(4, dt));
     this.veins.forEach((v, i) => {
       const left = s.veins[i];
       const glow = left > 0 ? 0.44 + left * 0.19 + 0.1 * Math.sin(this.time * 1.5 + i) : 0;
@@ -1137,11 +1168,11 @@ export class Renderer {
   }
 
   /** Eyes for the dark open slowly as light leaves the body, and shut fast when it lands. */
-  #night(dt, me, snap, hive, stage, look) {
+  #night(dt, me, snap, hive, stage, look, jumped) {
     const on = hive && me.alive && !stage && (!look.free || look.free.sight) && snap.outcome === 0;
     const want = on ? (1 - me.exposure) ** 1.4 * (1 - 0.65 * snap.me.daze) : 0;
     shared.uNight.value += (want - shared.uNight.value) * ease(want > shared.uNight.value ? 2.5 : 9, dt);
-    if (!on) shared.uNight.value = 0;
+    if (jumped || !on) shared.uNight.value = want;
     shared.uMood.value = on ? 0 : this.mood;
   }
 

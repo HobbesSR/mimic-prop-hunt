@@ -24,7 +24,7 @@ export class Input {
     this.onKey = () => {};
     this.onLock = () => {};
     addEventListener('keydown', (e) => {
-      if (e.target instanceof HTMLInputElement) return;
+      if (e.target instanceof HTMLInputElement && e.code !== 'Escape') return;
       if (this.active && (e.code === 'Tab' || e.code === 'Space' || KEYS[e.code])) e.preventDefault();
       if (e.repeat) return;
       this.keys.add(e.code);

@@ -52,6 +52,17 @@ export class Hud {
     this.root.hidden = false;
   }
   stop() { this.root.hidden = true; }
+
+  seek(view, history) {
+    this.trace = { t: 9, result: null };
+    for (const { event, age } of history) this.#readScan(event, view.snap.slot, age);
+  }
+  #readScan(e, self, t) {
+    if (e.what === 'scanClear') this.trace = { t, result: 'clear', shiver: e.b === 1 };
+    if (e.a !== self) return;
+    if (e.what === 'scanStart') this.trace = { t, result: null };
+    if (e.what === 'scanMimic') this.trace = { t, result: 'mimic' };
+  }
   /** Hive names go by seat, so a hunter out of sight still has one. */
   absent(slot, actors) { return { slot, mimic: true, name: slot - [...actors.values()].filter((a) => !a.mimic).length }; }
   name(a) { return a ? this.names[a.slot] ?? (a.mimic ? HIVE[a.name % HIVE.length] : SUITS[a.name % SUITS.length].name) : 'Someone'; }
@@ -86,9 +97,10 @@ export class Hud {
         if (e.a !== e.b) this.feed(`${e.b === self ? 'You' : this.name(actors.get(e.b))} freed ${you ? 'you' : who}`, hive ? 'bad' : 'good');
         else if (you && !snap.me.breakaway) this.feed('You slipped free', 'good');
         break;
-      case 'scanMimic': if (!you) this.feed(hive ? (e.b === self ? 'A scan found you' : 'A scan found one of us') : `${who} scanned a mimic`, 'bad'); else this.trace = { t: 0, result: 'mimic' }; break;
-      case 'scanClear': this.trace = { t: 0, result: 'clear', shiver: e.b === 1 }; break;
-      case 'scanStart': if (you) this.trace = { t: 0, result: null }; break;
+      case 'scanMimic': case 'scanClear': case 'scanStart':
+        this.#readScan(e, self, 0);
+        if (e.what === 'scanMimic' && !you) this.feed(hive ? (e.b === self ? 'A scan found you' : 'A scan found one of us') : `${who} scanned a mimic`, 'bad');
+        break;
       case 'jolted':
         if (you) this.feed('False cradle! You still have the cell', 'bad');
         if (self === e.b) this.feed('The cell forced you open', 'bad');
@@ -281,6 +293,7 @@ export class Hud {
     const busy = { [JOB.search]: this.#prop(s, m.work?.id)?.kind === CRADLE ? 'Pulling the cell' : 'Searching', [JOB.seat]: 'Putting the cell back', [JOB.operate]: 'Running the machine', [JOB.mine]: 'Mining', [JOB.resupply]: 'Refilling', [JOB.feed]: 'Loading the cell', [JOB.deposit]: 'Banking', [JOB.callLift]: 'Calling the lift' }[m.job];
     if (busy) return ['E', busy, m.jobT];
     if (m.job === JOB.draw) return ['', 'Drawing · Hold left mouse to spray', m.jobT];
+    if (bud && m.job === JOB.spray) return ['', 'Spray cycling', m.jobT];
     if (m.breakaway > 0) return null;
     if (rescue && m.job !== JOB.spray) {
       const name = this.name(rescue);

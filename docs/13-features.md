@@ -26,6 +26,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | A reason to visit each region | Built. A press, a still, a winch, batteries and the seams | [14.4](14.4-lift-and-objectives.md#a-reason-to-go) |
 | One trunk from the lift, rooms hung off it, dim ends and optional cuts between them | Built | [14.4](14.4-lift-and-objectives.md#finding-a-route), [22.6](22.6-mine-and-light.md#the-mine) |
 | A way in and a way out: the ride down, and an ending for each outcome | Built. Each side sees its own | [22.3.1](22.3.1-stages.md) |
+| Watch an encounter, try it, then see the other side | Built. First shift has short films and live drills for both roles | [22.3.4](22.3.4-first-shift.md) |
 | A report that replays the shift and shows every hiding place | Built. Titles, a map to scrub, and what caught you | [22.3.2](22.3.2-the-report.md) |
 | Music around the shift, and a voice on the radio | Built. No music between the ride and the lift call | [22.3.3](22.3.3-score-and-radio.md) |
 | Ranks, first titles and a way back into recent mines | Built. Kept in the browser | [22.3](22.3-client.md#between-shifts) |
