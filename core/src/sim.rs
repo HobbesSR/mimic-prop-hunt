@@ -933,7 +933,7 @@ impl Sim {
             self.step_grip(i);
         }
         self.step_flares();
-        if self.tick % 5 == 0 {
+        if self.tick.is_multiple_of(5) {
             self.look_around();
         }
         self.cleared.retain(|c| c.1 > now);
@@ -1339,33 +1339,31 @@ impl Sim {
 
         let job = self.actors[i].job;
         if job == Job::None && held == Held::No {
-            if hit(btn::USE) {
-                if let Focus::Core(c) = self.actors[i].focus {
-                    if !self.actors[i].core {
-                        self.cores.swap_remove(c);
-                        self.actors[i].core = true;
-                        self.actors[i].tool = Tool::Hands;
-                        self.emit(What::CoreTaken, To::All, i as f32, 0.0, self.actors[i].pos);
-                    }
-                }
+            if hit(btn::USE)
+                && let Focus::Core(c) = self.actors[i].focus
+                && !self.actors[i].core
+            {
+                self.cores.swap_remove(c);
+                self.actors[i].core = true;
+                self.actors[i].tool = Tool::Hands;
+                self.emit(What::CoreTaken, To::All, i as f32, 0.0, self.actors[i].pos);
             }
             if down(btn::USE) && !self.actors[i].wait_release {
                 if let Some(job) = self.offer(i, self.actors[i].focus)
                     && (!matches!(job, Job::Equip(_)) || hit(btn::USE)) {
                     self.begin(i, job);
                 }
-            } else if down(btn::ALT) && self.actors[i].fuel >= act.scan_fuel {
-                if let Focus::Prop(h) = self.aim(i, SCAN_RANGE) {
-                    if hit(btn::ALT) || !self.actors[i].human {
-                        if h >= DISGUISED && self.scan_progress(h - DISGUISED) == 0.0 {
-                            // Vary the side without consuming the bots' random stream.
-                            let left = (self.tick / 7 + h as u32) % 2 == 0;
-                            self.actors[h - DISGUISED].needle = if left { -BREATH_START } else { BREATH_START };
-                        }
-                        self.start(i, Job::Scan(h), act.scan * if self.actors[i].light > 0.6 { 0.85 } else { 1.0 });
-                        self.emit(What::ScanStart, To::All, i as f32, h as f32, self.actors[i].pos);
-                    }
+            } else if down(btn::ALT) && self.actors[i].fuel >= act.scan_fuel
+                && let Focus::Prop(h) = self.aim(i, SCAN_RANGE)
+                && (hit(btn::ALT) || !self.actors[i].human)
+            {
+                if h >= DISGUISED && self.scan_progress(h - DISGUISED) == 0.0 {
+                    // Vary the side without consuming the bots' random stream.
+                    let left = (self.tick / 7 + h as u32).is_multiple_of(2);
+                    self.actors[h - DISGUISED].needle = if left { -BREATH_START } else { BREATH_START };
                 }
+                self.start(i, Job::Scan(h), act.scan * if self.actors[i].light > 0.6 { 0.85 } else { 1.0 });
+                self.emit(What::ScanStart, To::All, i as f32, h as f32, self.actors[i].pos);
             }
         }
         self.run_job(i, down(btn::USE), down(btn::ALT));

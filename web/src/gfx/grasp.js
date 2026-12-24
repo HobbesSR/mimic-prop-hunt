@@ -2,7 +2,7 @@
 // The core owns the grip and its progress. These arms only follow it.
 import { CatmullRomCurve3, MathUtils, Vector3 } from 'three';
 import { GRIP } from '../core.js';
-import { clamp } from '../session.js';
+import { clamp, ease } from '../session.js';
 import { RING } from './anatomy.js';
 import { anatomy } from './models.js';
 import { GripSpace } from './obstacles.js';
@@ -100,7 +100,7 @@ class Arm {
     }
     const span = root.distanceTo(tip);
     const bow = Math.min(0.29, span * 0.48) * (1.13 - 0.61 * tension);
-    const catchUp = previous > 0 ? 1 - Math.exp(-19 * dt) : 1;
+    const catchUp = previous > 0 ? ease(19, dt) : 1;
     for (let i = 1; i < last; i++) {
       const u = i / last;
       const wave = Math.cos(6 * (u - extension)) * (1 - extension);

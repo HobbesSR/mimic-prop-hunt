@@ -2,6 +2,7 @@
 // moves along those distances, with overlapping sources taking the stronger
 // dose just as they do on the server.
 import { GAS, SIZE } from '../core.js';
+import { ease } from '../session.js';
 import { model } from './models.js';
 import { objectMaterial } from './shaders.js';
 
@@ -80,7 +81,7 @@ export class Spores {
         root.rotation.y = sac.rotation.y = angle;
         plant.size = scale;
       }
-      plant.size += (scale - plant.size) * (1 - Math.exp(-dt * 9));
+      plant.size += (scale - plant.size) * ease(9, dt);
       root.scale.setScalar(spread);
       const swell = plant.size * (1 + 0.038 * breath);
       sac.scale.set(swell, plant.size * (1 + 0.068 * breath), swell);

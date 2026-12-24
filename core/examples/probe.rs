@@ -17,7 +17,7 @@ impl Hide {
         self.ticks += 1;
         self.contact |= sim.scan_progress(m) > 0.0 || sim.prey(m).is_some();
         let hunter = &sim.actors[m];
-        if self.contact || sim.tick % 6 != 0 || sim.lift_cores >= LIFT_CORES || !Sim::tempting(&hunter.disguise()) {
+        if self.contact || !sim.tick.is_multiple_of(6) || sim.lift_cores >= LIFT_CORES || !Sim::tempting(&hunter.disguise()) {
             return;
         }
         let mut eligible = [false; 3];
@@ -120,7 +120,7 @@ fn main() {
                     brushes += 1;
                 }
                 was[m] = near;
-                if sim.tick % 60 != 0 {
+                if !sim.tick.is_multiple_of(60) {
                     continue;
                 }
                 let d = sim.actors[..miners].iter().filter(|o| o.alive).map(|o| o.pos.dist(a.pos)).fold(99.0, f32::min);

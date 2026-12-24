@@ -10,6 +10,12 @@ publish = false
 # cdylib is the WASM module; rlib lets `cargo test` and the balance example run natively.
 crate-type = ["cdylib", "rlib"]
 
+[lints.clippy]
+# 6.28 is close enough to a turn, and every seeded match has already been dealt with it.
+approx_constant = "allow"
+# Sending the light map walks tiles by number, because the number is what it sends.
+needless_range_loop = "allow"
+
 [profile.release]
 opt-level = 3
 lto = true

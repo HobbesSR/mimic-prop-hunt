@@ -16,12 +16,12 @@ pub const WIDTH: f32 = 96.0;
 pub const DEPTH: f32 = 80.0;
 /// The distance field's resolution.
 pub const CELL: f32 = 0.25;
-pub const GX: usize = 384;
-pub const GZ: usize = 320;
+pub const GX: usize = (WIDTH / CELL) as usize;
+pub const GZ: usize = (DEPTH / CELL) as usize;
 /// The coarse grid's resolution: sectors, ceilings, navigation, and the light volume's floor plan.
 pub const TILE: f32 = 0.5;
-pub const TX: usize = 192;
-pub const TZ: usize = 160;
+pub const TX: usize = (WIDTH / TILE) as usize;
+pub const TZ: usize = (DEPTH / TILE) as usize;
 
 pub const SECTORS: usize = 6;
 pub const BASE: usize = 0;

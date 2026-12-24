@@ -1,7 +1,7 @@
 // The mantle holds the upper joints. A planted toe belongs to the floor
 // until that leg lifts, even while the shell pitches and yaws above it.
 import * as THREE from 'three';
-import { clamp, lerp, wrap } from '../session.js';
+import { clamp, ease, lerp, wrap } from '../session.js';
 import { CUFF, SITES, follow } from './sockets.js';
 
 const { smoothstep } = THREE.MathUtils;
@@ -232,7 +232,7 @@ class Limb {
     this.x *= spread;
     this.z *= spread;
     this.step(dt, pose, bearing, turn, gait, molt, compression);
-    this.load = lerp(this.load, this.progress === 1 ? 1 : 0, 1 - Math.exp(-33 * dt));
+    this.load = lerp(this.load, this.progress === 1 ? 1 : 0, ease(33, dt));
     this.curl = smoothstep(sin(Math.PI * this.progress), 0.19, 0.98) * (1 - this.load);
     // A good landing does not guarantee a clear swing round a corner.
     // Steer the raised pad without walking its anchor along the wall.
@@ -267,8 +267,8 @@ class Limb {
     support.set(this.toe.x - this.x, 0, this.toe.z - this.z)
       .clampLength(0, 0.42).multiplyScalar(this.load);
     support.y = this.load + 0.84 * this.impact;
-    this.thrust.lerp(support, 1 - Math.exp(-23 * dt));
-    this.echo = lerp(this.echo, this.thrust.y, 1 - Math.exp(-15 * dt));
+    this.thrust.lerp(support, ease(23, dt));
+    this.echo = lerp(this.echo, this.thrust.y, ease(15, dt));
     // The bare shoulders share the wall of the body. Fan them past
     // the cheeks as the foot lifts instead of driving them through it.
     const seated = molt.baseShell ? 0 : 1 - (form.legBlend ?? 0);
@@ -346,7 +346,7 @@ export class Footwork {
       roll += (lift - leg.impact) * leg.x;
       pitch += (lift - leg.impact) * leg.z;
     }
-    const spring = 1 - Math.exp(-25 * dt);
+    const spring = ease(25, dt);
     const mean = smoothstep(this.speed + this.pivot, 0.03, 0.86) / Math.max(1, feet);
     this.bob += ((up * 0.092 - impacts * 0.16) * mean - this.bob) * spring;
     this.roll += (roll * -0.29 * mean - this.roll) * spring;
@@ -362,7 +362,7 @@ export class Footwork {
     const pivot = smoothstep(Math.abs(turn), 2.3, 8);
     this.launch = pivot > 0.7 && this.pivot < 0.22;
     if (this.launch) this.clock = 0;
-    this.pivot += (pivot - this.pivot) * (1 - Math.exp(-(pivot > this.pivot ? 26 : 8) * dt));
+    this.pivot += (pivot - this.pivot) * ease(pivot > this.pivot ? 26 : 8, dt);
     this.supports = 0;
     let active = 0;
     for (const leg of this.limbs) {

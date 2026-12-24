@@ -1,7 +1,7 @@
 // The things that move: miners, and mimics with their legs out.
 import * as THREE from 'three';
 import { GRIP, HELD, JOB, KIT, TOOL } from '../core.js';
-import { clamp, wrap } from '../session.js';
+import { clamp, ease, wrap } from '../session.js';
 import { SUITS } from './models.js';
 import { formOf } from './shells.js';
 import { Molt } from './morph.js';
@@ -18,7 +18,6 @@ import { kitGeometry } from './workshop.js';
 
 const bracePoint = new THREE.Vector3();
 const sole = new THREE.Quaternion(), roll = new THREE.Euler(0, 0, 0, 'YXZ');
-const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 // A weight on a spring. It trails whatever it follows and settles with
 // a little overshoot, as a heavy suit does round the person inside it.

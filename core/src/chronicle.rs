@@ -120,7 +120,7 @@ impl Chronicle {
                 (Some(h), true) => {
                     self.hides[h].to = sim.time;
                     // Nobody covers a metre in a tenth of a second.
-                    if sim.tick % 6 == 0 {
+                    if sim.tick.is_multiple_of(6) {
                         self.hides[h].watch(sim);
                     }
                 }
@@ -221,9 +221,8 @@ impl Chronicle {
         out.clear();
         out.extend_from_slice(&[-1.0, FOOTPRINT, sim.time, self.tracks.len() as f32, samples as f32, self.hides.len() as f32, self.beats.len() as f32]);
         out.extend(self.tracks.iter().flatten().flatten());
-        for i in 0..self.tracks.len() {
-            let died = !sim.actors[i].alive;
-            write_fate(self.fates.get(i).copied().flatten().filter(|_| died), out);
+        for (i, a) in sim.actors.iter().enumerate().take(self.tracks.len()) {
+            write_fate(self.fates.get(i).copied().flatten().filter(|_| !a.alive), out);
         }
         for h in &self.hides {
             let p = &h.prop;

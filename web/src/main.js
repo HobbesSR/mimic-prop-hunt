@@ -1,7 +1,7 @@
 // Menus, the frame loop, and the socket.
 import { HELD, LIFT_STATE, OUTCOME, KINDS, RIDE, STRAINS, isReport, loadCore, readReport } from './core.js';
 import { isHarm } from './harm.js';
-import { LocalSession, NetSession, clamp, wrap } from './session.js';
+import { LocalSession, NetSession, clamp, ease, wrap } from './session.js';
 import { Renderer } from './gfx/renderer.js';
 import { loadModels } from './gfx/models.js';
 import { loadSurfaces } from './gfx/shaders.js';
@@ -395,7 +395,7 @@ function cinema(view, dt) {
   c.angle += dt * 0.05;
   const [dx, dz] = [Math.sin(c.angle), Math.cos(c.angle)], g = game.session.game;
   const dist = Math.max(0.9, 3.9 * g.reach(who.x, who.z, who.x + dx * 3.9, who.z + dz * 3.9) - 0.3);
-  const k = c.free ? 1 - Math.exp(-dt * 4) : 1;
+  const k = c.free ? ease(4, dt) : 1;
   const want = { x: who.x + dx * dist, y: 1.75, z: who.z + dz * dist };
   const f = c.free && Math.hypot(c.free.x - want.x, c.free.z - want.z) < 6 ? c.free : want;
   // The title sits on the left, so the subject is held right of centre.
@@ -427,12 +427,12 @@ function mourn(view, dt) {
   w.name = mourning || who === me ? '' : hud.name(who);
   if (w.shown !== who.slot) { w.shown = who.slot; w.angle = mourning ? w.angle ?? who.yaw + 2.4 : who.yaw; w.free = null; }
   // Round the hunter slowly, and settle in behind a miner.
-  w.angle = mourning ? w.angle + dt * 0.22 : w.angle + wrap(who.yaw - w.angle) * (1 - Math.exp(-dt * 2.2));
+  w.angle = mourning ? w.angle + dt * 0.22 : w.angle + wrap(who.yaw - w.angle) * ease(2.2, dt);
   const [dx, dz] = [Math.sin(w.angle), Math.cos(w.angle)], want = mourning ? 2.9 : 2.7;
   const room = Math.max(0.7, want * g.reach(who.x, who.z, who.x + dx * want, who.z + dz * want) - 0.25);
   w.dist = Math.min(room, w.dist + dt * 2);
   const y = mourning ? 1.55 : 2.05, at = { x: who.x + dx * w.dist, y, z: who.z + dz * w.dist };
-  const k = w.free ? 1 - Math.exp(-dt * 9) : 1, f = w.free ?? at;
+  const k = w.free ? ease(9, dt) : 1, f = w.free ?? at;
   w.free = { x: f.x + (at.x - f.x) * k, y: f.y + (y - f.y) * k, z: f.z + (at.z - f.z) * k };
   return { ...w.free, yaw: Math.atan2(w.free.x - who.x, w.free.z - who.z), pitch: mourning ? -0.2 : -0.24, fov: 68 };
 }
@@ -488,7 +488,7 @@ function faceBite(dt, { snap, actors }) {
   // Compensate only for the change in elevation so mouse input survives.
   if (pull.held === HELD.grappled) {
     const aim = renderer.bitePitch(hunter, me, pull.held);
-    const shift = (aim - pull.aim) * (1 - Math.exp(-8 * dt));
+    const shift = (aim - pull.aim) * ease(8, dt);
     input.pitch = clamp(input.pitch + shift, -1.45, 1.45);
     pull.aim += shift;
   }

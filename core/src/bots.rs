@@ -303,7 +303,7 @@ impl Sim {
         let me = self.actors[i].clone();
         let mut input = Input { yaw: me.yaw, pitch: me.pitch * 0.9, ..Input::default() };
         // Buttons a bot presses are released on alternate ticks so that each one is a fresh press.
-        let pulse = self.tick % 2 == 0;
+        let pulse = self.tick.is_multiple_of(2);
 
         match me.held {
             Held::Snared(m) | Held::Grappled(m) => {
@@ -489,9 +489,12 @@ impl Sim {
     /// Worth reaching into for the crew's sake: a lid where the key is still missing, or a cell they can pull.
     /// Everyone knows which keys have turned up, so the hive can reason the same way.
     fn wanted(&self, p: &Prop) -> bool {
-        let s = self.map.sector_at(p.pos);
-        Self::tempting(p) && s != BASE && !self.dark[s] && self.keys[s] == (p.kind == CRADLE)
-            && (p.kind != CRADLE || self.fault != Some(s))
+        Self::tempting(p) && self.lid_wanted(p.pos, p.kind == CRADLE)
+    }
+
+    fn lid_wanted(&self, at: V2, cradle: bool) -> bool {
+        let s = self.map.sector_at(at);
+        s != BASE && !self.dark[s] && self.keys[s] == cradle && (!cradle || self.fault != Some(s))
     }
 
     /// Where a miner's present job will take them.
@@ -807,7 +810,7 @@ impl Sim {
                     let to = at - me.pos;
                     if to.len() > SPRAY_RANGE - 0.7 {
                         Self::walk(input, to.norm());
-                    } else if V2::facing(input.yaw).dot(to.norm()) > 0.92 && self.tick % 2 == 0 {
+                    } else if V2::facing(input.yaw).dot(to.norm()) > 0.92 && self.tick.is_multiple_of(2) {
                         input.buttons |= btn::FIRE;
                     }
                 }
@@ -825,7 +828,7 @@ impl Sim {
             Goal::Visit(s) if self.map.stations[s].bay().is_some() && me.focus != Focus::Station(s) => b.stuck += DT,
             Goal::Visit(_) => input.buttons |= btn::USE,
             Goal::Take(_) if matches!(me.focus, Focus::Core(_)) => {
-                if self.tick % 2 == 0 {
+                if self.tick.is_multiple_of(2) {
                     input.buttons |= btn::USE;
                 }
             }
@@ -858,7 +861,7 @@ impl Sim {
                 })
                 .fold(LIFT.z, f32::max);
             if far > self.map.mouths[BASE].z {
-                let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+                let side = if i.is_multiple_of(2) { -1.0 } else { 1.0 };
                 let depth = 0.45 + 0.1 * (i % 3) as f32;
                 return LIFT + v2(side, (far - LIFT.z) * depth);
             }
@@ -968,7 +971,7 @@ impl Sim {
             if self.wants_to_strike(b, &me) {
                 self.look(i, &mut input, self.actors[v].pos, 1.0, 30.0);
                 input.yaw = (self.actors[v].pos - me.pos).yaw();
-                if me.cooldown <= 0.0 && self.tick % 2 == 0 {
+                if me.cooldown <= 0.0 && self.tick.is_multiple_of(2) {
                     input.buttons |= btn::FIRE;
                 }
                 return input;
@@ -996,19 +999,19 @@ impl Sim {
             let repair = now < b.until && self.fault == Some(self.map.sector_at(me.pos)) && self.can_signal(i);
             if near.is_some() || repair {
                 b.patience = b.patience.max(now + 7.0);
-            } else if self.tick % 30 == 0 && self.closest_heard(b, me.pos, 16.0).is_none() && self.lids_near(me.pos) < 2 {
+            } else if self.tick.is_multiple_of(30) && self.closest_heard(b, me.pos, 16.0).is_none() && self.lids_near(me.pos) < 2 {
                 // This room has been picked clean. Nobody is coming back to it.
                 b.patience = b.patience.min(now + 5.0);
             }
             if hidden && near.is_none() && self.sow(i, &me, &mut input) {
                 return input;
             }
-            if hidden && !me.seen && !repair && self.tick % 60 == i as u32 {
-                if let Some(hunt) = self.stalk(b, me.pos) {
-                    b.go(hunt, now + 11.0);
-                    input.buttons |= btn::SET;
-                    return input;
-                }
+            if hidden && !me.seen && !repair && self.tick % 60 == i as u32
+                && let Some(hunt) = self.stalk(b, me.pos)
+            {
+                b.go(hunt, now + 11.0);
+                input.buttons |= btn::SET;
+                return input;
             }
             // A short draws the repair crew. Sound like a source of parts
             // even if they've reached the room, and let them come to us.
@@ -1025,10 +1028,10 @@ impl Sim {
             }
             return input;
         }
-        if matches!(b.goal, Goal::Lurk { .. }) && self.tick % 60 == i as u32 && !me.seized() {
-            if let Some(hunt) = self.stalk(b, me.pos) {
-                b.go(hunt, now + 11.0);
-            }
+        if matches!(b.goal, Goal::Lurk { .. }) && self.tick % 60 == i as u32 && !me.seized()
+            && let Some(hunt) = self.stalk(b, me.pos)
+        {
+            b.go(hunt, now + 11.0);
         }
 
         // Caught walking: freeze if it might pass for scenery, otherwise get out of sight.
@@ -1036,7 +1039,7 @@ impl Sim {
             let watcher = b.recent(now).map(|(_, c)| c.at.dist(me.pos)).fold(99.0, f32::min);
             let nerve = if matches!(b.goal, Goal::Hunt(_)) { 3.6 } else { 7.0 };
             // Under a light it takes longer to fold, so it has to start from further off.
-            if watcher > nerve * (1.0 + 0.5 * me.glare) && me.set <= 0.0 && self.tick % 2 == 0 && self.fold_site(i).is_some() {
+            if watcher > nerve * (1.0 + 0.5 * me.glare) && me.set <= 0.0 && self.tick.is_multiple_of(2) && self.fold_site(i).is_some() {
                 input.buttons |= btn::SET;
                 b.patience = now + self.rng.range(3.0, 7.0);
                 return input;
@@ -1085,11 +1088,11 @@ impl Sim {
                     let prop = self.map.props[like].clone();
                     if !me.wearing(&prop) && me.job == Job::None {
                         input.yaw = (prop.pos - me.pos).yaw();
-                        input.buttons |= if self.tick % 2 == 0 { btn::USE } else { 0 };
+                        input.buttons |= if self.tick.is_multiple_of(2) { btn::USE } else { 0 };
                         b.until = b.until.min(now + 3.0);
                     } else if me.job == Job::None {
                         input.yaw = turn(me.yaw, yaw - PI, 9.0);
-                        if wrap_angle(me.body - yaw).abs() < 0.08 && self.tick % 2 == 0 {
+                        if wrap_angle(me.body - yaw).abs() < 0.08 && self.tick.is_multiple_of(2) {
                             // If someone else took this spot, leave the crowd and try again.
                             if self.fold_site(i).is_none() {
                                 b.go(Goal::Slink(self.refuge(b, me.pos)), now + 3.0);
@@ -1284,7 +1287,7 @@ impl Sim {
         let ambush = (patient || self.time < b.until) && (near || runner);
         let can_wait = !me.native && waiting && (burned || ambush);
         if me.setting {
-            if (!can_wait || me.tag > 0.0) && self.tick % 2 == 0 {
+            if (!can_wait || me.tag > 0.0) && self.tick.is_multiple_of(2) {
                 input.buttons |= btn::SET;
             }
             return;
@@ -1295,7 +1298,7 @@ impl Sim {
             return;
         }
         if can_wait && (!me.seen || burned) && !me.seized() && self.fold_site(i).is_some() {
-            if self.tick % 2 == 0 {
+            if self.tick.is_multiple_of(2) {
                 input.buttons |= btn::SET;
             }
             return;

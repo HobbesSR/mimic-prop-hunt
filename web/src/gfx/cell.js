@@ -2,7 +2,7 @@
 // views follow the same extraction, from the contacts to the carrier.
 import { Euler, MathUtils, Mesh, Quaternion, Vector3 } from 'three';
 import { JOB, KINDS } from '../core.js';
-import { clamp, wrap } from '../session.js';
+import { clamp, ease, wrap } from '../session.js';
 import { atHandle, curl, gripFrame, reach } from './crew.js';
 import { model } from './models.js';
 
@@ -119,7 +119,7 @@ export class CellLift {
     this.gather = this.origin?.rotation ? smoothstep(this.age, 0, 0.28) : 1;
     const lift = this.origin?.rotation ? Math.max(0, (this.age - 0.28) / 0.72) : this.age;
     if (this.socket || feeding) {
-      this.extension += (1 - this.extension) * (1 - Math.exp(-14 * dt));
+      this.extension += (1 - this.extension) * ease(14, dt);
     } else if (this.loaded && this.age < 1) {
       this.extension = 1 - smoothstep(lift, 0.1, 0.92);
     } else {
@@ -144,7 +144,7 @@ export class CellLift {
       if (pose.job === JOB.scan) this.free = -1;
       else if (site) this.free = 1;
     }
-    this.sling = MathUtils.lerp(this.sling ?? 0, this.free, 1 - Math.exp(-16 * dt));
+    this.sling = MathUtils.lerp(this.sling ?? 0, this.free, ease(16, dt));
     this.side = this.bend = this.turn = this.drop = 0;
     this.offset.set(0, 0, 0);
     if (!this.origin) return;
@@ -173,10 +173,10 @@ export class CellLift {
 
   pose(body, dt, pose) {
     const { core, chest, arms } = body;
-    this.pull += (pose.jobT - this.pull) * (1 - Math.exp(-18 * dt));
+    this.pull += (pose.jobT - this.pull) * ease(18, dt);
     const heave = Math.sin(Math.PI * smoothstep(this.age, 0.53, 1));
     const bob = body.swing * body.swing;
-    this.roll += ((body.swing * 0.093 - 0.065) - this.roll) * (1 - Math.exp(-12 * dt));
+    this.roll += ((body.swing * 0.093 - 0.065) - this.roll) * ease(12, dt);
     core.position.set(-0.015 * body.swing - this.sling * 0.21, 0.02 - 0.046 * heave + 0.032 * bob, -0.401 + 0.014 * bob);
     core.rotation.set(-0.1 - chest.rotation.x * 0.7 + 0.13 * heave, -0.047, this.roll + 0.13 * this.sling);
     if (this.origin && this.extension > 0) {
@@ -213,8 +213,8 @@ export class CellLift {
         rotation.multiply(frame.setFromEuler(turn.set(-0.28 * pull, 0.15 * pull, 0.28 * Math.sin(shift) * pull)));
       }
       const lock = this.gather === 1 && (this.loaded || this.extension > 0.97) && side * this.sling < 0.03;
-      reach(arm, wrist, rotation, side, lock ? 1 : 1 - Math.exp(-18 * dt));
-      arm.flex += (0.99 - 0.29 * pull - arm.flex) * (1 - Math.exp(-22 * dt));
+      reach(arm, wrist, rotation, side, lock ? 1 : ease(18, dt));
+      arm.flex += (0.99 - 0.29 * pull - arm.flex) * ease(22, dt);
       curl(arm.hand, arm.flex);
     }
   }

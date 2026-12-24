@@ -23,8 +23,7 @@ impl Lid {
     }
 
     pub fn wanted(self, sim: &Sim) -> bool {
-        let s = sim.map.sector_at(self.at);
-        s != BASE && !sim.dark[s] && sim.keys[s] == self.cradle() && (!self.cradle() || sim.fault != Some(s))
+        sim.lid_wanted(self.at, self.cradle())
     }
 }
 

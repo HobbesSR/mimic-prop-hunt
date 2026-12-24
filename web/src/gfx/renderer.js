@@ -1,7 +1,7 @@
 // Turns a session's view into a picture.
 import * as THREE from 'three';
 import { DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
-import { clamp, lerp, wrap } from '../session.js';
+import { clamp, ease, lerp, wrap } from '../session.js';
 import { MimicBody, MinerBody, bitePitch, kneel } from './creatures.js';
 import { CrewSpacing } from './crew-spacing.js';
 import { CRADLE, Transfers } from './cell.js';
@@ -21,9 +21,9 @@ import { Post } from './post.js';
 import { Outlines } from './outlines.js';
 import { MAX_BLOBS, MAX_PINGS, MAX_POINTS, MAX_SPOTS, bakeTextures, objectMaterial, shared, worldMaterial } from './shaders.js';
 
-/** Paint, for wall bands, signs and the map. */
 /** `Fitting` in core/src/map.rs, in order. */
 const FITTINGS = ['fan', 'voltage', 'berth', 'tray', 'trayend', 'duct', 'ductend', 'drain'];
+/** Paint, for wall bands, signs and the map. */
 export const SECTOR_PAINT = ['#d8d3c4', '#e0912a', '#3fae86', '#4f8fd0', '#c9627e', '#c8542a'];
 
 /** The lift board and the helmet show the last second until it has elapsed. */
@@ -41,7 +41,6 @@ const QUALITY = {
 };
 /** Where the lining starts, the height of one section, and its lamps above the section's foot. */
 const HOISTWAY = { from: 6.2, step: 4, lamp: 2.12 };
-const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 export class Renderer {
   constructor(canvas, quality, surfaces) {
@@ -576,7 +575,6 @@ export class Renderer {
       case 'loot': if (e.a > 0) P.burst(16, { x: e.x, y: 0.9, z: e.z, spread: 0.6, vy: 0.9, color: [0.9, 0.8, 0.5], size: 0.02, life: 0.7 }); break;
       case 'twitch': this.shakes.set(e.a, 1); break;
       case 'morph': P.burst(14, { x: e.x, y: 0.85, z: e.z, spread: 1.4, vy: 0.25, color: [0.09, 0.68, 0.72], size: 0.025, life: 0.38, jitter: 0.52, gravity: 7 }); break;
-      case 'burned': if (e.b) P.burst(30, { x: e.x, y: 0.7, z: e.z, spread: 0.7, vy: 1.5, color: [0.7, 0.35, 0.2], size: 0.07, life: 0.8, jitter: 0.4, grow: 1.5 }); break;
     }
   }
 

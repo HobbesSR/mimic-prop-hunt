@@ -2,7 +2,7 @@
 // the suit in the room. Only the camera is allowed to move the aim.
 import { Group, MathUtils, Mesh } from 'three';
 import { HELD, JOB, KIT, TOOL } from '../core.js';
-import { clamp, lerp, wrap } from '../session.js';
+import { clamp, ease, lerp, wrap } from '../session.js';
 import { carryInView, cellInHand } from './cell.js';
 import { model } from './models.js';
 import { objectMaterial } from './shaders.js';
@@ -37,7 +37,7 @@ export class MinerKit extends Group {
     const pick = me.tool === TOOL.pick && (!work || drill && mining);
     const { x: pitch, y: yaw } = camera.rotation;
     const p = this.pose ??= { spray: ready ? 0 : -1, pick: 0, scan: core ? -1 : 0, wrench: 0, needle: 0, pitch, yaw };
-    const follow = 1 - Math.exp(-17 * dt);
+    const follow = ease(17, dt);
 
     // Drawing is timed by the game. Come up out of the holster, clear
     // the belt and level the nozzle by the click, even on a slow frame.
@@ -45,7 +45,7 @@ export class MinerKit extends Group {
     else p.spray = lerp(p.spray, spraying ? 1 : ready ? 0 : -1, follow);
     p.pick = lerp(p.pick, pick ? 1 : 0, follow);
     p.wrench = lerp(p.wrench, patch && me.kit === KIT.wrench ? 1 : 0, follow);
-    p.scan = lerp(p.scan, scanning ? 1 : work || core ? -1 : 0, 1 - Math.exp(-13 * dt));
+    p.scan = lerp(p.scan, scanning ? 1 : work || core ? -1 : 0, ease(13, dt));
 
     // The wrist trails the eye. Keep a sharp turn or a change of seat
     // from whipping the tools across the picture.

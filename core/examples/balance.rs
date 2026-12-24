@@ -133,10 +133,10 @@ impl Pressure {
                 }
             }
         }
-        if e.what == What::Grapple && e.b < 100.0 {
-            if let Some(job) = pairs[pair(e.a as usize, e.b as usize)].charged_job.take() {
-                self.tightened[job] += 1;
-            }
+        if e.what == What::Grapple && e.b < 100.0
+            && let Some(job) = pairs[pair(e.a as usize, e.b as usize)].charged_job.take()
+        {
+            self.tightened[job] += 1;
         }
         if e.what == What::Freed {
             // A broken leash also credits the victim. Only a direct jet follows with Repelled.

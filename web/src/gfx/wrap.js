@@ -2,7 +2,7 @@
 // these marks in the part's frame until the band peels away. A hand that
 // comes up to spray then carries the same patch of skin with it.
 import { Matrix4, Raycaster, Vector3 } from 'three';
-import { clamp, wrap } from '../session.js';
+import { clamp, ease, wrap } from '../session.js';
 
 const lead = 14, last = lead + 10;
 const step = 0.25;
@@ -64,7 +64,7 @@ export class Wrap {
     this.bearing = bearing;
     this.roll = clamp(this.roll + delta, -lead * step, this.turn + 0.5);
     const entry = lead + (this.roll < 0 ? this.roll / step : Math.min(1, this.roll / this.turn) * (last - lead));
-    this.start += (entry - this.start) * (1 - Math.exp(-29 * dt));
+    this.start += (entry - this.start) * ease(29, dt);
     this.length = 0;
     const first = Math.floor(this.start);
     for (let i = first; i <= last; i++) {

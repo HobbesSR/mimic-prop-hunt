@@ -2,7 +2,7 @@
 // solve the hands from their marks on the object, in chest coordinates.
 import { Euler, MathUtils, Quaternion, Vector3 } from 'three';
 import { HELD, JOB, KIT, TOOL } from '../core.js';
-import { clamp, wrap } from '../session.js';
+import { clamp, ease, wrap } from '../session.js';
 import { atHandle, curl, reach } from './crew.js';
 import { contacts } from './worksite.js';
 
@@ -13,7 +13,7 @@ const point = new Vector3(), wrist = new Vector3(), overhead = new Vector3();
 const facing = new Quaternion(), frame = new Quaternion(), angle = new Euler(0, 0, 0, 'YXZ');
 
 function close(arm, amount, dt) {
-  arm.flex += (amount - arm.flex) * (1 - Math.exp(-23 * dt));
+  arm.flex += (amount - arm.flex) * ease(23, dt);
   curl(arm.hand, arm.flex);
 }
 
@@ -39,7 +39,7 @@ export function present(body, pose, side, dt) {
   point.applyQuaternion(frame);
   facing.setFromEuler(angle.set(pitch + kick * 0.06, side * 0.125, -side * 0.05));
   facing.premultiply(frame).multiply(arm.grip);
-  reach(arm, point, facing, side, 1 - Math.exp(-(spray ? 49 : 21) * dt));
+  reach(arm, point, facing, side, ease(spray ? 49 : 21, dt));
   close(arm, 1, dt);
 }
 
@@ -67,7 +67,7 @@ export class MinerWork {
     }
     this.mining = (mining && !pose.held) || recoil;
     this.active = this.mining || (!pose.held && !!this.marks);
-    const blend = 1 - Math.exp(-17 * dt);
+    const blend = ease(17, dt);
     if (!this.active) {
       this.turn *= 1 - blend;
       this.bend *= 1 - blend;
@@ -171,7 +171,7 @@ export class MinerWork {
     body.chest.worldToLocal(point);
     facing.premultiply(frame.copy(body.root.quaternion).invert());
     facing.premultiply(frame.copy(body.chest.quaternion).invert());
-    reach(arm, point, facing, side, knob && this.progress > 0.02 ? 1 : 1 - Math.exp(-24 * dt));
+    reach(arm, point, facing, side, knob && this.progress > 0.02 ? 1 : ease(24, dt));
     close(arm, knob ? 1 : i ? 0.76 + 0.12 * pull : 0.24, dt);
   }
 
@@ -197,7 +197,7 @@ export class MinerWork {
       const side = i ? 1 : -1;
       atHandle(point, pick, side).applyQuaternion(pick.quaternion).add(pick.position);
       facing.copy(pick.quaternion).multiply(arm.grip);
-      reach(arm, point, facing, side, target ? 1 : 1 - Math.exp(-24 * dt));
+      reach(arm, point, facing, side, target ? 1 : ease(24, dt));
       close(arm, 1, dt);
     }
   }
@@ -211,7 +211,7 @@ export class MinerWork {
     wrench.quaternion.copy(chest.getWorldQuaternion(frame).invert().multiply(facing));
     atHandle(point, wrench, 1).applyQuaternion(wrench.quaternion).add(wrench.position);
     facing.copy(wrench.quaternion).multiply(arm.grip);
-    reach(arm, point, facing, 1, 1 - Math.exp(-24 * dt));
+    reach(arm, point, facing, 1, ease(24, dt));
     close(arm, 1, dt);
   }
 
@@ -232,7 +232,7 @@ export class MinerWork {
     wrist.lerp(point, cut);
     frame.setFromEuler(angle.set(0.08 + 0.86 * lift, yaw - 0.22, -0.18)).slerp(facing, cut);
     frame.multiply(arm.grip);
-    reach(arm, wrist, frame, 1, cut > 0 ? 1 : 1 - Math.exp(-35 * dt));
+    reach(arm, wrist, frame, 1, cut > 0 ? 1 : ease(35, dt));
     close(arm, 1, dt);
   }
 }

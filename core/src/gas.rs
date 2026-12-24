@@ -28,7 +28,7 @@ pub fn distances(map: &Map, origin: V2) -> Vec<u16> {
     field[start] = 0;
     edge.push(Reverse((0, start)));
     while let Some(Reverse((d, i))) = edge.pop() {
-        if d != field[i] || i < TX || i >= TX * (TZ - 1) || i % TX == 0 || i % TX == TX - 1 {
+        if d != field[i] || !(TX..TX * (TZ - 1)).contains(&i) || i % TX == 0 || i % TX == TX - 1 {
             continue;
         }
         let mut visit = |j, cost| {
@@ -288,7 +288,7 @@ impl Sim {
 
         // Contacts, lamp circuits and exposed tools share the exact
         // footprint rendered on the floor. Suits keep the crew safe.
-        if self.tick % 6 == 0 {
+        if self.tick.is_multiple_of(6) {
             let mut dose = [0.0_f32; SECTORS];
             for st in &self.map.stations {
                 dose[st.sector] = dose[st.sector].max(self.gas.at(st.pos));

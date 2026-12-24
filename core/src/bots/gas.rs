@@ -29,7 +29,7 @@ impl Sim {
             self.look(i, input, pos, 0.4, 5.0);
             if me.tool != Tool::Spray && me.job == Job::None {
                 input.buttons |= btn::DRAW;
-            } else if self.tick % 2 == 0 && V2::facing(input.yaw).dot(to.norm()) > 0.96 {
+            } else if self.tick.is_multiple_of(2) && V2::facing(input.yaw).dot(to.norm()) > 0.96 {
                 input.buttons |= btn::FIRE;
             }
             return true;

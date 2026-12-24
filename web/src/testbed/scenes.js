@@ -2,6 +2,7 @@
 // once the question is settled. Nothing else names them.
 import { KINDS, LIFT } from '../core.js';
 import { SECTORS } from '../regions.js';
+import { ease } from '../session.js';
 
 /**
  * A scene can use any of these by naming it under `dials`, with where it starts. `max` makes a slider
@@ -176,7 +177,7 @@ export const SCENES = [
       other.turns = (other.turns ?? 0) + dt;
       if (other === held) return void (other.home = other.yaw);
       const beat = Math.floor(other.turns / 2.4), goal = other.home + [0, 0.9, 0.9, -0.7, 0, 0][beat % 6];
-      other.yaw += (goal - other.yaw) * (1 - Math.exp(-9 * dt));
+      other.yaw += (goal - other.yaw) * ease(9, dt);
       other.crouch = beat % 6 === 4;
     },
   },

@@ -7,6 +7,8 @@ const TAU = Math.PI * 2;
 export const wrap = (a) => a - TAU * Math.round(a / TAU);
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+/** How much of the way to go this frame, to close on something at the same pace whatever the frame rate. */
+export const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 function blend(a, b, t) {
   // A pose that jumped (a new body, a new match) should cut, not slide across the map.

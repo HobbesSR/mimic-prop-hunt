@@ -98,6 +98,8 @@ impl Rng {
     pub fn new(seed: u32) -> Self {
         Rng(seed ^ 0x9e37_79b9)
     }
+    /// Not an iterator: there is always another.
+    #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> u32 {
         self.0 = self.0.wrapping_add(0x9e37_79b9);
         let mut z = self.0;

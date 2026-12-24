@@ -2,11 +2,10 @@
 // own yaw and pitch keep moving underneath this offset.
 import { MathUtils } from 'three';
 import { DISGUISED, GRIP, KINDS, LIFT, LIFT_STATE } from '../core.js';
-import { clamp, lerp, wrap } from '../session.js';
+import { clamp, ease, lerp, wrap } from '../session.js';
 import { model, stationGeometry } from './models.js';
 import { cameraRoom } from './surfaces.js';
 
-const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 function propBox({ kind, x, z, yaw }) {
   const { hx, hz, h } = KINDS[kind];
