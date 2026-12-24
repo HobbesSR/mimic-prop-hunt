@@ -40,7 +40,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | score | Every scene can be played, the music in a match stays low, and the radio makes sense |
 | art | Exported bounds, hinges, sockets and wall fittings against seeded walking space |
 | morph | A new copy starts invisible and a closing shell recovers the prop while a second hunter wears it |
-| crew | Suit spacing, planted boots and toe clearance |
+| crew | Suit spacing, foot contact, tools, shared locks, cell transfers and the sleeve at the edge of the lens |
 | server | Rooms, events, bad input and file serving, over real sockets |
 | browser | Real key presses, two browsers in one match, a whole match on each side, resource counts on replay and console warnings |
 | licences | Every dependency is declared, and the notices are current |

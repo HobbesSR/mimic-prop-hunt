@@ -564,6 +564,7 @@ export class Renderer {
   #aim(dt, view, me, look) {
     const { snap } = view, c = this.cam, cam = this.camera;
     if (!me) return;
+    const firstView = this.lastSlot === null;
     if (this.lastSlot !== snap.slot) {
       this.lastSlot = snap.slot;
       this.hands.pose = null;
@@ -624,7 +625,8 @@ export class Renderer {
       cam.rotation.set(pitch + c.kick * 0.025 + wob(23) * shake, yaw + wob(19) * shake, c.roll + wob(17) * shake * 0.7);
       fov = this.fov + (me.sprint ? 7 : 0) * stride;
     }
-    cam.fov += (fov - cam.fov) * ease(8, dt);
+    // A new mine is a cut. Ease lens changes only after its first view.
+    cam.fov = firstView ? fov : lerp(cam.fov, fov, ease(8, dt));
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
     shared.uEye.value.copy(cam.position);

@@ -80,18 +80,21 @@ test('a tag on an open disguise disappears on expiry, including when a rescue st
 
 test('replaying the same mine releases the previous scene', async () => {
   const page = await ready('&seed=7');
-  const counts = await page.evaluate(() => {
-    const { gl } = mh.renderer;
+  const { first, expected, before, after } = await page.evaluate(() => {
+    const { gl, camera, fov } = mh.renderer;
     function replay() {
       mh.solo('miner', 7);
       mh.tick(1 / 60);
       return { ...gl.info.memory };
     }
+    // Start from the settled menu lens even when the page became ready in mid-zoom.
+    camera.fov = 62;
     replay(); // Warm the suit and prop caches.
-    return [replay(), replay()];
+    return { first: camera.fov, expected: fov, before: replay(), after: replay() };
   });
   await page.close();
-  assert.deepEqual(counts[1], counts[0]);
+  assert.equal(first, expected);
+  assert.deepEqual(after, before);
 });
 
 test('every shader is built with the mine, so nothing stalls the first time it is seen', async () => {
