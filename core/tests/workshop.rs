@@ -651,3 +651,31 @@ fn only_a_shut_loot_container_calls_and_sonar_or_standing_silences_it() {
     shut_lid(&mut sim, 3, cradle);
     assert!(!sim.can_signal(3));
 }
+
+#[test]
+fn cutting_the_string_lights_darkens_the_diggings_and_leaves_the_pump_running() {
+    let mut sim = stage(3);
+    let s = EXCAVATION;
+    let board = station(&sim, Station::Strings);
+    assert!(sim.map.stations[board].sector == s && sim.map.stations[board].pos.dist(sim.map.stations[machine(&sim, s)].pos) > 0.5 * CLOUD_REACH);
+    // Nothing in the cable, so nothing to gain by cutting it.
+    sim.sabotage = 0.0;
+    assert!(!sim.live(board));
+    sim.dark[s] = false;
+    for _ in 0..180 { sim.step(); }
+    sim.sabotage = 0.0;
+    assert!(sim.power[s] > 0.8 && sim.live(board));
+    eat_through(&mut sim, board);
+    assert!(sim.works[board].broken && !sim.live(board));
+    for _ in 0..180 { sim.step(); }
+    assert!(sim.power[s] < 0.01 && sim.running(s));
+    // It takes the wrench and a kit, like anything else outside the Shaft.
+    sim.actors[0].kit = Kit::Wrench;
+    let target = Focus::Station(board);
+    assert_eq!(sim.offer(0, target), None);
+    sim.actors[0].parts = true;
+    work_at(&mut sim, 0, target);
+    assert!(!sim.works[board].broken && !sim.actors[0].parts);
+    for _ in 0..180 { sim.step(); }
+    assert!(sim.power[s] > 0.8);
+}

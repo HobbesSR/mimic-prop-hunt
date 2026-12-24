@@ -1027,9 +1027,9 @@ impl Sim {
         let target = if failed { 0.0 } else { sag };
         self.ambient += clamp(target - self.ambient, -DT * 0.1, DT * 0.1);
         for s in 0..SECTORS {
-            // Lamps fade as gas gets into the machine that feeds them, and die with it.
-            let wear = self.map.machine(s).map_or(0.0, |m| self.works[m].wear);
-            let want = if self.running(s) { self.ambient * (1.0 - FLICKER * wear) } else { 0.0 };
+            // Lamps fade as gas gets into whatever feeds them, and die with it.
+            let wear = self.map.machine(s).into_iter().chain(self.map.strings(s)).map(|f| self.works[f].wear).fold(0.0, f32::max);
+            let want = if self.lamps_fed(s) { self.ambient * (1.0 - FLICKER * wear) } else { 0.0 };
             if self.begun[s] && !self.ran[s] && self.lift == Lift::Waiting && self.running(s) {
                 self.left[s] = (self.left[s] - DT).max(0.0);
                 if self.left[s] == 0.0 {

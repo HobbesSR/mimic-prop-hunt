@@ -174,6 +174,15 @@ export const SCENES = [
     },
   },
   {
+    id: 'strings', title: 'String lights',
+    ask: 'The diggings hang their own bulbs on a cable. Do they feel rougher than the built rooms, with enough light to mine by? A hunter can cut them at the yellow board: slide the lamps to 0 to see what is left.',
+    view: 'eyes', region: 5, dials: { lamps: 1, emergency: 0.4, headlamps: false },
+    set(s, region) {
+      const board = s.fixture(STATION.strings, region), me = s.beside(board, 4.5, board.yaw, 0.9);
+      return { things: [s.miner(me, { yaw: s.facing(me, board), lamp: false }), s.miner(s.beside(board, 2, board.yaw + 0.8, 0.35), { yaw: board.yaw, kit: KIT.wrench, lamp: false })], pitch: 0.02 };
+    },
+  },
+  {
     id: 'machine', title: 'Broken down',
     ask: 'You have the wrench on and a repair kit in your arms. Can you tell the machine has stopped before you reach it, and does the kit in your hands leave you enough to see by? Switch the breakdown off to compare.',
     view: 'eyes', region: 1, dials: { works: true, lamps: 0, emergency: 0.8, headlamps: true },

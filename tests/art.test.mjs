@@ -152,7 +152,8 @@ test('the hunter sees both sides of a catch between a second locker and a wall f
 
 test('fitted plant and wall fixtures leave seeded passages clear', async () => {
   const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
-  const main = model('lamp.main'), alarm = model('lamp.emergency');
+  const main = model('lamp.main'), alarm = model('lamp.emergency'), strung = model('lamp.string');
+  strung.computeBoundingBox();
   main.computeBoundingBox();
   alarm.computeBoundingBox();
   // Each bank in both plants, wherever the seed has put it.
@@ -161,7 +162,7 @@ test('fitted plant and wall fixtures leave seeded passages clear', async () => {
     try {
       const { banks, fittings, lamps, sdf: grid } = game.scenery();
       for (const l of lamps) {
-        const bracket = l.sector === 6 ? alarm : main;
+        const bracket = l.sector === 6 ? alarm : l.dx || l.dz ? strung : main;
         assert.ok(l.y + bracket.boundingBox.max.y >= l.ceiling, `lamp floats at ${l.x}, ${l.z} in mine ${seed}`);
       }
       const names = ['fan', 'voltage', 'berth', 'tray', 'trayend', 'duct', 'ductend', 'drain'];

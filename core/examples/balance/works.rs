@@ -2,7 +2,7 @@
 use super::*;
 use mimic_core::map::{BASE, SECTORS, Station};
 
-const KINDS: [&str; 4] = ["machine", "pipe", "repair bench", "kit bench"];
+const KINDS: [&str; 5] = ["machine", "pipe", "repair bench", "kit bench", "light board"];
 const FINDS: [&str; 7] = ["", "cell", "collar", "wrench", "harness", "drill", "crimper"];
 
 fn kind(what: Station) -> usize {
@@ -10,6 +10,7 @@ fn kind(what: Station) -> usize {
         Station::Machine => 0,
         Station::Valve => 1,
         Station::Bench => 2,
+        Station::Strings => 4,
         _ => 3,
     }
 }
@@ -17,9 +18,9 @@ fn kind(what: Station) -> usize {
 #[derive(Default)]
 pub(super) struct Works {
     /// Broken by gas, broken by hand, mended.
-    breaks: [[usize; 3]; 4],
-    down: [Vec<f32>; 4],
-    unmended: [usize; 4],
+    breaks: [[usize; 3]; 5],
+    down: [Vec<f32>; 5],
+    unmended: [usize; 5],
     needed: usize,
     started: Vec<f32>,
     finished: Vec<f32>,

@@ -1,0 +1,46 @@
+// Strings of lights in the diggings: one modelled span, bent between the hooks of every cable.
+import * as THREE from 'three';
+
+/** Where things sit along the model, in metres: the ends, five bulbs, and the height of the cable. */
+const HALF = 1.8, FIXED = [-HALF, -1.44, -0.72, 0, 0.72, 1.44, HALF], LINE = 0.12;
+/** How far the middle of a span hangs below its hooks. */
+const SAG = 0.3;
+
+/** A long cable has hooks along it. */
+const hooked = ({ x, y, z, dx, dz }) => {
+  const n = Math.max(1, Math.round(Math.hypot(dx, dz) / HALF));
+  return Array.from({ length: n }, (_, i) => { const k = (2 * i + 1) / n - 1; return { x: x + k * dx, y, z: z + k * dz, dx: dx / n, dz: dz / n }; });
+};
+
+/** `cables` are lamps with half their length in `dx` and `dz`. The light comes from the middle of each, and has the colour of the glass. */
+export function stringLights(cables, shape, glass) {
+  const spans = cables.flatMap(hooked);
+  const { position, normal, color, mat } = shape.attributes, n = position.count;
+  const out = { position: new Float32Array(n * 3 * spans.length), normal: new Float32Array(n * 3 * spans.length) };
+  spans.forEach(({ x, y, z, dx, dz }, s) => {
+    const half = Math.hypot(dx, dz), [c, d] = [dx / half, dz / half], stretch = half / HALF;
+    for (let i = 0; i < n; i++) {
+      const px = position.getX(i), py = position.getY(i), pz = position.getZ(i), o = 3 * (n * s + i);
+      // Only the cable stretches. Bulbs and hangers keep their shape and move with it.
+      const cable = Math.abs(py - LINE) < 0.018;
+      const at = cable ? px : FIXED.reduce((a, b) => (Math.abs(b - px) < Math.abs(a - px) ? b : a));
+      const along = at * stretch + px - at, hang = SAG * (at / HALF) ** 2;
+      out.position.set([x + along * c - pz * d, y + py + hang, z + along * d + pz * c], o);
+      const nx = normal.getX(i), nz = normal.getZ(i);
+      out.normal.set([nx * c - nz * d, normal.getY(i), nx * d + nz * c], o);
+    }
+  });
+  const g = new THREE.BufferGeometry(), tile = (a) => {
+    const all = new Float32Array(a.array.length * spans.length);
+    for (let s = 0; s < spans.length; s++) all.set(a.array, s * a.array.length);
+    return new THREE.BufferAttribute(all, a.itemSize);
+  };
+  g.setAttribute('position', new THREE.BufferAttribute(out.position, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(out.normal, 3));
+  g.setAttribute('color', tile(color));
+  g.setAttribute('mat', tile(mat));
+  const paint = g.attributes.color;
+  for (let i = 0; i < paint.count; i++) if (mat.getZ(i % n) > 0) paint.setXYZ(i, ...glass);
+  g.computeBoundingSphere();
+  return g;
+}

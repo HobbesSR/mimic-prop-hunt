@@ -1428,7 +1428,7 @@ impl Sim {
                 // benches make those the last choice.
                 let cost = |s: usize| {
                     let at = &self.map.stations[s];
-                    let bait = if at.what != Station::Machine { 14.0 } else if self.live_job(s) { -16.0 } else { 0.0 };
+                    let bait = if at.what == Station::Strings { 6.0 } else if at.what != Station::Machine { 14.0 } else if self.live_job(s) { -16.0 } else { 0.0 };
                     self.map.walk(me.pos, at.pos) + bait
                 };
                 let target = (0..self.map.stations.len()).filter(|&s| self.live(s)).map(|s| (cost(s), s)).min_by(|a, b| a.0.total_cmp(&b.0));

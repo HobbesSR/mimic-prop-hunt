@@ -173,12 +173,19 @@ impl Sim {
         self.clock > 0.0 && !self.dark[sector] && self.map.machine(sector).is_none_or(|s| !self.works[s].broken)
     }
 
+    /// Whether a region's lamps have power: its machine runs, and any strings of its own are whole.
+    pub fn lamps_fed(&self, sector: usize) -> bool {
+        self.running(sector) && self.map.strings(sector).is_none_or(|s| !self.works[s].broken)
+    }
+
     /// Whether claws would do anything here: a machine that runs, or a bench that works.
     pub fn live(&self, station: usize) -> bool {
         let at = &self.map.stations[station];
         self.lift == Lift::Waiting && self.clock > 0.0 && self.sabotage <= 0.0 && match at.what {
             Station::Machine => self.running(at.sector),
             Station::Bench | Station::KitBench => !self.works[station].broken,
+            // Nobody gains by cutting a cable with nothing in it.
+            Station::Strings => self.lamps_fed(at.sector),
             _ => false,
         }
     }

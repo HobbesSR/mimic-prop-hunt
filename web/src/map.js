@@ -150,6 +150,12 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
       else dot(st.x, st.z, 5, collar ? '#8fb8ff' : '#7dffb0');
       continue;
     }
+    if (st.what === STATION.strings) {
+      const { cut, running: online } = s.regions[st.sector], tempting = me.mimic && online && !cut && s.sabotage <= 0 && !s.lift;
+      if (cut) node(st.x, st.z, '#ff7141'); else dot(st.x, st.z, 5, online ? '#ffd27d' : '#5b574e');
+      if (cut || tempting) label(cut ? 'Cut · String lights' : 'Cut the string lights', st.x + Math.sin(st.yaw) * 5.2, st.z + Math.cos(st.yaw) * 2.6 - 0.7, cut ? '#ff9876' : '#d8b8ff', 15);
+      continue;
+    }
     if (st.what === STATION.machine) {
       const { needed, begun, ran, broken: fault, running: online, done } = s.regions[st.sector];
       const cut = me.mimic && online && s.sabotage <= 0 && !s.lift;

@@ -190,7 +190,11 @@ export class Hud {
       if (s.me.site && !s.clouds.some(c => c.own && c.stage)) return ['Plant your spore', 'Look down to bring the green marker closer. Press G to plant. Gas eats their tools.'];
       if (s.me.calling) return ['Imitating a field case', 'Each click lights up nearby shapes. Stay shut for the last pull. Sonar stops the call.'];
       if (s.me.canSignal) return ['Make the lid worth opening', 'Press E to imitate a field case. The real ones hold a spare cell or a drill.'];
-      if (s.me.job === JOB.sabotage || s.me.offer === JOB.sabotage) return ['Tear it open', 'They’ll need the wrench to mend it. A machine takes its lights with it.'];
+      if (s.me.job === JOB.sabotage || s.me.offer === JOB.sabotage) {
+        return this.scenery.stations[s.me.focusId]?.what === STATION.strings
+          ? ['Cut the string lights', 'Every bulb in the diggings goes out. The pump runs on.']
+          : ['Tear it open', 'They’ll need the wrench to mend it. A machine takes its lights with it.'];
+      }
       const down = this.#down(s).filter((st) => st.what !== STATION.valve).sort((a, b) => away(a, me) - away(b, me))[0];
       if (down && !s.me.setting) return [`Ambush the repair in ${SECTORS[down.sector]}`, 'Someone has to come with the wrench, and their spray is away. Hide beside it.'];
       if (me.native) return ['Run bare or take a shell', 'Tap E to copy a prop. It roots you until the shell grows. A closed lid makes good bait.'];
@@ -245,13 +249,13 @@ export class Hud {
   #fixture(id) {
     const st = this.scenery.stations[id];
     return st.what === STATION.bench ? 'The repair bench' : st.what === STATION.kitBench ? 'The kit bench'
-      : st.what === STATION.valve ? `The line in ${SECTORS[st.sector]}` : `The ${MACHINES[st.sector].name.toLowerCase()} in ${SECTORS[st.sector]}`;
+      : st.what === STATION.valve ? `The line in ${SECTORS[st.sector]}` : st.what === STATION.strings ? `The light board in ${SECTORS[st.sector]}` : `The ${MACHINES[st.sector].name.toLowerCase()} in ${SECTORS[st.sector]}`;
   }
 
   /** Everything broken that anybody can mend. */
   #down(s) {
     return this.scenery.stations.filter((st) => (st.what === STATION.bench ? s.shop.vise.broken : st.what === STATION.kitBench ? s.shop.press.broken
-      : st.what === STATION.valve ? s.regions[st.sector].burst : st.what === STATION.machine && s.regions[st.sector].broken));
+      : st.what === STATION.valve ? s.regions[st.sector].burst : st.what === STATION.strings ? s.regions[st.sector].cut : st.what === STATION.machine && s.regions[st.sector].broken));
   }
 
   /** What the crew wants back most: a bench, then a machine with a job, then the line, then a light. */
@@ -427,6 +431,11 @@ export class Hud {
         if (pipe.burst) return ['', missing(me.kit, m.parts), 0];
         const line = pipe.collar ? 'Collared' : pipe.rust > 0.02 ? `Pipe ${percent(1 - pipe.rust)}` : 'Pipe sound';
         return ['', st.sector ? `${line} · ${pipe.tap >= 1 ? 'A spray in the tap' : `Tap ${percent(pipe.tap)} full`}` : line, 0];
+      }
+      if (st.what === STATION.strings) {
+        const { cut, running } = s.regions[st.sector];
+        if (m.offer === JOB.repair) return ['E', 'Hold to mend the string lights · Uses the kit', 0];
+        return ['', cut ? missing(me.kit, m.parts) : running ? 'The string lights run from here' : 'No power in the string lights', 0];
       }
       if (peg[st.what] || st.what === STATION.bench || st.what === STATION.kitBench) {
         if (!s.regions[0].cell) return ['', 'Tool wall offline', 0];

@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 30;
+export const VERSION = 31;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
@@ -22,7 +22,7 @@ export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, feed: 5,
 export const changingShape = (job) => job === JOB.morph || job === JOB.shed;
 export const TOOL = { hands: 0, spray: 1, pick: 2 };
 export const FOCUS = { none: 0, prop: 1, vein: 2, station: 3, core: 4, kit: 5 };
-export const STATION = { lift: 0, resupply: 1, machine: 2, wrench: 3, harness: 4, drill: 5, bench: 6, valve: 7, crimper: 8, kitBench: 9 };
+export const STATION = { lift: 0, resupply: 1, machine: 2, wrench: 3, harness: 4, drill: 5, bench: 6, valve: 7, crimper: 8, kitBench: 9, strings: 10 };
 /** What a cloud is: the crew's spray from a burst pipe, or caustic gas from a root. */
 export const GAS = { pipe: 0, spore: 1 };
 export const KIT = { none: 0, wrench: 1, harness: 2, drill: 3, crimper: 4 };
@@ -155,7 +155,7 @@ export class Game {
       props: rows(2, ['kind', 'tint', 'x', 'z', 'yaw']),
       stations: rows(3, ['what', 'x', 'z', 'yaw', 'sector']),
       veins: rows(4, ['x', 'z', 'yaw']),
-      lamps: rows(5, ['x', 'y', 'z', 'sector', 'ceiling', 'power']),
+      lamps: rows(5, ['x', 'y', 'z', 'sector', 'ceiling', 'power', 'dx', 'dz']),
       doors: rows(6, ['x', 'z', 'half', 'alongX']),
       sectors: this.table(7),
       banks: rows(8, ['which', 'x', 'z']),
@@ -181,11 +181,11 @@ export function decode(f) {
     cores: f[6], coresNeeded: f[7], ore: f[8], quota: f[9], lift: f[10], liftT: f[11],
     slot: f[12], ack: f[13], sabotage: f[14], stowaway: f[15] === 1,
     power: Array.from(f.subarray(16, 24)),
-    // `cell` to `broken` are the region's machine, the rest its length of the spray line.
+    // `cell` to `broken` are the region's machine and `cut` its string lights. The rest is its length of the spray line.
     regions: Array.from(f.subarray(38, 44), (b, i) => ({
       cell: !!(b & 1), needed: !!(b & 2), begun: !!(b & 4), ran: !!(b & 8), broken: !!(b & 16),
       running: !!(b & 1) && !(b & 16) && f[4] > 0, done: f[44 + i], wear: f[50 + i],
-      leaking: !!(b & 32), burst: !!(b & 64), collar: !!(b & 128), rust: f[56 + i], tap: f[62 + i],
+      leaking: !!(b & 32), burst: !!(b & 64), collar: !!(b & 128), cut: !!(b & 256), rust: f[56 + i], tap: f[62 + i],
     })),
     shop: {
       rack: Array.from(f.subarray(68, 72)), wear: Array.from(f.subarray(72, 76)), bench: f[76], queued: f[77],

@@ -79,6 +79,7 @@ impl Sim {
             // Light to work by.
             Station::Machine => if self.dark[at.sector] || self.spare(at.sector) { 0.0 } else { 62.0 },
             Station::Valve if self.running(EXCAVATION) => 66.0,
+            Station::Strings if self.running(at.sector) => 56.0,
             _ => 0.0,
         }
     }

@@ -17,6 +17,7 @@ function broken(st, snap, hive) {
   if (!st) return null;
   if (st.what === STATION.bench) return hive ? 'Their repair bench is down. Broken tools stay broken.' : 'We’ve lost the repair bench. The wrench alone will mend it.';
   if (st.what === STATION.kitBench) return hive ? 'No more repair kits until they mend that bench.' : 'We’ve lost the kit bench. The wrench alone will mend it.';
+  if (st.what === STATION.strings) return hive ? `The diggings are dark. Hunt in ${SECTORS[st.sector]}.` : `They’ve cut the string lights in ${SECTORS[st.sector]}. The wrench and a kit will bring them back.`;
   const at = snap.regions[st.sector], name = MACHINES[st.sector].name.toLowerCase();
   if (hive) return `They’ll need the ${name} in ${SECTORS[st.sector]}. Be there first.`;
   return at.needed && !at.ran ? `The ${name}’s down, and we need it. Take the wrench and a repair kit.` : `The ${name}’s down in ${SECTORS[st.sector]}. It’s pulling on the grid.`;

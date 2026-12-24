@@ -37,8 +37,10 @@ export class Grounding {
     }
     this.lamps = lamps.map((l) => {
       const alarm = l.sector === EMERGENCY, turned = Math.sin(l.x * 3.1 + l.z) <= 0;
-      // A tube throws a soft edge along its length, a bulb a hard one. They hang as `Renderer` hangs them.
-      const from = (alarm ? [-0.06, 0.06] : [-0.42, -0.21, 0, 0.21, 0.42]).map((d) => (turned ? [l.x, l.z + d] : [l.x + d, l.z])).flat();
+      // A tube throws a soft edge along its length, a bulb a hard one. They hang as `Renderer` hangs them. A string
+      // counts as a tube along its cable: `Casting` works from one point, and nobody's shadow may change as they settle.
+      const cable = Math.hypot(l.dx, l.dz);
+      const from = cable ? [-0.42, -0.21, 0, 0.21, 0.42].flatMap((d) => [l.x + d * l.dx / cable, l.z + d * l.dz / cable]) : (alarm ? [-0.06, 0.06] : [-0.42, -0.21, 0, 0.21, 0.42]).map((d) => (turned ? [l.x, l.z + d] : [l.x + d, l.z])).flat();
       return { ...l, alarm, from, x0: Math.floor(l.x * 2) - NEAR / 2, z0: Math.floor(l.z * 2) - NEAR / 2, share: new Float32Array(NEAR * NEAR).fill(-1) };
     });
     this.dark = [new Float64Array(SPAN * SPAN), new Float64Array(SPAN * SPAN)];

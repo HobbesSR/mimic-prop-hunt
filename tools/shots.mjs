@@ -54,6 +54,15 @@ const stare = (page, pick, { list = 'actors', dist = 3, angle = 0.7, y = 1.5, pi
 }, [pick.toString(), { list, dist, angle, y, pitch, lamp }]);
 
 const room = (x, z, yaw, more = {}) => async (page) => { await skip(page, 1); await free(page, { x, y: 1.7, z, yaw, pitch: -0.08, fov: 74, ...more }); await settle(page); };
+/** The same scene with a region's lamps on, whatever cells the match has given it. */
+const lit = (sector, scene) => async (page) => {
+  await skip(page, 1);
+  await page.evaluate((sector) => {
+    const s = mh.game.session, read = s.frame.bind(s);
+    s.frame = (dt, input) => { const view = read(dt, input); view.snap.power[sector] = view.snap.ambient; return view; };
+  }, sector);
+  await scene(page);
+};
 /** Just inside a region, looking on from the trunk. Every seed puts them somewhere else. */
 const inside = async (page, region, more = {}) => {
   const entrance = await page.evaluate(({ region, machine }) => {
@@ -256,6 +265,8 @@ const SCENES = {
   toolwall: fixture(STATION.crimper, 0, { dist: 4.3, side: -0.1, fov: 70 }),
   kitbench: fixture(STATION.kitBench, 0, { dist: 1.9, side: -0.35 }),
   pump: fixture(STATION.machine, 5, { dist: 3, side: 0.45 }),
+  lightboard: lit(5, fixture(STATION.strings, 5, { dist: 2.6, side: 0.4 })),
+  cut: fixture(STATION.strings, 5, { act: 'break', seconds: 1.5, dist: 2.6, side: 0.4, lamp: true }),
   broken: fixture(STATION.machine, 1, { act: 'break', seconds: 1.5 }),
   burst: fixture(STATION.valve, 1, { act: 'break', seconds: 7, dist: 5.5, side: 0.4 }),
   leak: fixture(STATION.valve, 5, { act: 'break', seconds: 7, dist: 5.5, side: 0.4, lamp: true }),
@@ -288,6 +299,7 @@ const SCENES = {
   maintenance: region(3),
   quarters: region(4),
   excavation: room(48, 59.5, 3.4),
+  strings: lit(5, room(48, 59.5, 3.4)),
   above: async (page) => { await skip(page, 1); await free(page, { x: 48, y: 62, z: 40.1, yaw: Math.PI, pitch: -Math.PI / 2, fov: 70 }); await settle(page); },
   grapple,
   rescue,

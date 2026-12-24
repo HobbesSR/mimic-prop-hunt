@@ -7,7 +7,7 @@ import { model, stationGeometry } from './models.js';
 const stations = {
   [JOB.feed]: [STATION.lift], [JOB.deposit]: [STATION.lift], [JOB.callLift]: [STATION.lift],
   [JOB.resupply]: [STATION.resupply, STATION.valve], [JOB.operate]: [STATION.machine],
-  [JOB.repair]: [STATION.machine, STATION.bench, STATION.kitBench, STATION.valve],
+  [JOB.repair]: [STATION.machine, STATION.bench, STATION.kitBench, STATION.valve, STATION.strings],
   [JOB.rebuild]: [STATION.bench], [JOB.assemble]: [STATION.kitBench],
   [JOB.seal]: [STATION.valve], [JOB.fit]: [STATION.valve],
 };

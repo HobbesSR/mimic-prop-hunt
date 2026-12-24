@@ -31,7 +31,7 @@ impl Light {
         let mut direct = vec![[0.0f32; CHANNELS]; size];
         let mut dirs = vec![[0.0f32; 4]; size];
         let mut lamps = map.lamps.clone();
-        lamps.push(Lamp { pos: LIFT, y: 5.4, sector: SHAFT, power: 0.9 });
+        lamps.push(Lamp { pos: LIFT, y: 5.4, sector: SHAFT, power: 0.9, span: V2::default() });
 
         for lamp in &lamps {
             let (x0, x1) = span(lamp.pos.x, TX);

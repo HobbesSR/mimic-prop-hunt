@@ -39,7 +39,7 @@ pub const SABOTAGE_HOLD: f32 = 1.6;
 pub const SABOTAGE_REACH: f32 = 2.2;
 /// Before the hive's first chance to break something by hand, and between one break and the next.
 pub const FIRST_CUT: f32 = 25.0;
-pub const SABOTAGE_COOLDOWN: f32 = 45.0;
+pub const SABOTAGE_COOLDOWN: f32 = 75.0;
 /// Extra seconds of reserve spent each second by every broken machine.
 pub const FAULT_DRAIN: f32 = 0.2;
 
@@ -53,10 +53,10 @@ pub const FLICKER: f32 = 0.55;
 
 // The spray line, from the pump in Excavation to the tank by the lift.
 /// Sprays the pump makes each second it runs.
-pub const PUMP_RATE: f32 = 0.12;
+pub const PUMP_RATE: f32 = 0.16;
 /// Sprays each region's tap holds, and the tank for each miner.
 pub const TAP_HOLD: f32 = 1.0;
-pub const TANK_PER_MINER: f32 = 2.0;
+pub const TANK_PER_MINER: f32 = 3.0;
 /// Sprays a burst pours away each second, for as long as there are any.
 pub const LEAK_RATE: f32 = 0.06;
 /// How fast that cloud fills, and how thick it must be before a hunter reels.
@@ -106,6 +106,11 @@ pub const DEPTH_LIGHT: [f32; 4] = [1.0, 0.85, 0.7, 0.36];
 pub const FORKED_BORE: f32 = 0.35;
 /// Short connectors borrow light from their chambers at either end.
 pub const BORE_LAMP_MIN: f32 = 11.5;
+/// Dug rooms are lit from a cable: metres from hook to hook in a passage, and its bulbs together beside one lamp.
+pub const STRING_SPAN: f32 = 3.6;
+pub const STRING_LIGHT: f32 = 1.15;
+/// About how far the light board stands from the pump.
+pub const STRINGS_AWAY: f32 = 15.0;
 pub const VEINS: usize = 9;
 
 // The way out.
@@ -114,7 +119,7 @@ pub const LIFT_CORES: i32 = 5;
 /// Jobs the lift is waiting on, by the size of the crew, and the cells the crew has to do them with.
 /// The jobs are in the regions furthest from the lift and the cells in the nearest. The lift then
 /// needs those same cells. The last shift had already loaded the rest.
-pub const JOBS_BY_CREW: [usize; 9] = [2, 2, 2, 2, 3, 3, 4, 4, 4];
+pub const JOBS_BY_CREW: [usize; 9] = [1, 1, 1, 2, 3, 3, 4, 4, 4];
 /// Seconds a machine has to run to finish its job.
 pub const JOB_SECONDS: f32 = 60.0;
 /// Containers still shut in each region outside the Shaft. Each holds something that lasts.
@@ -125,7 +130,7 @@ pub const QUOTA_PER_MINER: i32 = 3;
 /// Richium left in the rock beyond the quota, for each miner.
 pub const SPARE_PER_MINER: i32 = 2;
 /// Sprays in the tank for each miner as the shift starts.
-pub const SPRAY_STOCK: f32 = 2.0;
+pub const SPRAY_STOCK: f32 = 2.5;
 pub const LIFT_ETA: f32 = 75.0;
 /// By then every region has given up its cell. Seconds from the call until the winch has drained the Shaft's too.
 pub const LIFT_DRAIN: f32 = 12.0;

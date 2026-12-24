@@ -18,10 +18,13 @@ import { model, propGeometry, stationGeometry } from './models.js';
 import { SECTORS } from '../regions.js';
 import { callAge, gear, peg } from '../workshop.js';
 import { rackSlot } from './workshop.js';
+import { stringLights } from './strings.js';
 import { Post } from './post.js';
 import { Outlines } from './outlines.js';
 import { MAX_BLOBS, MAX_PINGS, MAX_POINTS, MAX_SPOTS, bakeTextures, objectMaterial, shared, worldMaterial } from './shaders.js';
 
+/** One lamp's light is shared among the bulbs of a string, and each of them is small. */
+const STRING_GLOW = 1.4;
 /** `Fitting` in core/src/map.rs, in order. */
 const FITTINGS = ['fan', 'voltage', 'berth', 'tray', 'trayend', 'duct', 'ductend', 'drain'];
 /** Paint, for wall bands, signs and the map. */
@@ -206,17 +209,24 @@ export class Renderer {
 
     // A lamp looks as bright as it shines, so lamps share a skin only with others of the same power.
     this.lampSkins = new Map();
-    const lampSkin = (sector, power) => {
-      const key = `${sector} ${power.toFixed(2)}`;
+    const lampSkin = (sector, power, dead = 0.04) => {
+      const key = `${sector} ${power.toFixed(2)} ${dead}`;
       if (!this.lampSkins.has(key)) {
         const m = objectMaterial();
         m.uniforms.uTint.value.setRGB(...LAMP_LIGHT[sector], THREE.LinearSRGBColorSpace);
-        this.lampSkins.set(key, { sector, power, glow: m.uniforms.uGlow, m });
+        this.lampSkins.set(key, { sector, power, dead, glow: m.uniforms.uGlow, m });
       }
       return this.lampSkins.get(key).m;
     };
     const [tube, bulb] = [model('lamp.main'), model('lamp.emergency')];
-    for (const l of scenery.lamps) {
+    // The diggings are lit by bulbs on a cable. Each circuit's cables make one mesh.
+    const strung = Map.groupBy(scenery.lamps.filter((l) => l.dx || l.dz), (l) => lampSkin(l.sector, Math.min(1, l.power * STRING_GLOW), 0.004));
+    for (const [skin, spans] of strung) {
+      const mesh = add(stringLights(spans, model('lamp.string'), LAMP_LIGHT[spans[0].sector]), 0, 0, 0, 0, skin);
+      mesh.layers.disable(1);
+      this.mineResources.add(mesh.geometry);
+    }
+    for (const l of scenery.lamps.filter((l) => !l.dx && !l.dz)) {
       const mesh = add(l.sector === 6 ? bulb : tube, l.x, l.y, l.z, Math.sin(l.x * 3.1 + l.z) > 0 ? 0 : Math.PI / 2, lampSkin(l.sector, l.sector === 6 ? 1 : Math.min(1, l.power)));
       mesh.layers.disable(1);
     }
@@ -740,7 +750,7 @@ export class Renderer {
       this.flicker[s] += (want - this.flicker[s]) * ease(38, dt);
       shared.uPower.value[s] = p * this.flicker[s] * (s === 6 ? 0.8 + 0.2 * Math.sin(this.time * 2.2) : s === 7 ? 1 - 0.3 * this.alarm * (0.5 + 0.5 * Math.sin(this.time * 2.6)) : 1);
     }
-    for (const { sector, power, glow } of this.lampSkins.values()) glow.value = 0.04 + shared.uPower.value[sector] * power;
+    for (const { sector, power, dead, glow } of this.lampSkins.values()) glow.value = dead + shared.uPower.value[sector] * power;
   }
 
   bitePitch(hunter, miner, held) {
@@ -1040,6 +1050,8 @@ export class Renderer {
       } else if (st.what === STATION.valve) {
         lit = region.leaking ? 1.1 + 0.7 * Math.cos(6 * s.time) : region.burst ? 0.08 : 0.25;
         st.collar.visible = region.collar;
+      } else if (st.what === STATION.strings) {
+        lit = region.cut ? this.#sputter(s, st, i, dt) : region.running ? 0.5 + 0.6 * s.power[st.sector] : 0.05;
       } else if (st.what !== STATION.lift) {
         lit = cabinetOn ? Math.max(0.22, 0.9 * s.power[0]) : 0;
         const broken = st.what === STATION.bench && s.shop.vise.broken || st.what === STATION.kitBench && s.shop.press.broken;

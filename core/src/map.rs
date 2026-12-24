@@ -4,6 +4,7 @@
 //! the wall mesh and the renderer's soft shadows all read the same field, so they cannot disagree.
 
 use crate::math::*;
+use std::f32::consts::PI;
 use crate::nav::Nav;
 use crate::tuning::*;
 
@@ -289,12 +290,14 @@ pub enum Station {
     Crimper = 8,
     /// Where the crimper makes repair kits.
     KitBench = 9,
+    /// The board that feeds a dug region's string lights. The machine runs on without them.
+    Strings = 10,
 }
 
 impl Station {
     /// What gas and claws can break.
     pub fn breaks(self) -> bool {
-        matches!(self, Self::Machine | Self::Bench | Self::KitBench | Self::Valve)
+        matches!(self, Self::Machine | Self::Bench | Self::KitBench | Self::Valve | Self::Strings)
     }
 }
 
@@ -312,6 +315,7 @@ impl Fixture {
         match self.what {
             Station::Wrench | Station::Harness | Station::Drill | Station::Bench | Station::Crimper | Station::KitBench => Some(Obb::new(self.pos, 0.54, 0.35, self.yaw, 2.54)),
             Station::Valve => Some(Obb::new(self.pos, 0.44, 0.36, self.yaw, 3.1)),
+            Station::Strings => Some(Obb::new(self.pos, 0.4, 0.2, self.yaw, 2.2)),
             _ => None,
         }
     }
@@ -331,6 +335,9 @@ pub struct Lamp {
     pub y: f32,
     pub sector: usize,
     pub power: f32,
+    /// Half its cable, for a string of bulbs. They shine as one lamp in the middle, or a body that moves
+    /// and one that has settled would throw different shadows. Nothing for a lamp fixed to the roof.
+    pub span: V2,
 }
 
 pub struct Map {
@@ -375,13 +382,13 @@ impl Map {
         // Repack this floor before baking the light or assigning any seats.
         for _ in 0..8 {
             let nav = map.stock(rng);
-            if map.accessible(&nav) && map.place_valves(&nav) {
+            if map.accessible(&nav) && map.place_wall_gear(&nav) {
                 let nav = Nav::new(&map);
                 if map.accessible(&nav) {
                     return (map, nav);
                 }
             }
-            map.stations.retain(|s| s.what != Station::Valve);
+            map.stations.retain(|s| !matches!(s.what, Station::Valve | Station::Strings));
             map.props.clear();
             map.cradles = [usize::MAX; SECTORS];
             map.veins.clear();
@@ -395,7 +402,7 @@ impl Map {
         let mut reserve = Rng::new(9);
         let mut map = Self::carve(&mut reserve);
         let nav = map.stock(&mut reserve);
-        assert!(map.place_valves(&nav), "reserve valve placement");
+        assert!(map.place_wall_gear(&nav), "reserve valve placement");
         let nav = Nav::new(&map);
         assert!(map.accessible(&nav), "reserve valve approaches");
         (map, nav)
@@ -442,9 +449,11 @@ impl Map {
         Nav::new(self)
     }
 
-    /// Hang valves after stocking so their placement consumes no match randomness.
-    fn place_valves(&mut self, nav: &Nav) -> bool {
-        for sector in 0..SECTORS {
+    /// Hang valves and the light board after stocking, so that placing them consumes no match randomness.
+    /// The board stands well away from the pump, or one root would do for both.
+    fn place_wall_gear(&mut self, nav: &Nav) -> bool {
+        let pipes = (0..SECTORS).map(|s| (Station::Valve, s, if s == BASE { 4.0 } else { 6.0 }, 0.36));
+        for (what, sector, away, depth) in pipes.chain([(Station::Strings, EXCAVATION, STRINGS_AWAY, 0.2)]) {
             let end = if sector == BASE { Station::Resupply } else { Station::Machine };
             let target = self.stations.iter().find(|s| s.sector == sector && s.what == end).unwrap().pos;
             let mut best: Option<(f32, Fixture)> = None;
@@ -452,7 +461,7 @@ impl Map {
                 for x in 2..TX - 2 {
                     let p = v2((x as f32 + 0.5) * TILE, (z as f32 + 0.5) * TILE);
                     if self.sector_at(p) != sector || !(0.25..0.8).contains(&self.sd(p)) { continue; }
-                    let (pos, yaw) = self.against_wall(p, 0.36);
+                    let (pos, yaw) = self.against_wall(p, depth);
                     let n = v2(yaw.sin(), yaw.cos());
                     let side = n.perp();
                     let front = pos + n * 1.25;
@@ -468,9 +477,9 @@ impl Map {
                     { continue; }
                     let stand = nav.nearest(front);
                     if !nav.is_free(stand) || stand.dist(front) > 0.55 || !self.sees(stand, pos) { continue; }
-                    let score = (target.dist(pos) - if sector == BASE { 4.0 } else { 6.0 }).abs();
+                    let score = (target.dist(pos) - away).abs();
                     if best.as_ref().is_none_or(|(old, _)| score < *old) {
-                        best = Some((score, Fixture { what: Station::Valve, pos, yaw, sector }));
+                        best = Some((score, Fixture { what, pos, yaw, sector }));
                     }
                 }
             }
@@ -516,6 +525,11 @@ impl Map {
     /// The station that lights a region and does its job. The Shaft has none.
     pub fn machine(&self, sector: usize) -> Option<usize> {
         self.stations.iter().position(|s| s.what == Station::Machine && s.sector == sector)
+    }
+
+    /// The board that a region's string lights hang from, if it has one of its own.
+    pub fn strings(&self, sector: usize) -> Option<usize> {
+        self.stations.iter().position(|s| s.what == Station::Strings && s.sector == sector)
     }
 
     pub fn station(&self, what: Station) -> usize {
@@ -831,7 +845,7 @@ impl Map {
 
     /// A flat stretch of the big cavern's wall, as near its far end as there is one.
     fn pump_site(&self, end: V2) -> (V2, f32) {
-        let mut best = (f32::MAX, (end, std::f32::consts::PI));
+        let mut best = (f32::MAX, (end, PI));
         for i in 0..TX * TZ {
             let p = v2((i % TX) as f32 + 0.5, (i / TX) as f32 + 0.5) * TILE;
             if self.sector_at(p) != EXCAVATION || p.dist(end) > 9.0 || !(0.25..0.9).contains(&self.sd(p)) {
@@ -850,9 +864,10 @@ impl Map {
     }
 
     fn place_lamps(&mut self, rooms: &[Room]) {
-        let mut spots: Vec<(V2, usize, f32)> = vec![];
+        let mut spots: Vec<(V2, usize, f32, V2)> = vec![];
+        let fixed = V2::default();
         for (x, z) in [(-6.2, 0.5), (6.2, 0.5), (-4.4, 7.6), (4.4, 7.6)] {
-            spots.push((LIFT + v2(x, z), BASE, 1.15));
+            spots.push((LIFT + v2(x, z), BASE, 1.15, fixed));
         }
         for &(shape, sector, _, rock, deep) in &rooms[1..] {
             // The further in, the less the wiring was ever meant to carry.
@@ -869,43 +884,64 @@ impl Map {
                         for j in 0..nz {
                             let u = (i as f32 + 0.5) / nx as f32;
                             let v = (j as f32 + 0.5) / nz as f32;
-                            spots.push((v2(lerp(x0, x1, u), lerp(z0, z1, v)), sector as usize, power));
+                            spots.push((v2(lerp(x0, x1, u), lerp(z0, z1, v)), sector as usize, power, fixed));
                         }
                     }
                 }
-                Disc(x, z, r) => spots.push((v2(x, z - r * 0.25), sector as usize, power)),
+                // Nobody wired the diggings. A cable goes up across the widest gap, and moves on.
+                Disc(x, z, r) => {
+                    let mid = self.clear_of_rock(v2(x, z - r * 0.25));
+                    let gap = |t: f32| (self.cast(mid, V2::facing(t), r), self.cast(mid, V2::facing(t + PI), r));
+                    let (t, (a, b)) = (0..12).map(|i| i as f32 * PI / 12.0).map(|t| (t, gap(t)))
+                        .max_by(|p, q| (p.1.0 + p.1.1).total_cmp(&(q.1.0 + q.1.1))).unwrap();
+                    spots.push((mid + V2::facing(t) * ((a - b) * 0.5), sector as usize, power * STRING_LIGHT, V2::facing(t) * ((a + b) * 0.5)));
+                }
                 Bore(ax, az, bx, bz, _) => {
                     let (a, b) = (v2(ax, az), v2(bx, bz));
                     if a.dist(b) >= BORE_LAMP_MIN {
-                        spots.push(((a + b) * 0.5, sector as usize, power * 0.6));
+                        // In rough rock the same cable runs on along the way.
+                        let along = (b - a).norm() * (a.dist(b) * 0.3).min(STRING_SPAN * 0.6);
+                        spots.push(((a + b) * 0.5, sector as usize, power * 0.6, if rock > 0.5 { along } else { fixed }));
                     }
                 }
             }
         }
-        for (mut p, sector, power) in spots {
-            for _ in 0..12 {
-                let d = self.sd(p);
-                if d > 1.0 {
-                    break;
-                }
-                p += self.normal(p) * (1.1 - d);
-            }
+        for (p, sector, power, span) in spots {
+            let strung = span != fixed;
+            let p = if strung { p } else { self.clear_of_rock(p) };
             // One hung just inside a doorway would hide the sign over it.
             if self.sd(p) < 0.6 || self.lamps.iter().any(|l| l.pos.dist(p) < 3.0) || self.doors.iter().any(|d| v2(d.0, d.1).dist(p) < 2.6) {
                 continue;
             }
-            let y = (self.ceiling_at(p) - 0.35).min(4.0);
-            self.lamps.push(Lamp { pos: p, y, sector, power });
+            // Bulbs hang where somebody could reach to change them, clear of the roof all the way along.
+            let y = if strung {
+                (-4..=4).map(|k| self.ceiling_at(p + span * (k as f32 * 0.24)) - 0.45).fold(3.0, f32::min)
+            } else {
+                (self.ceiling_at(p) - 0.35).min(4.0)
+            };
+            self.lamps.push(Lamp { pos: p, y, sector, power, span });
         }
         // The emergency circuit runs on its own: a red lamp by every door and every machine.
         for &(x, z, half, along_x) in &self.doors {
             let side = if along_x { v2(-0.6, half - 0.35) } else { v2(half - 0.35, -0.6) };
-            self.lamps.push(Lamp { pos: v2(x, z) + side, y: 2.25, sector: 6, power: 0.34 });
+            self.lamps.push(Lamp { pos: v2(x, z) + side, y: 2.25, sector: 6, power: 0.34, span: fixed });
         }
         for s in self.stations.iter().filter(|s| s.what == Station::Machine) {
             let n = v2(s.yaw.sin(), s.yaw.cos());
-            self.lamps.push(Lamp { pos: s.pos + n * 0.4, y: 2.8, sector: 6, power: 0.4 });
+            self.lamps.push(Lamp { pos: s.pos + n * 0.4, y: 2.8, sector: 6, power: 0.4, span: fixed });
         }
+    }
+
+    /// The nearest place to hang something that is not against a wall.
+    fn clear_of_rock(&self, mut p: V2) -> V2 {
+        for _ in 0..12 {
+            let d = self.sd(p);
+            if d > 1.0 {
+                break;
+            }
+            p += self.normal(p) * (1.1 - d);
+        }
+        p
     }
 
     /// The ceiling over a point, including the caverns' domes.
