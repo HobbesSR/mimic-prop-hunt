@@ -1,15 +1,44 @@
 // Each squeeze inks a short spiral onto one rigid part of the suit. Keep
 // these marks in the part's frame until the band peels away. A hand that
 // comes up to spray then carries the same patch of skin with it.
-import { Matrix4, Raycaster, Vector3 } from 'three';
+import { Matrix4, Ray, Triangle, Vector3 } from 'three';
 import { clamp, ease, wrap } from '../session.js';
 
 const lead = 14, last = lead + 10;
 const step = 0.25;
-const cast = new Raycaster();
 const inverse = new Matrix4();
 const along = new Vector3();
-const hits = [];
+const ray = new Ray(), face = new Triangle(), found = new Vector3();
+const level = [];
+
+/**
+ * The triangles of a suit part between two heights, as offsets into its points. Every ray here runs
+ * level, so the rest of the limb cannot be in the way. Parts are loose triangles, without an index.
+ */
+function between(points, low, high) {
+  level.length = 0;
+  for (let i = 0; i < points.length; i += 9) {
+    const a = points[i + 1], b = points[i + 4], c = points[i + 7];
+    if ((a >= low || b >= low || c >= low) && (a <= high || b <= high || c <= high)) level.push(i);
+  }
+}
+
+/** The nearest front face `ray` meets, into `point` and `normal`. */
+function meet(points, point, normal) {
+  let nearest = Infinity;
+  for (const i of level) {
+    face.a.fromArray(points, i);
+    face.b.fromArray(points, i + 3);
+    face.c.fromArray(points, i + 6);
+    if (!ray.intersectTriangle(face.a, face.b, face.c, true, found)) continue;
+    const far = found.distanceToSquared(ray.origin);
+    if (far >= nearest) continue;
+    nearest = far;
+    point.copy(found);
+    face.getNormal(normal);
+  }
+  return nearest < Infinity;
+}
 
 export class Wrap {
   constructor() {
@@ -19,8 +48,9 @@ export class Wrap {
   }
 
   imprint(mesh, from, { height, side, arc, pitch }) {
-    const { matrixWorld } = mesh;
-    inverse.copy(matrixWorld).invert();
+    const points = mesh.geometry.attributes.position.array;
+    between(points, Math.min(height, height + pitch), Math.max(height, height + pitch));
+    inverse.copy(mesh.matrixWorld).invert();
     along.copy(from).applyMatrix4(inverse);
     // The free span approaches at a tangent. Starting on the near face
     // instead would put a hard right angle in the muscle at the first mark.
@@ -37,21 +67,17 @@ export class Wrap {
       const mark = this.marks[i];
       const y = height + pitch * u;
       mark.normal.set(Math.sin(angle), 0, Math.cos(angle));
-      cast.ray.origin.set(0, y, 0).addScaledVector(mark.normal, 0.55).applyMatrix4(matrixWorld);
-      cast.ray.direction.copy(mark.normal).negate().transformDirection(matrixWorld);
-      hits.length = 0;
-      cast.intersectObject(mesh, false, hits);
+      ray.origin.set(0, y, 0).addScaledVector(mark.normal, 0.55);
+      ray.direction.copy(mark.normal).negate();
       // A gap in a fitting can expose its lining. Keep the band together
       // there, and let the contact probe report the missing triangle.
-      mark.hit = hits.length > 0;
+      mark.hit = meet(points, mark.local, mark.out);
       if (mark.hit) {
-        mark.local.copy(hits[0].point).applyMatrix4(inverse);
-        mark.normal.lerp(hits[0].face.normal, 0.7).normalize();
+        mark.normal.lerp(mark.out, 0.7).normalize();
       } else {
         mark.local.set(0, y, 0).addScaledVector(mark.normal, 0.08);
       }
     }
-    hits.length = 0;
   }
 
   follow(mesh, from, dt) {

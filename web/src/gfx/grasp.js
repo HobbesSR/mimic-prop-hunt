@@ -15,7 +15,8 @@ import { Wrap } from './wrap.js';
 
 const { smoothstep } = MathUtils;
 const throat = RING.arms;
-const holds = [
+/** Where each of the four arms takes hold of a suit. */
+export const holds = [
   { part: suit => suit.arms[0].lower, height: -0.12, side: -1, arc: 2.46, pitch: -0.093, pore: 19, lift: 0.75, delay: 0, width: 0.95 },
   { part: suit => suit.torso, height: 0.17, side: 1, arc: 1.33, pitch: -0.098, pore: 54, lift: -0.58, delay: 0.03, width: 1.12 },
   { part: suit => suit.arms[1].upper, height: -0.17, side: 1, arc: 2.76, pitch: 0.094, pore: 2, lift: 0.93, delay: 0.071, width: 0.88 },

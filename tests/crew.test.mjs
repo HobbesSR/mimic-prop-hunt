@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Box3, Mesh, PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { Box3, Mesh, PerspectiveCamera, Quaternion, Raycaster, Vector3 } from 'three';
 import '../tools/load-models.mjs';
 import { HELD, JOB, KIT, STATION, TICK, TOOL } from '../web/src/core.js';
 import { MinerBody } from '../web/src/gfx/creatures.js';
@@ -8,8 +8,10 @@ import { CRADLE, Transfers } from '../web/src/gfx/cell.js';
 import { atHandle } from '../web/src/gfx/crew.js';
 import { BootShadows } from '../web/src/gfx/fx.js';
 import { CrewSpacing } from '../web/src/gfx/crew-spacing.js';
+import { holds } from '../web/src/gfx/grasp.js';
 import { MinerKit } from '../web/src/gfx/kit.js';
 import { model, propGeometry } from '../web/src/gfx/models.js';
+import { Wrap } from '../web/src/gfx/wrap.js';
 
 const miner = {
   slot: 1, name: 1, alive: true, x: 0, z: 0, vx: 0, vz: 0, pitch: 0, yaw: 0,
@@ -242,6 +244,27 @@ test('valve work turns the wheel from public progress and reaches its rim', () =
         point.set(-0.055, 0, -0.092).applyQuaternion(rotation).add(arm.hand.getWorldPosition(new Vector3()));
       }
       assert.ok(mark.distanceTo(point) < 0.001, `kit ${kit} frame ${i} distance ${mark.distanceTo(point)}`);
+    }
+  }
+  suit.dispose();
+});
+
+test('an arm takes hold of the very triangles a ray through the whole suit would find', () => {
+  const suit = new MinerBody(1), cast = new Raycaster(), out = new Vector3();
+  suit.update(TICK, 0, { ...miner, x: 3, z: -2, yaw: 0.7 }, { position: new Vector3(3, 0, -2) });
+  suit.root.updateWorldMatrix(true, true);
+  for (const hold of holds) for (const bearing of [0, 1.1, 2.9, 4.4]) {
+    const part = hold.part(suit), band = new Wrap(), points = part.geometry.attributes.position;
+    assert.equal(part.geometry.index, null, 'a suit part is loose triangles');
+    band.imprint(part, new Vector3(Math.sin(bearing), 0, Math.cos(bearing)).applyMatrix4(part.matrixWorld), hold);
+    for (const mark of band.marks) {
+      assert.ok(mark.hit);
+      // Back out along the level ray that made this mark, and look in again at the whole part.
+      out.set(mark.local.x, 0, mark.local.z).normalize();
+      cast.ray.origin.set(0, mark.local.y, 0).addScaledVector(out, 0.55).applyMatrix4(part.matrixWorld);
+      cast.ray.direction.copy(out).negate().transformDirection(part.matrixWorld);
+      const [first] = cast.intersectObject(part, false);
+      assert.ok(first && part.worldToLocal(first.point).distanceTo(mark.local) < 1e-6, `${points.count / 3} triangles`);
     }
   }
   suit.dispose();
