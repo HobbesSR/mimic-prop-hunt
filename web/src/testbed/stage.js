@@ -4,13 +4,12 @@ import { KINDS, SIZE, TICK, decode } from '../core.js';
 import { cameraRoom, wallDistance } from '../gfx/surfaces.js';
 import { Harm } from '../harm.js';
 import { sectorAt } from '../regions.js';
-import { clamp, wrap } from '../session.js';
+import { clamp, ease, wrap } from '../session.js';
 
 const CREW = 8, HIVE = 4;
 /** Handles for props a scene brings, past any the mine or a hunter could have. */
 const EXTRA = 1100;
 const TALL = { miner: 1.8, flare: 0.3 };
-const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
 /** The lowest the roof comes over each half-metre tile, from the mine's own mesh: ten floats a corner, the seventh 2 for a ceiling. */
 function roofs({ mesh, doors }) {
@@ -59,9 +58,11 @@ export class Stage {
 
   /** The light a hunter here would feel from the lamps, 0 to 1. */
   glare(x, z) { return this.game.glare(x, z); }
-  /** Metres to the nearest rock or prop. */
+  /** Metres to the nearest rock, prop, machine or rack. */
   room(x, z) {
-    return this.scenery.props.reduce((d, p) => Math.min(d, Math.hypot(p.x - x, p.z - z) - Math.max(KINDS[p.kind].hx, KINDS[p.kind].hz)), wallDistance(this.scenery.sdf, x, z));
+    const { props, stations, sdf } = this.scenery, gap = (o, r) => Math.hypot(o.x - x, o.z - z) - r;
+    const rock = props.reduce((d, p) => Math.min(d, gap(p, Math.max(KINDS[p.kind].hx, KINDS[p.kind].hz))), wallDistance(sdf, x, z));
+    return stations.reduce((d, s) => Math.min(d, gap(s, 0.5)), rock);
   }
   roof(x, z) { return this.roofs[Math.floor(z * 2) * SIZE.tx + Math.floor(x * 2)] ?? Infinity; }
   /** How many props stand within `r`. */

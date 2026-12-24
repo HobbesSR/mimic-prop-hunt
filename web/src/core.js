@@ -27,6 +27,8 @@ export const GAS = { pipe: 0, seam: 1, spore: 2 };
 export const KIT = { none: 0, wrench: 1, harness: 2, drill: 3 };
 export const GRIP = { open: 0, snare: 1, grapple: 2, digest: 3 };
 export const HELD = { no: 0, snared: 1, grappled: 2 };
+/** Numbers from core/src/tuning.rs that the HUD has to speak of: a full bag, and light that sears. */
+export const ORE_CAP = 4, SEAR = 0.6;
 export const LIFT_STATE = { waiting: 0, called: 1, open: 2, gone: 3 };
 /** How a hiding spell finished, or how a hunter came at its victim: `End` in core/src/chronicle.rs. */
 export const END = { waiting: 0, left: 1, sprang: 2, opened: 3, stripped: 4 };

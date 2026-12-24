@@ -2,11 +2,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { BTN, DISGUISED, GRIP, HELD, JOB, KINDS, LIFT, SIZE, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
+import { BTN, DISGUISED, GRIP, HELD, JOB, KINDS, LIFT, ORE_CAP, SEAR, SIZE, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
 import { shared } from '../web/src/gfx/shaders.js';
 import { Harm, isHarm } from '../web/src/harm.js';
 import { LocalSession, NetSession } from '../web/src/session.js';
 import { DIALS, SCENES } from '../web/src/testbed/scenes.js';
+import { Stage } from '../web/src/testbed/stage.js';
 import { Air } from '../web/src/gfx/gas.js';
 import { callPeriod, fieldCalls } from '../web/src/workshop.js';
 
@@ -100,6 +101,8 @@ test('names and numbers copied from Rust still match it', async () => {
   const map = await rust('map.rs');
   const rows = [...map.match(/pub const KINDS: \[Kind; \d+\] = \[([\s\S]*?)\n\];/)[1].matchAll(/kind\(([\d.]+), ([\d.]+), ([\d.]+),/g)].map((m) => m.slice(1).map(Number));
   assert.deepEqual(rows, KINDS.map((k) => [k.hx, k.hz, k.h]));
+  const tuning = await rust('tuning.rs');
+  for (const [name, value] of Object.entries({ ORE_CAP, SEAR })) assert.equal(+tuning.match(new RegExp(`const ${name}: \\w+ = ([\\d.]+);`))[1], value, name);
 });
 
 test('a snapshot decodes to exactly its own length, whoever it is for', () => {
@@ -635,6 +638,20 @@ test('every test bed scene opens on the settings the game has', () => {
   for (const { id, dials } of SCENES) for (const [key, value] of Object.entries(dials)) {
     const { game } = DIALS[key];
     if (game !== undefined) assert.equal(value, game, `${key} in ${id}`);
+  }
+});
+
+test('no test bed scene stands its cast inside a machine or a rack', () => {
+  for (const seed of [1, 7, 57]) {
+    const stage = new Stage(core, seed);
+    for (const scene of SCENES) {
+      stage.clear();
+      for (const t of scene.set(stage, scene.region).things) for (const s of stage.scenery.stations) {
+        // A boot and the machine's own radius: WALK_RADIUS and FIXTURE_RADIUS.
+        assert.ok(Math.hypot(t.x - s.x, t.z - s.z) > 0.66, `${scene.id} in mine ${seed}: a ${t.what} in station ${s.what}`);
+      }
+    }
+    stage.free();
   }
 });
 

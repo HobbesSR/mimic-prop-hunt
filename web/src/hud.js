@@ -1,5 +1,5 @@
 // What the player reads: needs, prompts, warnings, the scanner's trace and the map.
-import { DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, KIT, LIFT, LIFT_STATE, STATION, STRAINS, TOOL, changingShape } from './core.js';
+import { DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, KIT, LIFT, LIFT_STATE, ORE_CAP, SEAR, STATION, STRAINS, TOOL, changingShape } from './core.js';
 import { HIVE, SUITS } from './gfx/models.js';
 import { fateLine } from './honours.js';
 import { dispatchLine, welcome } from './dispatch.js';
@@ -16,8 +16,8 @@ const aboard = (a) => Math.abs(a.x - LIFT.x) < LIFT.half && Math.abs(a.z - LIFT.
 const holding = (a) => a.grip === GRIP.snare || a.grip === GRIP.grapple;
 const sprays = (n) => `${n} spray${n === 1 ? '' : 's'}`;
 const shelf = (n) => (n ? `The cabinet holds ${sprays(n)}` : 'The cabinet is out of spray');
-/** Light on a hunter, from 0 to 1: enough to mention, and enough to shout about. */
-const DIM = 0.25, SEARING = 0.6;
+/** Light on a hunter, from 0 to 1, that is enough to mention. Past `SEAR` it is enough to shout about. */
+const DIM = 0.25;
 
 export class Hud {
   constructor() {
@@ -172,7 +172,7 @@ export class Hud {
       if (s.me.job === JOB.shed) return ['Slipping out of your shell', 'You’ll run faster in the dark. Keep out of their lamps.'];
       if (s.me.job === JOB.morph) return ['Your feet are planted', 'Look around. Once it clicks, press Space to hide.'];
       if (s.me.noRoom) return ['Give your shell room', 'Take a step clear, or turn the narrow end towards cover.'];
-      if (me.exposure > SEARING && !s.me.setting) return ['The light is searing you', me.native ? 'It slows you and loosens your grip. Get into the dark.' : 'It slows you and loosens your grip. Get into the dark, or fold into your shell.'];
+      if (me.exposure > SEAR && !s.me.setting) return ['The light is searing you', me.native ? 'It slows you and loosens your grip. Get into the dark.' : 'It slows you and loosens your grip. Get into the dark, or fold into your shell.'];
       if (s.me.setting && s.me.tag > 0) return ['They can see your outline', 'Press Space to get away, or grab before they spray.'];
       if (s.me.set >= 1 && s.me.ringing > 0) return ['Listen twice', 'A green second step is false. Trust the Grab prompt.'];
       if (s.actors.some((a) => a.mimic && holding(a) && Math.hypot(a.x - me.x, a.z - me.z) < 12)) {
@@ -204,7 +204,7 @@ export class Hud {
     if (s.canCall) return ['Call the lift', 'It takes the last lights, and the cabinet with them. Refill first, then use the yellow desk.', this.desk];
     if (m.core && s.cores < s.coresNeeded) return ['Load the cell at the lift console', 'Follow the signs to the lift. Drawing spray drops the cell.', this.desk];
     const nearShaft = Math.hypot(me.x - LIFT.x, me.z - LIFT.z) < 13;
-    if (m.ore && (m.ore >= 4 || s.ore + m.ore >= s.quota || nearShaft)) return ['Bank richium at the lift console', 'Hold E at the yellow desk beside the gate.', this.desk];
+    if (m.ore && (m.ore >= ORE_CAP || s.ore + m.ore >= s.quota || nearShaft)) return ['Bank richium at the lift console', 'Hold E at the yellow desk beside the gate.', this.desk];
     if (!s.grid) return s.cores < s.coresNeeded ? this.#region(s, me)
       : ['Finish the quota', 'Get the last richium to the lift and catch the brake before the car passes.'];
     const caught = rescue || s.actors.find(a => a.held === HELD.grappled && Math.hypot(me.x - a.x, me.z - a.z) < 10);
@@ -535,10 +535,10 @@ export class Hud {
     if (sprayed) label = m.reeling ? 'Sprayed · Reeling' : m.seized ? 'Sprayed · Stumbling' : 'Spray wearing off';
     else if (holding(m)) label = 'Light slows your grip';
     else if (m.setting) label = 'Folding out of the light';
-    else label = light > SEARING ? 'Searing light' : light > DIM ? 'In the light · Slowed' : 'Dim light';
+    else label = light > SEAR ? 'Searing light' : light > DIM ? 'In the light · Slowed' : 'Dim light';
     this.#say('#burn span', label);
     this.#class('#burn', 'sprayed', sprayed);
-    this.#class('#burn', 'locked', !sprayed && light > SEARING);
+    this.#class('#burn', 'locked', !sprayed && light > SEAR);
     $('#burn i').style.scale = `${sprayed ? m.repelled : light} 1`;
   }
 
