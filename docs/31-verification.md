@@ -6,11 +6,11 @@
 
 ## Before calling a change done
 
-`npm test` builds everything and runs the heavy suites side by side. The server suite follows so real-time socket input has the CPU to itself. The browser suite skips only when Chrome and Edge are both missing. A startup failure fails the suite. Set `CHROME` to the path of a compatible executable if necessary.
+`npm test` builds everything and runs the heavy suites side by side. The server suite follows so real-time socket input has the CPU to itself. Name suites to run only those, as in `npm test -- core docs`. The browser suite skips only when Chrome and Edge are both missing. A startup failure fails the suite. Set `CHROME` to the path of a compatible executable if necessary.
 
 ## While working
 
-Run the narrowest check that would fail if the edit were wrong. The Node suites use the last build, so run `npm run build` first.
+Run the narrowest check that would fail if the edit were wrong. The Node suites use the last build, so run `npm run build` first. `cargo clippy --all-targets --manifest-path core/Cargo.toml` should have nothing to say, and `core/Cargo.toml` gives the reason for each lint it leaves out.
 
 | Changed | Read first | Quick check |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | The ride down, the endings | [22.3.1](22.3.1-stages.md) | `node --test tests/stage.test.mjs`, then look at one from each side |
 | First shift | [22.3.4](22.3.4-first-shift.md) | `node --test tests/first-shift.test.mjs tests/browser/first-shift.test.mjs`, then try the drill and its opposite |
 | A look that needs a person to judge it | [31.1.3](31.1.3-test-bed.md) | Set it up as a scene in the test bed, and send the link |
-| Shaders, light, levels of graphics | [22.4](22.4-rendering.md) | `node --test tests/browser/light.test.mjs`, then [the light and the frame time](31.1.2-picture.md) |
+| Shaders, light, levels of graphics | [22.4](22.4-rendering.md) | `node --test tests/browser/light.test.mjs tests/browser/reading.test.mjs`, then [the light and the frame time](31.1.2-picture.md) |
 | Menus, HUD, input, sound | [22.3](22.3-client.md) | `node --test "tests/browser/*.test.mjs"`, or just the file in question |
 | Server or netcode | [22.5](22.5-server.md) | `node --test tests/server.test.mjs` |
 | A dependency | [21.1](21.1-licences.md) | `npm run notices` |
@@ -35,7 +35,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 
 | Suite | Covers |
 | --- | --- |
-| rules | The rules in Rust, in release and again with overflow checks |
+| rules, rules-debug | The rules in Rust, in release and again with overflow checks |
 | core | The JavaScript wrapper agrees with the WASM |
 | stage | The ride hands over exactly where the match begins, and no scene changes the match |
 | first-shift | Every lesson plays through from ordinary inputs. Seeking, wrong moves, retries and the two views of a trap |

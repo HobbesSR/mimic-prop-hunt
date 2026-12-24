@@ -1,6 +1,5 @@
-// What the light may and may not tell: never that a prop is a mimic, and always roughly where it is dark.
+// What the light may and may not tell: never that a prop is a mimic. Where it is dark is in reading.test.mjs.
 import assert from 'node:assert/strict';
-import { misread, reading } from '../../tools/reading.mjs';
 import { browser } from './page.mjs';
 
 const { test, ready } = await browser();
@@ -98,26 +97,6 @@ test('the shadow of a prop goes out with the lamp that throws it', async () => {
   assert.ok(seen.lit[0] < 0.85 * seen.lit[1], `the prop shades the floor: ${seen.lit}`);
   assert.ok(Math.abs(seen.dark[0] - seen.dark[1]) < 0.5, `and leaves nothing in a blackout: ${seen.dark}`);
   await page.close();
-});
-
-test('floor that looks darker is darker in the rules, for each side by its own rule', async () => {
-  // A hunter's floor is drawn from the rule, headlamps and flares and all. Its own light is read ten
-  // times a second, so it can be a moment old.
-  for (const [side, limit, close] of [['mimic', 0.05, 0.12], ['miner', 0.1, 0.06]]) {
-    const views = [], error = [];
-    for (const seed of [7, 33]) {
-      const page = await ready('&seed=7');
-      const found = await reading(page, { side, seed, views: 12 });
-      views.push(...found.views);
-      error.push(...found.error);
-      await page.close();
-    }
-    const { share, pairs } = misread(views, 1);
-    assert.ok(error.length && Math.max(...error) < close, `the check measures what the game does: ${Math.max(...error)}`);
-    assert.ok(pairs > 500, `${side}: ${pairs} pairs`);
-    assert.ok(share < limit, `${side}: ${(100 * share).toFixed(1)}% of ${pairs} pairs mislead`);
-    if (side === 'mimic') assert.ok(misread(views, 2).share < 0.25, `and hotter: ${(100 * misread(views, 2).share).toFixed(1)}% look cooler`);
-  }
 });
 
 test('a hunter down the passage stands out as much on every level of graphics', async () => {
