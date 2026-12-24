@@ -44,7 +44,7 @@ export const shared = {
   uEcho: { value: 0 }, uNight: { value: 0 }, uMood: { value: 1 },
   tHarm: { value: null }, uHarm: { value: new THREE.Vector3() },
   uTry: { value: new THREE.Vector2(1, 1) },
-  uBeam: { value: new THREE.Vector3(1, 1, 1) },
+  uBeam: { value: new THREE.Vector3(0.59, 1, 0.71) },
   uPing: { value: vec(MAX_PINGS, () => new THREE.Vector4()) }, uPingColor: { value: vec(MAX_PINGS, () => new THREE.Vector4()) }, uPings: { value: 0 },
   uSelf: { value: new THREE.Vector3() },
   uSweep: { value: new THREE.Vector4() },
@@ -113,7 +113,8 @@ uniform vec3 uHead, uHeadDir;
 uniform float uHeadOn;
 uniform mat4 uHeadMatrix;
 uniform sampler2D tHeadShadow;
-// Width, reach and brightness, as the test bed turns them. All 1 in a match.
+// Width, reach and brightness, as the test bed turns them. In a match they are LAMP_WIDTH, 1 and
+// LAMP_POWER, as in core/src/tuning.rs.
 uniform vec3 uBeam;
 
 float beam(vec3 from, vec3 dir, vec3 p) {

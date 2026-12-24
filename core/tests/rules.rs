@@ -1283,10 +1283,18 @@ fn a_headlamp_reaches_no_further_than_it_is_drawn() {
     let spot = sim.actors[m].pos;
     sim.actors[a].lamp = false;
     let dark = sim.glare_at(spot);
-    sim.actors[a].lamp = true;
-    assert!(sim.glare_at(spot) > dark + 0.1);
+    (sim.actors[a].lamp, sim.actors[a].pitch) = (true, -0.15);
+    let aimed = sim.glare_at(spot);
+    assert!(aimed > dark + 0.1);
+    // So narrow a beam has to be pointed at them.
+    let yaw = sim.actors[a].yaw;
+    sim.actors[a].yaw = yaw + 0.5;
+    assert!(sim.glare_at(spot) < dark + 0.01);
+    (sim.actors[a].yaw, sim.actors[a].pitch) = (yaw, 0.35);
+    assert!(sim.glare_at(spot) < dark + 0.01);
     use mimic_core::light::beam;
-    assert!(beam(1.0, LAMP_REACH) == 0.0 && beam(0.69, 4.0) == 0.0);
+    let edge = 1.0 - 0.3 * LAMP_WIDTH * LAMP_WIDTH;
+    assert!(beam(1.0, LAMP_REACH) == 0.0 && beam(edge - 0.001, 4.0) == 0.0 && beam(edge + 0.01, 4.0) > 0.0);
     assert!((1..30).all(|i| beam(1.0, 3.5 + i as f32 * 0.4) <= beam(1.0, 3.1 + i as f32 * 0.4)));
 }
 

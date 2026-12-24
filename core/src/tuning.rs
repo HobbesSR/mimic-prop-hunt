@@ -120,6 +120,9 @@ pub const LAMP_LOW: f32 = 14.0;
 /// How far a headlamp carries, and how far off it can pick out a hunter in the dark.
 pub const LAMP_REACH: f32 = 15.0;
 pub const LAMP_SIGHT: f32 = 9.0;
+/// How wide and how bright its beam is. `uBeam` in web/src/gfx/shaders.js draws with the same two.
+pub const LAMP_WIDTH: f32 = 0.59;
+pub const LAMP_POWER: f32 = 0.71;
 /// Fuel that comes back by itself each second, up to a mark. Not while running or with the lamp on.
 pub const FUEL_BACK: f32 = 0.9;
 pub const FUEL_SPARE: f32 = 20.0;

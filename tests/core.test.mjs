@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { BTN, DISGUISED, GRIP, HELD, JOB, KINDS, LIFT, SIZE, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
+import { shared } from '../web/src/gfx/shaders.js';
 import { Harm, isHarm } from '../web/src/harm.js';
 import { LocalSession, NetSession } from '../web/src/session.js';
+import { DIALS, SCENES } from '../web/src/testbed/scenes.js';
 
 const read = (p) => readFile(new URL(`../${p}`, import.meta.url));
 const core = await loadCore(await read('web/dist/mimic.wasm'));
@@ -556,6 +558,16 @@ test('a headlamp burns where it is drawn', async () => {
   const [rule, drawn] = [await numbers('core/src/light.rs', 'pub fn beam'), await numbers('web/src/gfx/shaders.js', 'float beam(')];
   assert.equal(rule.length, 17);
   assert.deepEqual(drawn, rule);
+  const tuning = await read('core/src/tuning.rs'), [wide, bright] = ['LAMP_WIDTH', 'LAMP_POWER'].map((name) => +tuning.match(new RegExp(`${name}: f32 = ([\\d.]+)`))[1]);
+  assert.deepEqual(shared.uBeam.value.toArray(), [wide, 1, bright]);
+  assert.deepEqual([DIALS.width.game, DIALS.reach.game, DIALS.power.game], [wide, 1, bright]);
+});
+
+test('every test bed scene opens on the settings the game has', () => {
+  for (const { id, dials } of SCENES) for (const [key, value] of Object.entries(dials)) {
+    const { game } = DIALS[key];
+    if (game !== undefined) assert.equal(value, game, `${key} in ${id}`);
+  }
 });
 
 test('the test bed poses a mine by the rules, and leaves nobody else in it', () => {

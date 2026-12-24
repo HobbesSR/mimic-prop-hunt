@@ -32,7 +32,8 @@ test('a finished match always has titles, each given once and no more than two t
 
 test('a hiding place that caught someone names the one it caught', () => {
   let caught = 0;
-  for (let seed = 1; seed <= 12; seed++) {
+  // About one match in four has an ambush, so go on until there has been one.
+  for (let seed = 1; seed <= 12 || (!caught && seed <= 48); seed++) {
     const { report } = played(seed);
     for (const h of hidingPlaces(report)) {
       if (h.caught < 0) continue;

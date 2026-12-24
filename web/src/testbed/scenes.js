@@ -15,9 +15,9 @@ export const DIALS = {
   torch: { label: 'A lamp beside the camera' },
   gloom: { label: 'Gloom for miners', game: 1, max: 1.5, turn: (v, { renderer }) => { renderer.mood = v; } },
   shadows: { label: 'Depth of lamp shadows', game: 1, max: 1.5, turn: (v, { shared }) => { shared.uTry.value.x = v; } },
-  width: { label: 'Lamp width', game: 1, max: 1.8, turn: (v, { shared }) => { shared.uBeam.value.x = Math.max(0.2, v); } },
+  width: { label: 'Lamp width', game: 0.59, max: 1.8, turn: (v, { shared }) => { shared.uBeam.value.x = Math.max(0.2, v); } },
   reach: { label: 'Lamp reach', game: 1, max: 2, turn: (v, { shared }) => { shared.uBeam.value.y = Math.max(0.2, v); } },
-  power: { label: 'Lamp brightness', game: 1, max: 2, turn: (v, { shared }) => { shared.uBeam.value.z = v; } },
+  power: { label: 'Lamp brightness', game: 0.71, max: 2, turn: (v, { shared }) => { shared.uBeam.value.z = v; } },
   fuel: { label: 'Fuel in the lamps', max: 100, step: 1, turn: (v, { stage }) => { for (const t of stage.things) if (t.what === 'miner') t.fuel = v; } },
   paint: { label: 'Paling of harmless orange', game: 1, max: 1.15, turn: (v, { shared }) => { shared.uTry.value.y = v; } },
   told: { label: 'Light map from the rules' },
@@ -79,7 +79,7 @@ export const SCENES = [
   {
     id: 'lamp', title: 'The headlamp',
     ask: 'Still too wide, too bright or too far? Slide it to where you like it. Then run the fuel down: does a dying lamp worry you?',
-    view: 'eyes', region: 3, dials: { width: 1, reach: 1, power: 1, fuel: 100, lamps: 0, emergency: 0.4 },
+    view: 'eyes', region: 3, dials: { width: DIALS.width.game, reach: DIALS.reach.game, power: DIALS.power.game, fuel: 100, lamps: 0, emergency: 0.4 },
     set(s, region) {
       const at = s.find(region, (p) => Math.min(s.room(p.x, p.z), 1.2) * 4 + s.crowd(p.x, p.z, 7)), t = s.longest(at), friend = s.beside(at, 4.5, t + 0.55);
       return { things: [s.miner(at, { yaw: t + Math.PI }), s.miner(friend, { yaw: t + Math.PI + 0.5 }), s.mimic(s.beside(at, 7, t - 0.15), { kind: 0, yaw: t })], pitch: -0.12 };
