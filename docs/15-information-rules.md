@@ -10,11 +10,12 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - The reminder to face an attacker with idle hands appears only on a visible, unfolded hunter in front and in reach. During a scan the same advice applies to every prop.
 - Turning the graphics down must not show a miner more. Every level draws the haze, so a figure down the passage stands out equally on all of them.
 - They hear skittering, setting down, the crack of a spring and sonar, placed in space and muffled by rock.
+- The [field case](14.6-workshop.md#the-double-click) double click, echo, rings, map symbol and prompt depend only on position, time and the state of the line. Both teams get the same nearby calls. Sort by position. No source type, handle, owner or signal count for the rest of the region travels with them.
 - An exposed mimic has an amber outline through walls until its tag fades. The outline follows the shell even if the hunter changes shape or sets during the tag.
-- A grappled teammate is outlined in red and named at any distance, because rescue is the point. A miner can see both outlines when the two overlap.
+- A grappled teammate is outlined in red and named at any distance, because rescue is the point. A miner can see both outlines when the two overlap. A free miner aiming a jet at a hunter in a snare or grapple sees the friend they could free. The cone updates as both move.
 - A miner working a mechanism sees the close-up across most of the screen, with sound and some peripheral vision. Only the operator gets the layout and the clicks of locks and meters. Other players can hear rummaging and individual pick strikes.
 - A dead miner is told what caught them: which hunter, the shape it wore, how long it had waited there and whether it had lied to them. Nobody else is told, and a grappled miner learns nothing until rescue is out of the question. The dead also see roaming mimics near any living miner, because they are looking over that miner's shoulder. A disguise holds for them too.
-- Anyone close can see what a miner holds and hear the can coming out of its holster. A set hunter sees a small echo from the draw. Only the miner sees the charge counter.
+- Anyone close can see what a miner holds and hear the can coming out of its holster. A set hunter sees a small echo from the draw. Only the miner sees the charge counter. Both sides can see a tool on a suit. Only fellow miners see it beside the name. The state of the wall, bench and lines is public.
 
 ## Mimics
 
@@ -30,6 +31,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - A violet bar on a hive name shows the progress of its snare or meal. The green [breakaway](14.2-mimics.md#hunting-together) timer shows only for the freed miner and hunters whose lunge would otherwise connect. Hands on the latch take priority over the prompt to spring. The miner’s timer is independent of any other hunter, including a hidden one.
 - The recovery click after a spray is private. Seared skin is audible in the mine and visible on a bare body. A set mimic never shows or sounds it, whatever light it sits in.
 - Everyone sees which regions still have their cell, whose key is found and which machines have run. The lights and the noise give most of it away. No screen says which cradle is real.
+- Gas follows the same floor paths for both sides. A spore announces where it rooted or grew. Its owner, charge and aiming ring stay private. The miner sees fog, hears the pressure jet and gets a cue for a root in spray reach. The hive sees the growth through clear air. Tool wear is private in hand and visible on the wall. See [gas](14.7-gas.md).
 - Miners see how many sprays the [cabinet](14.4-lift-and-objectives.md#the-cabinet) holds. The sign on its door tells anyone who can read it, but a mimic gets no gauge.
 
 ## Everyone, afterwards
@@ -38,7 +40,9 @@ The report shows every hiding place and everyone's path through the mine. The co
 
 ## Bots
 
-Bots play by what a person could know. A miner bot treats a disguise as the prop it looks like, and a mimic bot works from what it saw while roaming and what it has heard since. Keep it that way, or balance figures stop meaning anything.
+Bots play by what a person could know. A miner remembers lids by location. Turning away while a hunter gets up leaves a stale lead until the miner looks back. A case call gives a location through rock. Only looking gives the shape. Miners coordinate destinations and jobs as a team.
+
+A hunter can see a helmet turning or infer a direction from two footsteps. Letting the miner go quiet and turn a corner leaves the hunter following the last sound. A hunter considers the charge in a can private even after it sees a worker draw. The hive shares catches and coordinates cuts. See [the bots](22.7-bots.md#perception-limits) for approximations.
 
 ## Known leak
 

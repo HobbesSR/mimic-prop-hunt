@@ -7,7 +7,7 @@ export const MACHINES = {
   1: { name: 'Press', offer: 'Hold to run the press for richium', why: 'The press will send a last batch of richium to the lift.', done: 'The press has run. More richium at the lift' },
   2: { name: 'Still', offer: 'Hold to run the still for spray', why: 'The still will put spray in the crew’s cabinet.', done: 'The still has run. More spray in the cabinet' },
   3: { name: 'Winch', offer: 'Hold to service the winch', why: 'Service the winch and the lift will come down sooner.', done: 'The winch is serviced. The lift will come sooner' },
-  4: { name: 'Batteries', offer: 'Hold to connect the batteries', why: 'The batteries will put a minute back on the clock.', done: 'The batteries are in. Another minute of light' },
+  4: { name: 'Batteries', offer: 'Hold to connect the batteries', why: 'Connect the batteries to restore grid charge.', done: 'Batteries online · Grid recharged' },
 };
 
 export const sectorAt = (scenery, x, z) => {

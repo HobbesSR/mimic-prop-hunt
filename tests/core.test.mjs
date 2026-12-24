@@ -7,6 +7,8 @@ import { shared } from '../web/src/gfx/shaders.js';
 import { Harm, isHarm } from '../web/src/harm.js';
 import { LocalSession, NetSession } from '../web/src/session.js';
 import { DIALS, SCENES } from '../web/src/testbed/scenes.js';
+import { Air } from '../web/src/gfx/gas.js';
+import { callPeriod, fieldCalls } from '../web/src/workshop.js';
 
 const read = (p) => readFile(new URL(`../${p}`, import.meta.url));
 const core = await loadCore(await read('web/dist/mimic.wasm'));
@@ -111,10 +113,26 @@ test('a snapshot decodes to exactly its own length, whoever it is for', () => {
     assert.ok(flat.every(Number.isFinite), 'every float is a number');
     assert.ok(s.actors.every((a) => a.x > 0 && a.x < SIZE.width && a.z > 0 && a.z < SIZE.depth));
     const work = s.me.work ? 4 + s.me.work.track.length * 2 : 0;
-    const floats = 93 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
+    const floats = 120 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
     assert.equal(flat.length, floats);
   }
   game.free();
+});
+
+test('both clicks reach the hive exactly once even across repeated network frames', () => {
+  const source = { x: 0, y: 1, z: 0, sector: 2 };
+  const snap = { slot: 4, calls: [source], fault: -1 };
+  const period = callPeriod(snap, source);
+  assert.equal(callPeriod({ fault: 2 }, source), period / 2);
+  assert.equal(callPeriod({ fault: 1 }, source), period);
+  const events = [];
+  let previous = { ...snap, time: period - 0.02 };
+  for (const t of [0.01, 0.01, 0.16, 0.29, 0.33, 0.33, 0.4]) {
+    const next = { ...snap, time: period + t };
+    fieldCalls({ snap: next, events }, previous);
+    previous = next;
+  }
+  assert.deepEqual(events.map(e => [e.what, e.b]), [['fieldCall', 0], ['fieldCall', 1]]);
 });
 
 test('the plume stays put and grows in both views after its owner moves away', () => {
@@ -135,6 +153,54 @@ test('the plume stays put and grows in both views after its owner moves away', (
     assert.equal(later.x, first[0].x);
     assert.equal(later.z, first[0].z);
     assert.ok(later.radius > first[0].radius && later.age > first[0].age);
+  } finally {
+    game.free();
+  }
+});
+
+test('the air texture agrees with the miner’s exposure as a cloud grows', () => {
+  const game = core.newGame(19, 1, 1);
+  try {
+    const miner = game.join(0);
+    game.join(1);
+    const pixels = new Uint8Array(SIZE.tx * SIZE.tz);
+    const texture = { image: { data: pixels }, needsUpdate: false };
+    const air = new Air(game, texture);
+    const sample = () => {
+      const s = decode(game.snapshot(miner));
+      const actor = s.actors.find(a => a.slot === miner);
+      assert.ok(actor.alive && actor.human && !actor.mimic);
+      const tile = Math.floor(actor.z * SIZE.tz / SIZE.depth) * SIZE.tx
+        + Math.floor(actor.x * SIZE.tx / SIZE.width);
+      air.update(s);
+      assert.ok(Math.abs(pixels[tile] / 255 - s.me.gas) <= 1 / 255,
+        `texture ${pixels[tile] / 255} and exposure ${s.me.gas} at tile ${tile}`);
+      return { s, tile };
+    };
+
+    game.step();
+    const clean = sample();
+    assert.equal(clean.s.me.gas, 0);
+    for (let i = 1; i <= 10800; i++) game.step();
+    const growing = sample();
+    assert.ok(growing.s.me.gas > 0.05);
+    for (let i = 0; i < 300; i++) game.step();
+    const exposed = sample();
+    assert.ok(exposed.s.me.gas > 0.15 && exposed.s.me.gas > growing.s.me.gas);
+
+    const source = exposed.s.clouds.find(c => {
+      const field = game.air(c.x, c.z);
+      return field.some((value, i) => i % 2 === 0 && value === exposed.tile);
+    });
+    assert.ok(source, 'the exposed tile occurs in a sparse source field');
+    const field = game.air(source.x, source.z);
+    const entry = field.findIndex((value, i) => i % 2 === 0 && value === exposed.tile);
+    assert.ok(entry > 0 && field[entry + 1] > 0, 'the miner is away from the source tile');
+    assert.ok(field.length / 2 < pixels.length, 'the field contains sparse tile indices');
+    assert.ok(pixels.some(value => value > 0));
+    air.update({ ...exposed.s, tick: exposed.s.tick + 6, clouds: [] });
+    assert.ok(pixels.every(value => value === 0), 'removed sources clear their texture');
+    assert.equal(texture.needsUpdate, true);
   } finally {
     game.free();
   }
@@ -280,23 +346,25 @@ test('remote miners show cell ownership from the newest snapshot on take and rel
   const slot = game.join(0);
   const net = new NetSession(core, { readyState: 0 }, { seed, miners: 4, mimics: 3, slot });
   try {
-    let previous;
-    const transitions = [];
-    for (let i = 0; i < 9000 && transitions.length < 2; i++) {
+    const taken = new Set();
+    let released = false;
+    for (let i = 0; i < 9000 && !released; i++) {
       game.step();
       if (i % 2) continue;
+      const previous = net.now;
       net.receive(game.snapshot(slot));
-      // Whoever lifts the first cell, until they put it down.
-      const miner = net.now.actors.find(a => (previous?.core ? a.slot === previous.slot : !a.mimic && a.core)) ?? net.now.actors.find(a => a.slot === 2);
-      if (previous && miner.core !== !!previous.core) {
+      if (!previous) continue;
+      for (const miner of net.now.actors.filter(a => !a.mimic && a.slot !== slot)) {
+        const before = previous.actors.find(a => a.slot === miner.slot);
+        if (!before || miner.core === before.core) continue;
         // Inspect the frame the packet lands, while ordinary motion is delayed.
         net.offset = performance.now() / 1000 - net.now.time;
         assert.equal(net.frame(0, still).actors.get(miner.slot).core, miner.core);
-        transitions.push(miner.core);
+        if (miner.core) taken.add(miner.slot);
+        else if (taken.has(miner.slot)) released = true;
       }
-      previous = miner;
     }
-    assert.deepEqual(transitions, [true, false]);
+    assert.ok(released, 'a remote miner takes and later releases a cell');
   } finally {
     net.close();
     game.free();

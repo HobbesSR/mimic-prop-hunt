@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Box3, Mesh, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import '../tools/load-models.mjs';
-import { HELD, JOB, STATION, TICK, TOOL } from '../web/src/core.js';
+import { HELD, JOB, KIT, STATION, TICK, TOOL } from '../web/src/core.js';
 import { MinerBody } from '../web/src/gfx/creatures.js';
 import { CRADLE, Transfers } from '../web/src/gfx/cell.js';
 import { atHandle } from '../web/src/gfx/crew.js';
@@ -215,4 +215,34 @@ test('one operator turns the actual crank and a helper braces the casing', () =>
   }
   first.dispose();
   second.dispose();
+});
+
+
+test('valve work turns the wheel from public progress and reaches its rim', () => {
+  const valve = { x: 0, z: -1.07, yaw: 0, what: STATION.valve };
+  const wheels = new Map(), suit = new MinerBody(1);
+  const context = { scenery: { stations: [valve] }, wheels };
+  const point = new Vector3(), rotation = new Quaternion();
+  for (const kit of [KIT.none, KIT.wrench]) {
+    for (let i = 0; i < 90; i++) {
+      const pose = { ...miner, job: JOB.seal, jobT: i / 90, kit };
+      wheels.clear();
+      suit.update(TICK, i * TICK, pose, context);
+      assert.equal(wheels.get(valve), -pose.jobT * Math.PI * (kit === KIT.wrench ? 1 : 2));
+      const mark = suit.work.marks.control;
+      const phase = (pose.jobT * (kit === KIT.wrench ? 2 : 4)) % 1;
+      if (phase <= 0.8) assert.ok(Math.abs(mark.distanceTo(suit.work.marks.wheel.centre) - 0.246) < 1e-6);
+      if (i < 24) continue;
+      if (kit === KIT.wrench) {
+        point.copy(suit.wrench.geometry.userData.tip);
+        suit.wrench.localToWorld(point);
+      } else {
+        const arm = suit.arms[1];
+        arm.hand.getWorldQuaternion(rotation).multiply(arm.grip.clone().invert());
+        point.set(-0.055, 0, -0.092).applyQuaternion(rotation).add(arm.hand.getWorldPosition(new Vector3()));
+      }
+      assert.ok(mark.distanceTo(point) < 0.001, `kit ${kit} frame ${i} distance ${mark.distanceTo(point)}`);
+    }
+  }
+  suit.dispose();
 });

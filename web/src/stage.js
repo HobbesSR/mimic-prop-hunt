@@ -140,7 +140,7 @@ export class RideDown extends Stage {
   #words(t, snap, hive) {
     if (t < 0.5 || t > (hive ? CUT - 0.3 : RIDE - 1.1)) return null;
     const { mine, shift } = this.names;
-    if (hive) return { main: 'They’re coming down', note: `${this.crew.length} of them, into ${mine}. Eat them, or keep them here until the lights die.` };
+    if (hive) return { main: 'They’re coming down', note: `${this.crew.length} of them, into ${mine}. Eat them or make them miss the lift.` };
     return t < 3.8 ? { main: mine, note: `Shift ${shift}. A crew of ${this.crew.length}.` }
       : { main: 'Load the lift and leave', note: `It needs a power cell from every region, and ${snap.quota} richium.` };
   }

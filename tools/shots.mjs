@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { launch } from './browser.mjs';
 import { lastPull } from './last-pull.mjs';
+import { shift } from './shift.mjs';
 import { JOB, LIFT, STATION, TOOL } from '../web/src/core.js';
 
 const out = fileURLToPath(new URL('../.shots/', import.meta.url));
@@ -250,6 +251,7 @@ const SCENES = {
   grapple,
   rescue,
   ...lastPull,
+  ...shift,
   held: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 2)); await ride(page, (a) => a.held === 2); await settle(page, 900); },
   snared: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 1)); await ride(page, (a) => a.held === 1); await settle(page, 300); },
   seared: async (page) => {

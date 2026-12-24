@@ -36,8 +36,54 @@ pub const DUSK: f32 = 0.05;
 pub const EMERGENCY_LOW: f32 = 0.4;
 pub const ACT2_AT: f32 = 310.0;
 pub const ACT3_AT: f32 = 140.0;
-pub const SABOTAGE_SECONDS: f32 = 14.0;
-pub const SABOTAGE_COOLDOWN: f32 = 32.0;
+/// An exposed hunter must stay by the live machine through the cut.
+pub const SABOTAGE_HOLD: f32 = 1.6;
+pub const SABOTAGE_REACH: f32 = 2.2;
+pub const FIRST_CUT: f32 = 25.0;
+pub const SABOTAGE_COOLDOWN: f32 = 55.0;
+/// Extra seconds of reserve spent each second while a line is shorted.
+pub const FAULT_DRAIN: f32 = 0.4;
+
+// A survey hole opened the seam before the lift arrived. The pipes fail
+// in turn, even if the miners never take a swing.
+pub const PIPE_INTERVAL: f32 = 33.0;
+pub const PIPE_FILL: f32 = 16.0;
+pub const PIPE_DRAIN: f32 = 0.11;
+pub const SEAL: f32 = 2.8;
+/// Each extraction releases a short, smaller puff at the working face.
+pub const ORE_PUFF: f32 = 0.37;
+pub const ORE_CLEAR: f32 = 24.0;
+pub const ORE_DRAIN: f32 = 0.12;
+/// Longest trip through connected air, including the bends.
+pub const CLOUD_REACH: f32 = 13.0;
+pub const CLOUD_CLEAR: f32 = 5.0;
+/// How many metres of dense gas block recognition for miners.
+pub const GAS_SIGHT: f32 = 7.5;
+/// Sustained exposure seizes the contacts and takes down the lights.
+pub const CORRODE: f32 = 44.0;
+pub const VENTILATE: f32 = 16.0;
+pub const SEIZED_AT: f32 = 0.65;
+/// A suit seals out the gas. Its exposed class tool wears at this rate
+/// in the centre of a fully grown cloud.
+pub const KIT_LIFE: f32 = 31.0;
+/// One uninterrupted stretch fully settled per seed, then time per stage in the ground.
+pub const INCUBATE: f32 = 15.0;
+pub const SPORE_GROW: f32 = 16.0;
+pub const SPORE_REST: f32 = 5.0;
+pub const SPORE_THROW: f32 = 4.8;
+pub const SPORE_GAP: f32 = 6.0;
+pub const SPORE_LEVEL: [f32; 4] = [0.0, 0.27, 0.58, 1.0];
+pub const SPORE_DRAIN: f32 = 0.16;
+/// The extra dark pace only after the last circuit dies.
+pub const BLACKOUT_PACE: f32 = 0.23;
+
+// The tool wall, recovery bench and field cases.
+pub const CREW_PER_SET: usize = 3;
+pub const DRILL_YIELD: i32 = 2;
+pub const SECOND_CASE: f32 = 0.3;
+pub const CASE_RANGE: f32 = 18.0;
+pub const CASE_STOCK: f32 = 1.0;
+pub const SPLICE: f32 = 3.6;
 
 // The mine: a trunk from the lift to the diggings, and rooms hung off either side of it.
 /// The most rough cuts between rooms that happen to lie close. A mine has any number up to this, or none.
@@ -117,6 +163,8 @@ pub const SPRINT_FUEL: f32 = 7.5;
 pub const LAMP_FUEL: f32 = 0.45;
 /// Below this much fuel a lamp stutters, more and more until it goes out.
 pub const LAMP_LOW: f32 = 14.0;
+/// Let a beam settle between a bot’s switch presses at the edge of a pool of light.
+pub const LAMP_SETTLE: f32 = 1.0;
 /// How far a headlamp carries, and how far off it can pick out a hunter in the dark.
 pub const LAMP_REACH: f32 = 15.0;
 pub const LAMP_SIGHT: f32 = 9.0;
@@ -151,6 +199,17 @@ pub const FAR_FIRST: f32 = 24.0;
 pub const COMPANY: f32 = 26.0;
 pub const COMPANY_RANGE: f32 = 18.0;
 pub const CROWD: f32 = 16.0;
+/// Maximum extra walking cost to investigate a field call along a route.
+pub const CALL_DETOUR: f32 = 9.0;
+/// The crew looks into a room before deciding which lid to open.
+pub const LOOK_RANGE: f32 = 21.0;
+pub const SWEEP_GAP: f32 = 5.8;
+pub const LOOK_AROUND: f32 = 1.45;
+pub const SWEEP_MEMORY: f32 = 70.0;
+/// A nearby free miner covers a partner while their visor is occupied.
+pub const COVER_RANGE: f32 = 5.5;
+/// A hunter will chase the last footfall this long after a miner goes quiet.
+pub const TRACK_FOR: f32 = 3.0;
 /// How badly a bot wants to walk a cell home beside whoever carries it.
 pub const ESCORT: f32 = 58.0;
 /// How far off a bot will answer a scream.

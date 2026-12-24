@@ -65,12 +65,25 @@ impl Work {
         self.stop == self.last
     }
 
+    /// A quarter turn is one cardinal pull. The ratchet catches at
+    /// each corner. A wrench gives enough purchase in half a revolution.
+    pub fn valve(start: usize, wrench: bool) -> Self {
+        let corners = [v2(-0.45, 0.45), v2(0.45, 0.45), v2(0.45, -0.45), v2(-0.45, -0.45)];
+        let mut work = Self { last: if wrench { 2 } else { 4 }, ..Self::default() };
+        for i in 0..=work.last {
+            work.track[i] = corners[(start + i) % 4];
+        }
+        work.hand = work.track[0];
+        work
+    }
+
     /// Each notch stores its centre and half-width. A second contact lies across the dial.
     pub fn dial(cut: usize, double: bool) -> Self {
         let side = if cut & 1 == 0 { 1.0 } else { -1.0 };
         let mut work = Self { last: if double { 2 } else { 1 }, ..Self::default() };
         work.track[1] = v2(side * (0.46 + 0.08 * ((cut / 2) % 4) as f32), DIAL_MARGIN);
         work.track[2] = v2(-side * (0.50 + 0.08 * ((cut / 3) % 3) as f32), DIAL_MARGIN);
+        work.track[3] = v2(side * 0.35, DIAL_MARGIN);
         work
     }
 
@@ -90,6 +103,39 @@ impl Work {
             self.hand.z = 0.0;
         }
         self.stop == self.last
+    }
+
+    /// The leads on the left are in order. Match them to the numbered
+    /// sockets on the right. A line wrench bridges the whole bank.
+    pub fn splice(pattern: usize, wrench: bool) -> Self {
+        let mut work = Self { last: if wrench { 1 } else { 3 }, ..Self::default() };
+        if wrench {
+            work.track[1] = v2(0.67, 0.0);
+        } else {
+            let mut sockets = [0.27, 0.0, -0.27];
+            sockets.rotate_left(pattern % 3);
+            if pattern % 6 >= 3 {
+                sockets.swap(0, 1);
+            }
+            for (i, z) in sockets.into_iter().enumerate() {
+                work.track[i + 1] = v2(0.67, z);
+            }
+        }
+        work.hand = work.next_lead();
+        work
+    }
+
+    fn next_lead(&self) -> V2 {
+        v2(-0.67, if self.last == 1 { 0.0 } else { (1.0 - self.stop as f32) * 0.27 })
+    }
+
+    pub fn connect(&mut self, motion: V2) -> bool {
+        let stop = self.stop;
+        let done = self.chip(motion);
+        if !done && self.stop != stop {
+            self.hand = self.next_lead();
+        }
+        done
     }
 
     /// Each layer of rock has a different fault. The pick starts at the centre.

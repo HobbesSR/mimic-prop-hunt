@@ -71,7 +71,11 @@ test('the shadow of a prop goes out with the lamp that throws it', async () => {
     mh.solo('miner', 7);
     const { game, input, renderer } = mh, live = game.session.frame(1 / 60, input), { data, light, alarm } = renderer.ground, gl = renderer.gl.getContext();
     const me = { ...live.actors.get(live.snap.slot), lamp: false }, still = data.slice(), wide = 960, dot = (x, z) => 4 * (Math.floor(z * 10) * wide + Math.floor(x * 10));
-    const tile = (x, z) => Math.floor(z * 2) * 192 + Math.floor(x * 2), clear = (x, z) => renderer.scenery.props.every((p) => Math.hypot(p.x - x, p.z - z) > 1.3);
+    const tile = (x, z) => Math.floor(z * 2) * 192 + Math.floor(x * 2);
+    // A station can stand between the camera and the sample. Keep the
+    // whole two-metre sightline clear of the tool wall and its fittings.
+    const clear = (x, z) => renderer.scenery.props.every((p) => Math.hypot(p.x - x, p.z - z) > 1.3)
+      && renderer.scenery.stations.every((s) => Math.hypot(s.x - x, s.z - z) > 2.1);
     // Open floor in the shade of a room's own lamp, well clear of what throws it, with no red light on it.
     let best = null;
     for (let z = 2; z < 78; z += 0.3) for (let x = 2; x < 94; x += 0.3) {
@@ -202,6 +206,9 @@ test('nothing on moving skin or in a miner’s view breaks the picture', async (
   const broken = await page.evaluate(async () => {
     window.requestAnimationFrame = () => 0;
     await new Promise((ok) => setTimeout(ok, 60));
+    // Keep the dense cluster of spray particles in front of the hunter.
+    let r = 4;
+    Math.random = () => (r = (r * 16807) % 2147483647) / 2147483647;
     mh.solo('spectate', 7);
     const { game, input, renderer } = mh, s = game.session, step = () => { s.events.length = 0; s.step(input.sample()); };
     for (let i = 0; i < 1500; i++) step();

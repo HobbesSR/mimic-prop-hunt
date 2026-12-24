@@ -41,6 +41,40 @@ test('a bite clears the scanner, turns the view once and leaves aim under mouse 
   await page.close();
 });
 
+test('a rescue takes priority over a spore in the same spray cone', async () => {
+  const page = await ready('&seed=7');
+  const prompts = await page.evaluate(() => {
+    mh.solo('miner', 7);
+    const { game, input, tick } = mh;
+    const view = game.session.frame(1 / 60, input);
+    game.session.frame = () => view;
+    const { snap } = view;
+    const self = view.actors.get(snap.slot);
+    const friend = snap.actors.find(a => !a.mimic && a.slot !== snap.slot);
+    snap.clouds.push({ kind: 2, x: self.x, z: self.z - 2, stage: 1, level: 0.27, growth: 0, inCone: true });
+    Object.assign(snap.me, { charges: 1, focus: 0, offer: 0, job: 0, lamp: false, belowSpare: true });
+    self.tool = 1;
+    const prompt = () => {
+      tick(1 / 60);
+      return document.querySelector('#prompt.on span')?.textContent;
+    };
+    const alone = prompt();
+    friend.sprayRescue = true;
+    const both = prompt();
+    self.tool = 0;
+    const draw = prompt();
+    snap.me.charges = 0;
+    const empty = prompt();
+    return { alone, both, draw, empty, lamp: document.querySelector('#lamp span').textContent };
+  });
+  assert.equal(prompts.alone, 'Kill the root');
+  assert.match(prompts.both, /^Free .+ · Kill root$/);
+  assert.match(prompts.draw, /^Draw spray to free /);
+  assert.equal(prompts.empty, 'Light slows the grip');
+  assert.equal(prompts.lamp, 'Lamp off · Recovering');
+  await page.close();
+});
+
 test('a tag on an open disguise disappears on expiry, including when a rescue still needs an outline', async () => {
   const page = await ready('&seed=7');
   const result = await page.evaluate(() => {
@@ -76,6 +110,34 @@ test('a tag on an open disguise disappears on expiry, including when a rescue st
   assert.equal(result.expired, 0);
   assert.ok(result.freed > 100);
   await page.close();
+});
+
+test('every living spore has a body even when one hunter grows a colony', async () => {
+  const page = await ready('&seed=7');
+  const views = await page.evaluate(() => {
+    mh.solo('mimic', 7);
+    const { game, input, tick, renderer } = mh;
+    const view = game.session.frame(1 / 60, input);
+    game.session.frame = () => view;
+    const patches = Array.from({ length: 6 }, (_, i) => ({
+      kind: 2, x: 48, z: 17 + i * 7, stage: i % 3 + 1, level: 0.3, growth: 0.2, own: i < 3,
+    }));
+    view.snap.clouds.push(...patches);
+    function frame() {
+      tick(1 / 60);
+      const live = renderer.spores.beds.filter(b => b.sac.visible && b.root.visible);
+      return [live.map(b => b.root.position.z), document.querySelector('#roots').textContent,
+        live.every(b => renderer.mineResources.has(b.root.material) && renderer.mineResources.has(b.sac.material))];
+    }
+    const before = frame();
+    patches[1].stage = 0;
+    return [before, frame()];
+  });
+  await page.close();
+  assert.deepEqual(views, [
+    [[17, 24, 31, 38, 45, 52], '3 roots · 1 mature', true],
+    [[17, 31, 38, 45, 52], '2 roots · 1 mature', true],
+  ]);
 });
 
 test('replaying the same mine releases the previous scene', async () => {

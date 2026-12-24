@@ -1,7 +1,7 @@
 // Set the stance before planting the boots. Once the ribs have turned,
 // solve the hands from their marks on the object, in chest coordinates.
 import { Euler, MathUtils, Quaternion, Vector3 } from 'three';
-import { HELD, JOB, TOOL } from '../core.js';
+import { HELD, JOB, KIT, TOOL } from '../core.js';
 import { clamp, wrap } from '../session.js';
 import { atHandle, curl, reach } from './crew.js';
 import { contacts } from './worksite.js';
@@ -103,19 +103,41 @@ export class MinerWork {
       bend = 0.11 - 0.24 * back + 0.22 * this.cut;
       twist = aim - back * 0.47 + 0.3 * this.cut;
       roll = 0.04 + 0.17 * back - 0.15 * this.cut;
+      if (pose.kit === KIT.drill) {
+        this.lift = 0;
+        this.cut = 1;
+        step = clamp(depth - 0.86 + low * 0.065, -0.17, 0.62);
+        drop = 0.065 + low * 0.062;
+        bend = 0.22;
+        twist = aim;
+        roll = 0.025;
+      }
     } else {
       this.progress += (pose.jobT - this.progress) * blend;
       const { control, wheel, support } = this.marks;
+      if (pose.job === JOB.seal && !helping) {
+        wheels?.set(site, -pose.jobT * Math.PI * (pose.kit === KIT.wrench ? 1 : 2));
+      }
       if (wheel) {
-        this.open = 0.5 - 0.5 * Math.cos(this.progress * Math.PI * 2);
-        control.copy(wheel.radius).applyAxisAngle(wheel.shaft, wheel.sweep * this.open).add(wheel.centre);
-        wheels?.set(site, this.open);
+        if (wheel.valve) {
+          // Regrip once per ratchet while the symmetric rim keeps turning.
+          const strokes = pose.kit === KIT.wrench ? 2 : 4;
+          const phase = (pose.jobT * strokes) % 1;
+          const release = smoothstep(phase, 0.8, 1);
+          this.open = smoothstep(phase, 0, 0.8) * (1 - release);
+          control.copy(wheel.radius).applyAxisAngle(wheel.shaft, -Math.PI / 2 * this.open)
+            .add(wheel.centre).addScaledVector(wheel.shaft, 0.07 * Math.sin(Math.PI * release));
+        } else {
+          this.open = 0.5 - 0.5 * Math.cos(this.progress * Math.PI * 2);
+          control.copy(wheel.radius).applyAxisAngle(wheel.shaft, wheel.sweep * this.open).add(wheel.centre);
+          wheels?.set(site, this.open);
+        }
       }
       const depth = Math.max(Math.hypot(position.x - control.x, position.z - control.z),
         Math.hypot(position.x - support.x, position.z - support.z) - 0.07);
       const low = 1 - smoothstep(control.y, 0.65, 1.24);
       this.pull = Math.sin(this.progress * Math.PI * 5);
-      step = clamp(depth - 0.65 + low * 0.071, -0.14, 0.565);
+      step = clamp(depth - (wheel?.valve ? 0.48 : 0.65) + low * 0.071, -0.14, 0.565);
       drop = 0.045 + low * (wheel ? 0.22 : 0.13);
       bend = 0.15 + low * 0.51 + 0.068 * this.pull;
       twist = aim + 0.093 * this.pull;
@@ -151,6 +173,46 @@ export class MinerWork {
     facing.premultiply(frame.copy(body.chest.quaternion).invert());
     reach(arm, point, facing, side, knob && this.progress > 0.02 ? 1 : 1 - Math.exp(-24 * dt));
     close(arm, knob ? 1 : i ? 0.76 + 0.12 * pull : 0.24, dt);
+  }
+
+  // A powered drill stays seated against the seam. Its two insulated
+  // handles determine the wrists while the barrel supplies the vibration.
+  drill(body, pose, time, dt) {
+    const { chest, pick } = body;
+    const target = this.mining && this.marks?.strikes[this.index];
+    if (target) {
+      body.root.getWorldPosition(overhead);
+      const yaw = Math.atan2(overhead.x - target.x, overhead.z - target.z);
+      const pitch = Math.atan2(target.y - 1.12, Math.max(0.3, Math.hypot(target.x - overhead.x, target.z - overhead.z) - 0.3));
+      facing.setFromEuler(angle.set(Math.PI / 2 + pitch, yaw, Math.sin(time * 83) * 0.007));
+      point.copy(pick.geometry.userData.tip).applyQuaternion(facing);
+      pick.position.copy(target).sub(point);
+      chest.worldToLocal(pick.position);
+      pick.quaternion.copy(chest.getWorldQuaternion(frame).invert().multiply(facing));
+    } else {
+      pick.position.set(0.035, 0.20, -0.39);
+      pick.quaternion.setFromEuler(angle.set(Math.PI / 2 - 0.30 + body.swing * 0.018, -0.07, -0.035));
+    }
+    for (const [i, arm] of body.arms.entries()) {
+      const side = i ? 1 : -1;
+      atHandle(point, pick, side).applyQuaternion(pick.quaternion).add(pick.position);
+      facing.copy(pick.quaternion).multiply(arm.grip);
+      reach(arm, point, facing, side, target ? 1 : 1 - Math.exp(-24 * dt));
+      close(arm, 1, dt);
+    }
+  }
+
+  ratchet(body, dt) {
+    const { wrench, chest } = body, arm = body.arms[1];
+    facing.setFromEuler(angle.set(0, this.marks.yaw, this.pull * 0.12));
+    point.copy(wrench.geometry.userData.tip).applyQuaternion(facing);
+    wrench.position.copy(this.marks.control).sub(point);
+    chest.worldToLocal(wrench.position);
+    wrench.quaternion.copy(chest.getWorldQuaternion(frame).invert().multiply(facing));
+    atHandle(point, wrench, 1).applyQuaternion(wrench.quaternion).add(wrench.position);
+    facing.copy(wrench.quaternion).multiply(arm.grip);
+    reach(arm, point, facing, 1, 1 - Math.exp(-24 * dt));
+    close(arm, 1, dt);
   }
 
   swing(body, dt) {

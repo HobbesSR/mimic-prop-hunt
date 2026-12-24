@@ -1,0 +1,250 @@
+//! What a miner can remember. There are no prop handles here. A worker
+//! can try a handle only when the simulation puts that lid under the cursor.
+use super::*;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Lid {
+    pub at: V2,
+    // Sound can place the box through rock. Only sight puts a face on it.
+    face: Option<(u8, V2)>,
+    pub ringing: bool,
+}
+
+impl Lid {
+    pub fn cradle(self) -> bool {
+        self.face.is_some_and(|(kind, _)| kind == CRADLE)
+    }
+
+    pub fn approach(self) -> (V2, f32, f32) {
+        match self.face {
+            Some((kind, front)) => (front, KINDS[kind as usize].h * 0.6, 0.45),
+            None => (self.at, 0.75, 1.45),
+        }
+    }
+
+    pub fn wanted(self, sim: &Sim) -> bool {
+        let s = sim.map.sector_at(self.at);
+        s != BASE && !sim.dark[s] && sim.keys[s] == self.cradle() && (!self.cradle() || sim.fault != Some(s))
+    }
+}
+
+impl Brain {
+    pub(super) fn lid(&self, at: V2) -> Option<Lid> {
+        self.lids.iter().copied().find(|p| p.at == at)
+    }
+}
+
+impl Sim {
+    pub(super) fn in_view(&self, me: &Actor, at: V2) -> bool {
+        let offset = at - me.pos;
+        let d = offset.len();
+        if d > LOOK_RANGE || d > 1.4 && offset.norm().dot(V2::facing(me.yaw)) < 0.36 {
+            return false;
+        }
+        if d > 4.0 && (!self.shining(me) || d > LAMP_SIGHT) && self.light_at(at) < 0.08 {
+            return false;
+        }
+        // Look at the near face. A tall locker can screen its own centre.
+        self.map.sees(me.pos, at - offset.norm() * d.min(0.45)) && self.gas.clear_sight(me.pos, at)
+    }
+
+    pub(super) fn notice_lids(&self, b: &mut Brain, me: &Actor) {
+        // Replace observations in sight. Keep a remembered target round a
+        // bend until the miner returns, even if it got up and walked away.
+        b.lids.retain_mut(|lid| {
+            if self.in_view(me, lid.at) {
+                return false;
+            }
+            if me.pos.dist(lid.at) <= CASE_RANGE {
+                lid.ringing = false;
+            }
+            lid.ringing || lid.face.is_some()
+        });
+        let mut see = |p: &Prop| {
+            if p.tempting() && self.in_view(me, p.pos) {
+                b.lids.push(Lid { at: p.pos, face: Some((p.kind, p.front(0.6))), ringing: false });
+            }
+        };
+        self.map.near(me.pos, LOOK_RANGE, |_, p| see(p));
+        for a in self.actors.iter().filter(|a| a.hidden() && a.tag <= 0.0) {
+            see(&a.disguise());
+        }
+        for h in self.calls_at(me.pos) {
+            let Some(p) = self.prop(h) else { continue };
+            if let Some(lid) = b.lids.iter_mut().find(|l| l.at == p.pos) {
+                lid.ringing = true;
+            } else {
+                b.lids.push(Lid { at: p.pos, face: None, ringing: true });
+            }
+        }
+        // An exposed hunter is outlined through walls. A real box and a
+        // copy have identical priority, even under a tie and a seeded roll.
+        for hunter in self.actors.iter().filter(|a| a.tag > 0.0) {
+            b.lids.retain(|lid| lid.at != hunter.pos);
+        }
+        b.lids.sort_unstable_by(|a, b| a.at.x.total_cmp(&b.at.x).then(a.at.z.total_cmp(&b.at.z)));
+    }
+
+    /// The same gamble for a real lid and a disguise. A second transmitter
+    /// in the room, or a hunter seen here moments ago, makes it worth fuel.
+    fn scan_chance(&self, i: usize, b: &Brain, lid: Lid) -> f32 {
+        let me = &self.actors[i];
+        let sector = self.map.sector_at(lid.at);
+        let crowded = b.lids.iter().any(|p| p.at != lid.at && self.map.sector_at(p.at) == sector
+            && (lid.ringing && p.ringing || lid.cradle() && p.cradle()));
+        let cover = self.actors.iter().enumerate().any(|(j, a)| {
+            j != i && a.free_miner() && a.pos.dist(lid.at) < SPRAY_RANGE && self.map.sees(a.pos, lid.at)
+        });
+        let mut chance = 0.10 + 0.56 * b.caution + me.fear * 0.002;
+        if lid.ringing { chance += 0.10; }
+        if crowded || b.shuns(lid.at, 4.5) { chance += 0.22; }
+        if me.light < 0.4 { chance += 0.12; }
+        if self.clock < ACT3_AT * 0.5 { chance -= 0.18; }
+        chance + if cover { -0.16 } else { 0.05 }
+    }
+
+    pub(super) fn inspect(&mut self, i: usize, b: &mut Brain, me: &Actor, at: V2, input: &mut Input) {
+        if matches!(me.job, Job::Scan(_)) {
+            input.buttons |= btn::ALT;
+            return;
+        }
+        if me.job != Job::None || b.judged == Some(false) || me.fuel < self.tune().scan_fuel + 10.0 {
+            return;
+        }
+        let Focus::Prop(h) = self.aim(i, SCAN_RANGE) else { return };
+        if !self.prop(h).is_some_and(|p| p.pos == at) { return; }
+        if self.cleared.iter().any(|c| c.0 == h) || self.actors.iter().any(|a| a.tag > 0.0 && a.pos == at) {
+            b.judged = Some(false);
+            return;
+        }
+        if b.judged.is_none() && let Some(lid) = b.lid(at) {
+            let chance = self.scan_chance(i, b, lid);
+            b.judged = Some(self.rng.chance(chance));
+        }
+        if b.judged == Some(true) {
+            input.buttons |= btn::ALT;
+        }
+    }
+
+    /// A partner's visor is full of lockwork. Stay within a spray until
+    /// they finish. Only one guard should abandon a route for this.
+    pub(super) fn cover(&self, i: usize, b: &mut Brain, me: &Actor, input: &mut Input) -> bool {
+        if me.core || me.charges == 0 || !matches!(me.job, Job::None | Job::Draw)
+            || matches!(b.goal, Goal::Rescue(_) | Goal::Flee(_) | Goal::Board) {
+            b.guard = None;
+            return false;
+        }
+        let exposed = |a: &Actor| a.free_miner() && matches!(a.job, Job::Search(_) | Job::Repair(_) | Job::Mine(_) | Job::Seal(_))
+            && a.pos.dist(me.pos) < COVER_RANGE;
+        if self.tick % 12 == i as u32 % 12 {
+            b.guard = self.actors.iter().enumerate()
+                .filter(|(j, a)| *j != i && exposed(a) && self.map.sees(me.pos, a.pos))
+                .filter(|(j, _)| !self.actors.iter().any(|o| o.free_miner() && o.brain.guard == Some(*j)))
+                .min_by(|(_, a), (_, o)| a.pos.dist(me.pos).total_cmp(&o.pos.dist(me.pos)))
+                .map(|(j, _)| j);
+        }
+        let Some(j) = b.guard else { return false };
+        let partner = &self.actors[j];
+        if !exposed(partner) {
+            b.guard = None;
+            return false;
+        }
+        b.until += DT;
+        let to = partner.pos - me.pos;
+        let hands = partner.pos + V2::facing(partner.yaw) * 0.8;
+        self.look(i, input, hands, 1.0, 7.0);
+        if to.len() > 1.3 {
+            Self::walk(input, to.norm());
+        }
+        if me.tool != Tool::Spray {
+            input.buttons |= btn::DRAW;
+        }
+        true
+    }
+
+    /// Last resort when a lead turns out to be stale or another miner
+    /// got the key elsewhere. Continue the sweep without a long job pause.
+    pub(super) fn survey(&self, b: &mut Brain, v: usize, input: &mut Input) {
+        b.sweep += DT;
+        input.yaw = wrap_angle(input.yaw + 2.0 * PI * DT / LOOK_AROUND);
+        if b.sweep >= LOOK_AROUND {
+            let from = self.nav.survey[v];
+            for (i, &p) in self.nav.survey.iter().enumerate() {
+                if from.dist(p) < SWEEP_GAP * 1.5 && self.map.sees(from, p) {
+                    b.visited[i] = self.time;
+                }
+            }
+            b.until = self.time;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_miner_can_use_a_lid_from_the_side_after_deciding_whether_to_scan() {
+        let mut sim = Sim::new(14, 1, 1);
+        let h = sim.shop.cases[0];
+        let p = &sim.map.props[h];
+        let at = p.pos;
+        let mut me = sim.actors[0].clone();
+        me.pos = p.front(0.6) + V2::facing(p.yaw).perp() * 0.75;
+        me.yaw = (at - me.pos).yaw();
+        me.pitch = -0.45;
+        sim.actors[0] = me.clone();
+        me.focus = sim.aim(0, REACH);
+        assert_eq!(me.focus, Focus::Prop(h));
+        let mut b = Brain::default();
+        sim.notice_lids(&mut b, &me);
+        b.go(Goal::Search(at), 10.0);
+        for scan in [true, false] {
+            b.judged = Some(scan);
+            let mut input = Input::default();
+            sim.pursue(0, &mut b, &mut input, &me);
+            assert_eq!(input.buttons, if scan { btn::ALT } else { btn::USE });
+            assert_eq!((input.mx, input.mz), (0.0, 0.0));
+        }
+    }
+
+    #[test]
+    fn a_case_and_a_copy_leave_the_same_memory() {
+        let mut sim = Sim::new(14, 4, 1);
+        let h = sim.shop.cases[0];
+        let p = sim.map.props[h].clone();
+        let mut me = sim.actors[0].clone();
+        me.pos = p.front(1.1);
+        me.yaw = (p.pos - me.pos).yaw();
+        let mut real = Brain::default();
+        sim.notice_lids(&mut real, &me);
+        let target = real.lid(p.pos).unwrap();
+        assert!(target.ringing && target.face.is_some());
+
+        sim.map.props[h].used = true;
+        let hunter = &mut sim.actors[4];
+        hunter.pos = p.pos;
+        hunter.kind = p.kind;
+        hunter.body = p.yaw;
+        hunter.native = false;
+        hunter.set = 1.0;
+        hunter.calling = true;
+        let mut copy = Brain::default();
+        sim.notice_lids(&mut copy, &me);
+        assert_eq!(real.lids, copy.lids);
+        assert_eq!(sim.scan_chance(0, &real, target), sim.scan_chance(0, &copy, copy.lid(p.pos).unwrap()));
+
+        // The call stops. A miner facing away must go back to discover
+        // that the lid itself is gone too.
+        me.pos = p.front(1.6);
+        me.yaw = (me.pos - p.pos).yaw();
+        sim.actors[4].set = 0.0;
+        sim.actors[4].calling = false;
+        sim.notice_lids(&mut copy, &me);
+        assert!(!copy.lid(p.pos).unwrap().ringing);
+        me.pos = p.front(1.1);
+        me.yaw = (p.pos - me.pos).yaw();
+        sim.notice_lids(&mut copy, &me);
+        assert!(copy.lid(p.pos).is_none());
+    }
+}

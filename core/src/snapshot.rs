@@ -4,13 +4,14 @@
 //! A miner's snapshot never lists a set mimic as an actor. It is one more prop.
 
 use crate::chronicle::write_fate;
+use crate::gas::spray_reaches;
 use crate::map::*;
 use crate::math::V2;
 use crate::sim::*;
 use crate::tuning::*;
 
 /// Header and viewer, up to the optional close-up of a task.
-pub const FIXED_FIELDS: usize = 93;
+pub const FIXED_FIELDS: usize = 120;
 
 pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     out.clear();
@@ -36,6 +37,10 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         })
         .collect();
     let disguised: Vec<usize> = (0..sim.actors.len()).filter(|&j| sim.actors[j].hidden()).collect();
+    // Both transmitters share the same radius, row and phase. No source
+    // handle, actor number or ordering by side travels with a call.
+    let mut calls: Vec<_> = sim.calls_at(me.pos).filter_map(|h| sim.prop(h)).collect();
+    calls.sort_by(|a, b| a.pos.x.total_cmp(&b.pos.x).then(a.pos.z.total_cmp(&b.pos.z)));
     let events: Vec<&Event> = sim
         .events
         .iter()
@@ -88,11 +93,33 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         sim.mists.len() as f32,
         sim.stock.floor(),
     ]);
-    // What everyone knows about each region: cell in its cradle, key found, machine spent.
-    out.extend((0..SECTORS).map(|s| flag(!sim.dark[s]) + 2.0 * flag(sim.keys[s]) + 4.0 * flag(sim.ran[s])));
-    debug_assert_eq!(out.len(), 44);
+    out.extend((0..SECTORS).map(|s| {
+        let pipe = &sim.gas.pipes[s];
+        flag(!sim.dark[s]) + 2.0 * flag(sim.keys[s]) + 4.0 * flag(sim.ran[s]) + 8.0 * flag(sim.grounded[s])
+            + 16.0 * flag(pipe.leaking) + 32.0 * flag(pipe.sealed) + 64.0 * flag(sim.gas.seized(s))
+    }));
+    out.extend(sim.shop.rack.map(|n| n as f32));
+    out.extend_from_slice(&[
+        sim.shop.broken.first().map_or(0.0, |&k| k as u8 as f32),
+        sim.shop.broken.len() as f32,
+        sim.shop.unfound as f32,
+        sim.fault.map_or(-1.0, |s| s as f32),
+        calls.len() as f32,
+    ]);
+    let plume_count = sim.gas.pipes.iter().filter(|p| p.gas.level > 0.0).count()
+        + sim.gas.seams.iter().filter(|c| c.level > 0.0).count() + sim.gas.spores.len();
+    out.extend_from_slice(&[
+        sim.clock / CLOCK_CAP, sim.gas.drain.total(), sim.gas.descent.unwrap_or(-1.0), plume_count as f32, CLOUD_REACH,
+    ]);
+    out.extend(sim.gas.rust);
+    out.extend((0..3).map(|peg| sim.shop.next_wear(peg)));
+    debug_assert_eq!(out.len(), 66);
 
     // The viewer.
+    let site = sim.plant_site(slot);
+    out.extend_from_slice(&[
+        me.wear, sim.gas.at(me.pos), me.incubation, site.map_or(-1.0, |p| p.x), site.map_or(-1.0, |p| p.z),
+    ]);
     let (focus, id) = match me.focus {
         Focus::None => (0.0, -1.0),
         Focus::Prop(h) => (1.0, h as f32),
@@ -155,7 +182,9 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         flag(me.lamp),
         sim.tune().charges as f32,
         flag(me.reeling()) + 2.0 * flag(contact.guarded) + 4.0 * flag(sim.guarding(slot))
-            + 8.0 * flag(me.seized()) + 16.0 * flag(me.in_mist) + 32.0 * flag(no_room),
+            + 8.0 * flag(me.seized()) + 16.0 * flag(me.in_mist) + 32.0 * flag(no_room)
+            + 64.0 * flag(sim.can_signal(slot)) + 128.0 * flag(me.calling)
+            + 256.0 * flag(me.fuel < LAMP_LOW) + 512.0 * flag(me.fuel < FUEL_SPARE),
         sim.latch_progress(slot).unwrap_or(-1.0),
         me.ringing,
         breakaway,
@@ -168,7 +197,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     if let Some(id) = work {
         let w = &me.work;
         out.extend_from_slice(&[id as f32, w.stop as f32, w.hand.x, w.hand.z]);
-        if matches!(me.job, Job::Mine(_)) {
+        if me.job.splicing() || matches!(me.job, Job::Mine(_)) {
             out.extend_from_slice(&[PICK_RADIUS, w.bite / PICK_BITE]);
         } else {
             out.extend_from_slice(&[w.track[0].x, w.track[0].z]);
@@ -181,7 +210,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     for &j in &shown {
         let a = &sim.actors[j];
         // Rotate the three hatchling bodies between matches without drawing from the gameplay RNG.
-        let strain = if a.team == Team::Mimic { (sim.seed % 3 + a.name as u32) % 3 } else { 0 };
+        let variant = if a.team == Team::Mimic { (sim.seed % 3 + a.name as u32) % 3 } else { a.kit as u32 };
         // Only the surface actually growing on a visible actor. Never send
         // a target handle or the prop the hunter is looking at before a copy.
         let growing = if let Job::Morph(h) = a.job {
@@ -190,13 +219,19 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         } else {
             0
         };
+        // Aim at the hunter, even when the miner in its grip is closer.
+        let rescue = me.free_miner() && match a.held {
+            Held::Grappled(m) | Held::Snared(m) => spray_reaches(&sim.map, me.pos, V2::facing(me.yaw), sim.actors[m].pos),
+            Held::No => false,
+        };
         // A lamp that has stuttered is out for everyone who looks at it, its wearer too.
         let bits = [a.crouch, a.sprint, sim.shining(a), a.core, a.seen, a.repelled > 0.0, a.reeling(), a.setting, a.escaped, a.seared];
         let flags = bits.iter().enumerate().map(|(k, &b)| (b as u32) << k).sum::<u32>()
             | ((a.tool as u32) << 10)
             | ((a.native as u32) << 12)
-            | (strain << 13)
-            | (growing << 15);
+            | (variant << 13)
+            | (growing << 15)
+            | ((rescue as u32) << 23);
         let (grip, squeeze, partner) = grip_on(a);
         let (held, by, _) = held_by(sim, a);
         out.extend_from_slice(&[
@@ -248,6 +283,23 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     for &(h, until) in &sim.cleared {
         out.extend_from_slice(&[h as f32, until - sim.time]);
     }
+    for p in calls {
+        out.extend_from_slice(&[p.pos.x, KINDS[p.kind as usize].h, p.pos.z, sim.map.sector_at(p.pos) as f32]);
+    }
+    for p in sim.gas.pipes.iter().filter(|p| p.gas.level > 0.0) {
+        let c = &p.gas;
+        out.extend_from_slice(&[0.0, c.pos.x, c.pos.z, c.level, p.station as f32, flag(p.leaking)]);
+    }
+    for c in sim.gas.seams.iter().filter(|c| c.level > 0.0) {
+        out.extend_from_slice(&[1.0, c.pos.x, c.pos.z, c.level, 0.0, 0.0]);
+    }
+    for s in &sim.gas.spores {
+        // Only the hunter who planted it can tell which is theirs.
+        let lined_up = miner && sim.spore_in_reach(me, s);
+        let buds = s.stage as f32 + 4.0 * flag(s.owner == slot) + 8.0 * flag(lined_up);
+        let growth = if s.stage + 1 == SPORE_LEVEL.len() { 1.0 } else { (s.age / SPORE_GROW).max(0.0) };
+        out.extend_from_slice(&[2.0, s.gas.pos.x, s.gas.pos.z, s.gas.level, buds, growth]);
+    }
     for e in events {
         out.extend_from_slice(&[e.seq as f32, e.what as u8 as f32, e.a, e.b, e.pos.x, e.pos.z]);
     }
@@ -268,7 +320,8 @@ fn progress(a: &Actor) -> f32 {
         Job::None => 0.0,
         Job::Spring { .. } => 1.0 - a.set,
         Job::Search(_) | Job::Seat(_) => a.work.stop as f32 / a.work.last as f32,
-        Job::Mine(_) => (a.work.stop as f32 + a.work.bite / PICK_BITE) / a.work.last as f32,
+        Job::Seal(_) => a.work.latch_progress(),
+        Job::Mine(_) | Job::Repair(_) | Job::Rebuild(_, _) => (a.work.stop as f32 + a.work.bite / PICK_BITE) / a.work.last as f32,
         job if matches!(job.mechanism(), Focus::Station(_)) => (a.work.stop as f32 + a.work.hand.z) / a.work.last as f32,
         _ => (a.job_t / a.job_len.max(0.01)).min(1.0),
     }

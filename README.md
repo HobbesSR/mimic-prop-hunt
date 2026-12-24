@@ -12,7 +12,7 @@ A **reverse prop hunt** in your browser. Miners need ore and power cells to esca
 
 ## Join a friend
 
-Open the address your host shares in a desktop browser on the same network. Enter the four-letter code and choose **Join**. In the lobby, pick **Join the miners** or **Join the mimics**. Joining mid-shift puts you in an available bot’s seat, on either team.
+On the same network, open the host’s address in a desktop browser. Enter the four-letter code, choose **Join** and pick a side. Mid-shift, take an available bot’s seat.
 
 ## Play solo or host
 
@@ -26,6 +26,8 @@ npm start
 
 Open [localhost:8080](http://localhost:8080) and choose **Play as a miner** or **Play as a mimic**. Bots take the other seats.
 
+New to the mine? Choose **First shift**. Watch a short scene, drag back to the moment that matters and choose **Try it**. Rescue a miner, then take the hunter’s side and steer through the spray.
+
 To host, use `npm run lan` in place of `npm start`. Choose **Host a game**, share the address and code from the lobby, then press **Start**. Set `PORT` to change the port. Play with people you trust. [Network play](docs/22.5-server.md) · [Information limits](docs/15-information-rules.md#known-leak)
 
 ## Play both sides
@@ -34,11 +36,28 @@ To host, use `npm run lan` in place of `npm start`. Choose **Host a game**, shar
 
 *Lindqvist is looking for the key to Excavation. Only one of those toolboxes was here when the lift arrived.*
 
-Move with **WASD** and look with the mouse. Hold **Tab** for this shift’s map. The tunnels change every round. Headphones help you hear which way the footsteps went.
+**WASD** moves, the mouse looks and **Tab** shows the map. The tunnels change every shift. Listen for footsteps.
 
-**Miners** · Find each region’s key in a closed container. Pull the power cell from its glowing cradle and the region goes dark. Hold **E** at a vein and aim the pick at the gold to mine richium. Hold **E** at the yellow console to load cells, bank ore and call the lift. Get inside before the gate shuts.
+**Miners** · Search for each region’s key. Pull its cell and the room goes dark. Hold **E** and aim at gold to mine richium. Load the cells, bank ore and call the lift at the yellow console. Get aboard.
 
-**Mimics** · Tap **E** facing a prop to copy it. Press **Space** to fold into it or stand up. Once set, you see sound. Wait for a miner to reach inside, or **left-click** to spring at a turned back. On your feet, tap **R** to shed your shell. You run fastest bare in the dark. Eat the crew or keep them down here until the lights die.
+**Mimics** · Tap **E** to copy a prop. **Space** folds you in or lets you stand. While set you see sound. Let them reach inside, or **left-click** to spring at a turned back. Tap **R** standing to shed your shell and run bare.
+
+### The double click
+
+| The tool wall in the Shaft | The repair bench |
+| :---: | :---: |
+| [![A line wrench and a green haul harness hang beside an empty drill hook.](media/wall.jpg)](media/wall.jpg) | [![A miner guides the second numbered lead into a rock drill at the repair bench.](media/splice.jpg)](media/splice.jpg) |
+| Tap **E** to take a wrench for repairs or a harness for heavy loads. Swap whenever you come home. | Listen for a double click out in the mine. An amber case can send a damaged drill back here. Rebuild it and anyone can take it. |
+
+A short locks a cell and drains the grid. Rewire the machine or open a local amber case. A mimic folded into a closed box can tap **E** to imitate its call. [Tools and traps](docs/14.6-workshop.md)
+
+### The last descent
+
+Follow the hiss. Hold **E** to close the valve and refill a spray. Gas eats tools. Even in the dark you can rebuild them by hand.
+
+A folded mimic grows a spore. Aim at the floor and press **G**. Each spray kills one stage. Leave a bud and it grows back.
+
+When the grid fails, the lift falls. Finish loading and catch the brake at the console. [The last descent](docs/14.7-gas.md)
 
 ### Inside the toolbox
 
@@ -64,13 +83,13 @@ After the shift, scrub through the replay map to see every hiding place you walk
 
 *A Blender study of one ore cart. The orange guides mark its leg joints. The wireframe and walking pose come from the game’s animation system.*
 
-- Open `art/props.blend` and turn on **Overlays → Extras** to find each hip, knee and toe. The same cart supplies the disguise and the plates that move over the body from `art/mimic.blend`. [Joints](docs/22.4.2-assets.md#joints) · [Living shapes](docs/22.4.2-assets.md#living-shapes)
-- Open `art/crew.blend` to fit a tool to the gloves. The miners grip the cell by its rails and aim the pick by its cutting edge. [Working hands](docs/22.4.6-miners.md)
-- Open `art/level.blend` to move the lift room, machines and fittings. The seed digs the rest. Export the plan and scenery together, then check the new layout and the view back to the lift with `npm run shots -- above shaft`. [Level plan](docs/22.4.2-assets.md#level) · [Export commands](docs/22.4.2-assets.md#export)
+- `art/props.blend` · **Overlays → Extras** reveals joints. The cart clothes the body from `art/mimic.blend`. [Joints](docs/22.4.2-assets.md#joints) · [Living shapes](docs/22.4.2-assets.md#living-shapes)
+- `art/crew.blend` · Fit tools to the gloves. [Working hands](docs/22.4.6-miners.md)
+- `art/level.blend` · Move the lift and machines. Export both plan and scenery. Check `npm run shots -- above shaft`. [Level plan](docs/22.4.2-assets.md#level) · [Export commands](docs/22.4.2-assets.md#export)
 
 ## Work on the game
 
-The Rust simulation in `core/` owns the mine, light, rules and bots. The same WebAssembly module runs in the browser for solo play and on the Node server in `server/` for multiplayer. The client in `web/` uses three.js, custom shaders and Web Audio. Play and tests use the committed model exports.
+Rust in `core/` owns the mine, light, rules and bots. Its WebAssembly runs locally for solo and in Node (`server/`) for multiplayer. The client (`web/`) uses three.js, shaders, Web Audio and committed models.
 
 | Command | Result |
 | --- | --- |
@@ -81,7 +100,7 @@ The Rust simulation in `core/` owns the mine, light, rules and bots. The same We
 | `npm run balance -- 200 4 3 --hive` | Play 200 headless matches and follow ambushes through to rescues or meals |
 | `npm test` | Run every suite, including browser play when Chrome or Edge is installed |
 
-Find the next design question in the [experiment journal](docs/42.3-experiments.md). For a change to the rules, update the guide and in-game help together. Run `npm run docs` for the tree.
+[Next experiment](docs/42.3-experiments.md) · `npm run docs` lists the guides. Update the rules and in-game help together.
 
 [Features](docs/13-features.md) · [Code map](docs/22-ownership.md) · [Documentation index](docs/00-index.md) · [Verification](docs/31-verification.md) · [Playtest tools](docs/31.1-tools.md) · [Agent instructions](AGENTS.md)
 

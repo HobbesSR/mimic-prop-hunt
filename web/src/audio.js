@@ -1,7 +1,6 @@
-// Every sound is synthesised here, so the game ships no audio files. Sounds in the mine are placed in
-// 3D and muffled by however much rock the core says is in the way.
+// Sounds in the mine are placed in 3D and muffled by the rock in the way.
 import { clamp } from './session.js';
-import { JOB, KINDS, LIFT, LIFT_STATE } from './core.js';
+import { GAS, JOB, KINDS, LIFT, LIFT_STATE } from './core.js';
 import { Score } from './score.js';
 
 export class Audio {
@@ -11,6 +10,14 @@ export class Audio {
   start() {
     if (this.ctx) { this.ctx.resume(); return; }
     const ctx = this.ctx = new AudioContext();
+    this.clips = new Map();
+    for (const name of ['field-call', 'pipe-jet', 'spore-grow', 'spore-pop', 'valve-seat', 'tool-snap', 'grid-trip']) {
+      fetch(`assets/${name}.wav`)
+        .then((r) => r.arrayBuffer())
+        .then((bytes) => ctx.decodeAudioData(bytes))
+        .then((clip) => this.clips.set(name, clip))
+        .catch(() => this.clips.delete(name));
+    }
     this.master = ctx.createGain();
     const limit = ctx.createDynamicsCompressor();
     limit.threshold.value = -14; limit.ratio.value = 7;
@@ -107,6 +114,51 @@ export class Audio {
 
   // ---- Events ----
 
+  #sample(name, out, rate = 1) {
+    const clip = this.clips.get(name);
+    if (!clip || !out) return;
+    const source = this.ctx.createBufferSource();
+    source.buffer = clip;
+    source.playbackRate.value = rate;
+    source.connect(out);
+    source.start();
+  }
+
+  #stopJet() {
+    if (!this.jet) return;
+    const now = this.ctx.currentTime;
+    this.jet.gain.setTargetAtTime(0, now, 0.04);
+    this.jet.source.stop(now + 0.2);
+    this.jet = null;
+  }
+
+  // Follow the closest broken line. Rebuild the spatial filter when a
+  // corner comes between it and the listener, preserving the loop phase.
+  #pipe(snap) {
+    const clip = this.clips.get('pipe-jet');
+    if (!clip) return;
+    let pipe, distance = 15;
+    for (const c of snap.clouds) {
+      if (c.kind !== GAS.pipe || !c.leaking) continue;
+      const d = Math.hypot(c.x - this.ear.x, c.z - this.ear.z);
+      if (d < distance) { pipe = c; distance = d; }
+    }
+    if (!pipe || snap.outcome) return this.#stopJet();
+    const open = this.game.reach(pipe.x, pipe.z, this.ear.x, this.ear.z) > 0.95;
+    const now = this.ctx.currentTime;
+    if (this.jet?.x !== pipe.x || this.jet.z !== pipe.z || this.jet.open !== open) {
+      this.#stopJet();
+      const out = this.#out({ x: pipe.x, y: 1.86, z: pipe.z }, 0, 0.15);
+      const source = this.ctx.createBufferSource();
+      source.buffer = clip;
+      source.loop = true;
+      source.connect(out);
+      source.start(now, now % clip.duration);
+      this.jet = { x: pipe.x, z: pipe.z, open, source, gain: out.gain };
+    }
+    this.jet.gain.setTargetAtTime(0.48 * clamp((15 - distance) / 6, 0, 1), now, 0.09);
+  }
+
   play(e, slot, hive) {
     if (!this.ctx || !this.ear) return;
     const mine = e.a === slot, at = { x: e.x, z: e.z }, r = Math.random;
@@ -118,6 +170,13 @@ export class Audio {
       this.#noise(o, { dur, from: 3400, to: 900, q: 2.5, gain: gain * 0.8 });
     };
     switch (e.what) {
+      case 'fieldCall': if (!e.b) this.#sample('field-call', near(1.45, 0.55)); break;
+      case 'sealed': this.#sample('valve-seat', near(1.2)); break;
+      case 'kitLost': this.#sample('tool-snap', mine ? flat(1) : near(0.82)); break;
+      case 'planted': this.#sample('spore-grow', near(1.35), 1.14); break;
+      case 'bloom': this.#sample('spore-grow', near(1.75), e.b === 3 ? 0.72 : 0.9); break;
+      case 'sporeHit': this.#sample('spore-pop', near(1.4), e.b ? 1 : 0.74); break;
+      case 'gridLost': this.#sample('grid-trip', flat(0.98, 0.6)); break;
       case 'falseStep':
       case 'footstep': {
         const echo = e.what === 'falseStep';
@@ -276,6 +335,7 @@ export class Audio {
       case 'oreBanked': { const o = near(1); for (let i = 0; i < 6; i++) this.#noise(o, { t: i * 0.05 + r() * 0.03, dur: 0.06, from: 900 + r() * 1600, q: 3, gain: 0.6 }); break; }
       case 'resupplied': { const o = near(0.9); this.#noise(o, { dur: 0.5, type: 'highpass', from: 5000, to: 1200, gain: 0.25 }); if (mine) chime([440, 554, 659], 0.1, 0.06); break; }
       case 'blackout': case 'sabotage': { const o = flat(1, 1); this.#noise(o, { dur: 0.5, type: 'lowpass', from: 300, to: 40, gain: 1.6, brown: true }); this.#voice(o, { dur: 1.9, type: 'sawtooth', from: 118, to: 24, gain: 0.22 }); break; }
+      case 'repaired':
       case 'relight': { const o = flat(0.8, 0.8); this.#voice(o, { dur: 1.2, type: 'triangle', from: 50, to: 100, gain: 0.35, attack: 0.3 }); for (let i = 0; i < 5; i++) this.#noise(o, { t: 0.2 + r() * 0.7, dur: 0.03, from: 3000, q: 4, gain: 0.3 }); break; }
       case 'keyFound': if (!mine) chime([659, 988], 0.07, 0.08); break;
       case 'operated': { const o = near(1.6, 1); this.#noise(o, { dur: 1.1, type: 'lowpass', from: 160, to: 900, gain: 1.1, attack: 0.5, brown: true }); this.#voice(o, { dur: 1.6, type: 'sawtooth', from: 38, to: 92, gain: 0.3, attack: 0.6 }); this.#noise(o, { t: 1.05, dur: 0.3, type: 'lowpass', from: 900, to: 60, gain: 1.4, brown: true }); break; }
@@ -369,6 +429,7 @@ export class Audio {
     const hive = me.mimic, blind = hive && snap.me.set > 0.8, fear = hive || !me.alive ? 0 : snap.me.fear / 100;
     const over = snap.outcome > 0;
     this.#molt(me);
+    this.#pipe(snap);
     // A muffled knock inside the shell at each turn, felt only by its owner.
     const latch = snap.me.latch >= 0 ? Math.floor(snap.me.latch * 5) : -1;
     if (latch >= 0 && latch !== this.latch) {
@@ -418,5 +479,11 @@ export class Audio {
     to(this.siren.g, called && !over ? 0.05 / (1 + away * 0.06) : 0, 0.1);
     this.siren.f.value = 400 + 130 * Math.sin(now * 2.4);
   }
-  quiet() { if (this.ctx) for (const p of [this.breath, this.hiss, this.flareNoise, this.fizz, this.siren, ...this.motor, ...this.dread, ...this.hum]) p.g.setTargetAtTime(0, this.ctx.currentTime, 0.2); }
+  quiet() {
+    if (!this.ctx) return;
+    this.#stopJet();
+    for (const p of [this.breath, this.hiss, this.flareNoise, this.fizz, this.siren, ...this.motor, ...this.dread, ...this.hum]) {
+      p.g.setTargetAtTime(0, this.ctx.currentTime, 0.2);
+    }
+  }
 }

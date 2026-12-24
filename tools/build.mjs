@@ -28,7 +28,7 @@ function buildCore() {
 
 function assets(dir) {
   return readdirSync(dir, { withFileTypes: true })
-    .filter(entry => entry.isFile() && /\.(glb|svg|webp)$/.test(entry.name))
+    .filter(entry => entry.isFile() && /\.(glb|svg|webp|wav)$/.test(entry.name))
     .map(entry => entry.name);
 }
 

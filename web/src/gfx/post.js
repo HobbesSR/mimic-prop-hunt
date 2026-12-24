@@ -6,7 +6,7 @@ const HAZE = /* glsl */ `
 precision highp float;
 precision highp sampler3D;
 ${LIGHT_GLSL}
-uniform sampler2D tDepth;
+uniform sampler2D tDepth, tGas, tWear;
 uniform mat4 uUnproject;
 uniform vec3 uEye;
 uniform float uTime;
@@ -30,14 +30,33 @@ void main() {
   d = normalize(d);
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(uTime * 7.0) * 0.618);
   vec3 sum = vec3(0.0);
+  float clear = 1.0;
   float dt = len / float(uSteps);
   for (int i = 0; i < uSteps; i++) {
     vec3 p = uEye + d * (float(i) + jitter) * dt;
     float drift = 0.7 + 0.5 * sin(p.x * 0.9 + uTime * 0.13) * sin(p.z * 0.8 - uTime * 0.1) * sin(p.y * 1.7 + uTime * 0.07);
     // Cold air sinks, and carries the dust down with it.
-    sum += moodLight(p) * mix(0.006, 0.009 * mix(1.6, 0.6, smoothstep(0.0, 2.4, p.y)), uMood) * drift * dt;
+    vec3 light = moodLight(p);
+    sum += light * mix(0.006, 0.009 * mix(1.6, 0.6, smoothstep(0.0, 2.4, p.y)), uMood) * drift * dt * clear;
     float b = uHeadOn > 0.0 ? beam(uHead, uHeadDir, p) : 0.0;
-    if (b > 0.0) sum += vec3(1.0, 0.95, 0.84) * b * airShadow(p) * 0.016 * drift * dt * uHeadOn;
+    float torch = b > 0.0 ? b * airShadow(p) * uHeadOn : 0.0;
+    sum += vec3(1.0, 0.95, 0.84) * torch * 0.016 * drift * dt * clear;
+    float gas = uMood > 0.0 ? textureLod(tGas, p.xz / VOLUME.xz, 0.0).r : 0.0;
+    if (gas > 0.002) {
+      // Rust-coloured fumes roll up from ankle height. A mature bed
+      // reaches above a helmet and scatters the beam back into the lens.
+      vec2 slide = p.xz * 0.16 + p.y * vec2(0.07, -0.14) + uTime * vec2(-0.023, 0.015);
+      float swirl = textureLod(tWear, slide, 1.0).w;
+      float cloud = textureLod(tWear, slide * 1.5 + vec2(swirl * 0.46, -uTime * 0.043), 1.0).w;
+      float eddy = smoothstep(0.28, 0.74, 0.55 * swirl + 0.45 * cloud);
+      float top = 0.25 + 2.38 * gas + (eddy - 0.4) * 0.88;
+      float layer = 1.0 - smoothstep(top - 0.62, top + 0.32, p.y);
+      float density = gas * layer * (0.16 + 0.31 * eddy);
+      float through = exp(-density * dt);
+      vec3 amber = mix(vec3(0.52, 0.19, 0.026), vec3(1.0, 0.61, 0.13), eddy);
+      sum += amber * (vec3(0.038 + 0.15 * torch) + 0.41 * light) * clear * (1.0 - through);
+      clear *= through;
+    }
   }
   for (int i = 0; i < uPoints; i++) {
     // Air glowing round a point light, integrated along the ray.
@@ -47,9 +66,9 @@ void main() {
     vec3 near = uEye + d * clamp(-b, 0.0, len);
     // A glint in the throat lights much less dust than a flare.
     float radius = min(1.0, uPointPos[i].w / 3.0);
-    sum += uPointColor[i] * glow * 0.007 * radius * radius * rockShadow(uPointPos[i].xz, near.xz);
+    sum += uPointColor[i] * glow * 0.007 * radius * radius * rockShadow(uPointPos[i].xz, near.xz) * sqrt(clear);
   }
-  outColor = vec4(sum, exp(-0.012 * len * uMood));
+  outColor = vec4(sum, exp(-0.012 * len * uMood) * clear);
 }`;
 
 // Trace just the part of the plume in front of the nearest solid. Its horizontal
@@ -238,7 +257,7 @@ void main() {
   }
   vec4 haze = texture(tHaze, uv);
   c = mix(c * haze.a + haze.rgb, c, uEcho);
-  c += texture(tBloom, uv).rgb * mix(0.16, 0.30, uEcho);
+  c += texture(tBloom, uv).rgb * mix(0.16 * min(1.0, haze.a * 1.5), 0.30, uEcho);
   c *= uExposure;
   // Eyes made for the dark: light on the body washes the whole view out, worst at the edges.
   c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))), 0.35 * uDazzle) * (1.0 + 1.3 * uDazzle * uDazzle);

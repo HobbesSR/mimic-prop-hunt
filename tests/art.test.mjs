@@ -152,11 +152,18 @@ test('the hunter sees both sides of a catch between a second locker and a wall f
 
 test('fitted plant and wall fixtures leave seeded passages clear', async () => {
   const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
+  const main = model('lamp.main'), alarm = model('lamp.emergency');
+  main.computeBoundingBox();
+  alarm.computeBoundingBox();
   // Each bank in both plants, wherever the seed has put it.
   for (const seed of [1, 2, 3, 19, 20, 21]) {
     const game = core.newGame(seed, 4, 3);
     try {
-      const { banks, fittings, sdf: grid } = game.scenery();
+      const { banks, fittings, lamps, sdf: grid } = game.scenery();
+      for (const l of lamps) {
+        const bracket = l.sector === 6 ? alarm : main;
+        assert.ok(l.y + bracket.boundingBox.max.y >= l.ceiling, `lamp floats at ${l.x}, ${l.z} in mine ${seed}`);
+      }
       const names = ['fan', 'voltage', 'berth', 'tray', 'trayend', 'duct', 'ductend', 'drain'];
       const placed = [['services', { x: 0, z: 0 }], [`press.${banks[0].which}`, banks[0]], [`tank.${banks[1].which}`, banks[1]], ['pipes.1', banks[0]], ['pipes.2', banks[1]],
         ...fittings.map((f) => [`fitting.${names[f.kind]}`, f])];

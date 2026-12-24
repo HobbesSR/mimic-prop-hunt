@@ -20,21 +20,27 @@ function look({ side, seed, views, every, guess }) {
   renderer.setQuality('medium');
   renderer.scene.remove(renderer.hands);
 
-  // `Light::at_height`, from the same volumes the renderer draws with.
-  const split = (v, n) => { const c = Math.min(Math.max(v - 0.5, 0), n - 1.01); return [Math.floor(c), c % 1]; };
-  const lamps = (x, y, z, power) => {
-    const [[i, u], [j, w], [k, v]] = [split(x / 0.5, 192), split(y / 0.85, 8), split(z / 0.5, 160)], root = Array(8).fill(0);
-    for (let c = 0; c < 8; c++) {
-      const [di, dj, dk] = [c & 1, c >> 1 & 1, c >> 2];
-      const share = (di ? u : 1 - u) * (dj ? w : 1 - w) * (dk ? v : 1 - v) / 255, at = 4 * (i + di + 192 * (j + dj + 8 * (k + dk)));
-      for (let n = 0; n < 4; n++) { root[n] += share * a[at + n]; root[n + 4] += share * b[at + n]; }
+  // Light::at interpolates the energy at layer 1. Undo the square-root
+  // encoding at each corner before blending the four readings.
+  const split = (v, n) => { const c = Math.min(Math.max(v / 0.5 - 0.5, 0), n - 1.01); return [Math.floor(c), c % 1]; };
+  const lamps = (x, z, power) => {
+    const [i, u] = split(x, 192), [k, v] = split(z, 160);
+    let sum = 0;
+    for (let c = 0; c < 4; c++) {
+      const di = c & 1, dk = c >> 1;
+      const weight = (di ? u : 1 - u) * (dk ? v : 1 - v);
+      const at = 4 * (i + di + 192 * (1 + 8 * (k + dk)));
+      for (let n = 0; n < 4; n++) {
+        const low = a[at + n] / 255, high = b[at + n] / 255;
+        sum += weight * (low * low * power[n] + high * high * power[n + 4]);
+      }
     }
-    return root.reduce((sum, e, n) => sum + e * e * 1.6 * power[n], 0);
+    return 1.6 * sum;
   };
   const curve = (e) => e * 1.25 * e / (e + 0.34), share = (e) => 1 - Math.exp(-1.1 * e);
   // This page runs the match, so for a hunter it can ask the rule itself.
   const rule = hive ? (x, z) => s.game.glare(x, z)
-    : (x, z, power) => share(curve(lamps(x, 1.275, z, power)));
+    : (x, z, power) => share(curve(lamps(x, z, power)));
 
   const hidden = (eye, x, z, boxes) => boxes.some((o) => {
     const c = Math.cos(o.yaw), n = Math.sin(o.yaw), turn = (px, pz) => [(px - o.x) * c - (pz - o.z) * n, (px - o.x) * n + (pz - o.z) * c];
@@ -54,8 +60,12 @@ function look({ side, seed, views, every, guess }) {
     const who = s.now.actors.filter((o) => o.mimic === hive && o.alive && !o.escaped && !o.set && !o.held && !o.repelled && !o.grip);
     if (s.now.outcome || !who.length) continue;
     s.slot = who[n % who.length].slot;
-    s.step(input.sample());
+    // Sim::advance measures a different set of actors each tick, just
+    // before they move. At zero interpolation the view is at that position.
+    do { s.step(input.sample()); } while (s.now.tick % 6 !== s.slot % 6 && !s.now.outcome);
+    if (s.now.outcome) break;
     const live = s.frame(0, input), me = { ...live.actors.get(s.slot), lamp: false }, power = [...live.snap.power];
+    if (!me.alive || me.escaped || me.set || me.held || me.repelled || me.grip) continue;
     // Where nothing else shines, this copy of the rule must agree with the game's own reading.
     if (hive || !live.snap.flares.some((o) => Math.hypot(o.x - me.x, o.z - me.z) < 11)) {
       out.error.push(Math.abs(rule(me.x, me.z, power) - (hive ? live.snap.me.light : share(curve(live.snap.me.light)))));
