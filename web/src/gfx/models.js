@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KINDS, STATION } from '../core.js';
 import { bodyForm, readAnatomy } from './anatomy.js';
+import { fixedShare, shareOf } from './limb.js';
 import { fitVisor } from './siphon.js';
 
 const libraries = ['props', 'mine', 'crew', 'level', 'mimic'];
@@ -96,7 +97,7 @@ function collect(root, prop, pose, crew) {
   const sites = new Map(), branches = new Map(), pieces = [];
   const fittings = {};
   let count = 0, hinged = false;
-  function visit(node, hinge) {
+  function visit(node, hinge, bends) {
     const { anchor, site, girth, branch, shift, turn } = node.userData;
     const local = new THREE.Matrix4().multiplyMatrices(inverse, node.matrixWorld);
     for (const name of ['handle', 'dock', 'tip']) {
@@ -128,18 +129,24 @@ function collect(root, prop, pose, crew) {
     // Blender exports a separate primitive for every material slot.
     // The parent carries the hinge for all of them.
     hinge = node.userData.hinge ?? hinge;
+    // Rubber over a joint gives `flex`: an axis, where the next part holds it and where it is free.
+    // A pad on the point of the joint gives `ride`, the share of the bend that it takes.
+    bends = node.userData.flex ?? node.userData.ride ?? bends;
     if (node.isMesh) {
       const { geometry, material } = node;
       const key = pose && node.morphTargetDictionary?.[pose];
       if (pose && key == null) throw new Error(`${node.name} needs the ${pose} shape key`);
-      pieces.push({ geometry, material, local, hinge, key });
+      pieces.push({ geometry, material, local, hinge, key, bends });
       count += geometry.index?.count ?? geometry.attributes.position.count;
       if (hinge) hinged = true;
     }
-    for (const child of node.children) visit(child, hinge);
+    for (const child of node.children) visit(child, hinge, bends);
   }
   visit(root, null);
   if (!count) throw new Error(`${root.name} has no mesh`);
+  // What bends goes last, in one run, so that a moving joint sends only that much to the card.
+  pieces.sort((a, b) => (a.bends !== undefined) - (b.bends !== undefined));
+  const share = [];
 
   const g = new THREE.BufferGeometry();
   function attribute(name, size) {
@@ -158,7 +165,7 @@ function collect(root, prop, pose, crew) {
   const sources = [];
   const cloth = [];
   let next = 0;
-  for (const { geometry, material, local, hinge, key } of pieces) {
+  for (const { geometry, material, local, hinge, key, bends } of pieces) {
     const { attributes, index } = geometry;
     const { metalness, roughness, color: base, userData } = material;
     const length = index?.count ?? attributes.position.count;
@@ -180,6 +187,7 @@ function collect(root, prop, pose, crew) {
       if (pose) point.add(delta.fromBufferAttribute(geometry.morphAttributes.position[key], source));
       point.applyMatrix4(local);
       position.setXYZ(next, point.x, point.y, point.z);
+      if (bends !== undefined) share.push(typeof bends === 'number' ? fixedShare(bends) : shareOf(point, bends));
       point.fromBufferAttribute(attributes.normal, source);
       if (pose) point.add(delta.fromBufferAttribute(geometry.morphAttributes.normal[key], source));
       point.applyNormalMatrix(transform);
@@ -191,6 +199,7 @@ function collect(root, prop, pose, crew) {
     }
   }
   if (crew) g.userData.packed = { corners, sources: Uint32Array.from(sources) };
+  if (share.length) g.userData.flex = { first: count - share.length, share: Uint8Array.from(share) };
   g.userData.cloth = cloth;
   Object.assign(g.userData, fittings);
   g.userData.limbs = sockets(sites, root.name);

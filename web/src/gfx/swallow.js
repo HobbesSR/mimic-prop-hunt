@@ -28,7 +28,7 @@ export class Swallow {
     const { geometry, offsets } = captureSuit(suit, fromWorld);
     this.fromWorld = fromWorld;
     this.trunk = new Matrix4();
-    this.tanks = [-1, 1].map(side => new Vector3(side * 0.145, 0.146, 0.257)
+    this.tanks = [-1, 1].map(side => new Vector3(side * 0.112, 0.148, 0.247)
       .applyMatrix4(suit.torso.matrixWorld).applyMatrix4(fromWorld));
     this.legs = suit.legs.map((leg, i) => new Kick(leg, i === 0 ? -1 : 1, fromWorld));
     this.sections = [{ first: 0, matrix: this.trunk }];

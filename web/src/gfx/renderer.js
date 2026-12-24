@@ -127,6 +127,10 @@ export class Renderer {
     this.shakes = new Map();
     this.bodies = new Map();
     this.crew = new CrewSpacing(this.shapes);
+    // What the camera can see, for work that only shows in the picture.
+    this.sight = new THREE.Frustum();
+    this.toLens = new THREE.Matrix4();
+    this.around = new THREE.Sphere();
     this.previousDisguises = [];
     this.lastSlot = null;
     this.cam = { x: 48, y: 1.6, z: 45, bob: 0, crouch: 0, kick: 0, roll: 0, dead: 0 };
@@ -889,6 +893,7 @@ export class Renderer {
     const { snap, actors } = view, gone = new Set(this.bodies.keys());
     this.crew.place(dt, view, this.scenery, this.opened);
     this.wheels.clear();
+    this.sight.setFromProjectionMatrix(this.toLens.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
     const firstPerson = me?.alive && !me.mimic && !me.escaped && !snap.outcome && !look.free;
     for (const a of actors.values()) {
       if (!a.alive || a.escaped || (a.mimic && a.set >= 1)) continue;
@@ -934,6 +939,8 @@ export class Renderer {
         const hit = view.events.find(e => e.what === 'pick' && e.a === a.slot);
         body.update(dt, this.time, a, {
           cutaway: crowd, threat, sleeves, position, scenery: this.scenery, snap, take, hit, wheels: this.wheels,
+          // Rubber takes time to bend. A suit out of the picture can keep its old folds.
+          seen: this.sight.intersectsSphere(this.around.set(this.around.center.set(position.x, (a.y ?? 0) + 0.9, position.z), 1.5)),
         });
         if (hit && body.pick.visible) {
           const { x, y, z } = body.pick.localToWorld(body.pick.geometry.userData.tip.clone());

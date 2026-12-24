@@ -44,8 +44,8 @@ export function toolSleeves(tool, body, twoHands) {
   for (const { hand, sleeve, upper, side } of tool.userData.arms) {
     hand.visible = sleeve.visible = upper.visible = side > 0 || twoHands;
     atHandle(hand.position, tool, side);
-    sleeve.geometry = body.arms[0].lower.geometry;
-    upper.geometry = body.arms[0].upper.geometry;
+    sleeve.geometry = body.sleeves.forearm;
+    upper.geometry = body.sleeves.upperArm;
     upper.position.set(0.42 * side, -0.63, -0.12).sub(tool.position).applyQuaternion(frame);
     wrist.set(0.16 * side, -0.08, 0).applyQuaternion(frame).add(upper.position).sub(hand.position).normalize();
     sleeve.position.copy(hand.position).addScaledVector(wrist, 0.256);

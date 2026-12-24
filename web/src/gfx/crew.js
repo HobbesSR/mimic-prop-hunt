@@ -1,12 +1,13 @@
 // Parts face -z and move about the asset origins in the suit fitting.
 import { DynamicDrawUsage, Euler, Quaternion, Vector3 } from 'three';
 import { clamp } from '../session.js';
+import { solve } from './limb.js';
 import { model, SUITS } from './models.js';
 
 const suits = new WeakMap();
 
 const down = new Vector3(0, -1, 0);
-const elbow = new Vector3(), wrist = new Vector3(), pole = new Vector3();
+const wrist = new Vector3(), pole = new Vector3();
 const shoulder = new Quaternion(), forearm = new Quaternion(), palm = new Quaternion();
 const start = new Vector3(), mark = new Vector3(), target = new Vector3();
 const turn = new Quaternion();
@@ -45,21 +46,12 @@ export function curl(hand, amount) {
   }
 }
 
-// Solve a two-bone push in chest space. Keep the elbow outside the ribs
-// and the palm on the point of resistance while the mouth moves.
+// Push in chest space. Keep the elbow outside the ribs and the palm on the point of resistance
+// while the mouth moves.
 export function brace({ upper, lower, hand }, goal, facing, side, pressure) {
-  const first = -lower.position.y, second = -hand.position.y;
   wrist.subVectors(goal, upper.position);
-  const distance = clamp(wrist.length(), 0.13, first + second - 0.001);
-  wrist.normalize();
-  const along = (first * first - second * second + distance * distance) / (2 * distance);
-  const across = Math.sqrt(Math.max(0, first * first - along * along));
   pole.set(side * 0.78, -1, 0.16);
-  pole.addScaledVector(wrist, -pole.dot(wrist)).normalize();
-  elbow.copy(wrist).multiplyScalar(along).addScaledVector(pole, across);
-  wrist.multiplyScalar(distance).sub(elbow).normalize();
-  shoulder.setFromUnitVectors(down, elbow.normalize());
-  forearm.setFromUnitVectors(down, wrist);
+  solve(wrist, pole, -lower.position.y, -hand.position.y, shoulder, forearm, { knee: -1 });
   upper.quaternion.slerp(shoulder, pressure);
   hand.quaternion.slerp(palm.copy(forearm).invert().multiply(facing), pressure);
   lower.quaternion.slerp(forearm.premultiply(shoulder.invert()), pressure);
@@ -112,7 +104,7 @@ export function tuck({ upper, lower, hand }, space) {
 
 // Turn the knee round the hip-to-ankle axis. Both soles stay planted
 // even if the miner has to fold a leg away from the corner of a crate.
-export function foldKnee({ thigh, shin, boot, ankle }, space) {
+export function foldKnee({ thigh, shin, boot, ankle, sole }, space) {
   shin.getWorldPosition(start);
   space.clear(target.copy(start), 0.146, 0.15, 'miner');
   if (start.distanceToSquared(target) < 1e-8) return;
@@ -122,7 +114,7 @@ export function foldKnee({ thigh, shin, boot, ankle }, space) {
   hips.worldToLocal(target).sub(thigh.position).projectOnPlane(axis);
   const angle = Math.atan2(mark.crossVectors(start, target).dot(axis), start.dot(target));
   thigh.quaternion.premultiply(turn.setFromAxisAngle(axis, clamp(angle, -0.96, 0.96)));
-  boot.quaternion.copy(thigh.quaternion).multiply(shin.quaternion).invert();
+  boot.quaternion.copy(thigh.quaternion).multiply(shin.quaternion).invert().multiply(sole);
 }
 
 function dyed(name, [r, g, b]) {
@@ -141,7 +133,7 @@ export function minerParts(suit) {
   const { color } = SUITS[suit];
   if (!suits.has(color)) {
     suits.set(color, {
-      torso: dyed('torso', color), head: dyed('head', color),
+      torso: dyed('torso', color), pelvis: dyed('pelvis', color), head: dyed('head', color),
       upperArm: dyed('upperArm', color), forearm: dyed('forearm', color),
       thigh: dyed('thigh', color), shin: dyed('shin', color), boot: dyed('boot', color),
       core: model('core'), sprayer: model('sprayer'), pick: model('pick'), scanner: model('scanner'),

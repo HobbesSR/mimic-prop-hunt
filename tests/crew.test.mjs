@@ -10,6 +10,7 @@ import { BootShadows } from '../web/src/gfx/fx.js';
 import { CrewSpacing } from '../web/src/gfx/crew-spacing.js';
 import { holds } from '../web/src/gfx/grasp.js';
 import { MinerKit } from '../web/src/gfx/kit.js';
+import { fixedShare } from '../web/src/gfx/limb.js';
 import { model, propGeometry } from '../web/src/gfx/models.js';
 import { Wrap } from '../web/src/gfx/wrap.js';
 
@@ -106,31 +107,137 @@ test('the next carrier can catch a falling cell even when the loose list swaps i
   assert.ok(falling.equals(transfers.taken.get(2)));
 });
 
-test('boots plant in the mine and leave the ground heel first', () => {
+test('a free glove takes a different way back past the belt and turns at the cuff', () => {
+  for (const speed of [3.1, 4.75]) {
+    const suit = new MinerBody(1), { hand } = suit.arms[1];
+    const crossings = [], first = new Quaternion();
+    let last, turn = 0;
+    for (let i = 0; i < 180; i++) {
+      const pose = { ...miner, z: -i * speed * TICK, vz: -speed, sprint: speed > 4 };
+      suit.update(TICK, i * TICK, pose, { seen: false });
+      if (i < 60) continue;
+      // Compare passages through the same plane just ahead of the hips. A straight
+      // pendulum can travel a long way sideways and still retrace its path exactly.
+      const now = suit.hips.worldToLocal(hand.localToWorld(new Vector3(0, 0.12, 0)));
+      now.z += 0.2;
+      if (!last) first.copy(hand.quaternion);
+      else if (last.z * now.z < 0) crossings.push(last.x + (now.x - last.x) * last.z / (last.z - now.z));
+      turn = Math.max(turn, first.angleTo(hand.quaternion));
+      last = now;
+    }
+    assert.ok(crossings.length >= 4 && Math.max(...crossings) - Math.min(...crossings) > 0.05, `flat swing at ${speed} m/s`);
+    assert.ok(turn > 0.1, `fixed wrist at ${speed} m/s`);
+    suit.dispose();
+  }
+});
+
+test('a tool on the back and a cell out front tip the ribs in opposite directions', () => {
+  const stand = (load) => {
+    const suit = new MinerBody(1);
+    for (let i = 0; i < 120; i++) suit.update(TICK, i * TICK, { ...miner, ...load }, { seen: false });
+    suit.dispose();
+    return suit.chest.rotation.x;
+  };
+  const empty = stand({});
+  assert.ok(stand({ kit: KIT.drill }) < empty && empty < 0);
+  assert.ok(stand({ core: true }) > empty);
+});
+
+test('the waist follows the belt even on a pure shift, while the capture band stays rigid', () => {
+  const suit = new MinerBody(1), torso = suit.torso;
+  const { attributes: { position }, userData: { flex: { first, share } } } = torso.geometry;
+  const belt = share.indexOf(fixedShare(1));
+  assert.ok(belt >= 0);
+  const at = first + belt, rest = new Vector3().fromBufferAttribute(position, at);
+  const { height, pitch } = holds.find(h => h.part(suit) === torso);
+  const bottom = Math.min(height, height + pitch), top = Math.max(height, height + pitch);
+  for (let i = 0; i < position.count; i += 3) {
+    if (Math.max(position.getY(i), position.getY(i + 1), position.getY(i + 2)) < bottom) continue;
+    if (Math.min(position.getY(i), position.getY(i + 1), position.getY(i + 2)) > top) continue;
+    assert.ok(!share[i - first] && !share[i + 1 - first] && !share[i + 2 - first], 'a fold crosses the grip');
+  }
+  const version = position.version;
+  suit.update(TICK, 0, { ...miner, crouch: true }, { seen: false });
+  assert.equal(position.version, version);
+  for (const shift of [0, 0.017]) {
+    suit.chest.position.z += shift;
+    suit.skin();
+    const actual = torso.localToWorld(new Vector3().fromBufferAttribute(position, at));
+    assert.ok(actual.distanceTo(suit.pelvis.localToWorld(rest.clone())) < 1e-5);
+  }
+  suit.skin();
+  assert.equal(position.version, version + 2);
+  suit.dispose();
+});
+
+test('a sprint can stop on either foot without a sudden drop at the hips', () => {
   const suit = new MinerBody(1);
-  const ankle = new Vector3(), heel = new Vector3(), toe = new Vector3();
-  for (const speed of [1, 2.6, 4.75]) {
+  for (let stop = 120; stop < 156; stop += 3) {
+    suit.resetMotion();
+    for (let i = 0; i < stop + 45; i++) {
+      const before = suit.hips.position.y;
+      const pose = { ...miner, z: -Math.min(i, stop) * 4.75 * TICK, vz: i < stop ? -4.75 : 0, sprint: i < stop };
+      suit.update(TICK, i * TICK, pose, { seen: false });
+      if (i >= stop) assert.ok(Math.abs(suit.hips.position.y - before) < 0.03, `stop at ${stop}, frame ${i}`);
+    }
+  }
+  suit.dispose();
+});
+
+test('a miner backs away from a stand without standing the front boot on its heel', () => {
+  // The flick this looks for was worst on a fast screen.
+  for (const dt of [TICK, 1 / 144]) for (let phase = 0; phase < 6; phase++) {
+    const suit = new MinerBody(1), start = 1 + phase * 0.11;
+    let z = 0, vz = 0;
+    for (let t = 0; t < start + 0.8; t += dt) {
+      if (t >= start) vz += (3.1 - vz) * Math.min(1, 13 * dt);
+      z += vz * dt;
+      const before = suit.hips.position.y;
+      suit.update(dt, t, { ...miner, z, vz }, { seen: false });
+      if (t < start) continue;
+      const tip = Math.max(...suit.legs.map((leg) => leg.pitch)), fall = (before - suit.hips.position.y) / dt;
+      assert.ok(tip < 0.38, `a toe comes up ${tip} radians, ${t - start} s after setting off`);
+      assert.ok(fall < 1, `the hips drop at ${fall} m/s, ${t - start} s after setting off`);
+    }
+    suit.dispose();
+  }
+});
+
+test('boots plant in the mine and roll off over a toe that stays on the floor', () => {
+  const suit = new MinerBody(1);
+  const ball = new Vector3(), heel = new Vector3(), tread = new Vector3();
+  const under = suit.legs.map(({ boot }) => {
+    const { position } = boot.geometry.attributes, points = [];
+    for (let i = 0; i < position.count; i++) if (position.getY(i) < -0.09) points.push(i);
+    return points;
+  });
+  for (const [speed, crouch = false] of [[1], [1.55], [1.55, true], [3.1], [4.75]]) {
     const last = [null, null];
     let planted = 0, rolling = 0;
     for (let i = 0; i < 180; i++) {
-      const pose = { ...miner, z: -i * speed * TICK, vz: -speed, sprint: speed > 3 };
+      const pose = { ...miner, z: -i * speed * TICK, vz: -speed, sprint: speed > 4, crouch };
       suit.update(TICK, i * TICK, pose, {});
       if (i < 60) continue;
+      if (crouch) assert.ok(suit.steps.feet.some(foot => foot.progress === 1), 'a miner hops while creeping');
       for (const [j, { boot }] of suit.legs.entries()) {
-        boot.getWorldPosition(ankle);
-        heel.set(0, -0.125, 0.1).applyMatrix4(boot.matrixWorld);
-        toe.set(0, -0.125, -0.19).applyMatrix4(boot.matrixWorld);
-        assert.ok(Math.min(heel.y, toe.y) > -0.001);
-        if (heel.y > toe.y + 0.04) rolling++;
-        const down = heel.y < 0.001 && toe.y < 0.001;
+        boot.updateWorldMatrix(true, false);
+        ball.set(0, -0.125, -0.083).applyMatrix4(boot.matrixWorld);
+        heel.set(0, -0.125, 0.09).applyMatrix4(boot.matrixWorld);
+        // The rubber really bends, so measure the boot that is drawn.
+        let low = Infinity;
+        for (const k of under[j]) low = Math.min(low, tread.fromBufferAttribute(boot.geometry.attributes.position, k).applyMatrix4(boot.matrixWorld).y);
+        assert.ok(low > -0.004, `a boot sinks ${low} at ${speed} m/s`);
+        const down = ball.y < 0.001;
         if (down && last[j]) {
-          assert.ok(last[j].distanceTo(ankle) < 0.001);
+          const slid = last[j].distanceTo(ball);
+          assert.ok(slid < 0.002, `a boot slides ${slid} at ${speed} m/s`);
           planted++;
+          if (heel.y > 0.04) rolling++;
         }
-        last[j] = down ? ankle.clone() : null;
+        last[j] = down ? ball.clone() : null;
       }
     }
-    assert.ok(planted > 10 && rolling > 10);
+    assert.ok(planted > 20 && rolling > 5, `${planted} planted, ${rolling} rolling at ${speed} m/s`);
   }
   suit.dispose();
 });

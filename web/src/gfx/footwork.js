@@ -2,6 +2,7 @@
 // until that leg lifts, even while the shell pitches and yaws above it.
 import * as THREE from 'three';
 import { clamp, ease, lerp, wrap } from '../session.js';
+import { hinge } from './limb.js';
 import { CUFF, SITES, follow } from './sockets.js';
 
 const { smoothstep } = THREE.MathUtils;
@@ -216,8 +217,8 @@ class Limb {
     const margin = span > length ? upper + lower - length : length - Math.abs(upper - lower);
     const limit = Math.max(0.001, 0.86 * margin);
     const distance = length + limit * Math.tanh((span - length) / limit);
-    const along = (upper * upper - lower * lower + distance * distance) / (2 * distance);
-    bend.setLength(Math.sqrt(Math.max(0, upper * upper - along * along)));
+    const { along, out } = hinge(upper, lower, distance);
+    bend.setLength(out);
     bend.addScaledVector(axis, along * span / distance);
     // At a sharp turn the long shin gives before the shoulder. Keep the
     // knee on its side of the body even as the ankle passes underneath.

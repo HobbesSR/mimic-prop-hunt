@@ -394,7 +394,7 @@ test('the last grip takes the actual suit with it and retires after a late spray
   // Even a hidden first-person suit must be whole at the camera cut.
   // Check the paint splits and the winding of the mirrored glove too.
   const check = new Vector3(), point = new Vector3();
-  const parts = [miner.torso, miner.head, ...miner.arms.flatMap(a => [a.upper, a.lower, a.hand]),
+  const parts = [miner.torso, miner.pelvis, miner.head, ...miner.arms.flatMap(a => [a.upper, a.lower, a.hand]),
     ...miner.legs.flatMap(a => [a.thigh, a.shin, a.boot])];
   let first = 0;
   for (const part of parts) {

@@ -267,8 +267,8 @@ export function carryInView(item, body, camera, bx, by, scan) {
     hand.visible = sleeve.visible = upper.visible = side > 0 || scan < 0.26;
     atHandle(hand.position, item, side);
     if (side < 0) hand.position.y -= 0.33 * smoothstep(scan, 0, 0.26);
-    sleeve.geometry = body.arms[0].lower.geometry;
-    upper.geometry = body.arms[0].upper.geometry;
+    sleeve.geometry = body.sleeves.forearm;
+    upper.geometry = body.sleeves.upperArm;
     upper.position.set(0.42 * side, -0.55, -0.19).sub(item.position).applyQuaternion(frame);
     if (cell.gather < 1) hand.position.lerp(upper.position, 1 - cell.gather);
     // Keep the cuff at its fitted length and let the elbow open out as

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { hinge } from './limb.js';
 
 // Freeze the posed suit in the caller's rest frame, including hidden first-person parts.
 export function captureSuit(suit, fromWorld) {
-  const parts = [suit.torso, suit.head];
+  const parts = [suit.torso, suit.pelvis, suit.head];
   for (const { upper, lower, hand } of suit.arms) parts.push(upper, lower, hand);
   for (const { thigh, shin, boot } of suit.legs) parts.push(thigh, shin, boot);
 
@@ -119,9 +120,8 @@ export class Kick {
     pivot.set(side * 0.26, -axis.z, axis.y);
     pole.lerp(pivot, smoothstep(t, 0.035, 0.33));
     pole.addScaledVector(axis, -pole.dot(axis)).normalize();
-    const along = (upper * upper - lower * lower + reach * reach) / (2 * reach);
-    const height = Math.sqrt(Math.max(0, upper * upper - along * along));
-    knee.copy(hip).addScaledVector(axis, along).addScaledVector(pole, height);
+    const { along, out } = hinge(upper, lower, reach);
+    knee.copy(hip).addScaledVector(axis, along).addScaledVector(pole, out);
 
     carry(this.thigh, trunk, this.hip, this.knee, hip, knee);
     carry(this.shin, trunk, this.knee, this.ankle, knee, ankle);
