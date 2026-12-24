@@ -34,7 +34,7 @@ export const shared = {
   uPointPos: { value: vec(MAX_POINTS, () => new THREE.Vector4()) }, uPointColor: { value: vec(MAX_POINTS, () => new THREE.Vector3()) }, uPoints: { value: 0 },
   uBlob: { value: vec(MAX_BLOBS, () => new THREE.Vector4()) },
   uBlobFloor: { value: new Float32Array(MAX_BLOBS) }, uBlobs: { value: 0 },
-  uEcho: { value: 0 }, uNight: { value: 0 },
+  uEcho: { value: 0 }, uNight: { value: 0 }, uMood: { value: 1 },
   uPing: { value: vec(MAX_PINGS, () => new THREE.Vector4()) }, uPingColor: { value: vec(MAX_PINGS, () => new THREE.Vector4()) }, uPings: { value: 0 },
   uSelf: { value: new THREE.Vector3() },
   uSweep: { value: new THREE.Vector4() },
@@ -60,6 +60,17 @@ vec3 lampLight(vec3 p) {
   float l = max(c.r, max(c.g, c.b));
   // The volumes stop at the roof. Nothing they hold reaches up the hoistway.
   return c * (1.25 * l / (l + 0.34)) * (1.0 - smoothstep(6.3, 9.0, p.y));
+}
+
+// Everything that is only for atmosphere. A hunter reads light for its life, so it sees none of it.
+uniform float uMood;
+
+// The lamps as a frightened eye takes them: deeper colour, and more dark between the pools. A
+// brighter spot always stays the brighter one, because the rules go by the same light.
+vec3 moodLight(vec3 p) {
+  vec3 c = lampLight(p);
+  float l = max(c.r, max(c.g, c.b));
+  return mix(c, max(mix(vec3(l), c, 1.18), 0.0) * mix(0.78, 1.08, smoothstep(0.05, 1.05, l)), uMood);
 }
 
 // Soft shadow from rock, walking the distance field from the light to the surface.
@@ -175,10 +186,12 @@ vec3 lit(Surface s, vec3 V, vec3 L, vec3 light) {
 float fallen = 0.0, harsh = 0.0;
 
 vec3 shade(Surface s) {
+  // Smoothed edges read a little past the end of a shape, where a colour can fall below nothing.
+  s.albedo = max(s.albedo, 0.0);
   vec3 V = normalize(uEye - vWorld);
   // The lamps: a colour from the volumes, and one direction to give surfaces their shape.
   vec3 at = vWorld + s.normal * 0.28;
-  vec3 lamp = lampLight(at);
+  vec3 lamp = moodLight(at);
   vec3 dir = texture(tVolDir, at / VOLUME).xyz * 2.0 - 1.0;
   float focus = clamp(length(dir), 0.0, 1.0);
   dir /= max(focus, 1e-3);
@@ -187,13 +200,15 @@ vec3 shade(Surface s) {
   vec3 c = s.albedo * (1.0 - s.metal * 0.6) * lamp * wrap * s.ao;
   c += lit(s, V, dir, lamp * focus * s.ao) * 0.55;
   // The faintest fill, so that black is never quite a flat screen.
-  c += s.albedo * vec3(0.0035, 0.004, 0.0055) * s.ao;
+  c += s.albedo * mix(vec3(0.0035, 0.004, 0.0055), vec3(0.004, 0.0075, 0.0135), uMood) * s.ao;
 
   if (uHeadOn > 0.0) {
     vec3 L = normalize(uHead - vWorld);
     float b = beam(uHead, uHeadDir, vWorld);
     // A surface turned away from a light needs no shadow from it.
-    if (b > 0.001 && dot(s.normal, L) > 0.0) c += lit(s, V, L, vec3(1.0, 0.95, 0.84) * 3.0 * b * uHeadOn * headShadow(vWorld + s.normal * 0.03, 0.0006)) * mix(1.0, s.ao, 0.5);
+    // Eyes adapt to a wall in your face, so it does not bleach and the dark beyond stays dark.
+    float power = 3.0 * mix(1.0, mix(0.52, 1.12, smoothstep(1.0, 7.0, distance(uHead, vWorld))), uMood);
+    if (b > 0.001 && dot(s.normal, L) > 0.0) c += lit(s, V, L, vec3(1.0, 0.95, 0.84) * power * b * uHeadOn * headShadow(vWorld + s.normal * 0.03, 0.0006)) * mix(1.0, s.ao, 0.5);
   }
   // The same goes for loose lights, except that a mimic sees the heat of light on either side.
   bool sees = uNight > 0.004;
@@ -215,6 +230,23 @@ vec3 shade(Surface s) {
       harsh += max(glow.r - glow.b, 0.0);
       c += lit(s, V, normalize(d), glow) * s.ao;
     }
+  }
+  float slick = uMood * smoothstep(0.35, 0.7, 1.0 - s.rough);
+  if (slick > 0.0) {
+    // The room in a damp floor or a bare edge: the lamps once more, from where the ray would land.
+    vec3 R = reflect(-V, s.normal);
+    float t = min((R.y > 0.0 ? 2.75 - vWorld.y : vWorld.y + 0.1) / max(abs(R.y), 0.02), 5.0);
+    vec3 f0 = mix(vec3(0.04), s.albedo * 1.6, s.metal);
+    vec3 fresnel = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(s.normal, V), 0.0, 1.0), 5.0);
+    vec3 lamps = moodLight(vWorld + s.normal * 0.3 + R * max(t, 0.4));
+    float l = max(lamps.r, max(lamps.g, lamps.b));
+    vec3 glint = lamps * fresnel * slick * 2.0 * s.ao / (1.0 + 7.0 * l * l);
+    // A miner reads the light by the ground, so there a glint lends all its colour and little of its
+    // brightness. A puddle in the dark must not pass for a lit place.
+    const vec3 EYE = vec3(0.3, 0.6, 0.1);
+    float most = mix(4.0, 1.4, max(s.normal.y, 0.0)) * max(dot(c, EYE), 0.0);
+    c += glint;
+    c *= min(1.0, most / max(dot(c, EYE), 1e-5));
   }
   return c + s.glow;
 }
@@ -357,6 +389,9 @@ void main() {
     vec4 p = triplanar(tPlate, 0.5, N, nb, 1.6);
     built = mix(vec3(0.12, 0.125, 0.135), vec3(0.21, 0.21, 0.215), p.w) * (0.35 + 0.75 * p.z);
     metal = 0.55; rough = 0.42 + 0.35 * p.w; cavity = p.z;
+    // The deck sweats in patches, worst in its own seams.
+    float damp = uMood * (1.0 - smoothstep(0.30, 0.50, textureLod(tWear, vWorld.xz * 0.055, 2.0).w + 0.22 * (p.z - 0.6)));
+    rough = mix(rough, 0.13, damp); metal *= 1.0 - damp; built *= 1.0 - 0.36 * damp; nb = normalize(mix(nb, N, 0.75 * damp));
   } else {
     vec4 p = triplanar(tPanel, 0.4, N, nb, 1.6);
     vec3 paint = mix(vec3(0.20, 0.205, 0.21), vec3(0.31, 0.31, 0.30), p.w);
@@ -380,6 +415,14 @@ void main() {
     : mix(0.4, 1.0, smoothstep(0.0, 1.0, vInfo.z));
   s.ao = corner * mix(mix(cavity, r.z, rock), 1.0, 0.55);
   if (surface < 0.5) s.ao *= floorContact();
+  if (uMood > 0.0) {
+    // Light gathers in the open and thins out where two walls meet, or a wall and the floor.
+    bool wall = surface > 0.5 && surface < 1.5;
+    float open = textureLod(tSdf, (vWorld.xz + (wall ? N.xz * 0.8 : vec2(0.0))) / VOLUME.xz, 0.0).r;
+    s.ao *= mix(1.0, wall ? mix(0.40, 1.0, clamp(open / 0.8, 0.0, 1.0)) : mix(0.55, 1.0, smoothstep(0.0, 0.9, open)), uMood);
+    // What stands against a wall darkens the foot of it.
+    if (wall) s.ao *= 1.0 - 0.7 * uMood * textureLod(tFloorAo, (vWorld.xz + N.xz * 0.14) / VOLUME.xz, 0.0).r * (1.0 - smoothstep(0.3, 1.2, vWorld.y));
+  }
   outColor = finish(s);
 }`;
 
@@ -417,8 +460,9 @@ out vec3 vWorld;
 out vec3 vNormal;
 out vec3 vObject;
 out vec3 vObjectNormal;
-out vec3 vColor;
-out vec4 vMat;
+// Kept inside the triangle. At the edge of a thin limb they would otherwise be read far outside it, and flare.
+centroid out vec3 vColor;
+centroid out vec4 vMat;
 out vec4 vState;
 void main() {
   vec3 p = position, n = normal;
@@ -483,8 +527,8 @@ void main() {
 const OBJECT_FRAGMENT = FRAGMENT + /* glsl */ `
 in vec3 vObject;
 in vec3 vObjectNormal;
-in vec3 vColor;
-in vec4 vMat;
+centroid in vec3 vColor;
+centroid in vec4 vMat;
 in vec4 vState;
 #if defined(LIVING) || defined(SHELL)
 uniform sampler2D tSinew;

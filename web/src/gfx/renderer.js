@@ -572,6 +572,7 @@ export class Renderer {
       this.lastSlot = snap.slot;
       this.hands.pose = null;
       shared.uEcho.value = shared.uNight.value = 0;
+      shared.uMood.value = 1;
       c.x = me.x; c.z = me.z; c.dead = 0;
       this.chase.reset(me.mimic ? formOf(me).h : 0);
     }
@@ -965,6 +966,7 @@ export class Renderer {
     const want = on ? (1 - me.exposure) ** 1.4 * (1 - 0.65 * snap.me.daze) : 0;
     shared.uNight.value += (want - shared.uNight.value) * ease(want > shared.uNight.value ? 2.5 : 9, dt);
     if (!on) shared.uNight.value = 0;
+    shared.uMood.value = on ? 0 : 1;
   }
 
   /** Where a point in the mine falls on screen, in CSS pixels. `null` when it is behind you. */

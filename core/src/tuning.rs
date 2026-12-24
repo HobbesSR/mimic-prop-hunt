@@ -22,9 +22,9 @@ pub struct Act {
 }
 
 pub const ACTS: [Act; 3] = [
-    Act { miner_speed: 1.00, charges: 2, tag: 12.0, scan: 0.9, scan_fuel: 6.0, snare: 1.7, eat: 12.0, mimic_speed: 2.8, set_time: 0.60, sonar_cooldown: 6.0, bot_bluff: 0.06 },
-    Act { miner_speed: 0.98, charges: 2, tag: 10.0, scan: 1.0, scan_fuel: 8.0, snare: 1.5, eat: 10.0, mimic_speed: 2.9, set_time: 0.50, sonar_cooldown: 5.0, bot_bluff: 0.18 },
-    Act { miner_speed: 0.96, charges: 2, tag: 8.0, scan: 1.1, scan_fuel: 10.0, snare: 1.3, eat: 8.0, mimic_speed: 3.0, set_time: 0.38, sonar_cooldown: 4.0, bot_bluff: 0.32 },
+    Act { miner_speed: 1.00, charges: 2, tag: 12.0, scan: 0.9, scan_fuel: 6.0, snare: 1.7, eat: 12.0, mimic_speed: 2.8, set_time: 0.60, sonar_cooldown: 3.0, bot_bluff: 0.06 },
+    Act { miner_speed: 0.98, charges: 2, tag: 10.0, scan: 1.0, scan_fuel: 8.0, snare: 1.5, eat: 10.0, mimic_speed: 2.9, set_time: 0.50, sonar_cooldown: 2.5, bot_bluff: 0.18 },
+    Act { miner_speed: 0.96, charges: 2, tag: 8.0, scan: 1.1, scan_fuel: 10.0, snare: 1.3, eat: 8.0, mimic_speed: 3.0, set_time: 0.38, sonar_cooldown: 2.0, bot_bluff: 0.32 },
 ];
 
 // The clock. The lights are the clock: these also pace the dimming.

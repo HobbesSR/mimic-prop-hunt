@@ -95,7 +95,7 @@ test('a hunter down the passage stands out as much on every level of graphics', 
     for (const level of ['low', 'laptop', 'medium', 'high']) {
       renderer.setQuality(level);
       const empty = shoot(0);
-      out[level] = [10, 16].map((far) => {
+      out[level] = [10, 16, 24].map((far) => {
         const shot = shoot(far), at = renderer.project(48.3, 0.8, me.z + far), [x, y, half] = [at.x * w / innerWidth, at.y * h / innerHeight, 450 / far].map(Math.round);
         let sum = 0;
         for (let j = y - half; j < y + half; j++) for (let i = x - half; i < x + half; i++) for (let k = 0; k < 3; k++) sum += Math.abs(shot[4 * (j * w + i) + k] - empty[4 * (j * w + i) + k]);
@@ -104,7 +104,7 @@ test('a hunter down the passage stands out as much on every level of graphics', 
     }
     return out;
   });
-  assert.ok(seen.medium.every((d) => d > 1.5), `there is a hunter to see: ${seen.medium}`);
+  assert.ok(seen.medium.every((d) => d > 1), `there is a hunter to see: ${seen.medium}`);
   for (const [level, by] of Object.entries(seen)) by.forEach((d, i) => assert.ok(Math.abs(d / seen.medium[i] - 1) < 0.15, `${level} shows ${JSON.stringify(seen)}`));
   await page.close();
 });
@@ -150,7 +150,7 @@ test('a hunter sees the dark cold and miners warm, and its pulse finds them wher
   await page.close();
 });
 
-test('nothing a hunter sees in the dark breaks the picture', async () => {
+test('nothing on moving skin or in a miner’s view breaks the picture', async () => {
   const page = await ready('&seed=7');
   const broken = await page.evaluate(async () => {
     window.requestAnimationFrame = () => 0;
@@ -159,9 +159,9 @@ test('nothing a hunter sees in the dark breaks the picture', async () => {
     const { game, input, renderer } = mh, s = game.session, step = () => { s.events.length = 0; s.step(input.sample()); };
     for (let i = 0; i < 1500; i++) step();
     let bad = 0, frames = 0;
-    for (let turn = 0; turn < 4; turn++) {
-      const roaming = s.now.actors.filter((a) => a.mimic && a.alive && !a.set);
-      if (roaming.length) s.slot = roaming[turn % roaming.length].slot;
+    for (let turn = 0; turn < 6; turn++) {
+      const free = s.now.actors.filter((a) => a.mimic === turn % 3 > 0 && a.alive && !a.set && !a.held);
+      if (free.length) s.slot = free[turn % free.length].slot;
       // Its skin only folds while it moves.
       for (let i = 0; i < 100; i++) {
         step();
@@ -170,13 +170,14 @@ test('nothing a hunter sees in the dark breaks the picture', async () => {
         if (i < 60 || i % 10) continue;
         const { width, height } = renderer.post.scene, pixels = new Uint16Array(width * height * 4);
         renderer.gl.readRenderTargetPixels(renderer.post.scene, 0, 0, width, height, pixels);
-        // Half floats with every exponent bit set: infinite, or not a number.
-        for (const v of pixels) if ((v & 0x7c00) === 0x7c00) bad++;
+        // Half floats. The first bit makes a colour less than nothing, and from 0x4d00 it is over 20,
+        // which no lamp is, or infinite, or not a number. A few of either and the bloom makes a flare.
+        for (const v of pixels) if (v > 0x8000 || (v & 0x7fff) >= 0x4d00) bad++;
         frames++;
       }
     }
     return { bad, frames };
   });
-  assert.deepEqual(broken, { bad: 0, frames: 16 });
+  assert.deepEqual(broken, { bad: 0, frames: 24 });
   await page.close();
 });

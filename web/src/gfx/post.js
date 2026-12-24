@@ -34,7 +34,8 @@ void main() {
   for (int i = 0; i < uSteps; i++) {
     vec3 p = uEye + d * (float(i) + jitter) * dt;
     float drift = 0.7 + 0.5 * sin(p.x * 0.9 + uTime * 0.13) * sin(p.z * 0.8 - uTime * 0.1) * sin(p.y * 1.7 + uTime * 0.07);
-    sum += lampLight(p) * 0.006 * drift * dt;
+    // Cold air sinks, and carries the dust down with it.
+    sum += moodLight(p) * mix(0.006, 0.009 * mix(1.6, 0.6, smoothstep(0.0, 2.4, p.y)), uMood) * drift * dt;
     float b = uHeadOn > 0.0 ? beam(uHead, uHeadDir, p) : 0.0;
     if (b > 0.0) sum += vec3(1.0, 0.95, 0.84) * b * airShadow(p) * 0.016 * drift * dt * uHeadOn;
   }
@@ -48,7 +49,7 @@ void main() {
     float radius = min(1.0, uPointPos[i].w / 3.0);
     sum += uPointColor[i] * glow * 0.007 * radius * radius * rockShadow(uPointPos[i].xz, near.xz);
   }
-  outColor = vec4(sum, 1.0);
+  outColor = vec4(sum, exp(-0.012 * len * uMood));
 }`;
 
 // Trace just the part of the plume in front of the nearest solid. Its horizontal
@@ -169,7 +170,7 @@ uniform sampler2D tReturns, tDepth;
 uniform sampler2D tMarks;
 uniform bool uMarked;
 uniform mat4 uUnproject;
-uniform float uTime, uFear, uHurt, uEcho, uExposure, uFlash, uGray, uSpray, uDazzle, uDaze, uSwim, uNight;
+uniform float uTime, uFear, uHurt, uEcho, uExposure, uFlash, uGray, uSpray, uDazzle, uDaze, uSwim, uNight, uMood;
 uniform vec2 uSize;
 in vec2 vUv;
 out vec4 outColor;
@@ -245,6 +246,13 @@ void main() {
   float edge = smoothstep(0.16, 0.62, r2 * (1.0 + 0.7 * uFear + 0.5 * uHurt));
   c *= 1.0 - edge * 0.82 * (1.0 - uDazzle) * (1.0 - 0.45 * uNight * (1.0 - uEcho));
   c = film(c);
+  if (uMood > 0.0) {
+    // A deeper toe, with the cold in the shadows and the warmth in the lights. Every step of it keeps
+    // the order of light and dark, which the rules depend on.
+    float g = dot(c, vec3(0.3, 0.6, 0.1));
+    vec3 deep = mix(c, c * c * (3.0 - 2.0 * c), 0.30) * mix(vec3(0.90, 0.92, 1.24), vec3(1.05, 0.965, 0.91), smoothstep(0.0, 0.30, g));
+    c = mix(c, max(mix(vec3(dot(deep, vec3(0.3, 0.6, 0.1))), deep, 1.06), 0.0), uMood * (1.0 - uEcho));
+  }
   float l = dot(c, vec3(0.3, 0.6, 0.1));
   c = mix(c, vec3(l), 0.35 * uFear * uFear + uGray);
   c = mix(c, vec3(l * 1.3, l * 0.12, l * 0.10), uHurt * (0.25 + 0.75 * edge));
@@ -285,7 +293,7 @@ export class Post {
     };
     this.receive = new Pass(RETURNS, signals);
     this.lens = new Pass(LENS, {
-      ...signals, tReturns: { value: null }, tHaze: { value: null }, tBloom: { value: null }, uTime: shared.uTime, uEcho: shared.uEcho, uNight: shared.uNight,
+      ...signals, tReturns: { value: null }, tHaze: { value: null }, tBloom: { value: null }, uTime: shared.uTime, uEcho: shared.uEcho, uNight: shared.uNight, uMood: shared.uMood,
       tMarks: { value: null }, uMarked: { value: false },
       uFear: { value: 0 }, uHurt: { value: 0 }, uSpray: { value: 0 }, uDazzle: { value: 0 }, uDaze: { value: 0 }, uSwim: { value: 0 },
       uExposure: { value: 1.25 }, uFlash: { value: 0 }, uGray: { value: 0 }, uSize: { value: new THREE.Vector2() },
