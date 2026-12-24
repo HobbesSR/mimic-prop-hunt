@@ -113,6 +113,16 @@ pub const SPRINT: f32 = 4.75;
 pub const CROUCH: f32 = 1.55;
 pub const FUEL_MAX: f32 = 100.0;
 pub const SPRINT_FUEL: f32 = 7.5;
+/// What a burning headlamp takes from the same tank each second.
+pub const LAMP_FUEL: f32 = 0.45;
+/// Below this much fuel a lamp stutters, more and more until it goes out.
+pub const LAMP_LOW: f32 = 14.0;
+/// How far a headlamp carries, and how far off it can pick out a hunter in the dark.
+pub const LAMP_REACH: f32 = 15.0;
+pub const LAMP_SIGHT: f32 = 9.0;
+/// Fuel that comes back by itself each second, up to a mark. Not while running or with the lamp on.
+pub const FUEL_BACK: f32 = 0.9;
+pub const FUEL_SPARE: f32 = 20.0;
 pub const ORE_CAP: i32 = 4;
 pub const ORE_WEIGHT: f32 = 0.035;
 pub const CORE_WEIGHT: f32 = 0.10;

@@ -157,7 +157,9 @@ export class Hud {
     if (m.charges === 0) return s.stock
       ? ['You’re out of repellent', `The green cabinet in the Shaft has ${sprays(s.stock)}.`, this.refill]
       : ['You’re out of repellent, and so is the cabinet', m.ore ? 'Bank your richium to stock it.' : 'Mine richium and bank it to stock more.', m.ore ? this.desk : undefined];
-    if (m.fuel < 12) return ['Low fuel', 'Refill at the green cabinet in the Shaft.', this.refill];
+    if (m.lamp) this.litOnce = true;
+    if (!this.litOnce && m.light < 0.2 && m.fuel > 0) return ['Press F for your headlamp', 'It burns the fuel you run on, so save it for the dark.'];
+    if (m.fuel < 14) return m.lamp ? ['Your lamp is dying', 'Refill at the green cabinet in the Shaft, or switch off to get a little back.', this.refill] : ['Low fuel', 'Refill at the green cabinet in the Shaft.', this.refill];
     if (s.cores < s.coresNeeded) return this.#region(s, me);
     return ['Mine richium', m.ore ? 'Bank it at the lift console.' : 'Gold veins in the rock, mostly in Excavation. A lit press has some too.'];
   }
@@ -328,6 +330,9 @@ export class Hud {
     } else {
       $('#fuel').style.setProperty('--v', m.fuel / 100);
       this.#class('#fuel', 'low', m.fuel < 15);
+      this.#class('#fuel', 'burning', m.lamp);
+      if (this.lampWas && !m.lamp && m.fuel < 1) this.feed('Your lamp is out of fuel', 'bad');
+      this.lampWas = m.lamp;
       this.#say('#charges', pips(m.charges, Math.max(m.fullCharges, m.charges)), true);
       this.#spray(m, me);
       this.#say('#stock', !s.regions[0].cell ? 'No power' : s.stock ? sprays(s.stock) : 'None');

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { BTN, DISGUISED, GRIP, HELD, JOB, KINDS, LIFT, SIZE, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
+import { Harm, isHarm } from '../web/src/harm.js';
 import { LocalSession, NetSession } from '../web/src/session.js';
 
 const read = (p) => readFile(new URL(`../${p}`, import.meta.url));
@@ -91,6 +92,7 @@ test('names and numbers copied from Rust still match it', async () => {
     const actual = Object.fromEntries([...arms].map(([, name, value]) => [name[0].toLowerCase() + name.slice(1), Number(value)]));
     assert.deepEqual(actual, expected, type);
   }
+  assert.match(await rust('harm.rs'), new RegExp(`SIDE: usize = ${Harm.SIDE};`));
   const map = await rust('map.rs');
   const rows = [...map.match(/pub const KINDS: \[Kind; \d+\] = \[([\s\S]*?)\n\];/)[1].matchAll(/kind\(([\d.]+), ([\d.]+), ([\d.]+),/g)].map((m) => m.slice(1).map(Number));
   assert.deepEqual(rows, KINDS.map((k) => [k.hx, k.hz, k.h]));
@@ -151,6 +153,67 @@ test('a hunter is told how much light is on it, and a miner how bright the room 
     assert.ok(seen < 0.6);
     // The cabinet starts with one spray for each miner.
     assert.equal(decode(game.snapshot(slot)).stock, 1);
+  } finally {
+    game.free();
+  }
+});
+
+test('a hunter is told the light around it as the rules have it, through headlamps, flares and power cuts', () => {
+  const miners = 4, game = core.newGame(21, miners, 3), sdf = game.table(1), told = new Map(), seen = { maps: 0, spots: 0, off: 0, cuts: 0, flares: 0 };
+  // Well clear of the walls, where a tile is read at its own middle.
+  const open = (x, z) => sdf[Math.floor(z * 4) * SIZE.gx + Math.floor(x * 4)] > 0.6;
+  const lengths = { whole: [], change: [] };
+  try {
+    for (let slot = 0; slot < miners; slot++) assert.equal(game.harm(slot, true), null, 'a miner is told nothing');
+    for (let t = 1; t < 15000; t++) {
+      game.step();
+      if (t % 6) continue;
+      const s = decode(game.snapshot(0));
+      if (s.outcome) break;
+      for (let slot = miners; slot < miners + 3; slot++) {
+        const whole = !told.has(slot), news = game.harm(slot, whole), me = t % 60 === 0 || !news ? decode(game.snapshot(slot)) : null, body = me?.actors.find((a) => a.slot === slot);
+        if (!news) { assert.ok(!body.alive || me.me.set >= 1, 'only the dead and the folded go without'); continue; }
+        assert.ok(isHarm(news) && !isReport(new Float32Array(news.buffer, 0, 1)));
+        lengths[whole ? 'whole' : 'change'].push(news.length);
+        if (whole) told.set(slot, new Harm());
+        const harm = told.get(slot);
+        harm.hear(news);
+        if (!body) continue;
+        seen.maps++;
+        seen.cuts += me.power.slice(0, 6).some((p) => p < 0.5);
+        seen.flares += me.flares.length > 0;
+        assert.ok(Math.hypot(harm.at.x - body.x, harm.at.z - body.z) < 1 || body.x < 12 || body.z < 12 || body.x > SIZE.width - 12 || body.z > SIZE.depth - 12, 'the square follows the hunter');
+        for (let k = 0; k < 300; k++) {
+          const x = (Math.floor((harm.at.x - 12) * 2) + (k * 7) % 48 + 0.5) / 2, z = (Math.floor((harm.at.z - 12) * 2) + (k * 11 + (k >> 4)) % 48 + 0.5) / 2;
+          if (!open(x, z)) continue;
+          seen.spots++;
+          seen.off = Math.max(seen.off, Math.abs(harm.told[Math.floor(z * 2) * SIZE.tx + Math.floor(x * 2)] / 255 - game.glare(x, z)));
+        }
+      }
+    }
+  } finally {
+    game.free();
+  }
+  assert.ok(seen.maps > 100 && seen.spots > 5000 && seen.cuts > 20 && seen.flares > 5, JSON.stringify(seen));
+  assert.ok(seen.off < 0.04, `the map is the rule: ${JSON.stringify(seen)}`);
+  const mean = (list) => list.reduce((a, b) => a + b) / list.length;
+  assert.ok(mean(lengths.change) < 500 && Math.max(...lengths.whole, ...lengths.change) < 4000, 'and is cheap to send');
+});
+
+test('the light on screen slides to what was told, and new ground is there at once', () => {
+  const game = core.newGame(7, 1, 1), harm = new Harm();
+  try {
+    assert.equal(harm.slide(0.1), false, 'nothing was told yet');
+    harm.hear(game.harm(1, true));
+    assert.deepEqual(harm.shown, harm.told);
+    assert.equal(harm.slide(0.016), true, 'the first map has to be drawn');
+    assert.equal(harm.slide(0.016), false);
+    const i = harm.told.findIndex((v) => v > 100);
+    harm.told[i] = 0;
+    const was = harm.shown[i];
+    assert.ok(harm.slide(0.016) && harm.shown[i] < was && harm.shown[i] > 0, 'part of the way');
+    for (let k = 0; k < 60; k++) harm.slide(0.016);
+    assert.equal(harm.shown[i], 0);
   } finally {
     game.free();
   }
@@ -217,12 +280,13 @@ test('remote miners show cell ownership from the newest snapshot on take and rel
   try {
     let previous;
     const transitions = [];
-    for (let i = 0; i < 4000 && transitions.length < 2; i++) {
+    for (let i = 0; i < 9000 && transitions.length < 2; i++) {
       game.step();
       if (i % 2) continue;
       net.receive(game.snapshot(slot));
-      const miner = net.now.actors.find(a => a.slot === 2);
-      if (previous && miner.core !== previous.core) {
+      // Whoever lifts the first cell, until they put it down.
+      const miner = net.now.actors.find(a => (previous?.core ? a.slot === previous.slot : !a.mimic && a.core)) ?? net.now.actors.find(a => a.slot === 2);
+      if (previous && miner.core !== !!previous.core) {
         // Inspect the frame the packet lands, while ordinary motion is delayed.
         net.offset = performance.now() / 1000 - net.now.time;
         assert.equal(net.frame(0, still).actors.get(miner.slot).core, miner.core);
@@ -351,14 +415,18 @@ test('a miner is never told that a set mimic is anything but furniture', () => {
 });
 
 test('the same seed builds the same mine and plays the same match', () => {
-  const run = () => {
+  // Telling hunters about the light must not touch the match.
+  const run = (watched) => {
     const game = core.newGame(99, 4, 3), scenery = game.scenery();
-    for (let i = 0; i < 2400; i++) game.step();
+    for (let i = 0; i < 2400; i++) {
+      game.step();
+      if (watched && i % 6 === 0) for (const slot of [4, 5, 6]) game.harm(slot, i % 60 === 0);
+    }
     const end = game.snapshot(0);
     game.free();
     return { scenery, end };
   };
-  assert.deepEqual(run(), run());
+  assert.deepEqual(run(true), run(false));
 });
 
 test('mine layout varies by seed and is independent of the roster', () => {
@@ -472,5 +540,49 @@ test('local and buffered views draw a disguise exactly once through setting and 
       local.close();
       net.close();
     }
+  }
+});
+
+test('a headlamp burns where it is drawn', async () => {
+  // The one curve is written twice, in Rust for the rules and in the shader. Compare every number in it.
+  const read = (file) => readFile(new URL(`../${file}`, import.meta.url), 'utf8');
+  const reach = (await read('core/src/tuning.rs')).match(/LAMP_REACH: f32 = ([\d.]+)/)[1];
+  const numbers = async (file, from) => {
+    const text = await read(file), at = text.indexOf(from);
+    assert.ok(at > 0, `${file} has a beam`);
+    const body = text.slice(text.indexOf('cone = ', at), text.indexOf('0.035', at) + 5).replace(/\/\/.*/g, '').replace('LAMP_REACH', reach);
+    return body.match(/\d+\.\d+/g).map(Number);
+  };
+  const [rule, drawn] = [await numbers('core/src/light.rs', 'pub fn beam'), await numbers('web/src/gfx/shaders.js', 'float beam(')];
+  assert.equal(rule.length, 17);
+  assert.deepEqual(drawn, rule);
+});
+
+test('the test bed poses a mine by the rules, and leaves nobody else in it', () => {
+  const game = core.newGame(7, 8, 4);
+  try {
+    const { stations } = game.scenery(), { x, z } = stations[0], at = { x, z: z + 5 };
+    const power = [0.5, 0, 0, 0, 0, 0, 0, 0], crew = { slot: 2, mimic: false, x: at.x, z: at.z + 5, yaw: 0, lamp: true };
+    const hunter = { slot: 9, mimic: true, ...at, yaw: 1, kind: 4, tint: 2, used: true };
+    const pose = (more, flares) => { game.pose({ power, flares, actors: [{ ...hunter, ...more }, crew] }); return decode(game.snapshot(9)); };
+    const snap = pose({}, [{ x: at.x + 1, z: at.z, left: 20 }]);
+    const { slot, kind, tint, used, exposure } = snap.actors.find((a) => a.alive && a.mimic);
+    assert.deepEqual({ slot, kind, tint, used }, { slot: 9, kind: 4, tint: 2, used: true });
+    assert.deepEqual(snap.actors.filter((a) => a.alive).map((a) => a.slot), [2, 9]);
+    assert.deepEqual([snap.power[0], snap.power[1], snap.ambient, snap.flares.length], [0.5, 0, 0.5, 1]);
+    // It feels the flare and the lamp, however they were listed.
+    assert.ok(Math.abs(exposure - game.glare(at.x, at.z)) < 1e-6 && exposure > 0.3);
+    const map = new Harm();
+    map.hear(game.harm(9, true));
+    assert.ok(Math.max(...map.told) > 0.3 * 255);
+
+    const folded = pose({ set: 1 }, []);
+    assert.deepEqual(folded.disguised.map((p) => p.handle), [DISGUISED + 9]);
+    assert.equal(folded.actors.find((a) => a.slot === 9).exposure, 0);
+    const wait = game.sonar(9);
+    assert.ok(wait > 0);
+    assert.deepEqual(decode(game.snapshot(9)).events.map((e) => [e.what, e.a]), [['sonar', 9]]);
+  } finally {
+    game.free();
   }
 });

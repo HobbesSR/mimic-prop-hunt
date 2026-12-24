@@ -18,6 +18,12 @@ export async function browser(options) {
       await page.waitForFunction(() => globalThis.mh?.game.view, null, { timeout: 20000 });
       return page;
     },
+    /** The test bed instead, once its first scene is up. */
+    async bed() {
+      const page = await chrome.open('', 'testbed.html');
+      await page.waitForFunction(() => globalThis.tb?.bench.view, null, { timeout: 20000 });
+      return page;
+    },
     test: (name, body) => test(name, async () => {
       await body();
       assert.deepEqual([...new Set(chrome.problems)], [], 'nothing is logged as an error or a warning');

@@ -104,11 +104,22 @@ impl Sim {
                 input.buttons |= btn::DRAW;
             }
         }
+        if me.team == Team::Miner && self.wants_lamp(me, &b) != me.lamp {
+            input.buttons |= btn::LAMP;
+        }
         if input.buttons & btn::USE != 0 {
             Self::operate(&self.actors[i], &mut input);
         }
         self.actors[i].brain = b;
         input
+    }
+
+    /// Light costs the fuel they run on, so they burn it in the dark, and on a hunter in reach of it.
+    fn wants_lamp(&self, me: &Actor, b: &Brain) -> bool {
+        let need = if me.lamp { 0.45 } else { 0.28 };
+        // Keep enough to run on, unless something is there to be seen or held off.
+        let danger = !me.free() || matches!(b.goal, Goal::Flee(_) | Goal::Rescue(_));
+        me.light < need && (me.fuel > 6.0 || danger && me.fuel > 1.0)
     }
 
     /// Drive the same handle as a player, allowing time to read each turn.
@@ -1008,7 +1019,7 @@ impl Sim {
     }
 
     fn hunter_sees(&self, me: &Actor, a: &Actor) -> bool {
-        me.set < 0.5 && me.pos.dist(a.pos) < 18.0 && (a.light > 0.15 || a.lamp) && self.map.sees(me.pos, a.pos)
+        me.set < 0.5 && me.pos.dist(a.pos) < 18.0 && (a.light > 0.15 || self.shining(a)) && self.map.sees(me.pos, a.pos)
     }
 
     /// Update where a mimic believes the miners are: sight while roaming, sound always.

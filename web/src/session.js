@@ -1,6 +1,7 @@
 // Where a match runs. Both kinds answer `frame()` with the same view: the newest snapshot, every
 // actor's pose for this instant, and the events since the last frame.
 import { BTN, TICK, DISGUISED, LIFT_STATE, GRIP, HELD, JOB, changingShape, decode } from './core.js';
+import { Harm } from './harm.js';
 
 const TAU = Math.PI * 2;
 export const wrap = (a) => a - TAU * Math.round(a / TAU);
@@ -38,6 +39,7 @@ export class LocalSession {
     this.seen = 0;
     this.owed = 0;
     this.events = [];
+    this.harm = new Harm();
     this.now = this.before = this.#read();
   }
   #read() {
@@ -51,6 +53,10 @@ export class LocalSession {
     this.game.step();
     this.before = this.now;
     this.now = this.#read();
+    // The server tells its hunters less often, and shows them everyone a moment late.
+    if (this.now.tick % 3 && this.harm.slot === this.slot) return;
+    const news = this.game.harm(this.slot, this.harm.slot !== this.slot);
+    if (news) { this.harm.hear(news); this.harm.slot = this.slot; }
   }
   frame(dt, input) {
     // After a stall, drop the time rather than race to catch up.
@@ -62,7 +68,7 @@ export class LocalSession {
     const actors = poses(this.before, this.now, this.owed / TICK);
     const events = this.events;
     this.events = [];
-    return { snap: this.now, actors, events };
+    return { snap: this.now, actors, events, harm: this.harm };
   }
   possess(hive) {
     const slot = this.game.possess(this.slot, hive);
@@ -84,6 +90,7 @@ export class NetSession {
     this.owed = 0;
     this.buffer = [];
     this.events = [];
+    this.harm = new Harm();
     this.pending = [];
     this.buttons = 0;
     this.self = null;
@@ -222,7 +229,7 @@ export class NetSession {
     }
     const events = this.events;
     this.events = [];
-    return { snap: last, actors, events };
+    return { snap: last, actors, events, harm: this.harm };
   }
   possess(hive) {
     this.socket.send(JSON.stringify({ t: 'possess', hive }));

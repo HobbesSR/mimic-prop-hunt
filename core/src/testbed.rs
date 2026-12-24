@@ -1,0 +1,81 @@
+//! Hands for the test bed (docs/31.1.3-test-bed.md), which looks at a match that is never stepped.
+//! They empty the mine, then put people, flares and power where a scene wants them. What the test
+//! bed draws is then the rules' own snapshot and light map. No match calls any of this.
+
+use crate::light::CHANNELS;
+use crate::map::SECTORS;
+use crate::math::*;
+use crate::sim::*;
+use crate::tuning::{SEAR, SONAR_RANGE};
+
+#[derive(Clone, Copy, Default)]
+pub struct Pose {
+    pub pos: V2,
+    pub vel: V2,
+    pub yaw: f32,
+    pub pitch: f32,
+    /// How far a hunter has folded into its shell, 0 to 1.
+    pub set: f32,
+    pub kind: u8,
+    pub tint: u8,
+    pub used: bool,
+    pub native: bool,
+    pub lamp: bool,
+    pub crouch: bool,
+    pub fuel: f32,
+}
+
+impl Sim {
+    /// `tick` is only what a failing lamp stutters by.
+    pub fn testbed_clear(&mut self, tick: u32) {
+        self.tick = tick;
+        self.actors.iter_mut().for_each(|a| a.alive = false);
+        self.flares.clear();
+        self.events.clear();
+        self.ambient = 1.0;
+    }
+
+    pub fn testbed_power(&mut self, channel: usize, power: f32) {
+        if channel >= CHANNELS {
+            return;
+        }
+        self.power[channel] = clamp(power, 0.0, 1.0);
+        // A lamp far below the rest is drawn as one that is failing.
+        if channel < SECTORS && power > 0.0 {
+            self.ambient = self.ambient.min(power);
+        }
+    }
+
+    pub fn testbed_flare(&mut self, pos: V2, left: f32) {
+        self.flares.push(Flare { pos, y: 0.05, vel: V2::default(), vy: 0.0, left });
+    }
+
+    /// Put hunters last. Each one feels whatever light is there already, for as long as it takes.
+    pub fn testbed_put(&mut self, slot: usize, p: Pose) {
+        if slot >= self.actors.len() {
+            return;
+        }
+        let glare = self.glare_at(p.pos);
+        let light = self.light_at(p.pos);
+        let (walk, sprint) = self.speeds(slot);
+        let a = &mut self.actors[slot];
+        (a.alive, a.pos, a.vel, a.yaw, a.pitch, a.body) = (true, p.pos, p.vel, p.yaw, p.pitch, p.yaw);
+        (a.set, a.setting) = (clamp(p.set, 0.0, 1.0), p.set > 0.0 && p.set < 1.0);
+        (a.kind, a.tint, a.used, a.native) = (p.kind, p.tint, p.used, p.native);
+        (a.lamp, a.crouch, a.fuel) = (p.lamp, p.crouch, p.fuel);
+        // Whoever is moved faster than a walk is running.
+        a.sprint = a.team == Team::Miner && !p.crouch && p.vel.len() > 0.5 * (walk + sprint);
+        a.focus = Focus::None;
+        (a.light, a.glare) = (light, glare);
+        a.exposure = if a.team == Team::Mimic { a.skin_light() * (1.0 - a.set) } else { 0.0 };
+        a.seared = a.exposure > SEAR;
+    }
+
+    /// One sonar pulse. Returns how long a hunter waits for the next.
+    pub fn testbed_sonar(&mut self, slot: usize) -> f32 {
+        if let Some(a) = self.actors.get(slot) {
+            self.emit(What::Sonar, To::All, slot as f32, SONAR_RANGE, a.pos);
+        }
+        self.tune().sonar_cooldown
+    }
+}

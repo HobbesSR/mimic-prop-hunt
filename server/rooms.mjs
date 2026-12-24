@@ -7,6 +7,8 @@ const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
 const MAX_ROOMS = 40;
 const MAX_PLAYERS = 12;
 const SNAPSHOT_EVERY = 2;
+/** Ticks between maps of the light for each hunter. They take turns. */
+const HARM_EVERY = 6;
 /** Inputs held against network jitter before the server starts skipping to catch up. */
 const QUEUE = 5;
 
@@ -124,7 +126,7 @@ class Room {
     let slot = this.game.join(p.team === 'mimic' ? 1 : 0);
     if (slot < 0) { p.team = p.team === 'mimic' ? 'miner' : 'mimic'; slot = this.game.join(p.team === 'mimic' ? 1 : 0); }
     if (slot < 0) return;
-    Object.assign(p, { slot, queue: [], last: 0, seen: 0 });
+    Object.assign(p, { slot, queue: [], last: 0, seen: 0, told: -1 });
     const { seed, miners, mimics } = this.game;
     const wait = this.ticks ? 0 : Math.max(0, (this.due - performance.now()) / 1000);
     say(p, { t: 'start', seed, miners, mimics, slot, team: p.team, names: this.#named(), wait });
@@ -149,6 +151,9 @@ class Room {
     for (const p of this.players) {
       if (p.slot < 0 || p.socket.readyState !== 1 || p.socket.bufferedAmount > 256 * 1024) continue;
       over = this.#show(p);
+      // A client keeps what it was told, so a new body has to be told everything.
+      const news = (this.ticks + 2 * p.slot) % HARM_EVERY === 0 && this.game.harm(p.slot, p.told !== p.slot);
+      if (news) { p.socket.send(news); p.told = p.slot; }
     }
     if (!over || this.ending) return;
     // The match is finished, so there is nobody left to give away.

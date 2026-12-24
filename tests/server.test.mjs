@@ -6,7 +6,8 @@ import { serve } from '../server/index.mjs';
 import { EventEmitter } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { Rooms } from '../server/rooms.mjs';
-import { BTN, decode, isReport, loadCore, readReport } from '../web/src/core.js';
+import { BTN, SIZE, decode, isReport, loadCore, readReport } from '../web/src/core.js';
+import { Harm, isHarm } from '../web/src/harm.js';
 
 const server = await serve({ port: 0, log: () => {}, ride: 0 });
 after(() => server.close());
@@ -16,10 +17,11 @@ const http = `http://127.0.0.1:${server.port}`;
 function client(options = {}) {
   const socket = new WebSocket(`ws://127.0.0.1:${server.port}/play`, options);
   socket.binaryType = 'arraybuffer';
-  const c = { socket, heard: [], snaps: [], waiting: [] };
+  const c = { socket, heard: [], snaps: [], harm: [], waiting: [] };
   const wake = () => { c.waiting = c.waiting.filter((w) => !w()); };
   socket.on('message', (data, binary) => {
-    if (binary) c.snaps.push(decode(new Float32Array(data))); else c.heard.push(JSON.parse(data));
+    if (binary && isHarm(data)) c.harm.push(new Uint8Array(data));
+    else if (binary) c.snaps.push(decode(new Float32Array(data))); else c.heard.push(JSON.parse(data));
     wake();
   });
   c.until = (test, what) => new Promise((done, fail) => {
@@ -78,6 +80,21 @@ test('friends share a match, each on the side they chose', async (t) => {
   c.send({ t: 'input', i: [[1, BTN.flare, 0, 0, 0, -1], [2, 0, 0, 0, 0, -1]] });
   const lit = await b.until(() => b.snaps.find((s) => s.events.some((e) => e.what === 'flareThrown' && e.a === c.start.slot)), 'a flare at the hunter');
   assert.ok(lit.flares.some((f) => f.strength === 1), 'a fresh flare reaches the other side at full strength');
+});
+
+test('a hunter is told about the light, all of it once and then what changes, and a miner never is', async (t) => {
+  const [miner, hunter] = await match(['miner', 'mimic']);
+  for (const player of [miner, hunter]) t.after(() => player.socket.close());
+  await hunter.until(() => hunter.harm.length > 9, 'ten maps');
+  assert.deepEqual(hunter.harm.slice(0, 10).map((m) => m[6]), [1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  const harm = new Harm(), { x, z } = hunter.body();
+  for (const m of hunter.harm) harm.hear(m);
+  // Every match here is a new mine. Near its edge the square stops there, with the hunter off centre.
+  const first = (v, tiles) => Math.min(Math.max(Math.floor(v * 2) - Harm.SIDE / 2, 0), tiles - Harm.SIDE);
+  assert.deepEqual(harm.square, [first(x, SIZE.tx), first(z, SIZE.tz)], `the ground round a hunter at ${x}, ${z}`);
+  assert.ok(harm.told.some((v) => v > 0));
+  assert.ok(hunter.snaps.length > 2 * hunter.harm.length, 'less often than the snapshots');
+  assert.equal(miner.harm.length, 0);
 });
 
 test('hand input stays rooted over the socket and movement resumes on release', async (t) => {

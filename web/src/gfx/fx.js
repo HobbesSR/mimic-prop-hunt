@@ -1,18 +1,18 @@
-// Loose particles, suspended dust and the shadows cast by moving feet.
+// Loose particles, suspended dust and the shadows under miners' boots.
 import * as THREE from 'three';
 import { LIGHT_GLSL, MAX_BLOBS, shared } from './shaders.js';
-import { SITES } from './sockets.js';
 
-// The broad silhouette under an actor cannot follow the pressure at a
+// The broad silhouette under a miner cannot follow the pressure at a
 // single ankle. Draw all the short, soft shadows in one floor pass.
-export class FootShadows {
+// A mimic has none: under so many small feet they were only spots.
+export class BootShadows {
   constructor() {
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([
       -1, -1, 0, -1, 1, 0, 1, 1, 0, 1, -1, 0,
     ], 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);
-    const capacity = MAX_BLOBS * SITES;
+    const capacity = MAX_BLOBS * 2;
     this.span = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(THREE.DynamicDrawUsage);
     this.shade = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('span', this.span);
@@ -59,27 +59,16 @@ export class FootShadows {
     const { heel, toe } = this;
     let count = 0;
     for (const actor of actors) {
-      const body = bodies.get(String(actor.slot));
+      if (actor.mimic) continue;
       const floor = actor.y ?? 0;
-      if (actor.mimic) body.colony.mesh.updateWorldMatrix(true, false);
-      for (const leg of actor.mimic ? body.steps.limbs : body.legs) {
-        let width = 0.13;
-        if (actor.mimic) {
-          if (!leg.active || leg.width < 0.005) continue;
-          const muscle = body.colony.mesh;
-          heel.copy(leg.heel).applyMatrix4(muscle.matrixWorld);
-          toe.copy(leg.toe).applyMatrix4(muscle.matrixWorld);
-          width = leg.width;
-        } else {
-          if (!leg.thigh.visible) continue;
-          leg.boot.updateWorldMatrix(true, false);
-          heel.set(0, -0.12, 0.044).applyMatrix4(leg.boot.matrixWorld);
-          toe.set(0, -0.12, -0.143).applyMatrix4(leg.boot.matrixWorld);
-        }
+      for (const { thigh, boot } of bodies.get(String(actor.slot)).legs) {
+        if (!thigh.visible) continue;
+        boot.updateWorldMatrix(true, false);
+        heel.set(0, -0.12, 0.044).applyMatrix4(boot.matrixWorld);
+        toe.set(0, -0.12, -0.143).applyMatrix4(boot.matrixWorld);
         const height = Math.max(0, toe.y - floor);
-        const strength = THREE.MathUtils.smoothstep(width, 0, 0.077) * 0.82 * Math.exp(-height * 13);
         this.span.setXYZW(count, heel.x, heel.z, toe.x, toe.z);
-        this.shade.setXYZ(count, width * 1.65 + height * 0.63, strength, floor);
+        this.shade.setXYZ(count, 0.215 + height * 0.63, 0.82 * Math.exp(-height * 13), floor);
         count++;
       }
     }

@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 24;
+export const VERSION = 26;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
@@ -85,6 +85,30 @@ export class Game {
     return new Uint8Array(this.wasm.memory.buffer, this.wasm.game_volume(this.ptr, which), tx * ty * tz * 4).slice();
   }
   reach(ax, az, bx, bz) { return this.wasm.game_reach(this.ptr, ax, az, bx, bz); }
+  /** What has changed of the light round a hunter since this was last called for it, for `Harm`. `null` for anyone else. */
+  harm(slot, whole = false) {
+    const length = this.wasm.game_harm(this.ptr, slot, whole ? 1 : 0);
+    return length ? new Uint8Array(this.wasm.memory.buffer, this.wasm.game_news(this.ptr), length).slice() : null;
+  }
+  /** What a hunter standing here would feel, from 0 to 1. Only whoever runs the match can say. */
+  glare(x, z) { return this.wasm.game_glare(this.ptr, x, z); }
+
+  /**
+   * The test bed's hands: these people, flares and lamps in the mine, in place of whatever was there.
+   * No match calls it. `sonar` pulses for that slot and returns the wait that the rules ask for.
+   */
+  pose({ power, flares = [], actors = [], tick = 0 }) {
+    const { wasm, ptr } = this;
+    wasm.testbed_clear(ptr, tick);
+    power.forEach((p, i) => wasm.testbed_power(ptr, i, p));
+    for (const f of flares) wasm.testbed_flare(ptr, f.x, f.z, f.left);
+    // Hunters last: each feels the light that is there already.
+    for (const a of actors.toSorted((p, q) => p.mimic - q.mimic)) {
+      const look = (a.kind ?? 0) | (a.tint ?? 0) << 8 | !!a.used << 16 | !!a.native << 17 | !!a.lamp << 18 | !!a.crouch << 19 | Math.round(a.fuel ?? 100) << 20;
+      wasm.testbed_put(ptr, a.slot, a.x, a.z, a.vx ?? 0, a.vz ?? 0, a.yaw, a.pitch ?? 0, a.set ?? 0, look);
+    }
+  }
+  sonar(slot) { return this.wasm.testbed_sonar(this.ptr, slot); }
 
   /** Tell a predicting copy what the server says is solid. */
   walls(gateOpen, disguised, players = []) {

@@ -21,6 +21,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - The screen shows where the rest of the hive is, at any distance. It names miners only when they are close and in view, and the map never shows them.
 - The snapshot does carry every miner's position, so a modified client could show them.
 - On its legs in the [dark](14.3-light-and-acts.md#dark-sight), a mimic's screen draws out surfaces it could see if they were lit, and ripples from sounds nearby. Nothing shows through rock.
+- A hunter on its legs is told how much the light would hurt on every patch of floor within 12 metres. Its screen colours only what it can see with it. The numbers cover the next room too, so a modified client could find headlamps behind rock, as it already could from the positions above. Miners are never sent any of it.
 - Set, a mimic's screen shows surfaces that sound has touched. Detail and bearing accuracy decline with distance. A sonar wave briefly sharpens the return for the sender. This is how it is drawn, and the [renderer](22.4.5-mimic-sight.md#echovision) receives the full geometry.
 - Frightened hearts are sent to mimics only.
 - Only the sprayed hunter receives its ringing timer and false footpaths. A path uses open floor and the hunter's view, independent of real miners. The resulting figures have no name, grip, map marker, light or collision. The true sonar pulse is still public.

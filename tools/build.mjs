@@ -13,7 +13,7 @@ import { NOTICES, checkBundled } from './notices.mjs';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const at = (...p) => path.join(root, ...p);
 const dist = at('web/dist');
-const pages = ['index.html', 'style.css'];
+const pages = ['index.html', 'style.css', 'testbed.html'];
 
 function buildCore() {
   const run = spawnSync('cargo', ['build', '--release', '--lib', '--target', 'wasm32-unknown-unknown'], { cwd: at('core'), stdio: ['ignore', 'inherit', 'pipe'], encoding: 'utf8' });
@@ -47,11 +47,12 @@ function copyStatic() {
 }
 
 const bundle = {
-  entryPoints: [at('web/src/main.js')],
+  // The game, and the page for looking at one thing at a time without playing it.
+  entryPoints: { main: at('web/src/main.js'), testbed: at('web/src/testbed/main.js') },
   bundle: true,
   format: 'esm',
   target: 'es2022',
-  outfile: path.join(dist, 'main.js'),
+  outdir: dist,
   sourcemap: true,
   logLevel: 'warning',
 };

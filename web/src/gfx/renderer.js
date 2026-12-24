@@ -9,7 +9,9 @@ import { MinerKit } from './kit.js';
 import { Chase } from './chase.js';
 import { prepareShells } from './morph.js';
 import { formOf } from './shells.js';
-import { FootShadows, Particles, dust } from './fx.js';
+import { BootShadows, Particles, dust } from './fx.js';
+import { GROUND, Grounding } from './grounding.js';
+import { Casting, LAMP_ANGLE } from './casting.js';
 import { Jets } from './jet.js';
 import { model, propGeometry, stationGeometry } from './models.js';
 import { SECTORS } from '../regions.js';
@@ -35,7 +37,6 @@ const QUALITY = {
   medium: { scale: 1, samples: 2, haze: 12, shadow: 1024 },
   high: { scale: 1.5, samples: 4, haze: 18, shadow: 1024 },
 };
-const AO_SCALE = 10;
 /** Where the lining starts, the height of one section, and its lamps above the section's foot. */
 const HOISTWAY = { from: 6.2, step: 4, lamp: 2.12 };
 const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
@@ -50,8 +51,10 @@ export class Renderer {
     this.camera.rotation.order = 'YXZ';
     /** Degrees from top to bottom, for a miner standing still. */
     this.fov = 74;
+    /** How gloomy the mine is for miners. Only the test bed asks for anything but 1. */
+    this.mood = 1;
     this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-    this.lampCamera = new THREE.PerspectiveCamera(108, 1, 0.09, 30);
+    this.lampCamera = new THREE.PerspectiveCamera(LAMP_ANGLE, 1, 0.09, 18);
     this.lampCamera.layers.set(1);
     this.depthOnly = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
     this.post = new Post(this.gl);
@@ -63,6 +66,7 @@ export class Renderer {
     this.retiringMaterials = [];
     this.shapes = propGeometry();
     prepareShells(this.shapes);
+    this.casting = new Casting(this.gl, this.shapes, this.depthOnly);
     bakeTextures(this.gl, surfaces);
     this.alarm = 0;
     LAMP_LIGHT.forEach((c, i) => shared.uLampColor.value[i].setRGB(...c, THREE.LinearSRGBColorSpace));
@@ -79,7 +83,7 @@ export class Renderer {
   }
 
   resize() {
-    const [w, h] = [window.innerWidth, window.innerHeight];
+    const { clientWidth: w, clientHeight: h } = this.gl.domElement;
     const scale = this.quality.scale > 1 ? Math.min(this.quality.scale, Math.max(1, window.devicePixelRatio)) : this.quality.scale;
     this.gl.setPixelRatio(1);
     this.gl.setSize(Math.round(w * scale), Math.round(h * scale), false);
@@ -151,7 +155,9 @@ export class Renderer {
       list.forEach((p, i) => { this.#place(mesh, i, p); state.setXYZW(i, p.tint, 0, 0, 0); this.where.set(p.handle, { mesh, i }); });
       mesh.count = list.length;
       mesh.userData = { real: list.length, state };
-      return solid(mesh);
+      // Lamps draw only the ones near them, from copies of their own.
+      this.scene.add(mesh);
+      return mesh;
     });
 
     const plain = objectMaterial();
@@ -208,7 +214,7 @@ export class Renderer {
     this.platform = add(model('lift.platform'), LIFT.x, 9, LIFT.z, 0, objectMaterial({ deck: true }));
     this.#board();
 
-    this.soles = new FootShadows();
+    this.soles = new BootShadows();
     this.mineResources.add(this.soles.mesh.geometry);
     this.scene.add(this.soles.mesh);
     this.jets = new Jets();
@@ -231,6 +237,8 @@ export class Renderer {
     this.scene.traverse(node => {
       if (node.material) this.mineResources.add(node.material);
     });
+    this.scene.updateMatrixWorld();
+    this.casting.load(scenery, this.ground, this.stations.map((s) => s.mesh));
     this.#warm();
   }
 
@@ -262,24 +270,12 @@ export class Renderer {
     const tint = new Uint8Array(tx * tz * 4);
     this.scenery.sectors.forEach((s, i) => tint.set((paint[s] ?? paint[0]).toArray().map((v) => v * 255).concat(255), i * 4));
     flat('tSector', tint, tx, tz, THREE.RGBAFormat, THREE.UnsignedByteType);
-    this.ao = new Uint8Array(SIZE.width * SIZE.depth * AO_SCALE * AO_SCALE);
-    for (const p of this.scenery.props) this.#contact(this.ao, p);
-    this.aoNow = this.ao.slice();
-    this.aoKey = '';
-    flat('tFloorAo', this.aoNow, SIZE.width * AO_SCALE, SIZE.depth * AO_SCALE, THREE.RedFormat, THREE.UnsignedByteType);
-  }
-
-  /** The dark a prop makes on the floor. Real props and set mimics are stamped by this same line. */
-  #contact(ao, p) {
-    const { hx, hz } = KINDS[p.kind], [c, s] = [Math.cos(p.yaw), Math.sin(p.yaw)], w = SIZE.width * AO_SCALE;
-    const r = Math.ceil((Math.hypot(hx, hz) + 0.8) * AO_SCALE), [cx, cz] = [Math.round(p.x * AO_SCALE), Math.round(p.z * AO_SCALE)];
-    for (let z = Math.max(0, cz - r); z <= Math.min(SIZE.depth * AO_SCALE - 1, cz + r); z++) for (let x = Math.max(0, cx - r); x <= Math.min(w - 1, cx + r); x++) {
-      const dx = (x + 0.5) / AO_SCALE - p.x, dz = (z + 0.5) / AO_SCALE - p.z;
-      const lx = Math.max(0, Math.abs(dx * c - dz * s) - hx * 0.9), lz = Math.max(0, Math.abs(dx * s + dz * c) - hz * 0.9);
-      const v = 215 * Math.exp(-Math.hypot(lx, lz) / 0.24);
-      const i = z * w + x;
-      if (v > ao[i]) ao[i] = v;
-    }
+    flat('tHarm', new Uint8Array(tx * tz), tx, tz, THREE.RedFormat, THREE.UnsignedByteType);
+    this.harmFrom = null;
+    this.ground = new Grounding(this.scenery, (...line) => this.game.reach(...line));
+    flat('tFloorAo', this.ground.data, GROUND.width, GROUND.depth, THREE.RGBAFormat, THREE.UnsignedByteType);
+    // The same dots again, never drawn with. Three copies from memory only what is not on the card.
+    this.floor = new THREE.DataTexture(this.ground.data, GROUND.width, GROUND.depth);
   }
 
   #canvas(w, h) {
@@ -480,6 +476,7 @@ export class Renderer {
     const { gl } = this, plain = this.shapes.find(Boolean);
     gl.setRenderTarget(this.shadow);
     gl.compile(new THREE.Group().add(new THREE.Mesh(plain, this.depthOnly), new THREE.InstancedMesh(plain, this.depthOnly, 1)), this.lampCamera);
+    this.casting.warm();
     gl.setRenderTarget(this.post.scene);
     gl.compile(this.scene, this.camera);
     gl.compile(this.spares, this.camera);
@@ -502,6 +499,9 @@ export class Renderer {
     this.#lights(view, me, hive, look);
     this.#echo(dt, me, snap, hive, view.stage);
     this.#night(dt, me, snap, hive, view.stage, look);
+    this.#harm(dt, view.harm);
+    this.gl.info.reset();
+    this.#cast(view);
     this.jets.update(dt, view, this.bodies, this.hands.visible ? this.hands.spray : null);
     this.particles.update(dt);
 
@@ -511,25 +511,29 @@ export class Renderer {
     lens.uFear.value += (fear - lens.uFear.value) * ease(3, dt);
     const hurt = me?.alive && snap.me.held ? 0.35 + 0.65 * snap.me.squeeze * (snap.me.held === HELD.grappled ? 1 : 0.5) : 0;
     lens.uHurt.value += (hurt - lens.uHurt.value) * ease(7, dt);
-    const self = hive && me?.alive && !look.free;
+    // A free camera belongs to nobody, unless the test bed has it look with the hunter's sight.
+    const outside = look.free && !look.free.sight;
+    const self = hive && me?.alive && !outside;
     lens.uSpray.value += ((self ? snap.me.daze : 0) - lens.uSpray.value) * ease(snap.me.daze > lens.uSpray.value ? 12 : 2.5, dt);
     lens.uDazzle.value += ((self ? me.exposure * (1 - me.set) : 0) - lens.uDazzle.value) * ease(10, dt);
     const ringing = snap.me.set * Math.min(snap.me.ringing, 1) * 0.5;
     // Without motion the double image stays, and holds still.
     const still = this.reducedMotion.matches;
-    lens.uDaze.value = hive && !look.free ? Math.max(lens.uSpray.value, still ? 0 : ringing) : 0;
+    lens.uDaze.value = hive && !outside ? Math.max(lens.uSpray.value, still ? 0 : ringing) : 0;
     lens.uSwim.value = still ? 0 : this.time;
     lens.uGray.value += ((me && !me.alive && !view.stage ? (snap.me.fate && c.mourned > 5 ? 0.12 : 0.75) : 0) - lens.uGray.value) * ease(2, dt);
     lens.uExposure.value = hive ? 1.55 : 1.3;
 
     const gl = this.gl;
-    gl.info.reset();
     if (shared.uHeadOn.value > 0) {
       this.scene.overrideMaterial = this.depthOnly;
       gl.setRenderTarget(this.shadow);
       gl.clear();
       gl.render(this.scene, this.lampCamera);
       this.scene.overrideMaterial = null;
+      gl.autoClear = false;
+      this.casting.draw(this.casting.gather(shared.uHead.value, shared.uHeadDir.value, 16, snap.disguised), this.lampCamera, this.depthOnly);
+      gl.autoClear = true;
     }
     gl.setRenderTarget(this.post.scene);
     gl.setClearColor(0x000000, 1);
@@ -640,6 +644,8 @@ export class Renderer {
     shared.uHeadOn.value = on ? 1 - 0.25 * Math.max(0, Math.sin(this.time * 13) * Math.sin(this.time * 2.9) - 0.75) * 4 : 0;
     if (on) {
       const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+      // A jump of view is a cut. Easing from straight behind would never leave it.
+      if (this.headDir.dot(dir) < 0) this.headDir.copy(dir);
       this.headDir.lerp(dir, ease(16, dt)).normalize();
       const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
       const at = shared.uHead.value.copy(cam.position).addScaledVector(right, 0.14);
@@ -679,13 +685,7 @@ export class Renderer {
     }
     this.props.forEach((mesh, k) => { mesh.count = mesh.userData.real + extra[k]; mesh.userData.state.needsUpdate = true; });
 
-    const key = snap.disguised.map((p) => [p.kind, p.x.toFixed(2), p.z.toFixed(2), p.yaw.toFixed(2)].join()).join(';');
-    if (key !== this.aoKey) {
-      this.aoKey = key;
-      this.aoNow.set(this.ao);
-      for (const p of snap.disguised) this.#contact(this.aoNow, p);
-      shared.tFloorAo.value.needsUpdate = true;
-    }
+    this.#shadows(snap.disguised);
     this.ticks.forEach((t, i) => {
       const c = me?.mimic ? null : snap.cleared[i];
       const p = c && (c.handle >= DISGUISED ? snap.disguised.find((d) => d.handle === c.handle) : this.scenery.props[c.handle]);
@@ -857,7 +857,9 @@ export class Renderer {
 
   #lights(view, me, hive, look) {
     const { snap, actors } = view, eye = this.camera.position;
-    const spots = [...actors.values()].filter((a) => !a.mimic && a.alive && !a.escaped && a.lamp && (look.free || a.slot !== snap.slot) && Math.hypot(a.x - eye.x, a.z - eye.z) < 32).slice(0, MAX_SPOTS);
+    const spots = [...actors.values()].filter((a) => !a.mimic && a.alive && !a.escaped && a.lamp && (look.free || a.slot !== snap.slot) && Math.hypot(a.x - eye.x, a.z - eye.z) < 32)
+      .sort((a, b) => Math.hypot(a.x - eye.x, a.z - eye.z) - Math.hypot(b.x - eye.x, b.z - eye.z)).slice(0, MAX_SPOTS);
+    this.wearers = spots.map((a) => a.slot);
     spots.forEach((a, i) => {
       const { x, z } = this.crew.position(a.slot);
       const flat = Math.cos(a.pitch), f = [-Math.sin(a.yaw) * flat, Math.sin(a.pitch), -Math.cos(a.yaw) * flat];
@@ -869,20 +871,20 @@ export class Renderer {
     shared.uSpots.value = spots.length;
 
     const blue = [0.35, 1.0, 1.9], points = [];
-    const add = (x, y, z, r, color, k = 1) => points.push({ x, y, z, r, color: color.map((c) => c * k), d: Math.hypot(x - eye.x, y - eye.y, z - eye.z) - r });
+    const add = (x, y, z, r, color, k = 1, casts = false) => points.push({ x, y, z, r, casts, color: color.map((c) => c * k), d: Math.hypot(x - eye.x, y - eye.y, z - eye.z) - r });
     for (const f of snap.flares) {
       const k = (0.85 + Math.random() * 0.3) * f.strength;
-      add(f.x, f.y + 0.25, f.z, 6 + 5 * f.strength, [6.5, 0.7 + f.strength, 0.12 + 0.83 * f.strength], k);
+      add(f.x, f.y + 0.25, f.z, 6 + 5 * f.strength, [6.5, 0.7 + f.strength, 0.12 + 0.83 * f.strength], k, true);
     }
-    for (const { point } of this.cells.ground) add(point.x, point.y + 0.2, point.z, 5, blue);
-    const cradle = (p) => add(p.x, model('cell cradle').userData.dock.y + model('core').userData.handle.y, p.z, 5, blue, 0.9);
+    for (const { point } of this.cells.ground) add(point.x, point.y + 0.2, point.z, 5, blue, 1, true);
+    const cradle = (p) => add(p.x, model('cell cradle').userData.dock.y + model('core').userData.handle.y, p.z, 5, blue, 0.9, true);
     this.scenery.props.forEach((p, i) => { if (p.kind === CRADLE && !snap.used[i]) cradle(p); });
     for (const p of snap.disguised) if (p.kind === CRADLE && !p.used) cradle(p);
     for (const a of actors.values()) {
       if (a.alive && a.core && !a.escaped) {
         const cell = this.bodies.get(String(a.slot)).core;
         const light = cell.localToWorld(new THREE.Vector3(0, cell.geometry.userData.handle.y, 0));
-        add(light.x, light.y, light.z, 6.5, blue, 1.1);
+        add(light.x, light.y, light.z, 6.5, blue, 1.1, true);
       }
       if (a.alive && a.mimic && !a.escaped && a.set < 1) {
         const body = this.bodies.get(`${a.slot}`);
@@ -919,6 +921,9 @@ export class Renderer {
     if (hive && me.alive) add(me.x, 1.5, me.z, 9, [0.34, 0.24, 0.5], 1.4);
     points.sort((a, b) => a.d - b.d);
     const near = points.slice(0, MAX_POINTS).filter((p) => p.d < 26);
+    // Those that throw shadows come first, as only the first few have room for them.
+    near.sort((a, b) => b.casts - a.casts || a.d - b.d);
+    this.near = near;
     near.forEach((p, i) => { shared.uPointPos.value[i].set(p.x, p.y, p.z, p.r); shared.uPointColor.value[i].set(...p.color); });
     shared.uPoints.value = near.length;
 
@@ -931,6 +936,39 @@ export class Renderer {
     });
     shared.uBlobs.value = feet.length;
     this.soles.update(feet, this.bodies);
+  }
+
+  /** Everybody on their legs, as the lamps meet them. A miner has a shadow even while they look out of their own helmet. */
+  #cast({ snap, actors }) {
+    shared.uCast.value.z = shared.uSpotMaps.value = shared.uGlows.value = 0;
+    // The rules give a hunter no shelter in any of these, so its screen promises none.
+    if (!shared.uMood.value) return;
+    const people = [], unseen = [], at = new THREE.Vector3();
+    for (const a of actors.values()) {
+      const body = this.bodies.get(String(a.slot));
+      if (!body || !a.alive || a.escaped || (a.mimic && a.set >= 1)) continue;
+      if (!body.root.visible) { unseen.push(body.root); body.root.visible = true; }
+      body.root.updateMatrixWorld(true);
+      const { x, z } = body.root.position, floor = a.y ?? 0;
+      if (a.mimic) {
+        const { hx, hz, h } = body.molt.form, low = Math.max(0, body.shell.position.y);
+        const legs = body.steps.limbs.filter((l) => l.active && l.width > 0.005).map((l) => {
+          at.copy(l.toe).applyMatrix4(body.colony.mesh.matrixWorld);
+          return { x: lerp(at.x, x, 0.2), z: lerp(at.z, z, 0.2), r: l.width, top: low + 0.1 };
+        });
+        const skin = body.grasp.skin.mesh;
+        if (skin.visible) skin.updateMatrixWorld(true);
+        people.push({ slot: a.slot, x, z, floor, parts: [body.root, skin], legs, box: { x, z, yaw: body.root.rotation.y, hx: hx * 0.94, hz: hz * 0.94, low, high: low + h } });
+      } else {
+        const hips = at.setFromMatrixPosition(body.hips.matrixWorld).y - floor;
+        const legs = body.legs.map(({ boot }) => { at.setFromMatrixPosition(boot.matrixWorld); return { x: at.x, z: at.z, r: 0.1, top: hips }; });
+        people.push({ slot: a.slot, x, z, floor, parts: [body.root], legs, low: hips - 0.08, high: hips + 0.94 });
+      }
+    }
+    this.casting.floor(people, this.camera);
+    this.casting.headlamps(this.wearers, people, snap.disguised);
+    this.casting.glows(this.near, people, snap.disguised);
+    for (const root of unseen) root.visible = false;
   }
 
   #echo(dt, me, snap, hive, stage) {
@@ -962,17 +1000,37 @@ export class Renderer {
 
   /** Eyes for the dark open slowly as light leaves the body, and shut fast when it lands. */
   #night(dt, me, snap, hive, stage, look) {
-    const on = hive && me.alive && !stage && !look.free && snap.outcome === 0;
+    const on = hive && me.alive && !stage && (!look.free || look.free.sight) && snap.outcome === 0;
     const want = on ? (1 - me.exposure) ** 1.4 * (1 - 0.65 * snap.me.daze) : 0;
     shared.uNight.value += (want - shared.uNight.value) * ease(want > shared.uNight.value ? 2.5 : 9, dt);
     if (!on) shared.uNight.value = 0;
-    shared.uMood.value = on ? 0 : 1;
+    shared.uMood.value = on ? 0 : this.mood;
+  }
+
+  #shadows(disguised) {
+    // Each patch in one call. Three's own update ranges send it row by row, which is slower than all of it.
+    for (const [x0, z0, x1, z1] of this.ground.show(disguised) || []) {
+      const from = new THREE.Vector2(x0, z0);
+      this.gl.copyTextureToTexture(this.floor, shared.tFloorAo.value, new THREE.Box2(from, new THREE.Vector2(x1 + 1, z1 + 1)), from);
+    }
+  }
+
+  /** The light as the rules weigh it, on the floor round a hunter. */
+  #harm(dt, harm) {
+    // Mood is for everyone but a hunter that has to read the light.
+    const on = !shared.uMood.value && !!harm?.at, map = shared.tHarm.value;
+    shared.uHarm.value.set(harm?.at?.x ?? 0, harm?.at?.z ?? 0, on ? 1 : 0);
+    if (!on || !(harm.slide(dt) || this.harmFrom !== harm)) return;
+    this.harmFrom = harm;
+    map.image.data.set(harm.shown);
+    map.needsUpdate = true;
   }
 
   /** Where a point in the mine falls on screen, in CSS pixels. `null` when it is behind you. */
   project(x, y, z) {
     const v = new THREE.Vector3(x, y, z).project(this.camera);
     if (v.z > 1) return null;
-    return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (0.5 - v.y * 0.5) * window.innerHeight };
+    const { clientWidth: w, clientHeight: h } = this.gl.domElement;
+    return { x: (v.x * 0.5 + 0.5) * w, y: (0.5 - v.y * 0.5) * h };
   }
 }

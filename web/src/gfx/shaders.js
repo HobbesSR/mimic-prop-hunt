@@ -1,7 +1,7 @@
 // The look of the mine. Everything solid is drawn by one lighting model:
 //   - lamps come from volumes baked by the core, one channel per sector, so a blackout is a number;
-//   - loose lights (headlamps, flares, cores) are shadowed by walking the core's distance field;
-//   - your own headlamp also has a real shadow map, because that is the shadow you stare at;
+//   - loose lights (headlamps, flares, cores) stop at rock by walking the core's distance field;
+//   - props shade the floor from a map painted once, and whatever moves from casting.js every frame;
 //   - a mimic on its legs sees the dark in cold colours, and light and miners in hot ones;
 //   - and a set mimic sees none of that, only surfaces that sound has touched.
 import * as THREE from 'three';
@@ -15,6 +15,10 @@ export const MAX_SPOTS = 6;
 export const MAX_POINTS = 10;
 export const MAX_PINGS = 24;
 export const MAX_BLOBS = 12;
+/** The square of floor round the viewer that takes the shadows of moving bodies, in metres and in dots. */
+export const CAST = { span: 24, size: 512 };
+/** How many other headlamps have a shadow map, and how many flares and cells look round, along how many rays. */
+export const SPOT_MAPS = 2, GLOWS = 6, RAYS = 384;
 
 const vec = (n, make) => Array.from({ length: n }, make);
 
@@ -25,6 +29,9 @@ export const shared = {
   tVolA: { value: null }, tVolB: { value: null }, tVolDir: { value: null },
   uPower: { value: new Float32Array(8) },
   uLampColor: { value: vec(8, () => new THREE.Color()) },
+  tCast: { value: null }, uCast: { value: new THREE.Vector3() },
+  tSpotShadow: { value: null }, uSpotMatrix: { value: vec(SPOT_MAPS, () => new THREE.Matrix4()) }, uSpotMaps: { value: 0 },
+  tGlow: { value: null }, uGlows: { value: 0 },
   tSdf: { value: null }, tFloorAo: { value: null }, tSector: { value: null },
   tRock: { value: null }, tPanel: { value: null }, tPlate: { value: null }, tWear: { value: null },
   tSinew: { value: null }, tVeins: { value: null },
@@ -35,6 +42,9 @@ export const shared = {
   uBlob: { value: vec(MAX_BLOBS, () => new THREE.Vector4()) },
   uBlobFloor: { value: new Float32Array(MAX_BLOBS) }, uBlobs: { value: 0 },
   uEcho: { value: 0 }, uNight: { value: 0 }, uMood: { value: 1 },
+  tHarm: { value: null }, uHarm: { value: new THREE.Vector3() },
+  uTry: { value: new THREE.Vector2(1, 1) },
+  uBeam: { value: new THREE.Vector3(1, 1, 1) },
   uPing: { value: vec(MAX_PINGS, () => new THREE.Vector4()) }, uPingColor: { value: vec(MAX_PINGS, () => new THREE.Vector4()) }, uPings: { value: 0 },
   uSelf: { value: new THREE.Vector3() },
   uSweep: { value: new THREE.Vector4() },
@@ -50,10 +60,16 @@ uniform vec3 uLampColor[8];
 uniform sampler2D tSdf;
 const vec3 VOLUME = vec3(${f(SIZE.width)}, ${f(SIZE.ty * SIZE.layer)}, ${f(SIZE.depth)});
 
-vec3 lampLight(vec3 p) {
+// hid is how much a prop keeps from this spot: of one region's lamps, of the emergency lamps, and
+// which region. Taken from that light alone, so a shadow goes out with its lamp.
+vec3 lampLight(vec3 p, vec3 hid) {
   vec3 q = p / VOLUME;
   vec4 a = texture(tVolA, q), b = texture(tVolB, q);
   a *= a * ${f(SIZE.peak)}; b *= b * ${f(SIZE.peak)};
+  if (hid.x + hid.y > 0.0) {
+    a *= 1.0 - hid.x * vec4(equal(ivec4(hid.z), ivec4(0, 1, 2, 3)));
+    b *= 1.0 - vec4(hid.x * vec2(equal(ivec2(hid.z), ivec2(4, 5))), hid.y, 0.0);
+  }
   vec3 c = a.x * uPower[0] * uLampColor[0] + a.y * uPower[1] * uLampColor[1] + a.z * uPower[2] * uLampColor[2] + a.w * uPower[3] * uLampColor[3]
        + b.x * uPower[4] * uLampColor[4] + b.y * uPower[5] * uLampColor[5] + b.z * uPower[6] * uLampColor[6] + b.w * uPower[7] * uLampColor[7];
   // Lamps make pools, with real dark between them.
@@ -62,16 +78,20 @@ vec3 lampLight(vec3 p) {
   return c * (1.25 * l / (l + 0.34)) * (1.0 - smoothstep(6.3, 9.0, p.y));
 }
 
+vec3 lampLight(vec3 p) { return lampLight(p, vec3(0.0)); }
+
 // Everything that is only for atmosphere. A hunter reads light for its life, so it sees none of it.
 uniform float uMood;
 
 // The lamps as a frightened eye takes them: deeper colour, and more dark between the pools. A
 // brighter spot always stays the brighter one, because the rules go by the same light.
-vec3 moodLight(vec3 p) {
-  vec3 c = lampLight(p);
+vec3 moodLight(vec3 p, vec3 hid) {
+  vec3 c = lampLight(p, hid);
   float l = max(c.r, max(c.g, c.b));
   return mix(c, max(mix(vec3(l), c, 1.18), 0.0) * mix(0.78, 1.08, smoothstep(0.05, 1.05, l)), uMood);
 }
+
+vec3 moodLight(vec3 p) { return moodLight(p, vec3(0.0)); }
 
 // Soft shadow from rock, walking the distance field from the light to the surface.
 float rockShadow(vec2 from, vec2 to) {
@@ -93,15 +113,19 @@ uniform vec3 uHead, uHeadDir;
 uniform float uHeadOn;
 uniform mat4 uHeadMatrix;
 uniform sampler2D tHeadShadow;
+// Width, reach and brightness, as the test bed turns them. All 1 in a match.
+uniform vec3 uBeam;
 
 float beam(vec3 from, vec3 dir, vec3 p) {
   vec3 d = p - from;
   float len = length(d);
-  float c = dot(d / max(len, 1e-3), dir);
-  float cone = smoothstep(0.80, 0.965, c) + 0.35 * smoothstep(0.985, 0.999, c) + 0.10 * smoothstep(0.55, 0.85, c);
-  float fade = 1.0 - smoothstep(12.0, 27.0, len);
+  float c = 1.0 - (1.0 - dot(d / max(len, 1e-3), dir)) / (uBeam.x * uBeam.x);
+  len /= uBeam.y;
+  // The rules burn a hunter by this same curve: beam in core/src/light.rs.
+  float cone = smoothstep(0.885, 0.975, c) + 0.25 * smoothstep(0.988, 0.9995, c) + 0.05 * smoothstep(0.70, 0.90, c);
   // Real lamps blind you up close. This one is kinder.
-  return cone * fade * (0.32 + 0.68 * smoothstep(0.6, 5.0, len)) / (1.0 + len * len * 0.022);
+  float fade = (1.0 - smoothstep(5.0, 15.0, len)) * (0.36 + 0.64 * smoothstep(0.5, 3.5, len));
+  return uBeam.z * cone * fade / (1.0 + len * len * 0.035);
 }
 
 float headShadow(vec3 p, float bias) {
@@ -151,6 +175,19 @@ uniform vec4 uBlob[${MAX_BLOBS}];
 uniform float uBlobFloor[${MAX_BLOBS}];
 uniform int uBlobs;
 uniform float uEcho, uNight;
+// Shadows that move, all drawn by casting.js.
+uniform sampler2D tCast, tSpotShadow;
+uniform highp sampler2D tGlow;
+uniform vec3 uCast;
+uniform mat4 uSpotMatrix[${SPOT_MAPS}];
+uniform int uSpotMaps, uGlows;
+// What a hunter standing there would feel, told by whoever runs the match: Harm in core/src/harm.rs.
+// The middle of the square it covers, and whether there is one.
+uniform sampler2D tHarm;
+uniform vec3 uHarm;
+// Looks still being settled, turned by the test bed and 1 in a match: how deep a prop's lamp shadow
+// is, and how far a hunter sees harmless orange go pale.
+uniform vec2 uTry;
 uniform vec4 uPing[${MAX_PINGS}];
 uniform vec4 uPingColor[${MAX_PINGS}];
 uniform int uPings;
@@ -171,6 +208,33 @@ float floorContact() {
   return ao;
 }
 
+float spotShadow(int i, vec3 p) {
+  vec4 q = uSpotMatrix[i] * vec4(p, 1.0);
+  if (q.w <= 0.0) return 1.0;
+  vec3 s = q.xyz / q.w * 0.5 + 0.5;
+  if (any(lessThan(s.xy, vec2(0.004))) || any(greaterThan(s.xy, vec2(0.996)))) return 1.0;
+  float lit = 0.0;
+  for (int k = 0; k < 4; k++) {
+    vec2 at = s.xy + vec2(k & 1, k >> 1) / 400.0 - 0.00125;
+    lit += step(s.z - 0.0006, textureLod(tSpotShadow, vec2((at.x + float(i)) / ${f(SPOT_MAPS)}, at.y), 0.0).r);
+  }
+  return lit * 0.25;
+}
+
+// One ray out from a flare or a cell: whether something on it stands between the two.
+float glowRay(int row, int ray, float len, float climb) {
+  ray = (ray + ${2 * RAYS}) % ${RAYS};
+  vec4 low = texelFetch(tGlow, ivec2(ray, row * 2), 0), held = texelFetch(tGlow, ivec2(ray, row * 2 + 1), 0);
+  vec2 stands = step(low.xz, vec2(len)) * smoothstep(-0.03, 0.03, low.yw - climb);
+  float over = step(held.x, len) * smoothstep(-0.03, 0.03, climb - held.y) * smoothstep(-0.03, 0.03, held.z - climb);
+  return max(max(stands.x, stands.y), over);
+}
+float glowShadow(int i, vec3 from, vec3 to) {
+  vec3 d = to - from;
+  float len = max(length(d.xz), 0.01), ray = atan(d.z, d.x) * ${f(RAYS / 2 / Math.PI)} - 0.5, first = floor(ray);
+  return 1.0 - 0.94 * mix(glowRay(i, int(first), len, d.y / len), glowRay(i, int(first) + 1, len, d.y / len), ray - first);
+}
+
 vec3 lit(Surface s, vec3 V, vec3 L, vec3 light) {
   float nl = max(dot(s.normal, L), 0.0);
   if (nl <= 0.0) return vec3(0.0);
@@ -182,8 +246,11 @@ vec3 lit(Surface s, vec3 V, vec3 L, vec3 light) {
   return light * nl * (s.albedo * (1.0 - s.metal * 0.85) + spec * fresnel);
 }
 
-// How much light reaches this very point, whatever its colour does with it, and how much of it stings.
-float fallen = 0.0, harsh = 0.0;
+// How much light reaches this very point, whatever its colour does with it: from loose lights, all
+// that looks as if it stings, and what the eye takes for lamplight.
+float fallen = 0.0, harsh = 0.0, plain = 0.0;
+// Set for the floor. What the props around it keep from it, as lampLight takes it.
+vec3 hid = vec3(0.0);
 
 vec3 shade(Surface s) {
   // Smoothed edges read a little past the end of a shape, where a colour can fall below nothing.
@@ -191,11 +258,11 @@ vec3 shade(Surface s) {
   vec3 V = normalize(uEye - vWorld);
   // The lamps: a colour from the volumes, and one direction to give surfaces their shape.
   vec3 at = vWorld + s.normal * 0.28;
-  vec3 lamp = moodLight(at);
+  vec3 lamp = moodLight(at, hid);
   vec3 dir = texture(tVolDir, at / VOLUME).xyz * 2.0 - 1.0;
   float focus = clamp(length(dir), 0.0, 1.0);
   dir /= max(focus, 1e-3);
-  harsh = max(lamp.r, max(lamp.g, lamp.b));
+  harsh = plain = max(lamp.r, max(lamp.g, lamp.b));
   float wrap = mix(0.9, max(dot(s.normal, dir) * 0.75 + 0.25, 0.0) * 1.35, focus);
   vec3 c = s.albedo * (1.0 - s.metal * 0.6) * lamp * wrap * s.ao;
   c += lit(s, V, dir, lamp * focus * s.ao) * 0.55;
@@ -207,7 +274,7 @@ vec3 shade(Surface s) {
     float b = beam(uHead, uHeadDir, vWorld);
     // A surface turned away from a light needs no shadow from it.
     // Eyes adapt to a wall in your face, so it does not bleach and the dark beyond stays dark.
-    float power = 3.0 * mix(1.0, mix(0.52, 1.12, smoothstep(1.0, 7.0, distance(uHead, vWorld))), uMood);
+    float power = 2.3 * mix(1.0, mix(0.52, 1.12, smoothstep(1.0, 7.0, distance(uHead, vWorld))), uMood);
     if (b > 0.001 && dot(s.normal, L) > 0.0) c += lit(s, V, L, vec3(1.0, 0.95, 0.84) * power * b * uHeadOn * headShadow(vWorld + s.normal * 0.03, 0.0006)) * mix(1.0, s.ao, 0.5);
   }
   // The same goes for loose lights, except that a mimic sees the heat of light on either side.
@@ -216,8 +283,10 @@ vec3 shade(Surface s) {
     float b = beam(uSpotPos[i].xyz, uSpotDir[i], vWorld) * uSpotPos[i].w;
     if (b > 0.004 && (sees || dot(s.normal, uSpotPos[i].xyz - vWorld) > 0.0)) {
       b *= rockShadow(uSpotPos[i].xz, vWorld.xz);
+      if (i < uSpotMaps) b *= spotShadow(i, vWorld + s.normal * 0.03);
       harsh += 1.6 * b;
-      c += lit(s, V, normalize(uSpotPos[i].xyz - vWorld), vec3(0.92, 0.96, 1.0) * 2.8 * b) * s.ao;
+      plain += 2.3 * b * max(dot(s.normal, normalize(uSpotPos[i].xyz - vWorld)), 0.0);
+      c += lit(s, V, normalize(uSpotPos[i].xyz - vWorld), vec3(0.92, 0.96, 1.0) * 2.3 * b) * s.ao;
     }
   }
   for (int i = 0; i < uPoints; i++) {
@@ -225,9 +294,11 @@ vec3 shade(Surface s) {
     float r = uPointPos[i].w, q = dot(d, d) / (r * r);
     if (q < 1.0 && (sees || dot(s.normal, d) > 0.0)) {
       vec3 glow = uPointColor[i] * (1.0 - q) * (1.0 - q) / (1.0 + dot(d, d) * 0.6) * rockShadow(uPointPos[i].xz, vWorld.xz);
+      if (i < uGlows) glow *= glowShadow(i, uPointPos[i].xyz, vWorld);
       // A flare stings. Cores and the hive's own light only fill the dark.
       fallen += max(glow.r, max(glow.g, glow.b));
       harsh += max(glow.r - glow.b, 0.0);
+      plain += max(glow.r - glow.b, 0.0);
       c += lit(s, V, normalize(d), glow) * s.ao;
     }
   }
@@ -291,10 +362,25 @@ vec3 echo(vec3 n) {
 // have opened. Light is what burns it, so light is what looks hot, by as much as it would hurt.
 // Shapes only, never a pattern laid over them. The grid belongs to hearing.
 vec3 night(vec3 c, Surface s) {
-  // The curve of glare_at in core/src/sim.rs, a little steeper so that a small harm still shows.
-  float sting = 1.0 - exp(-2.0 * harsh), dark = (1.0 - sting) * exp(-3.4 * fallen), away = distance(vWorld, uSelf);
-  float heat = dot(c, vec3(0.3, 0.6, 0.1)) * (1.0 + 0.9 * sting);
-  c = mix(c, heat * mix(vec3(1.9, 0.62, 0.16), vec3(1.35, 0.98, 0.58), smoothstep(0.05, 0.6, heat)), 0.8 * uNight * sting);
+  // The rule itself, a little steeper so that a small harm still shows. Beyond the square that was
+  // told, the light on this very point stands in for it.
+  vec2 off = abs(vWorld.xz - uHarm.xy);
+  float told = uHarm.z * (1.0 - smoothstep(8.5, 11.5, max(off.x, off.y)));
+  float rule = 1.0 - pow(1.0 - min(textureLod(tHarm, (vWorld.xz + s.normal.xz * 0.25) / VOLUME.xz, 0.0).r, 0.999), 1.82);
+  float sting = mix(1.0 - exp(-2.0 * harsh), rule, told), dark = (1.0 - sting) * exp(-3.4 * fallen), away = distance(vWorld, uSelf);
+  // A body crosses light that never touches the floor, and some orange light does no harm at all. So
+  // ground is as bright as the rule has it, and only that much warms it. Miners keep their colours.
+  float level = -log(1.0 - rule) / 2.0, ground = told * (1.0 - warm) * mix(0.3, 0.9, max(s.normal.y, 0.0));
+  c -= s.glow;
+  float soft = max(fallen - plain, 0.0);
+  c = mix(c, c * soft / (soft + plain + 0.02) + s.albedo * (1.0 - s.metal * 0.6) * mix(1.0, s.ao, 0.4) * level, ground);
+  float l = max(dot(c, vec3(0.3, 0.6, 0.1)), 0.0);
+  c = mix(c, l * vec3(0.86, 1.03, 1.24), 0.85 * uTry.y * told * (1.0 - warm) * (1.0 - sting) * smoothstep(0.0, 0.4, (c.r - c.b) / max(c.r, 1e-4)));
+  float heat = l * (1.0 + 0.9 * sting);
+  // It burns whether or not the eyes are open, so the heat never quite leaves the picture.
+  // The lens pales what is bright, so the hue has to deepen with the harm or the worst looks mildest.
+  vec3 hot = mix(mix(vec3(1.9, 0.62, 0.16), vec3(1.35, 0.98, 0.58), smoothstep(0.05, 0.6, heat)), mix(vec3(1.30, 0.93, 0.70), vec3(2.15, 0.58, 0.03), sting * sting), told);
+  c = mix(c, heat * hot, mix(0.8 * uNight * sting, pow(sting, 0.8) * (0.8 + 0.15 * uNight), told)) + s.glow;
   float power = uNight * exp(-pow(away / mix(3.5, 22.0, uNight), 2.0));
   if (power < 0.004) return c;
   // The eyes throw their own light, so whatever is near and faces them is clearest.
@@ -323,7 +409,7 @@ vec3 night(vec3 c, Surface s) {
 
 vec4 finish(Surface s) {
   vec3 c = uEcho < 0.999 ? shade(s) : vec3(0.0);
-  if (uNight > 0.004 && uEcho < 0.999) c = night(c, s);
+  if (uNight + uHarm.z > 0.004 && uEcho < 0.999) c = night(c, s);
   if (uEcho > 0.001) c = mix(c, echo(s.normal), uEcho);
   return vec4(c, 1.0);
 }
@@ -414,7 +500,13 @@ void main() {
     ? mix(0.42, 1.0, smoothstep(0.0, 0.7, vWorld.y))
     : mix(0.4, 1.0, smoothstep(0.0, 1.0, vInfo.z));
   s.ao = corner * mix(mix(cavity, r.z, rock), 1.0, 0.55);
-  if (surface < 0.5) s.ao *= floorContact();
+  if (surface < 0.5) {
+    s.ao *= floorContact();
+    // The region is a number and must not be blended between dots.
+    vec2 at = (vWorld.xz - uCast.xy) / ${f(CAST.span)} + 0.5, moving = vec2(0.0);
+    if (uCast.z > 0.0 && all(lessThan(abs(at - 0.5), vec2(0.5)))) moving = textureLod(tCast, at, 0.0).rg;
+    if (uMood > 0.0) hid = vec3(min(uMood * uTry.x * max(textureLod(tFloorAo, vWorld.xz / VOLUME.xz, 0.0).gb, moving), 1.0), floor(texelFetch(tFloorAo, ivec2(vWorld.xz * 10.0), 0).a * 255.0 + 0.5));
+  }
   if (uMood > 0.0) {
     // Light gathers in the open and thins out where two walls meet, or a wall and the floor.
     bool wall = surface > 0.5 && surface < 1.5;

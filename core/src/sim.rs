@@ -541,7 +541,7 @@ impl Sim {
             input: Input { yaw, ..Input::default() },
             before: 0,
             light: 1.0,
-            lamp: true,
+            lamp: false,
             fuel: FUEL_MAX,
             winded: false,
             charges: ACTS[self.act].charges,
@@ -691,8 +691,7 @@ impl Sim {
     /// shows: lamps from the drawn volume, sampled over the body from feet to crown so that half
     /// in a pool counts as half, then flares and the crew's headlamps with rock in the way.
     pub fn glare_at(&self, p: V2) -> f32 {
-        let crew: f32 = self.actors.iter().map(|a| LAMP_GLARE * self.beam(a, p)).sum();
-        1.0 - (-GLARE * (self.lit(p) + crew)).exp()
+        1.0 - (-GLARE * (self.lit(p) + self.crew_over(p))).exp()
     }
 
     /// The part of that light which stays put. A headlamp moves on, so a bot can wait it out.
@@ -701,10 +700,18 @@ impl Sim {
     }
 
     fn lit(&self, p: V2) -> f32 {
+        self.lamps_over(p) + self.flares_over(p)
+    }
+
+    /// The three parts of `glare_at`, before they are weighed together. `harm.rs` reads them apart.
+    pub(crate) fn lamps_over(&self, p: V2) -> f32 {
         const BODY: [(f32, f32, f32); 7] =
             [(0.0, 0.3, 0.0), (0.0, 0.9, 0.0), (0.0, 1.4, 0.0), (0.4, 0.6, 0.0), (-0.4, 0.6, 0.0), (0.0, 0.6, 0.4), (0.0, 0.6, -0.4)];
-        let lamps = BODY.iter().map(|&(x, y, z)| look(self.light.at_height(p + v2(x, z), y, &self.power))).sum::<f32>() / BODY.len() as f32;
-        let flares: f32 = self.flares.iter().map(|f| {
+        BODY.iter().map(|&(x, y, z)| look(self.light.at_height(p + v2(x, z), y, &self.power))).sum::<f32>() / BODY.len() as f32
+    }
+
+    pub(crate) fn flares_over(&self, p: V2) -> f32 {
+        self.flares.iter().map(|f| {
             // The falloff of a loose light in web/src/gfx/shaders.js, `shade`.
             let (d, strength) = (f.pos.dist(p), f.strength());
             let reach = 6.0 + 5.0 * strength;
@@ -712,26 +719,42 @@ impl Sim {
                 return 0.0;
             }
             FLARE_GLARE * strength * (1.0 - (d / reach).powi(2)).powi(2) / (1.0 + d * d * 0.6)
-        }).sum();
-        lamps + flares
+        }).sum()
     }
 
-    /// A miner's headlamp on a body: `beam` in web/src/gfx/shaders.js, stopped by rock and tall props.
+    pub(crate) fn crew_over(&self, p: V2) -> f32 {
+        self.actors.iter().map(|a| LAMP_GLARE * self.beam(a, p)).sum()
+    }
+
+    /// Whether a miner's lamp gives light at this moment. On the last of its fuel it stutters, never
+    /// more than three times in two seconds, and everybody sees it.
+    pub fn shining(&self, a: &Actor) -> bool {
+        if !a.lamp || a.fuel <= 0.0 {
+            return false;
+        }
+        // Not from the match's own dice, which a lamp must not disturb.
+        let spell = self.tick / 40;
+        let roll = (spell ^ (a.name as u32 + 1).wrapping_mul(0x9e37_79b9)).wrapping_mul(0x85eb_ca6b);
+        let out = (roll >> 16 & 255) as f32 / 255.0 < 0.9 * (1.0 - a.fuel / LAMP_LOW);
+        !(out && self.tick % 40 < 5 + (roll >> 24) % 7)
+    }
+
+    /// A miner's headlamp on a body, stopped by rock and tall props.
     fn beam(&self, a: &Actor, p: V2) -> f32 {
         let flat = p - a.pos;
         let d = flat.len();
-        if a.team != Team::Miner || !a.alive || a.escaped || !a.lamp || !(0.1..27.0).contains(&d) || flat.dot(V2::facing(a.yaw)) <= 0.0 || !self.map.sees(a.pos, p) {
+        if a.team != Team::Miner || !a.alive || a.escaped || !self.shining(a) || !(0.1..LAMP_REACH).contains(&d) || flat.dot(V2::facing(a.yaw)) <= 0.0 {
             return 0.0;
         }
         let aim = V2::facing(a.yaw) * a.pitch.cos();
-        [0.5, 1.2].iter().map(|y| {
+        let light = [0.5, 1.2].iter().map(|y| {
             let rise = y - a.eye() - 0.1;
             let len = (d * d + rise * rise).sqrt();
             let c = (flat.dot(aim) + rise * a.pitch.sin()) / len;
-            let cone = smoothstep(0.80, 0.965, c) + 0.35 * smoothstep(0.985, 0.999, c) + 0.10 * smoothstep(0.55, 0.85, c);
-            let fade = (1.0 - smoothstep(12.0, 27.0, len)) * (0.32 + 0.68 * smoothstep(0.6, 5.0, len));
-            cone * fade / (1.0 + len * len * 0.022)
-        }).sum::<f32>() / 2.0
+            crate::light::beam(c, len)
+        }).sum::<f32>() / 2.0;
+        // Looking for something in the way is the slow part, so only where there is light to stop.
+        if light > 0.0 && self.map.sees(a.pos, p) { light } else { 0.0 }
     }
 
     /// The prop a handle names, whichever kind it really is.
@@ -1032,7 +1055,7 @@ impl Sim {
         }
         let to = o.pos - a.pos;
         let d = to.len();
-        let lit = o.light > 0.14 || (a.lamp && d < 13.0);
+        let lit = o.light > 0.14 || (self.shining(a) && d < LAMP_SIGHT);
         d < 24.0 && lit && (d < 1.2 || to.norm().dot(V2::facing(a.yaw)) > 0.45) && self.map.sees(a.pos, o.pos)
     }
 
@@ -1185,8 +1208,14 @@ impl Sim {
             if !down(btn::USE) {
                 a.wait_release = false;
             }
+            if a.lamp {
+                a.fuel -= LAMP_FUEL * DT;
+                if a.fuel <= 0.0 {
+                    (a.fuel, a.lamp) = (0.0, false);
+                }
+            }
             if hit(btn::LAMP) {
-                a.lamp = !a.lamp;
+                a.lamp = !a.lamp && a.fuel > 0.0;
             }
         }
         self.actors[i].focus = self.aim(i, REACH);
@@ -1283,9 +1312,9 @@ impl Sim {
             if a.fuel <= 0.0 {
                 (a.fuel, a.winded) = (0.0, true);
             }
-        } else if a.fuel < 20.0 {
+        } else if a.fuel < FUEL_SPARE && !a.lamp {
             // Enough comes back on its own to run from one thing, not to skip the trip home.
-            a.fuel += 0.9 * DT;
+            a.fuel += FUEL_BACK * DT;
         }
         if a.fuel > 8.0 {
             a.winded = false;

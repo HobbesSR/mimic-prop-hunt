@@ -5,7 +5,7 @@ import { browser } from './page.mjs';
 
 const { test, ready } = await browser();
 
-test('a settled mimic is drawn exactly like the prop it copies, in lamplight and in a blackout', async () => {
+test('a settled mimic is drawn exactly like the prop it copies, by the lamps, by your own and by a flare', async () => {
   const page = await ready('&seed=7');
   const found = await page.evaluate(async () => {
     window.requestAnimationFrame = () => 0;
@@ -25,14 +25,24 @@ test('a settled mimic is drawn exactly like the prop it copies, in lamplight and
     });
     const list = [...picks.values()], used = live.snap.used.map((u, h) => list.find((p) => p.h === h)?.open ?? u);
     const away = scenery.props.map((p, h) => (list.some((o) => o.h === h) ? { ...p, x: -40, z: -40 } : p));
-    const shoot = (props, disguised, dark) => {
+    const shoot = (props, disguised, by) => {
+      const dark = by !== 'lamps', own = by === 'own';
       let r = 1;
       Math.random = () => (r = (r * 16807) % 2147483647) / 2147483647;
       renderer.load({ ...scenery, props }, core);
       const snap = { ...live.snap, used, disguised, ...(dark ? { power: live.snap.power.map((p, i) => (i === 6 ? p : 0)) } : {}) };
+      // They settle on a floor that has been drawn, as in a match.
+      renderer.draw(0.1, { snap: { ...snap, disguised: [] }, actors: new Map([[me.slot, me]]), events: [] }, { free: { ...list[0].free, lamp: own } });
       return list.map((p) => {
         // The headlamp trails the head. Let it catch up.
-        for (let i = 0; i < 6; i++) renderer.draw(0.1, { snap, actors: new Map([[me.slot, me]]), events: [] }, { free: { ...p.free, lamp: dark } });
+        // A flare to one side, and a friend's lamp over the shoulder.
+        const by = (turn, far) => ({ x: p.x + Math.sin(p.free.yaw + turn) * far, z: p.z + Math.cos(p.free.yaw + turn) * far });
+        const loose = dark && !own, flares = loose ? [{ ...by(1.3, 1.5), y: 0.05, left: 20, strength: 1 }] : [];
+        const friend = { ...me, ...by(0.7, 3.4), lamp: true, yaw: p.free.yaw + 0.7, pitch: -0.3, vx: 0, vz: 0 };
+        for (let i = 0; i < 6; i++) {
+          if (loose) renderer.time = 10;
+          renderer.draw(0.1, { snap: { ...snap, flares }, actors: new Map([[me.slot, loose ? friend : me]]), events: [] }, { free: { ...p.free, lamp: own } });
+        }
         const pixels = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
         gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
         return pixels;
@@ -40,20 +50,56 @@ test('a settled mimic is drawn exactly like the prop it copies, in lamplight and
     };
     const copies = list.map((p, i) => ({ handle: 1100 + i, kind: p.kind, tint: p.tint, used: p.open, x: p.x, z: p.z, yaw: p.yaw, tag: 0 }));
     const apart = (a, b) => a.map((shot, i) => { let worst = 0, seen = 0; for (let k = 0; k < shot.length; k++) { const d = Math.abs(shot[k] - b[i][k]); worst = Math.max(worst, d); if (d > 12) seen++; } return { worst, seen }; });
-    return [false, true].map((dark) => {
-      const real = shoot(scenery.props, [], dark);
-      return { mimic: apart(real, shoot(away, copies, dark)), missing: apart(real, shoot(away, [], dark)) };
+    return ['lamps', 'own', 'flare'].map((by) => {
+      const real = shoot(scenery.props, [], by);
+      return { mimic: apart(real, shoot(away, copies, by)), missing: apart(real, shoot(away, [], by)) };
     });
   });
   assert.ok(found[0].mimic.length > 10, 'most kinds of prop were found');
-  const [lit, dark] = found.map((f) => f.missing.map((d) => d.seen));
+  const [lit, dark, loose] = found.map((f) => f.missing.map((d) => d.seen));
   assert.ok(lit.every((n, i) => n + dark[i] > 400), `every prop is in one of its pictures: ${lit} and ${dark}`);
+  assert.ok(loose.every((n) => n > 400), `and in the one by a flare: ${loose}`);
   for (const { mimic } of found) assert.ok(mimic.every((d) => d.worst <= 1), `nothing sets a mimic apart: ${JSON.stringify(mimic)}`);
   await page.close();
 });
 
+test('the shadow of a prop goes out with the lamp that throws it', async () => {
+  const page = await ready('&seed=7');
+  const seen = await page.evaluate(async () => {
+    window.requestAnimationFrame = () => 0;
+    await new Promise((ok) => setTimeout(ok, 60));
+    mh.solo('miner', 7);
+    const { game, input, renderer } = mh, live = game.session.frame(1 / 60, input), { data, light, alarm } = renderer.ground, gl = renderer.gl.getContext();
+    const me = { ...live.actors.get(live.snap.slot), lamp: false }, still = data.slice(), wide = 960, dot = (x, z) => 4 * (Math.floor(z * 10) * wide + Math.floor(x * 10));
+    const tile = (x, z) => Math.floor(z * 2) * 192 + Math.floor(x * 2), clear = (x, z) => renderer.scenery.props.every((p) => Math.hypot(p.x - x, p.z - z) > 1.3);
+    // Open floor in the shade of a room's own lamp, well clear of what throws it, with no red light on it.
+    let best = null;
+    for (let z = 2; z < 78; z += 0.3) for (let x = 2; x < 94; x += 0.3) {
+      const score = data[dot(x, z) + 1] * light[tile(x, z)];
+      if (data[dot(x, z) + 2] === 0 && alarm[tile(x, z)] < 0.02 && score > (best?.score ?? 0) && clear(x, z)) best = { score, x, z, region: data[dot(x, z) + 3] };
+    }
+    const at = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [best.x + Math.sin(k * 0.785) * 2, best.z + Math.cos(k * 0.785) * 2, k * 0.785]).find(([x, z]) => game.session.game.reach(x, z, best.x, best.z) === 1 && clear(x, z));
+    const read = (on, shaded) => {
+      data.set(still);
+      if (!shaded) for (let i = 0; i < data.length; i += 4) data[i + 1] = data[i + 2] = 0;
+      renderer.scene.traverse((o) => { const u = o.material?.uniforms?.tFloorAo; if (u?.value) u.value.needsUpdate = true; });
+      const snap = { ...live.snap, power: live.snap.power.map((p, i) => (i === best.region && !on ? 0 : p)), disguised: [], flares: [], mists: [] };
+      for (let i = 0; i < 40; i++) { renderer.time = 10; renderer.draw(0.05, { snap, actors: new Map([[me.slot, { ...me, x: 5, z: 5 }]]), events: [] }, { free: { x: at[0], y: 1.8, z: at[1], yaw: at[2], pitch: -0.72, fov: 62 } }); }
+      const p = renderer.project(best.x, 0, best.z), px = new Uint8Array(4 * 81);
+      gl.readPixels(Math.round(p.x * gl.drawingBufferWidth / innerWidth) - 4, Math.round((1 - p.y / innerHeight) * gl.drawingBufferHeight) - 4, 9, 9, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return px.reduce((sum, v, i) => sum + (i % 4 < 3 ? v : 0), 0) / 243;
+    };
+    return { lit: [read(true, true), read(true, false)], dark: [read(false, true), read(false, false)] };
+  });
+  assert.ok(seen.lit[0] < 0.85 * seen.lit[1], `the prop shades the floor: ${seen.lit}`);
+  assert.ok(Math.abs(seen.dark[0] - seen.dark[1]) < 0.5, `and leaves nothing in a blackout: ${seen.dark}`);
+  await page.close();
+});
+
 test('floor that looks darker is darker in the rules, for each side by its own rule', async () => {
-  for (const [side, limit, close] of [['mimic', 0.2, 0.02], ['miner', 0.1, 0.06]]) {
+  // A hunter's floor is drawn from the rule, headlamps and flares and all. Its own light is read ten
+  // times a second, so it can be a moment old.
+  for (const [side, limit, close] of [['mimic', 0.05, 0.12], ['miner', 0.1, 0.06]]) {
     const views = [], error = [];
     for (const seed of [7, 33]) {
       const page = await ready('&seed=7');
@@ -66,6 +112,7 @@ test('floor that looks darker is darker in the rules, for each side by its own r
     assert.ok(error.length && Math.max(...error) < close, `the check measures what the game does: ${Math.max(...error)}`);
     assert.ok(pairs > 500, `${side}: ${pairs} pairs`);
     assert.ok(share < limit, `${side}: ${(100 * share).toFixed(1)}% of ${pairs} pairs mislead`);
+    if (side === 'mimic') assert.ok(misread(views, 2).share < 0.25, `and hotter: ${(100 * misread(views, 2).share).toFixed(1)}% look cooler`);
   }
 });
 
