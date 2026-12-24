@@ -2,11 +2,14 @@
 
 use crate::map::*;
 use crate::math::*;
+use crate::tuning::SWEEP_GAP;
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
 pub struct Nav {
     free: Vec<bool>,
+    /// Places to stop and look around, chosen from the floor plan alone.
+    pub survey: Vec<V2>,
     /// Extra cost beside walls and props, so paths keep off the corners.
     tight: Vec<f32>,
     best: Vec<f32>,
@@ -49,6 +52,7 @@ impl Nav {
             })
             .collect();
         let mut nav = Nav {
+            survey: Vec::new(),
             free: clearance.iter().map(|&d| d > 0.36).collect(),
             tight: clearance.iter().map(|&d| (0.9 - d).max(0.0) * 1.6).collect(),
             best: vec![0.0; n],
@@ -58,7 +62,34 @@ impl Nav {
         };
         // A pocket walled off by props is not floor: nobody can stand there, so nobody should try.
         nav.free = nav.flood(LIFT + v2(0.0, 5.0));
+        nav.survey = nav.lookouts(map);
         nav
+    }
+
+    fn lookouts(&self, map: &Map) -> Vec<V2> {
+        // Start in the open, then fill gaps around blind corners. A search
+        // route must be possible before anybody knows where a box is.
+        let mut floor = Vec::new();
+        for z in (2..TZ).step_by(4) {
+            for x in (2..TX).step_by(4) {
+                let p = centre(z * TX + x);
+                if map.sector_at(p) != BASE && map.sd(p) > 1.0 {
+                    floor.push((p, map.sd(p)));
+                }
+            }
+        }
+        floor.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let mut spots = Vec::new();
+        for (centre, _) in floor {
+            let p = self.nearest(centre);
+            if self.is_free(p) && map.sector_at(p) != BASE && !spots.iter().any(|&q| {
+                let d = p.dist(q);
+                d < SWEEP_GAP && map.sector_at(q) == map.sector_at(p) && map.cast(q, (p - q).norm(), d) >= d
+            }) {
+                spots.push(p);
+            }
+        }
+        spots
     }
 
     pub fn is_free(&self, p: V2) -> bool {

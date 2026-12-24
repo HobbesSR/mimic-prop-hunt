@@ -9,12 +9,24 @@ use crate::tuning::*;
 use crate::workshop::Kit;
 use std::f32::consts::PI;
 
+mod search;
+use search::Lid;
+
+#[derive(Clone, Copy, Debug)]
+struct Contact {
+    at: V2,
+    when: f32,
+    facing: Option<V2>,
+    working: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Goal {
     #[default]
     Idle,
     // Miners.
-    Search(usize),
+    Survey(usize),
+    Search(V2),
     Mine(usize),
     Take(V2),
     Visit(usize),
@@ -44,7 +56,12 @@ pub struct Brain {
     caution: f32,
     /// Places to keep away from for a while, and props already judged.
     avoid: Vec<(V2, f32)>,
-    judged: Vec<(usize, bool)>,
+    judged: Option<bool>,
+    lids: Vec<Lid>,
+    visited: Vec<f32>,
+    sweep: f32,
+    /// Keep a hand free for somebody turning a lock, then resume the walk.
+    guard: Option<usize>,
     last: V2,
     stuck: f32,
     /// Commit to the other shoulder after running into cover.
@@ -56,7 +73,7 @@ pub struct Brain {
     pause: f32,
     ping: f32,
     /// Where a mimic last heard or saw each miner, and when.
-    heard: Vec<(V2, f32)>,
+    heard: Vec<Option<Contact>>,
 }
 
 impl Brain {
@@ -65,6 +82,8 @@ impl Brain {
     }
     fn go(&mut self, goal: Goal, until: f32) {
         self.goal = goal;
+        self.sweep = 0.0;
+        self.judged = None;
         self.until = until;
         self.path.clear();
         self.repath = 0.0;
@@ -72,6 +91,11 @@ impl Brain {
     }
     fn shuns(&self, p: V2, r: f32) -> bool {
         self.avoid.iter().any(|a| a.0.dist(p) < r)
+    }
+    fn recent(&self, now: f32) -> impl Iterator<Item = (usize, Contact)> + '_ {
+        self.heard.iter().enumerate().filter_map(move |(i, h)| {
+            h.filter(|c| c.when > now - TRACK_FOR).map(|c| (i, c))
+        })
     }
     fn progress(&mut self, pos: V2) {
         if self.last.dist(pos) > 0.6 {
@@ -157,12 +181,8 @@ impl Sim {
             // The mine never changes shape: a path goes stale only as eyes and dangers move.
             b.repath = self.time + if self.actors[i].team == Team::Mimic { 2.5 } else { 5.0 } + self.rng.unit();
             b.path_to = to;
-            let eyes: Vec<(V2, V2)> = self
-                .actors
-                .iter()
-                .filter(|a| sneaking && a.team == Team::Miner && a.alive)
-                .map(|a| (a.pos, V2::facing(a.yaw)))
-                .collect();
+            let eyes: Vec<_> = b.recent(self.time).filter(|_| sneaking)
+                .map(|(_, c)| (c.at, c.facing.unwrap_or_default())).collect();
             let avoid = if sneaking { vec![] } else { b.avoid.clone() };
             b.path = self
                 .nav
@@ -258,6 +278,11 @@ impl Sim {
             Held::No => b.react = 0.0,
         }
 
+        if self.lift == Lift::Waiting && !me.core && matches!(me.job, Job::None | Job::Draw | Job::Scan(_))
+            && self.tick % 12 == i as u32 % 12 {
+            self.notice_lids(b, &me);
+        }
+
         // A mimic with its legs out, in plain view.
         let threat = (0..self.actors.len())
             .filter(|&m| {
@@ -324,15 +349,20 @@ impl Sim {
             b.think = now + 0.5;
         }
 
-        if now > b.until || b.stuck > 4.0 || !self.still_wants(i, b.goal) {
+        if self.cover(i, b, &me, &mut input) {
+            return input;
+        }
+
+        if now > b.until || b.stuck > 4.0 || !self.still_wants(i, b) {
             if b.stuck > 4.0 {
                 b.avoid.push((b.path_to, now + 20.0));
             }
             // A breath between jobs: people stop, look round, and decide.
             let wall = matches!(b.goal, Goal::Visit(s) if self.map.stations[s].bay().is_some());
-            if !wall && b.pause == 0.0 && self.lift == Lift::Waiting && !matches!(b.goal, Goal::Flee(_) | Goal::Rescue(_)) {
+            if !wall && b.pause == 0.0 && self.lift == Lift::Waiting && !matches!(b.goal, Goal::Survey(_) | Goal::Flee(_) | Goal::Rescue(_)) {
                 let hurry = self.clock <= ACT3_AT || self.fault.is_some();
-                b.pause = now + if hurry { self.rng.range(0.45, 1.8) } else { self.rng.range(1.2, 5.0) };
+                let lead = me.core || me.ore > 0 || b.lids.iter().any(|l| l.wanted(self) && l.at.dist(me.pos) < 9.0);
+                b.pause = now + if hurry || lead { self.rng.range(0.45, 1.8) } else { self.rng.range(1.2, 3.5) };
             }
             if now < b.pause {
                 input.yaw = turn(me.yaw, me.yaw + (now * 1.3 + i as f32 * 2.1).sin(), 1.8);
@@ -352,53 +382,49 @@ impl Sim {
 
     /// A call can turn a miner's head round a bend. Estimate the extra
     /// walk before committing. A wrench carrier sticks to a known repair.
-    fn detour(&self, i: usize, b: &Brain, me: &Actor) -> Option<usize> {
+    fn detour(&self, i: usize, b: &Brain, me: &Actor) -> Option<V2> {
         let final_stop = match b.goal {
-            Goal::Search(h) if !self.hears_call(me.pos, h) => self.prop(h)?.pos,
+            Goal::Survey(v) => self.nav.survey[v],
+            Goal::Search(at) if !b.lid(at)?.ringing => at,
             Goal::Mine(v) if me.ore == 0 => self.map.veins[v].pos,
             Goal::Visit(s) if self.map.stations[s].what == Station::Machine && me.kit != Kit::Wrench => self.map.stations[s].pos,
             _ => return None,
         };
         let direct = self.map.walk(me.pos, final_stop);
-        if direct < 4.0 { return None; }
         let limit = CALL_DETOUR * (1.0 - 0.7 * b.caution);
-        self.calls_at(me.pos).filter_map(|h| {
-            let p = self.prop(h)?;
-            let s = self.map.sector_at(p.pos);
+        b.lids.iter().filter(|p| p.ringing && p.at.dist(me.pos) <= CASE_RANGE).filter_map(|p| {
+            let s = self.map.sector_at(p.at);
             let urgent = self.fault == Some(s);
-            if !urgent && (!self.wanted(&p) || self.fault.is_some()) { return None; }
-            if h >= DISGUISED && self.actors[h - DISGUISED].tag > 0.0 { return None; }
-            if b.shuns(p.pos, 4.5) || self.actors.iter().enumerate().any(|(j, a)| j != i && a.alive && a.brain.goal == Goal::Search(h)) {
-                return None;
-            }
-            let first = self.map.walk(me.pos, p.pos);
-            let extra = first + self.map.walk(p.pos, final_stop) - direct;
-            (first <= direct + limit && (urgent || extra <= limit)).then_some((h, first))
-        }).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(h, _)| h)
+            if !urgent && (!p.wanted(self) || self.fault.is_some()) { return None; }
+            if b.shuns(p.at, 4.5) || self.claimed(i, p.at) { return None; }
+            let first = self.map.walk(me.pos, p.at);
+            let extra = first + self.map.walk(p.at, final_stop) - direct;
+            (first <= direct + limit && (urgent || extra <= limit)).then_some((p.at, first))
+        }).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(at, _)| at)
     }
 
-    /// People open what they walk past. A lid in view beats a better one further on, and nothing
-    /// here can tell a disguise from the real thing.
+    fn claimed(&self, i: usize, at: V2) -> bool {
+        self.actors.iter().enumerate().any(|(j, a)| j != i && a.free_miner() && a.brain.goal == Goal::Search(at))
+    }
+
+    /// A nearby lid beats an empty stretch of floor. Both kinds of case
+    /// arrive through the same observations, including the sound alone.
     fn glance(&mut self, i: usize, b: &mut Brain, me: &Actor) {
-        if let Some(h) = self.detour(i, b, me) {
-            b.go(Goal::Search(h), self.time + 26.0);
+        if let Some(at) = self.detour(i, b, me) {
+            b.go(Goal::Search(at), self.time + 26.0);
             return;
         }
-        let Goal::Search(now) = b.goal else { return };
-        if self.hears_call(me.pos, now) { return; }
-        let Some(target) = self.prop(now).map(|p| p.pos.dist(me.pos)) else { return };
-        let ahead = |p: V2| p.dist(me.pos) < 8.0 && p.dist(me.pos) < target - 0.8 && V2::facing(me.yaw).dot((p - me.pos).norm()) > 0.0;
-        let claimed = |h: usize| self.actors.iter().enumerate().any(|(j, a)| j != i && a.alive && a.brain.goal == Goal::Search(h));
-        let real = self.map.props.iter().enumerate().filter(|(_, p)| self.wanted(p)).map(|(h, p)| (h, p.pos));
-        let fake = self.actors.iter().enumerate().filter(|(_, o)| o.hidden() && o.tag <= 0.0 && self.wanted(&o.disguise())).map(|(m, o)| (DISGUISED + m, o.pos));
-        let next = real
-            .chain(fake)
-            .filter(|&(h, p)| h != now && ahead(p) && !b.shuns(p, 4.5) && !claimed(h) && self.map.sees(me.pos, p))
-            .min_by(|x, y| x.1.dist(me.pos).total_cmp(&y.1.dist(me.pos)));
-        if let Some((h, _)) = next {
-            if self.rng.chance(0.8) {
-                b.go(Goal::Search(h), self.time + 26.0);
-            }
+        let limit = match b.goal {
+            Goal::Search(at) if b.lid(at).is_some_and(|l| !l.ringing) => (me.pos.dist(at) - 0.8).min(8.0),
+            Goal::Survey(_) => LOOK_RANGE,
+            _ => return,
+        };
+        let next = b.lids.iter()
+            .filter(|p| p.wanted(self) && me.pos.dist(p.at) < limit && !b.shuns(p.at, 4.5) && !self.claimed(i, p.at))
+            .filter(|p| self.in_view(me, p.at))
+            .min_by(|a, b| me.pos.dist(a.at).total_cmp(&me.pos.dist(b.at)));
+        if let Some(p) = next && (matches!(b.goal, Goal::Survey(_)) || self.rng.chance(0.8)) {
+            b.go(Goal::Search(p.at), self.time + 26.0);
         }
     }
 
@@ -413,7 +439,8 @@ impl Sim {
     /// Where a miner's present job will take them.
     fn errand(&self, a: &Actor) -> V2 {
         match a.brain.goal {
-            Goal::Search(h) => self.prop(h).map_or(a.pos, |p| p.pos),
+            Goal::Survey(v) => self.nav.survey[v],
+            Goal::Search(at) => at,
             Goal::Mine(v) => self.map.veins[v].pos,
             Goal::Visit(s) => self.map.stations[s].pos,
             Goal::Take(p) => p,
@@ -421,14 +448,12 @@ impl Sim {
         }
     }
 
-    fn still_wants(&self, i: usize, goal: Goal) -> bool {
+    fn still_wants(&self, i: usize, b: &Brain) -> bool {
         let a = &self.actors[i];
-        match goal {
-            Goal::Search(h) => {
-                let possible = h < DISGUISED || self.actors[h - DISGUISED].hidden() && self.actors[h - DISGUISED].tag <= 0.0;
-                possible && !a.core && self.prop(h).is_some_and(|p| self.wanted(&p) || self.hears_call(a.pos, h)
-                    || a.charges < 2 && p.kind != CRADLE && Self::tempting(&p))
-            }
+        match b.goal {
+            Goal::Survey(v) => !a.core && !self.dark[self.map.sector_at(self.nav.survey[v])] && self.lift == Lift::Waiting,
+            Goal::Search(at) => !a.core && b.lid(at).is_some_and(|p| p.wanted(self)
+                || p.ringing || a.charges < 2 && !p.cradle()),
             Goal::Mine(v) => self.map.veins[v].left > 0 && a.ore < ORE_CAP,
             Goal::Take(p) => !a.core && self.cores.iter().any(|c| c.dist(p) < 0.5),
             Goal::Visit(s) => match self.offer(i, Focus::Station(s)) {
@@ -529,6 +554,7 @@ impl Sim {
         };
         // A branch is a long way from help, so go where somebody else is going. Two is company.
         let crew: Vec<V2> = self.actors.iter().enumerate().filter(|(j, a)| *j != i && a.free_miner()).map(|(_, a)| self.errand(a)).collect();
+        b.visited.resize(self.nav.survey.len(), -1000.0);
         let far = |p: V2| {
             let near = crew.iter().map(|c| c.dist(p)).fold(COMPANY_RANGE, f32::min);
             let crowd = crew.iter().filter(|c| c.dist(p) < COMPANY_RANGE).count().saturating_sub(1) as f32;
@@ -538,42 +564,41 @@ impl Sim {
         };
         // Clear the far end first, and work back towards the lift.
         let order = |s: usize| (self.map.mouths[s].z - LIFT.z) / 50.0 * FAR_FIRST;
-        let value = |h: usize, p: &Prop| {
-            let s = self.map.sector_at(p.pos);
-            if self.hears_call(me.pos, h) {
-                if self.fault == Some(s) {
-                    return Some(79.0);
-                }
-                if self.wanted(p) || !self.dark[s] && !self.grounded[s] && self.shop.unfound > 0 {
-                    return Some(42.0 + order(s));
-                }
-            }
-            match (self.wanted(p), p.kind == CRADLE) {
-                (true, true) => Some(56.0 + order(s)),
-                (true, false) => Some(36.0 + order(s)),
-                (false, false) if me.charges < 2 && Self::tempting(p) => Some(6.0),
-                _ => None,
-            }
-        };
         let mut rng = self.rng.clone();
         if need_cores > 0 {
             for &c in &self.cores {
                 consider(62.0 - far(c), Goal::Take(c), claimed.contains(&Goal::Take(c)), &mut rng);
             }
         }
-        for (h, p) in self.map.props.iter().enumerate() {
-            let Some(base) = value(h, p) else { continue };
-            let lit = self.light.at(p.pos, &self.power).min(1.0) * 6.0;
-            consider(base + lit - far(p.pos), Goal::Search(h), claimed.contains(&Goal::Search(h)), &mut rng);
+        let mut known = [false; SECTORS];
+        for p in &b.lids {
+            let s = self.map.sector_at(p.at);
+            let base = if p.ringing && self.fault == Some(s) {
+                79.0
+            } else if p.ringing && p.wanted(self) {
+                46.0 + order(s)
+            } else if p.wanted(self) {
+                (if p.cradle() { 60.0 } else { 41.0 }) + order(s)
+            } else if p.ringing && !self.dark[s] && !self.grounded[s] && self.shop.unfound > 0 {
+                24.0
+            } else if me.charges < 2 && !p.cradle() {
+                4.0
+            } else {
+                continue;
+            };
+            let goal = Goal::Search(p.at);
+            let taken = claimed.contains(&goal);
+            known[s] |= p.wanted(self) && !taken && !b.shuns(p.at, 4.5);
+            consider(base - far(p.at), goal, taken, &mut rng);
         }
-        // A disguise a miner can see is just another prop.
-        for (m, o) in self.actors.iter().enumerate().filter(|(_, o)| o.hidden() && o.tag <= 0.0) {
-            let look = o.disguise();
-            let h = DISGUISED + m;
-            if self.hears_call(me.pos, h) || o.pos.dist(me.pos) < 24.0 && self.wanted(&look) && self.map.sees(me.pos, o.pos) {
-                let Some(base) = value(h, &look) else { continue };
-                consider(base + o.light.min(1.0) * 6.0 - far(o.pos), Goal::Search(h), claimed.contains(&Goal::Search(h)), &mut rng);
-            }
+        for (v, &p) in self.nav.survey.iter().enumerate() {
+            let s = self.map.sector_at(p);
+            if self.dark[s] || known[s] || self.fault == Some(s) && self.keys[s] { continue; }
+            let recent = (b.visited[v] + SWEEP_MEMORY - self.time).max(0.0);
+            let goal = Goal::Survey(v);
+            let depth = self.map.deep[Map::tile(p)].min(3) as f32;
+            let base = if self.keys[s] { 30.0 + 6.0 * depth } else { 25.0 };
+            consider(base + order(s) - recent - far(p), goal, claimed.contains(&goal), &mut rng);
         }
         // Nobody should carry a cell home alone.
         for (j, a) in self.actors.iter().enumerate().filter(|(j, a)| *j != i && a.core && a.free_miner()) {
@@ -595,8 +620,8 @@ impl Sim {
         }
         if need_ore > 0 {
             for (v, vein) in self.map.veins.iter().enumerate().filter(|(_, v)| v.left > 0) {
-                let more = if me.kit == Kit::Drill { 22.0 } else if me.ore > 0 { 10.0 } else { 0.0 };
-                consider(34.0 + more + if short { 8.0 } else { 0.0 } - far(vein.pos) * 0.8, Goal::Mine(v), claimed.contains(&Goal::Mine(v)), &mut rng);
+                let more = if me.kit == Kit::Drill { 29.0 } else if me.ore > 0 { 16.0 } else { 0.0 };
+                consider(41.0 + more + if short { 8.0 } else { 0.0 } - far(vein.pos) * 0.8, Goal::Mine(v), claimed.contains(&Goal::Mine(v)), &mut rng);
             }
         }
         self.rng = rng;
@@ -606,8 +631,9 @@ impl Sim {
     fn pursue(&mut self, i: usize, b: &mut Brain, input: &mut Input, me: &Actor) {
         let now = self.time;
         let (target, y, stop) = match b.goal {
-            Goal::Search(h) => match self.prop(h) {
-                Some(p) => (p.front(0.6), KINDS[p.kind as usize].h * 0.6, 0.45),
+            Goal::Survey(v) => (self.nav.survey[v], 1.4, 1.0),
+            Goal::Search(at) => match b.lid(at) {
+                Some(lid) => lid.approach(),
                 None => return,
             },
             Goal::Mine(v) => (self.map.veins[v].pos, 1.0, 1.35),
@@ -622,12 +648,20 @@ impl Sim {
         };
         // What to look at once there, as opposed to where to stand.
         let face = match b.goal {
-            Goal::Search(h) => self.prop(h).map_or(target, |p| p.pos),
+            Goal::Search(at) => at,
             Goal::Visit(s) => self.map.stations[s].pos,
             _ => target,
         };
+        // Light the box and read the scanner while closing the last few metres.
+        let inspecting = matches!(b.goal, Goal::Search(_)) && me.pos.dist(face) <= SCAN_RANGE && self.map.sees(me.pos, face);
+        if inspecting {
+            self.look(i, input, face, y, 7.0);
+            self.inspect(i, b, me, face, input);
+        }
         if let Some(dir) = self.route(i, b, target, stop) {
-            input.yaw = turn(me.yaw, dir.yaw() + (now * 0.9 + i as f32 * 2.0).sin() * 0.22, 6.0);
+            if !inspecting {
+                input.yaw = turn(me.yaw, dir.yaw() + (now * 0.9 + i as f32 * 2.0).sin() * 0.22, 6.0);
+            }
             Self::walk(input, dir);
             let far = me.pos.dist(target) > 14.0;
             let urgent = matches!(b.goal, Goal::Rescue(_) | Goal::Flee(_));
@@ -636,7 +670,7 @@ impl Sim {
             }
             return;
         }
-        self.look(i, input, face, y, 7.0);
+        if !inspecting && !matches!(b.goal, Goal::Survey(_)) { self.look(i, input, face, y, 7.0); }
         match b.goal {
             Goal::Rescue(j) => {
                 if let Held::Grappled(m) | Held::Snared(m) = self.actors[j].held {
@@ -650,25 +684,18 @@ impl Sim {
                     }
                 }
             }
-            Goal::Search(h) => {
-                if !matches!(me.focus, Focus::Prop(f) if f == h) && me.job == Job::None {
-                    // Something else is in the way: shuffle closer.
+            Goal::Survey(v) => self.survey(b, v, input),
+            Goal::Search(at) => {
+                if !inspecting { self.inspect(i, b, me, at, input); }
+                if input.buttons & btn::ALT != 0 { return; }
+                if let Focus::Prop(h) = me.focus && self.prop(h).is_some_and(|p| p.pos == at) {
+                    input.buttons |= btn::USE;
+                } else {
                     b.stuck += DT;
                     if b.stuck > 1.0 {
                         Self::walk(input, (face - me.pos).norm() * 0.5);
                     }
-                    return;
                 }
-                // Decide once per prop whether this one gets scanned first.
-                let cleared = self.cleared.iter().any(|c| c.0 == h);
-                if !cleared && !b.judged.iter().any(|j| j.0 == h) {
-                    let gloom = if me.light < 0.4 { 0.2 } else { 0.0 };
-                    let p = 0.12 + 0.55 * b.caution + gloom + me.fear * 0.002;
-                    let scan = me.fuel > 22.0 && self.rng.chance(p);
-                    b.judged.push((h, scan));
-                }
-                let scan = !cleared && b.judged.iter().any(|j| j.0 == h && j.1);
-                input.buttons |= if scan { btn::ALT } else { btn::USE };
             }
             Goal::Mine(_) => input.buttons |= btn::USE,
             Goal::Visit(s) if self.map.stations[s].bay().is_some() && me.focus != Focus::Station(s) => b.stuck += DT,
@@ -791,7 +818,7 @@ impl Sim {
             if !matches!(b.goal, Goal::Slink(_)) {
                 // First get a few steps clear of the cloud. A distant shelter
                 // can put the first bend of the route back through the spray.
-                let to = self.spray_cover(&me).unwrap_or_else(|| self.refuge(me.pos));
+                let to = self.spray_cover(&me).unwrap_or_else(|| self.refuge(b, me.pos));
                 b.go(Goal::Slink(to), now + 9.0);
             }
         } else if let Some(v) = self.prey(i) {
@@ -860,7 +887,7 @@ impl Sim {
 
         // Caught walking: freeze if it might pass for scenery, otherwise get out of sight.
         if me.seen && !me.native && !me.seized() && me.tag <= 0.0 {
-            let watcher = self.actors.iter().filter(|a| a.team == Team::Miner && a.alive).map(|a| a.pos.dist(me.pos)).fold(99.0, f32::min);
+            let watcher = b.recent(now).map(|(_, c)| c.at.dist(me.pos)).fold(99.0, f32::min);
             let nerve = if matches!(b.goal, Goal::Hunt(_)) { 3.6 } else { 7.0 };
             // Under a light it takes longer to fold, so it has to start from further off.
             if watcher > nerve * (1.0 + 0.5 * me.glare) && me.set <= 0.0 && self.tick % 2 == 0 && self.fold_site(i).is_some() {
@@ -919,7 +946,7 @@ impl Sim {
                         if wrap_angle(me.body - yaw).abs() < 0.08 && self.tick % 2 == 0 {
                             // If someone else took this spot, leave the crowd and try again.
                             if self.fold_site(i).is_none() {
-                                b.go(Goal::Slink(self.refuge(me.pos)), now + 3.0);
+                                b.go(Goal::Slink(self.refuge(b, me.pos)), now + 3.0);
                                 return input;
                             }
                             input.buttons |= btn::SET;
@@ -932,12 +959,17 @@ impl Sim {
             }
             Goal::Wait => b.goal = Goal::Idle,
             Goal::Hunt(v) => {
-                let at = self.actors[v].pos;
-                if !self.actors[v].alive || at.dist(me.pos) > 22.0 {
+                let target = b.heard[v].filter(|c| c.when > now - TRACK_FOR && c.at.dist(me.pos) <= 22.0);
+                if let Some(c) = target {
+                    if let Some(dir) = self.route(i, b, c.at, 1.2) {
+                        input.yaw = turn(me.yaw, dir.yaw(), 8.0);
+                        Self::walk(&mut input, dir);
+                    } else if now > c.when + 0.5 {
+                        b.heard[v] = None;
+                        b.go(Goal::Idle, 0.0);
+                    }
+                } else {
                     b.go(Goal::Idle, 0.0);
-                } else if let Some(dir) = self.route(i, b, at, 1.2) {
-                    input.yaw = turn(me.yaw, dir.yaw(), 8.0);
-                    Self::walk(&mut input, dir);
                 }
             }
             Goal::Slink(to) => match self.route(i, b, to, 0.8) {
@@ -995,7 +1027,7 @@ impl Sim {
     /// When light catches bare skin on the attack, back out facing the last sound.
     /// Crossing a lit passage alone is no reason to turn around.
     fn cool_off(&self, b: &mut Brain, input: &mut Input, me: &Actor) -> bool {
-        let near = self.closest_heard(b, me.pos, REPEL_CLEARANCE).map(|j| b.heard[j].0);
+        let near = self.closest_heard(b, me.pos, REPEL_CLEARANCE).map(|(_, c)| c.at);
         if b.shade.is_none() && near.is_none() {
             return false;
         }
@@ -1055,7 +1087,7 @@ impl Sim {
 
     /// Aim at the miner while skirting the nearer shoulder. Split a head-on rush.
     fn flank(&self, i: usize, b: &mut Brain, input: &mut Input, me: &Actor) -> bool {
-        let Some(v) = self.closest_heard(b, me.pos, GRAB) else { return false };
+        let Some((v, _)) = self.closest_heard(b, me.pos, GRAB) else { return false };
         let miner = &self.actors[v];
         let to = miner.pos - me.pos;
         if !miner.free() || !miner.alive || to.len() >= GRAB || !self.hunter_sees(me, miner) {
@@ -1098,7 +1130,7 @@ impl Sim {
         let waiting = !self.dark[0] && matches!(self.lift, Lift::Called(t) if t > LAST_RUSH);
         let gate = LIFT + v2(0.0, LIFT_HALF + 1.0);
         let near = me.pos.dist(gate) < if patient { LIFT_OUTER } else { LIFT_INNER };
-        let heard = self.closest_heard(b, me.pos, LIFT_PURSUIT).map(|j| b.heard[j].0);
+        let heard = self.closest_heard(b, me.pos, LIFT_PURSUIT).map(|(_, c)| c.at);
         // Hide on a runner's route. A scan or the lift's arrival flushes the ambush.
         let runner = heard.is_some_and(|at| me.pos.dist(at) < LIFT_RUNNER);
         // Even a bold hunter will let the flare burn down before trying that lane again.
@@ -1135,18 +1167,19 @@ impl Sim {
     }
 
     fn hunter_sees(&self, me: &Actor, a: &Actor) -> bool {
-        me.set < 0.5 && me.pos.dist(a.pos) < 18.0 && (a.light > 0.15 || a.lamp) && self.map.sees(me.pos, a.pos)
+        let range = if a.light > 0.15 || a.lamp || me.exposure < SOOTHE { 18.0 } else { 6.0 };
+        me.set < 0.5 && me.pos.dist(a.pos) < range && self.map.sees(me.pos, a.pos)
     }
 
     /// Update where a mimic believes the miners are: sight while roaming, sound always.
-    fn listen(&mut self, i: usize, b: &mut Brain, me: &Actor) {
-        b.heard.resize(self.actors.len(), (V2::default(), -99.0));
+    fn listen(&self, i: usize, b: &mut Brain, me: &Actor) {
+        b.heard.resize(self.actors.len(), None);
         if self.tick % 10 != i as u32 % 10 {
             return;
         }
         for (j, a) in self.actors.iter().enumerate() {
-            if a.team != Team::Miner || !a.alive {
-                b.heard[j].1 = -99.0;
+            if a.team != Team::Miner || !a.alive || a.escaped {
+                b.heard[j] = None;
                 continue;
             }
             let d = a.pos.dist(me.pos);
@@ -1158,19 +1191,26 @@ impl Sim {
                 _ => f32::max(loud, 26.0),
             };
             let loud = if a.fear > FEAR_HEARTBEAT { f32::max(loud, 9.0) } else { loud };
-            if d < loud || self.hunter_sees(me, a) {
-                b.heard[j] = (a.pos, self.time);
+            let visible = self.hunter_sees(me, a);
+            if d < loud || visible {
+                // Footsteps give a direction of travel. Only an actual
+                // sighting lets the hunter tell which way a miner is facing.
+                let facing = if visible {
+                    Some(V2::facing(a.yaw))
+                } else {
+                    b.heard[j].filter(|c| self.time - c.when < 0.6 && c.at.dist(a.pos) > 0.15)
+                        .map(|c| (a.pos - c.at).norm())
+                };
+                let working = a.job.mechanism() != Focus::None || matches!(a.job, Job::Scan(_));
+                b.heard[j] = Some(Contact { at: a.pos, when: self.time, facing, working });
             }
         }
     }
 
-    fn closest_heard(&self, b: &Brain, from: V2, within: f32) -> Option<usize> {
-        b.heard
-            .iter()
-            .enumerate()
-            .filter(|(_, h)| h.1 > self.time - 3.0 && h.0.dist(from) < within)
-            .min_by(|x, y| x.1.0.dist(from).total_cmp(&y.1.0.dist(from)))
-            .map(|(j, _)| j)
+    fn closest_heard(&self, b: &Brain, from: V2, within: f32) -> Option<(usize, Contact)> {
+        b.recent(self.time)
+            .filter(|(_, c)| c.at.dist(from) < within)
+            .min_by(|(_, a), (_, b)| a.at.dist(from).total_cmp(&b.at.dist(from)))
     }
 
     /// The shell has been listening for these footsteps. Begin the rise
@@ -1188,8 +1228,8 @@ impl Sim {
         self.map.props.iter().filter(|q| q.pos.dist(p) < 8.0 && Self::tempting(q)).count()
     }
 
-    /// Somewhere to lick its wounds, out of every miner's sight.
-    fn refuge(&mut self, from: V2) -> V2 {
+    /// Somewhere to lick its wounds, away from the last footsteps.
+    fn refuge(&mut self, b: &Brain, from: V2) -> V2 {
         let mut best = (f32::MIN, from);
         for _ in 0..24 {
             let (t, r) = (self.rng.range(0.0, 6.28), self.rng.range(8.0, 20.0));
@@ -1198,8 +1238,8 @@ impl Sim {
                 continue;
             }
             let mut score = -self.light.at(p, &self.power) * 4.0;
-            for a in self.actors.iter().filter(|a| a.team == Team::Miner && a.alive) {
-                score += a.pos.dist(p).min(16.0) * 0.4 - if self.map.sees(a.pos, p) { 6.0 } else { 0.0 };
+            for (_, c) in b.recent(self.time) {
+                score += c.at.dist(p).min(16.0) * 0.4 - if self.map.sees(c.at, p) { 6.0 } else { 0.0 };
             }
             if score > best.0 {
                 best = (score, p);
@@ -1210,13 +1250,12 @@ impl Sim {
 
     /// Someone close, alone or busy, and looking the other way? Go and get them.
     fn stalk(&mut self, b: &Brain, from: V2) -> Option<Goal> {
-        let v = self.closest_heard(b, from, [10.0, 13.0, 18.0][self.act])?;
-        let o = &self.actors[v];
-        let alone = !self.actors.iter().enumerate().any(|(j, a)| j != v && a.team == Team::Miner && a.alive && a.pos.dist(o.pos) < 6.0);
-        let distracted = o.charges == 0 || o.winded || o.job != Job::None;
-        let turned = V2::facing(o.yaw).dot((from - o.pos).norm()) < 0.3;
-        let nerve = [0.3, 0.45, 0.7][self.act] * if distracted { 1.0 } else { 0.4 } * if alone { 1.0 } else { 0.5 };
-        (o.free() && turned && self.lamps_on(o.pos) < SEAR && self.rng.chance(nerve)).then_some(Goal::Hunt(v))
+        let (v, c) = self.closest_heard(b, from, [10.0, 13.0, 18.0][self.act])?;
+        let alone = !b.recent(self.time).any(|(j, other)| j != v && other.at.dist(c.at) < 6.0);
+        let turned = c.facing.is_none_or(|f| f.dot((from - c.at).norm()) < 0.3);
+        let nerve = [0.3, 0.45, 0.7][self.act] * if c.working { 1.0 } else { 0.4 } * if alone { 1.0 } else { 0.5 };
+        let taken = self.actors.iter().any(|a| a.victim() == Some(v));
+        (!taken && turned && self.lamps_on(c.at) < SEAR && self.rng.chance(nerve)).then_some(Goal::Hunt(v))
     }
 
     /// Choose the next ambush: a gap beside a real prop, near something a miner will want.
@@ -1235,7 +1274,7 @@ impl Sim {
                 }
             }
         }
-        let heard = |j: usize| b.heard.get(j).filter(|h| h.1 > self.time - 25.0).map(|h| h.0);
+        let heard = |j: usize| b.heard[j].filter(|c| c.when > self.time - 25.0).map(|c| c.at);
         let mut miners: Vec<V2> = (0..self.actors.len()).filter_map(heard).collect();
         // Half the time the hive lies in wait for a person rather than for whoever is nearest.
         let people: Vec<V2> = (0..self.actors.len()).filter(|&j| self.actors[j].human).filter_map(heard).collect();
@@ -1293,13 +1332,42 @@ impl Sim {
                 best = (score, Goal::Lurk { spot, yaw: p.yaw, like });
             }
         }
-        if best.1 == Goal::Idle { Goal::Slink(self.refuge(me.pos)) } else { best.1 }
+        if best.1 == Goal::Idle { Goal::Slink(self.refuge(b, me.pos)) } else { best.1 }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_quiet_miner_can_leave_the_last_sound_behind() {
+        let mut sim = Sim::new(7, 1, 1);
+        let mut hunter = sim.actors[1].clone();
+        hunter.pos = LIFT + v2(0.0, 5.0);
+        hunter.set = 1.0;
+        let mut b = Brain::default();
+        sim.tick = 1;
+        sim.actors[0].job = Job::Mine(0);
+        sim.listen(1, &mut b, &hunter);
+        let sound = b.heard[0].unwrap();
+        assert!(sound.working && sound.facing.is_none());
+
+        let miner = &mut sim.actors[0];
+        miner.job = Job::None;
+        miner.charges = 0;
+        miner.pos = LIFT + v2(0.0, 16.0);
+        miner.yaw += PI;
+        sim.time += 1.0;
+        sim.tick += 60;
+        sim.listen(1, &mut b, &hunter);
+        let (_, last) = sim.closest_heard(&b, hunter.pos, 20.0).unwrap();
+        assert_eq!(last.at, sound.at);
+        assert_eq!(last.when, sound.when);
+        assert!(last.working && last.facing.is_none());
+        sim.time += TRACK_FOR;
+        assert!(sim.closest_heard(&b, hunter.pos, 20.0).is_none());
+    }
 
     #[test]
     fn a_hunter_rests_only_where_its_skin_can_settle() {

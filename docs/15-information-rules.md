@@ -38,7 +38,9 @@ The report shows every hiding place and everyone's path through the mine. The co
 
 ## Bots
 
-Bots play by what a person could know. A miner bot treats a disguise as the prop it looks like, and a mimic bot works from what it saw while roaming and what it has heard since. Keep it that way, or balance figures stop meaning anything.
+Bots play by what a person could know. A miner remembers lids by location. Turning away while a hunter gets up leaves a stale lead until the miner looks back. A case call gives a location through rock. Only looking gives the shape. Miners coordinate destinations and jobs as a team.
+
+A hunter can see a helmet turning or infer a direction from two footsteps. Letting the miner go quiet and turn a corner leaves the hunter following the last sound. A hunter considers the charge in a can private even after it sees a worker draw. The hive shares catches and coordinates cuts. See [the bots](22.7-bots.md#perception-limits) for approximations.
 
 ## Known leak
 

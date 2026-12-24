@@ -8,6 +8,10 @@ pub(super) struct Workshop {
     faults_with_contact: usize,
     faults_with_trap: usize,
     searches: [usize; 2], // genuine calling cases, calling decoys
+    first_engagements: [[usize; 2]; 4], // calling case, calling decoy, ordinary lid, disguised lid; scan or search
+    search_cover: [[usize; 2]; 4], // no cover, cover
+    lid_grapples: [usize; 2],
+    lid_rescues: [Vec<u32>; 2],
     traps: usize,
     hides: [usize; 2],
     heard: [usize; 2],
@@ -35,6 +39,10 @@ pub(super) struct Sample {
     contacted_in_fault: bool,
     trapped_in_fault: bool,
     ended: Option<(usize, usize)>,
+    hidden: Vec<bool>,
+    engaged: std::collections::BTreeSet<(usize, usize)>,
+    at_lid: Vec<bool>,
+    grapple_cover: Vec<Option<(bool, u32)>>,
 }
 
 impl Sample {
@@ -43,13 +51,28 @@ impl Sample {
             miners, jobs: vec![Job::None; miners], kits: vec![Kit::None; miners],
             worn: vec![[false; 4]; miners], heard: vec![false; miners * mimics],
             calling: vec![false; mimics], fault: None, ended: None,
+            hidden: vec![false; mimics], engaged: std::collections::BTreeSet::new(),
+            at_lid: vec![false; miners], grapple_cover: vec![None; miners],
             calling_in_fault: false, contacted_in_fault: false, trapped_in_fault: false,
         }
+    }
+
+    fn covered(&self, sim: &Sim, miner: usize, at: V2) -> bool {
+        sim.actors[..self.miners].iter().enumerate().any(|(other, a)| {
+            other != miner && a.alive && !a.escaped && a.free() && a.charges > 0
+                && a.pos.dist(at) < SPRAY_RANGE && sim.map.sees(a.pos, at)
+        })
     }
 
     pub(super) fn before(&mut self, sim: &Sim, stats: &mut Workshop) {
         for (i, miner) in sim.actors[..self.miners].iter().enumerate() {
             self.jobs[i] = miner.job;
+            // Use the last instant before the jaws close. A rescuer can
+            // fire on that very tick, spending the charge we need to count.
+            if let Job::Search(h) = miner.job && h >= DISGUISED {
+                self.at_lid[i] = self.covered(sim, i, sim.actors[h - DISGUISED].pos);
+            }
+            if !matches!(miner.held, Held::Grappled(_)) { self.grapple_cover[i] = None; }
             self.kits[i] = miner.kit;
             if !miner.alive || miner.escaped { continue; }
             let kit = miner.kit as usize;
@@ -66,7 +89,12 @@ impl Sample {
             if used { stats.use_ticks[kit] += 1; }
         }
         for (j, hunter) in sim.actors[self.miners..].iter().enumerate() {
-            let calling = hunter.alive && hunter.hidden() && hunter.calling;
+            if self.hidden[j] && !hunter.hidden() {
+                let h = DISGUISED + self.miners + j;
+                self.engaged.retain(|&(_, target)| target != h);
+            }
+            self.hidden[j] = hunter.hidden();
+            let calling = self.hidden[j] && hunter.calling;
             if calling && !self.calling[j] {
                 stats.hides[1] += 1;
                 if sim.act == 0 { stats.hides[0] += 1; }
@@ -111,7 +139,21 @@ impl Sample {
                 Job::Scan(h) => (h, true),
                 _ => continue,
             };
-            if !sim.calling(h) { continue; }
+            let calling = sim.calling(h);
+            let kind = match (calling, h >= DISGUISED) {
+                (true, false) => 0,
+                (true, true) => 1,
+                (false, false) => 2,
+                (false, true) => 3,
+            };
+            if self.engaged.insert((i, h)) {
+                stats.first_engagements[kind][(!scan) as usize] += 1;
+            }
+            if !scan && let Some(prop) = sim.prop(h) {
+                let cover = self.covered(sim, i, prop.pos);
+                stats.search_cover[kind][cover as usize] += 1;
+            }
+            if !calling { continue; }
             if !scan { stats.searches[(h >= DISGUISED) as usize] += 1; }
             if h < DISGUISED { continue; }
             if !self.contacted_in_fault && sim.fault == Some(sim.map.sector_at(sim.actors[h - DISGUISED].pos)) {
@@ -139,8 +181,18 @@ impl Sample {
             }
             What::Rebuilt if b < 4 => stats.rebuilt[b] += 1,
             What::Salvaged => stats.salvage[(b == Kit::Drill as usize) as usize] += 1,
+            What::Freed if a < self.miners && b != a => {
+                if let Some((cover, start)) = self.grapple_cover[a].take() {
+                    stats.lid_rescues[cover as usize].push(sim.tick - start);
+                }
+            }
             What::Grapple if b >= 100 => {
                 let hunter = b - 100;
+                if a < self.miners && self.jobs[a] == Job::Search(DISGUISED + hunter) {
+                    let cover = self.at_lid[a];
+                    stats.lid_grapples[cover as usize] += 1;
+                    self.grapple_cover[a] = Some((cover, sim.tick));
+                }
                 let Some(j) = hunter.checked_sub(self.miners) else { return };
                 if j < self.calling.len() && a < self.miners && self.calling[j] {
                     stats.traps += 1;
@@ -175,6 +227,16 @@ pub(super) fn report(all: &[Match], miners: usize, mimics: usize) {
         println!("  {name} resolution median {}", median(&mut durations, "s"));
     }
     println!("calling case search starts {}, calling decoy search starts {}, calling decoy grapples {}", sum(|s| s.searches[0]), sum(|s| s.searches[1]), sum(|s| s.traps));
+    for (kind, name) in ["calling case", "calling decoy", "ordinary lid", "disguised lid"].iter().enumerate() {
+        let first = |method| all.iter().map(|m| m.workshop.first_engagements[kind][method]).sum::<usize>();
+        let cover = |present| all.iter().map(|m| m.workshop.search_cover[kind][present]).sum::<usize>();
+        println!("{name}: first engagements scan {}, direct search {}; search starts with cover {}, without {}", first(0), first(1), cover(1), cover(0));
+    }
+    for (cover, name) in [(1, "with"), (0, "without")] {
+        let catches = all.iter().map(|m| m.workshop.lid_grapples[cover]).sum::<usize>();
+        let mut delays: Vec<_> = all.iter().flat_map(|m| &m.workshop.lid_rescues[cover]).map(|&t| t as f32 * DT).collect();
+        println!("lid grapples {name} cover {catches}, teammate rescues {}, median {}", delays.len(), median(&mut delays, "s"));
+    }
     for (period, name) in ["act 1", "all acts"].iter().enumerate() {
         let total = |f: fn(&Workshop) -> [usize; 2]| all.iter().map(|m| f(&m.workshop)[period]).sum::<usize>();
         println!("calling hides {name}: {}, miner-hide hearings {}, subsequent targeted scan starts {}, search starts {}, lid grapples {}", total(|s| s.hides), total(|s| s.heard), total(|s| s.scans), total(|s| s.pulls), total(|s| s.grapples));

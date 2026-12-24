@@ -153,6 +153,15 @@ pub const COMPANY_RANGE: f32 = 18.0;
 pub const CROWD: f32 = 16.0;
 /// Maximum extra walking cost to investigate a field call along a route.
 pub const CALL_DETOUR: f32 = 9.0;
+/// The crew looks into a room before deciding which lid to open.
+pub const LOOK_RANGE: f32 = 21.0;
+pub const SWEEP_GAP: f32 = 5.8;
+pub const LOOK_AROUND: f32 = 1.45;
+pub const SWEEP_MEMORY: f32 = 70.0;
+/// A nearby free miner covers a partner while their visor is occupied.
+pub const COVER_RANGE: f32 = 5.5;
+/// A hunter will chase the last footfall this long after a miner goes quiet.
+pub const TRACK_FOR: f32 = 3.0;
 /// How badly a bot wants to walk a cell home beside whoever carries it.
 pub const ESCORT: f32 = 58.0;
 /// How far off a bot will answer a scream.
