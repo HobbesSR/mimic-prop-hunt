@@ -1,5 +1,4 @@
-// Every sound is synthesised here, so the game ships no audio files. Sounds in the mine are placed in
-// 3D and muffled by however much rock the core says is in the way.
+// Sounds in the mine are placed in 3D and muffled by the rock in the way.
 import { clamp } from './session.js';
 import { JOB, KINDS, LIFT, LIFT_STATE } from './core.js';
 import { Score } from './score.js';
@@ -11,6 +10,11 @@ export class Audio {
   start() {
     if (this.ctx) { this.ctx.resume(); return; }
     const ctx = this.ctx = new AudioContext();
+    fetch('assets/field-call.wav')
+      .then((r) => r.arrayBuffer())
+      .then((bytes) => ctx.decodeAudioData(bytes))
+      .then((clip) => { this.fieldCall = clip; })
+      .catch(() => { this.fieldCall = null; });
     this.master = ctx.createGain();
     const limit = ctx.createDynamicsCompressor();
     limit.threshold.value = -14; limit.ratio.value = 7;
@@ -118,6 +122,16 @@ export class Audio {
       this.#noise(o, { dur, from: 3400, to: 900, q: 2.5, gain: gain * 0.8 });
     };
     switch (e.what) {
+      case 'fieldCall': {
+        if (e.b || !this.fieldCall) break;
+        const out = near(1.45, 0.55);
+        if (!out) break;
+        const source = this.ctx.createBufferSource();
+        source.buffer = this.fieldCall;
+        source.connect(out);
+        source.start();
+        break;
+      }
       case 'falseStep':
       case 'footstep': {
         const echo = e.what === 'falseStep';
@@ -276,6 +290,7 @@ export class Audio {
       case 'oreBanked': { const o = near(1); for (let i = 0; i < 6; i++) this.#noise(o, { t: i * 0.05 + r() * 0.03, dur: 0.06, from: 900 + r() * 1600, q: 3, gain: 0.6 }); break; }
       case 'resupplied': { const o = near(0.9); this.#noise(o, { dur: 0.5, type: 'highpass', from: 5000, to: 1200, gain: 0.25 }); if (mine) chime([440, 554, 659], 0.1, 0.06); break; }
       case 'blackout': case 'sabotage': { const o = flat(1, 1); this.#noise(o, { dur: 0.5, type: 'lowpass', from: 300, to: 40, gain: 1.6, brown: true }); this.#voice(o, { dur: 1.9, type: 'sawtooth', from: 118, to: 24, gain: 0.22 }); break; }
+      case 'repaired':
       case 'relight': { const o = flat(0.8, 0.8); this.#voice(o, { dur: 1.2, type: 'triangle', from: 50, to: 100, gain: 0.35, attack: 0.3 }); for (let i = 0; i < 5; i++) this.#noise(o, { t: 0.2 + r() * 0.7, dur: 0.03, from: 3000, q: 4, gain: 0.3 }); break; }
       case 'keyFound': if (!mine) chime([659, 988], 0.07, 0.08); break;
       case 'operated': { const o = near(1.6, 1); this.#noise(o, { dur: 1.1, type: 'lowpass', from: 160, to: 900, gain: 1.1, attack: 0.5, brown: true }); this.#voice(o, { dur: 1.6, type: 'sawtooth', from: 38, to: 92, gain: 0.3, attack: 0.6 }); this.#noise(o, { t: 1.05, dur: 0.3, type: 'lowpass', from: 900, to: 60, gain: 1.4, brown: true }); break; }

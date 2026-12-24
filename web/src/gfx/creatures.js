@@ -1,6 +1,6 @@
 // The things that move: miners, and mimics with their legs out.
 import * as THREE from 'three';
-import { GRIP, HELD, JOB, TOOL } from '../core.js';
+import { GRIP, HELD, JOB, KIT, TOOL } from '../core.js';
 import { clamp, wrap } from '../session.js';
 import { SUITS } from './models.js';
 import { formOf } from './shells.js';
@@ -14,6 +14,7 @@ import { Colony } from './colony.js';
 import { Grasp } from './grasp.js';
 import { curl, foldKnee, glove, gripFrame, minerParts, tuck } from './crew.js';
 import { objectMaterial } from './shaders.js';
+import { kitGeometry } from './workshop.js';
 
 const bracePoint = new THREE.Vector3();
 const sole = new THREE.Quaternion(), roll = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -177,6 +178,10 @@ export class MinerBody {
     this.core = mesh(parts.core, this.torso, 0, -0.015, -0.414);
     this.spray = mesh(parts.sprayer, this.arms[1].lower, 0, 0, 0);
     this.pick = mesh(parts.pick, this.arms[1].lower, 0, 0, 0);
+    this.barePick = parts.pick;
+    this.stowed = mesh(kitGeometry(KIT.harness), this.torso, 0, 0.22, 0.425);
+    this.wrench = mesh(kitGeometry(KIT.wrench), this.chest, 0, 0, 0);
+    this.stowed.visible = this.wrench.visible = false;
     this.scan = mesh(parts.scanner, this.arms[0].lower, 0, 0, 0);
     this.scan.material = objectMaterial({ hinged: true });
     this.scan.material.uniforms.uCutaway = this.material.uniforms.uCutaway;
@@ -301,14 +306,28 @@ export class MinerBody {
     const draw = pose.job === JOB.draw, pinned = pose.held === HELD.grappled;
     const lifting = this.cell.active && !pinned;
     const { work } = this;
+    const drill = pose.kit === KIT.drill;
+    const patch = pose.job === JOB.repair || pose.job === JOB.rebuild;
+    this.pick.geometry = drill ? kitGeometry(KIT.drill) : this.barePick;
+    const pickParent = drill ? this.chest : this.arms[1].lower;
+    if (this.pick.parent !== pickParent) pickParent.add(this.pick);
     this.core.visible = pose.core;
     this.spray.visible = !pinned && !lifting && !work.active && (pose.tool === TOOL.spray || (draw && pose.jobT > 0.48));
     this.pick.visible = !pinned && !lifting && (work.mining || (!work.active && pose.tool === TOOL.pick));
+    this.wrench.visible = !pinned && !lifting && work.active && patch && pose.kit === KIT.wrench;
+    this.stowed.visible = !!pose.kit && !(drill && this.pick.visible) && !this.wrench.visible;
+    if (this.stowed.visible) {
+      this.stowed.geometry = kitGeometry(pose.kit);
+      this.stowed.rotation.z = pose.kit === KIT.wrench ? -0.22 : pose.kit === KIT.drill ? 0.16 : 0;
+    }
     this.scan.visible = scan && !pinned;
     if (lifting) this.cell.pose(this, dt, pose);
+    if (drill && this.pick.visible) work.drill(this, pose, time, dt);
+    if (this.wrench.visible) work.ratchet(this, dt);
     for (let i = 0; i < 2; i++) {
       const arm = this.arms[i], side = i ? 1 : -1;
       if (lifting && side !== this.cell.free) continue;
+      if (drill && this.pick.visible || i && this.wrench.visible) continue;
       if (i && work.mining) work.swing(this, dt);
       else if (work.active && work.marks) work.touch(this, i, dt);
       else if (i ? spray : scan) present(this, pose, side, dt);
@@ -341,7 +360,7 @@ export class MinerBody {
       }
     }
     if (this.spray.visible) mount(this.spray, this.arms[1], 1);
-    if (this.pick.visible) mount(this.pick, this.arms[1], 1, true);
+    if (this.pick.visible && !drill) mount(this.pick, this.arms[1], 1, true);
     if (this.scan.visible) {
       mount(this.scan, this.arms[0], -1);
       this.scan.material.uniforms.uOpen.value = pose.jobT;

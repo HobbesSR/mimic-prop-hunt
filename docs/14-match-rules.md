@@ -9,6 +9,7 @@ A guide. Each child owns one topic. **Numbers are not repeated here**: rules nam
 | [14.3](14.3-light-and-acts.md) | The clock, the three acts, blackouts, bright and dark |
 | [14.4](14.4-lift-and-objectives.md) | The way through the mine, cells, machines, richium, the lift, and how a match ends |
 | [14.5](14.5-seats-and-death.md) | Team sizes, joining, dying and coming back |
+| [14.6](14.6-workshop.md) | Tool wall, salvage, imitating a call, shorts and repairs |
 
 ## The match in five lines
 

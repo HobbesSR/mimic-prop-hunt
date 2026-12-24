@@ -13,6 +13,7 @@ import { hidingPlaces } from './honours.js';
 import { Report } from './report.js';
 import { endingScene, reportScene } from './score.js';
 import { RideDown, ending } from './stage.js';
+import { fieldCalls } from './workshop.js';
 
 const $ = (s) => document.querySelector(s);
 const query = new URLSearchParams(location.search);
@@ -508,6 +509,7 @@ function tick(dt) {
   }
   drawStage(dt, view);
   falseEchoes(dt, view);
+  if (!game.stage) fieldCalls(view, game.view?.snap);
   game.view = view;
   game.seats.add(view.snap.slot);
   game.time += dt;

@@ -1,4 +1,5 @@
 // The voice on the radio, and the one the hive hears. They only say what both sides are already told.
+import { SECTORS } from './regions.js';
 const NUMBER = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 const count = (n) => NUMBER[n] ?? String(n);
 const small = (n) => count(n).toLowerCase();
@@ -13,6 +14,9 @@ export function dispatchLine(e, { snap, actors }, name) {
   const hive = actors.get(snap.slot)?.mimic, left = [...actors.values()].filter((a) => !a.mimic && a.alive).length;
   const cores = Math.max(0, snap.coresNeeded - snap.cores), ore = Math.max(0, snap.quota - snap.ore);
   switch (e.what) {
+    case 'sabotage':
+      return hive ? `They’ll need to fix ${SECTORS[e.a]}. Give them a reason to open you.`
+        : `Short in ${SECTORS[e.a]}. Wire up the machine or find an amber case there. Watch for copies.`;
     case 'coreFed':
       if (e.b !== 0) return null;
       if (hive) return cores === 0 ? 'The lift has its power.' : cores <= 2 ? `They’re feeding the lift. ${count(cores)} more.` : null;

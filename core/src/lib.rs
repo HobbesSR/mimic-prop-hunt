@@ -15,13 +15,14 @@ pub mod sim;
 pub mod snapshot;
 pub mod tuning;
 pub mod work;
+pub mod workshop;
 
 use map::*;
 use math::*;
 use sim::*;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 24;
+pub const VERSION: u32 = 25;
 
 pub struct Game {
     sim: Sim,

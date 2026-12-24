@@ -94,9 +94,10 @@ in vec4 vColor;
 out vec4 outColor;
 void main() {
   float d = length(gl_PointCoord - 0.5) * 2.0;
-  outColor = vec4(vColor.rgb * vColor.a * pow(max(0.0, 1.0 - d), 1.6), 1.0);
+  // The light is already weighted. Overlapping spray adds no opaque squares.
+  outColor = vec4(vColor.rgb * vColor.a * pow(max(0.0, 1.0 - d), 1.6), 0.0);
 }`;
-const additive = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, glslVersion: THREE.GLSL3 };
+const additive = { transparent: true, blending: THREE.AdditiveBlending, premultipliedAlpha: true, depthWrite: false, glslVersion: THREE.GLSL3 };
 
 const MAX = 1800;
 

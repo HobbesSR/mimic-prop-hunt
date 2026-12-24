@@ -1,5 +1,5 @@
 // Close-ups of the hardware under a miner's hands. Only the simulation moves a part.
-import { JOB } from './core.js';
+import { JOB, KIT } from './core.js';
 import { seam, pick } from './seam.js';
 
 const WIDTH = 1000, HEIGHT = 590;
@@ -321,9 +321,92 @@ function drawNeedle(g, work) {
   }
 }
 
+// A service patch bay. Socket numbers carry the routing even in low light.
+function patchBay(g, work) {
+  const targets = work.track.slice(1);
+  const bypass = targets.length === 1;
+  plate(g, 116, 120, 768, 342, 14, '#171d1c');
+  plate(g, 121, 124, 758, 332, 12, wash(g, 0, 124, 0, 456, '#4b5550', '#242c2b', '#3e4540'));
+  plate(g, 138, 137, 724, 306, 9, '#171e1d');
+  for (const x of [151, 849]) for (const y of [150, 430]) screw(g, x, y, 6);
+  type(g, bypass ? 'WRENCH BYPASS' : 'PATCH LEADS', 500, 151, 17, '#d9d3b9', 'center');
+  type(g, bypass ? 'ONE CONNECTION' : 'MATCH THE NUMBERS', 500, 430, 16, '#aebbb0', 'center');
+  for (let i = 0; i < targets.length; i++) {
+    const source = { x: -0.67, z: bypass ? 0 : 0.27 - i * 0.27 };
+    const target = targets[i];
+    const y1 = py(source), y2 = py(target);
+    const complete = i < work.stop;
+    if (complete) patchCable(g, px(source), y1, px(target), y2, '#829e85');
+    patchSocket(g, px(source), y1, i + 1, complete, false);
+    patchSocket(g, px(target), y2, i + 1, complete, i === work.stop);
+  }
+}
+
+function patchCable(g, x1, y1, x2, y2, colour) {
+  const sag = Math.min(48, Math.abs(x2 - x1) * 0.12);
+  for (const [width, stroke, offset] of [[22, '#090d0d', 4], [17, colour, 0], [3, '#c4d0b080', -4]]) {
+    g.beginPath();
+    g.moveTo(x1, y1 + offset);
+    g.bezierCurveTo(x1 + 75, y1 + sag + offset, x2 - 75, y2 + sag + offset, x2, y2 + offset);
+    g.lineWidth = width;
+    g.lineCap = 'round';
+    g.strokeStyle = stroke;
+    g.stroke();
+  }
+}
+
+function patchSocket(g, x, y, number, complete, active) {
+  circle(g, x, y + 3, 37, '#080c0c');
+  circle(g, x, y, 34, wash(g, x, y - 34, x, y + 34, '#a7aa94', '#58635a', '#282f2d'));
+  circle(g, x, y, 26, '#101716');
+  circle(g, x, y, 20, complete ? '#759e7e' : '#303b37');
+  circle(g, x, y, 15, '#121a18');
+  type(g, String(number), x, y, 20, complete ? '#c9f2d0' : '#f6e7c1', 'center');
+  if (active) {
+    g.beginPath();
+    g.arc(x, y, 43, 0, Math.PI * 2);
+    g.lineWidth = 4;
+    g.setLineDash([8, 6]);
+    g.strokeStyle = amber;
+    g.stroke();
+    g.setLineDash([]);
+    type(g, 'CONNECT', x, y - 57, 14, '#ffe3a3', 'center');
+  }
+}
+
+function drawPatchLead(g, work, hand, powered, bite) {
+  const targets = work.track.slice(1);
+  if (work.stop >= targets.length) return;
+  const bypass = targets.length === 1;
+  const source = { x: -0.67, z: bypass ? 0 : 0.27 - work.stop * 0.27 };
+  const x = px(work), y = py(work);
+  patchCable(g, px(source), py(source), x, y, '#c2964c');
+  patchSocket(g, px(source), py(source), work.stop + 1, false, false);
+  reachIn(g, hand, work, bite, powered);
+  // The loose plug is centered on the simulation's moving point.
+  g.save();
+  g.translate(x, y);
+  g.shadowColor = '#000b';
+  g.shadowBlur = 10;
+  g.shadowOffsetY = 5;
+  circle(g, 0, 0, 28, '#111816');
+  circle(g, 0, 0, 24, wash(g, 0, -24, 0, 24, '#e4c77d', '#a6712d', '#563d20'));
+  circle(g, 0, 0, 18, '#252b25');
+  type(g, String(work.stop + 1), 0, 0, 20, '#ffe9b6', 'center');
+  g.restore();
+  const progress = Math.max(0, Math.min(1, work.track[0].z));
+  if (progress > 0) {
+    g.beginPath();
+    g.arc(x, y, 33, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
+    g.lineWidth = 5;
+    g.strokeStyle = mint;
+    g.stroke();
+  }
+}
+
 // Orthographic views of the actual kit. Keep the hand inside the recess,
 // clear of the instructions and the progress lights on the outside frame.
-function reachIn(g, image, work, bite) {
+function reachIn(g, image, work, bite, powered) {
   if (!image.naturalWidth) return;
   const mining = work.job === JOB.mine;
   const latch = work.job === JOB.search || work.job === JOB.seat;
@@ -334,7 +417,17 @@ function reachIn(g, image, work, bite) {
   g.shadowOffsetY = 9;
   g.shadowBlur = 15;
   g.shadowColor = '#070a0bd4';
-  if (mining) {
+  if (powered && mining) {
+    g.translate(px(work), py(work) + (1 - bite) * 6);
+    g.rotate(0.22 * work.x);
+    g.scale(0.74, 0.74);
+    g.drawImage(image, 512, 0, 512, 640, -256, -89, 512, 640);
+  } else if (powered) {
+    g.translate(px(work), py(work));
+    g.rotate(-0.21 + 0.26 * work.x + bite * 0.45);
+    g.scale(0.69, 0.69);
+    g.drawImage(image, 0, 0, 512, 640, -222, -123, 512, 640);
+  } else if (mining) {
     const wind = Math.sin(Math.min(1, bite * 1.85) * Math.PI / 2);
     // Bite resets on the hit. Reach the rock just before that last tick.
     const cut = Math.min(1, Math.max(0, (bite - 0.51) / 0.39)) ** 2;
@@ -347,16 +440,22 @@ function reachIn(g, image, work, bite) {
     // The point of the pick is at (587, 72) in the tool plate.
     g.drawImage(image, 512, 0, 512, 640, -75, -72, 512, 640);
   } else {
-    if (latch) {
+    if (work.job === JOB.repair || work.job === JOB.rebuild) {
+      g.translate(px(work), py(work));
+      g.rotate(-0.46 + work.x * 0.23);
+      g.scale(0.75, 0.75);
+      g.drawImage(image, 0, 0, 512, 640, -234, -95, 512, 640);
+    } else if (latch) {
       g.translate(px(work), py(work));
       g.rotate(-0.64 - work.x * 0.22 + work.z * 0.26);
       g.scale(0.79, 0.79);
+      g.drawImage(image, 0, 0, 512, 640, -246, -68, 512, 640);
     } else {
       g.translate(500, 408);
       g.rotate(-0.54 + 0.62 * work.x);
       g.scale(0.74, 0.74);
+      g.drawImage(image, 0, 0, 512, 640, -246, -104, 512, 640);
     }
-    g.drawImage(image, 0, 0, 512, 640, -246, latch ? -68 : -104, 512, 640);
   }
   g.restore();
 }
@@ -364,9 +463,11 @@ function reachIn(g, image, work, bite) {
 export class Mechanism {
   constructor(canvas) {
     this.canvas = canvas;
-    this.kit = new Image();
-    this.kit.onload = () => { this.key = null; };
-    this.kit.src = 'assets/hands.webp';
+    this.hands = new Image();
+    this.tools = new Image();
+    this.hands.onload = this.tools.onload = () => { this.key = null; };
+    this.hands.src = 'assets/hands.webp';
+    this.tools.src = 'assets/workshop.webp';
     this.back = document.createElement('canvas');
     for (const c of [canvas, this.back]) {
       c.width = WIDTH * 1.5;
@@ -375,19 +476,23 @@ export class Mechanism {
     }
   }
 
-  draw(work, part, canDraw) {
+  draw(work, part, canDraw, kit) {
     const { job } = work;
     const returning = job === JOB.seat;
     const latch = job === JOB.search || returning;
     const mine = job === JOB.mine;
+    const patch = job === JOB.repair || job === JOB.rebuild;
+    const powered = (mine && kit === KIT.drill) || (patch && kit === KIT.wrench);
+    const image = powered ? this.tools : this.hands;
     const steps = work.track.length - 1;
-    const bite = mine ? work.track[0].z : 0;
+    const bite = mine || patch ? work.track[0].z : 0;
     const notch = work.track[work.stop + 1];
     // A prop handle can move to a new room and return with a different lid.
     let key = part + '-' + notch.x;
     if (latch) key = [part, job, work.id, ...work.track.map((p) => p.x + ',' + p.z)].join('/');
-    if (mine) key = [part, work.id, work.stop, ...work.track.slice(1).map((p) => p.x + ',' + p.z)].join('/');
+    if (mine || patch) key = [part, job, work.id, work.stop, ...work.track.slice(1).map((p) => p.x + ',' + p.z)].join('/');
     key += canDraw ? '-draw' : '';
+    if (powered) key += '-powered';
     if (this.key === key && this.x === work.x && this.z === work.z && this.bite === bite) return;
     if (this.key !== key) {
       const bg = this.back.getContext('2d');
@@ -395,9 +500,12 @@ export class Mechanism {
         housing(bg, returning ? 'Slide the cell back' : 'Slide the bolt', part, work.id, 'Move mouse or arrow keys', canDraw);
         keyway(bg, work.track, returning);
       } else if (mine) {
-        housing(bg, 'Aim at the gold', part, work.id, 'Move mouse or arrow keys', canDraw);
+        housing(bg, powered ? 'Drill the gold' : 'Aim at the gold', part, work.id, 'Move mouse or arrow keys', canDraw);
         const points = work.track.slice(1).map((p) => [px(p), py(p)]);
         seam(bg, points, work.stop, grain(work.id));
+      } else if (patch) {
+        housing(bg, job === JOB.repair ? 'Restore power' : 'Rebuild tool', part, work.id, 'Mouse / WASD to connect', canDraw);
+        patchBay(bg, work);
       } else {
         housing(bg, 'Steady in green', part, work.id, 'Move mouse or use  ←  →');
         dialFace(bg, notch);
@@ -411,16 +519,20 @@ export class Mechanism {
     g.clearRect(0, 0, WIDTH, HEIGHT);
     g.drawImage(this.back, 0, 0, WIDTH, HEIGHT);
     const spacing = 240 / steps;
-    const partial = mine ? bite : latch ? 0 : work.z;
+    const partial = mine || patch ? bite : latch ? 0 : work.z;
     for (let i = 0; i < steps; i++) {
       const colour = i < work.stop ? mint : i === work.stop ? amber : '#343b3a';
       const x = 664 + i * spacing;
       plate(g, x, 51, spacing - 5, 17, 2, colour);
       if (i === work.stop && partial > 0) plate(g, x, 51, (spacing - 5) * partial, 17, 2, mint);
     }
+    if (patch) {
+      drawPatchLead(g, work, image, powered, bite);
+      return;
+    }
     if (latch) drawBolt(g, work);
     else if (!mine) drawNeedle(g, work);
-    reachIn(g, this.kit, work, bite);
+    reachIn(g, image, work, bite, powered);
     if (mine) pick(g, px(work), py(work), bite, px(notch), py(notch), work.track[0].x * scale);
   }
 }

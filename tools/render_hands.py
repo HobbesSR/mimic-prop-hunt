@@ -1,4 +1,5 @@
-"""Render close-ups for the latch and the seam from the crew library."""
+"""Render the close-up gloves and pick, or the powered tools with -- --workshop."""
+import sys
 from pathlib import Path
 from math import pi, radians
 
@@ -7,6 +8,14 @@ from mathutils import Euler, Matrix, Vector
 
 # Work in a throwaway scene. The source stays laid out on the bench.
 assets = {o['asset']: o for o in bpy.context.scene.objects if 'asset' in o}
+workshop = '--workshop' in sys.argv
+if workshop:
+    with bpy.data.libraries.load(str(Path(bpy.data.filepath).with_name('mine.blend'))) as (src, dest):
+        dest.scenes = src.scenes
+    for library in dest.scenes:
+        bpy.context.window.scene = library
+        bpy.context.view_layer.update()
+        assets.update({o['asset']: o for o in library.objects if o.get('workshop')})
 scene = bpy.data.scenes.new('Close up')
 bpy.context.window.scene = scene
 scene.render.engine = 'CYCLES'
@@ -29,11 +38,11 @@ def add(name, data):
     scene.collection.objects.link(obj)
     return obj
 
-def stamp(key, centre, rotation, cup=0):
+def stamp(key, centre, rotation, cup=0, scale=(1, 1, 1), parts=None):
     root = assets[key]
-    fit = Matrix.Translation(centre) @ Euler(rotation).to_matrix().to_4x4()
+    fit = Matrix.Translation(centre) @ Euler(rotation).to_matrix().to_4x4() @ Matrix.Diagonal((*scale, 1))
     for child in root.children_recursive:
-        if child.type != 'MESH':
+        if child.type != 'MESH' or (parts and not child.name.endswith(parts)):
             continue
         obj = child.copy()
         scene.collection.objects.link(obj)
@@ -51,11 +60,22 @@ def stamp(key, centre, rotation, cup=0):
                 shade = slot.material.get('suit', 1)
                 base.inputs['Base Color'].default_value = (0.064 * shade, 0.123 * shade, 0.16 * shade, 1)
 
-# A 1 m square spans 1024 px. The left wrist lands at (256, 270).
-stamp('glove', (-0.25, 0, 50/1024), (0.42, 0, -0.095), 0.68)
-stamp('forearm', (-0.25, 0, 50/1024 - 0.256), (pi, 0, 0))
-stamp('upperArm', (-0.25, 0, 50/1024 - 0.546), (pi, 0, 0))
-stamp('pick.hand', (0.232, 0, -0.029), (radians(25), radians(3), radians(21)))
+def grip(x, z, side):
+    stamp('pick.hand', (x, 0, z), (radians(29), 0, side * radians(5)),
+          scale=(side * 0.74, 0.88, 0.77), parts=('Gauntlet', 'Wrapped fingers', 'Ratchet'))
+
+# A 1 m square spans 1024 px. The drawing code pivots at the contact points.
+if workshop:
+    stamp('kit.1', (-0.295, 0, -0.015), (0, 0, 0), scale=(0.47,) * 3)
+    grip(-0.295 + 0.47 * 0.30, -0.015 - 0.47 * 0.015, 1)
+    stamp('kit.3', (0.25, 0, -0.022), (0, pi, 0), scale=(0.425,) * 3)
+    for side in (-1, 1):
+        grip(0.25 + side * 0.425 * 0.34, -0.022 - 0.425 * 0.17, side)
+else:
+    stamp('glove', (-0.25, 0, 50/1024), (0.42, 0, -0.095), 0.68)
+    stamp('forearm', (-0.25, 0, 50/1024 - 0.256), (pi, 0, 0))
+    stamp('upperArm', (-0.25, 0, 50/1024 - 0.546), (pi, 0, 0))
+    stamp('pick.hand', (0.232, 0, -0.029), (radians(25), radians(3), radians(21)))
 
 camera = add('Tool plate', bpy.data.cameras.new('Tool plate'))
 camera.location = (0, -2.5, 0)
@@ -76,5 +96,6 @@ def light(name, position, rgb, watts, size):
 light('Work lamp', (-0.52, -0.52, 0.68), (1, 0.84, 0.62), 15, 0.58)
 light('Blue edge', (0.89, 0.14, 0.26), (0.34, 0.68, 1), 26, 0.5)
 light('Spill', (-0.43, 0.41, -0.04), (1, 0.56, 0.24), 10, 0.44)
-scene.render.filepath = str(Path(bpy.data.filepath).parents[1] / 'web' / 'assets' / 'hands.webp')
+filename = 'workshop.webp' if workshop else 'hands.webp'
+scene.render.filepath = str(Path(bpy.data.filepath).parents[1] / 'web' / 'assets' / filename)
 bpy.ops.render.render(write_still=True)

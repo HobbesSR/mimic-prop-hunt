@@ -1,11 +1,12 @@
 // The miner's own view. Drive each wrist from the job and the stride of
 // the suit in the room. Only the camera is allowed to move the aim.
 import { Group, MathUtils, Mesh } from 'three';
-import { HELD, JOB, TOOL } from '../core.js';
+import { HELD, JOB, KIT, TOOL } from '../core.js';
 import { clamp, lerp, wrap } from '../session.js';
 import { carryInView, cellInHand } from './cell.js';
 import { model } from './models.js';
 import { objectMaterial } from './shaders.js';
+import { kitGeometry, toolInHand, toolSleeves } from './workshop.js';
 
 const { smoothstep } = MathUtils;
 
@@ -14,10 +15,11 @@ export class MinerKit extends Group {
     super();
     const solid = objectMaterial({ inHand: true });
     this.spray = new Mesh(model('sprayer.hand'), objectMaterial({ inHand: true, hinged: true }));
-    this.pick = new Mesh(model('pick.hand'), solid);
+    this.pick = toolInHand(model('pick.hand'), solid);
+    this.wrench = toolInHand(kitGeometry(KIT.wrench), solid);
     this.scan = new Mesh(model('scanner.hand'), objectMaterial({ inHand: true, hinged: true }));
     this.cell = cellInHand(solid);
-    this.add(this.spray, this.pick, this.scan, this.cell);
+    this.add(this.spray, this.pick, this.scan, this.cell, this.wrench);
     for (const item of this.children) item.frustumCulled = false;
   }
 
@@ -28,10 +30,13 @@ export class MinerKit extends Group {
     const { job, jobT, work, core } = state;
     const scanning = job === JOB.scan;
     const spraying = job === JOB.spray;
+    const drill = me.kit === KIT.drill;
+    const mining = job === JOB.mine;
+    const patch = job === JOB.repair || job === JOB.rebuild;
     const ready = me.tool === TOOL.spray && !work;
-    const pick = me.tool === TOOL.pick && !work;
+    const pick = me.tool === TOOL.pick && (!work || drill && mining);
     const { x: pitch, y: yaw } = camera.rotation;
-    const p = this.pose ??= { spray: ready ? 0 : -1, pick: 0, scan: core ? -1 : 0, needle: 0, pitch, yaw };
+    const p = this.pose ??= { spray: ready ? 0 : -1, pick: 0, scan: core ? -1 : 0, wrench: 0, needle: 0, pitch, yaw };
     const follow = 1 - Math.exp(-17 * dt);
 
     // Drawing is timed by the game. Come up out of the holster, clear
@@ -39,6 +44,7 @@ export class MinerKit extends Group {
     if (job === JOB.draw) p.spray = smoothstep(jobT, 0.28, 0.94) - 1;
     else p.spray = lerp(p.spray, spraying ? 1 : ready ? 0 : -1, follow);
     p.pick = lerp(p.pick, pick ? 1 : 0, follow);
+    p.wrench = lerp(p.wrench, patch && me.kit === KIT.wrench ? 1 : 0, follow);
     p.scan = lerp(p.scan, scanning ? 1 : work || core ? -1 : 0, 1 - Math.exp(-13 * dt));
 
     // The wrist trails the eye. Keep a sharp turn or a change of seat
@@ -75,13 +81,29 @@ export class MinerKit extends Group {
       -0.49 - 0.038 * swing - 0.040 * recover);
     this.pick.rotation.set(-0.32 - run * 0.155 * (1 - recover) - 0.12 * recover + 0.069 * swing,
       -0.51 + turn * 0.4 + 0.39 * recover, 0.42 * recover - 0.24 - 0.4 * lower - bx * 2.1);
+    this.pick.geometry = drill ? kitGeometry(KIT.drill) : model('pick.hand');
+    for (const child of this.pick.children) child.visible = drill;
+    if (drill) {
+      const power = mining && !reduced ? Math.sin(time * 83) : 0;
+      this.pick.position.set((mining ? 0.035 : 0.11) + bx, -0.32 - 0.38 * lower + by + power * 0.002,
+        -0.59 + Math.abs(power) * 0.003 + recover * 0.012);
+      this.pick.rotation.set(Math.PI / 2 + (mining ? 0.035 : -0.23), turn * 0.25 - 0.045, -0.025 + power * 0.004);
+      toolSleeves(this.pick, body, true);
+    }
+    this.wrench.visible = !core && p.wrench > 0.03;
+    if (this.wrench.visible) {
+      this.pick.visible = this.spray.visible = false;
+      this.wrench.position.set(0.25 + bx, -0.55 - (1 - p.wrench) * 0.45 + by, -0.64);
+      this.wrench.rotation.set(0.18, -0.12, -0.24 + (reduced ? 0 : Math.sin(jobT * Math.PI * 5) * 0.10));
+      toolSleeves(this.wrench, body, false);
+    }
 
     const read = Math.max(0, p.scan);
     // Put the left grip below the lens before swapping the prop in it.
     const stow = core ? 1 - smoothstep(read, 0.26, 0.76) : Math.max(0, -p.scan);
     const raise = Math.sin(Math.PI * read);
     const spread = (camera.fov - 74) * 0.002;
-    this.scan.visible = !core || read >= 0.26;
+    this.scan.visible = (!core || read >= 0.26) && !(drill && this.pick.visible) && !this.wrench.visible;
     this.scan.position.set(-0.212 + read * (0.022 - spread) - raise * 0.037 + bx,
       -0.264 + read * 0.124 - stow * 0.35 + by - swing * 0.012 * (1 - read),
       -0.46 + read * 0.048 + swing * 0.021 * (1 - read));

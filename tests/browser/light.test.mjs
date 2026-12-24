@@ -155,6 +155,9 @@ test('nothing on moving skin or in a miner’s view breaks the picture', async (
   const broken = await page.evaluate(async () => {
     window.requestAnimationFrame = () => 0;
     await new Promise((ok) => setTimeout(ok, 60));
+    // Keep the dense cluster of spray particles in front of the hunter.
+    let r = 4;
+    Math.random = () => (r = (r * 16807) % 2147483647) / 2147483647;
     mh.solo('spectate', 7);
     const { game, input, renderer } = mh, s = game.session, step = () => { s.events.length = 0; s.step(input.sample()); };
     for (let i = 0; i < 1500; i++) step();

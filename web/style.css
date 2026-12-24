@@ -134,6 +134,9 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #top { top: 1.4rem; left: 50%; translate: -50%; text-align: center; }
 #clock { font-size: 2.3rem; font-weight: 700; line-height: 1; }
 #clock.late { color: var(--raw); }
+#clock.draining { color: #ff9260; }
+#clock.draining::before { content: "↯ "; }
+#fault:not(:empty) { margin-top: 0.6rem; font-weight: 600; color: #ff976d; }
 #needs { display: flex; gap: 1.2rem; justify-content: center; margin-top: 0.4rem; font-size: 1.1rem; font-weight: 600; }
 .pips { display: inline-flex; gap: 4px; vertical-align: middle; }
 .pips i { width: 9px; height: 16px; border-radius: 2px; background: rgb(255 255 255 / 0.16); }
@@ -191,6 +194,8 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 .row label, .bar label { color: #cfc6b1; display: inline-block; width: 4rem; }
 #fuel.low { --tone: var(--raw); } #blend { --tone: var(--mist); } #dark { --tone: #3fc7bf; } #sonar { --tone: var(--bruise); }
 #carry { font-weight: 600; color: var(--cell); }
+#specialist { font-weight: 600; }
+#specialist:empty { display: none; }
 #can { margin-left: 0.55rem; color: var(--amber); font-weight: 600; }
 #can.ready { color: var(--mist); }
 #shape { font-size: 1.3rem; font-weight: 600; }
@@ -213,6 +218,8 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #marks span { position: absolute; translate: -50% -100%; white-space: nowrap; font-size: 0.95rem; color: #cfc6b1; }
 #marks span.help { color: #fff; font-weight: 700; font-size: 1.15rem; background: rgb(170 25 15 / 0.85); padding: 0.1rem 0.6rem; border-radius: 3px; text-shadow: none; }
 #marks span.goal { background: #17130bf0; color: #ffc56b; font-weight: 600; padding: 0.16rem 0.46rem; border-radius: 2px; }
+#marks span.call { background: #291803dc; font-size: 0.86rem; color: #ffd28a; }
+#marks span.fault { color: #ff9d73; background: #2a110bea; }
 #marks .goal::after { content: ""; position: absolute; width: 7px; height: 7px; border-right: 3px solid var(--amber); border-bottom: 3px solid var(--amber); filter: drop-shadow(0 1px 2px #000); }
 #marks .goal.pin::after { top: 100%; left: 50%; transform: translateX(-50%) rotate(45deg); }
 #marks .goal.left::after { top: 50%; right: 102%; transform: translateY(-50%) rotate(135deg); }

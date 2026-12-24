@@ -1,20 +1,26 @@
 // A spectator sees the job and the aim on approach. The operator alone
 // knows the exact mechanism. Use the same footprint for every lookalike.
 import { Box3, Ray, Vector3 } from 'three';
-import { JOB, KINDS } from '../core.js';
+import { JOB, KINDS, STATION } from '../core.js';
 import { model, stationGeometry } from './models.js';
 
-const stations = [JOB.feed, JOB.deposit, JOB.resupply, JOB.callLift, JOB.operate];
+const stations = {
+  [JOB.feed]: STATION.lift, [JOB.deposit]: STATION.lift, [JOB.callLift]: STATION.lift,
+  [JOB.resupply]: STATION.resupply, [JOB.operate]: STATION.machine,
+  [JOB.repair]: STATION.machine, [JOB.rebuild]: STATION.bench,
+};
 const box = new Box3();
 
 export function worksite(pose, scenery, snap) {
   if (!scenery) return null;
   const prop = pose.job === JOB.search || pose.job === JOB.seat;
   const mine = pose.job === JOB.mine;
-  if (!prop && !mine && !stations.includes(pose.job)) return null;
+  const station = stations[pose.job];
+  if (!prop && !mine && station == null) return null;
   const fx = -Math.sin(pose.yaw), fz = -Math.cos(pose.yaw);
   let best = Infinity, site = null;
   function consider(p) {
+    if (station != null && p.what !== station) return;
     const dx = p.x - pose.x, dz = p.z - pose.z;
     if (dx * dx + dz * dz > 16) return;
     const distance = Math.hypot(dx, dz);
@@ -116,7 +122,7 @@ export function contacts(job, site, scenery, position, helping) {
   const dx = position.x - site.x, dz = position.z - site.z;
   const yaw = Math.atan2(dx, dz);
   if (site.what != null) {
-    if (!helping) return regulator(site, position);
+    if (!helping && stationGeometry(site).userData.cranks?.length) return regulator(site, position);
     // A second operator can brace the casing without reaching through
     // the first operator's wrist for the same crank.
     const geometry = stationGeometry(site);

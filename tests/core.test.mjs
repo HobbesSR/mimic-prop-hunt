@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { BTN, DISGUISED, GRIP, HELD, JOB, KINDS, LIFT, SIZE, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
 import { LocalSession, NetSession } from '../web/src/session.js';
+import { callPeriod, fieldCalls } from '../web/src/workshop.js';
 
 const read = (p) => readFile(new URL(`../${p}`, import.meta.url));
 const core = await loadCore(await read('web/dist/mimic.wasm'));
@@ -107,10 +108,26 @@ test('a snapshot decodes to exactly its own length, whoever it is for', () => {
     assert.ok(flat.every(Number.isFinite), 'every float is a number');
     assert.ok(s.actors.every((a) => a.x > 0 && a.x < SIZE.width && a.z > 0 && a.z < SIZE.depth));
     const work = s.me.work ? 4 + s.me.work.track.length * 2 : 0;
-    const floats = 93 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
+    const floats = 101 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
     assert.equal(flat.length, floats);
   }
   game.free();
+});
+
+test('both clicks reach the hive exactly once even across repeated network frames', () => {
+  const source = { x: 0, y: 1, z: 0, sector: 2 };
+  const snap = { slot: 4, calls: [source], fault: -1 };
+  const period = callPeriod(snap, source);
+  assert.equal(callPeriod({ fault: 2 }, source), period / 2);
+  assert.equal(callPeriod({ fault: 1 }, source), period);
+  const events = [];
+  let previous = { ...snap, time: period - 0.02 };
+  for (const t of [0.01, 0.01, 0.16, 0.29, 0.33, 0.33, 0.4]) {
+    const next = { ...snap, time: period + t };
+    fieldCalls({ snap: next, events }, previous);
+    previous = next;
+  }
+  assert.deepEqual(events.map(e => [e.what, e.b]), [['fieldCall', 0], ['fieldCall', 1]]);
 });
 
 test('the plume stays put and grows in both views after its owner moves away', () => {
@@ -215,20 +232,24 @@ test('remote miners show cell ownership from the newest snapshot on take and rel
   const slot = game.join(0);
   const net = new NetSession(core, { readyState: 0 }, { seed, miners: 4, mimics: 3, slot });
   try {
-    let previous;
+    let carrier;
     const transitions = [];
-    for (let i = 0; i < 4000 && transitions.length < 2; i++) {
+    for (let i = 0; i < 6000 && transitions.length < 2; i++) {
       game.step();
       if (i % 2) continue;
+      const previous = net.now;
       net.receive(game.snapshot(slot));
-      const miner = net.now.actors.find(a => a.slot === 2);
-      if (previous && miner.core !== previous.core) {
+      // The miners may choose different roles at the tool wall. Follow
+      // the first one to take a cell through that same miner's release.
+      carrier ??= net.now.actors.find(a => !a.mimic && a.slot !== slot && a.core)?.slot;
+      if (carrier == null) continue;
+      const miner = net.now.actors.find(a => a.slot === carrier);
+      if (previous && miner.core !== previous.actors.find(a => a.slot === carrier).core) {
         // Inspect the frame the packet lands, while ordinary motion is delayed.
         net.offset = performance.now() / 1000 - net.now.time;
         assert.equal(net.frame(0, still).actors.get(miner.slot).core, miner.core);
         transitions.push(miner.core);
       }
-      previous = miner;
     }
     assert.deepEqual(transitions, [true, false]);
   } finally {

@@ -10,7 +10,7 @@ use crate::sim::*;
 use crate::tuning::*;
 
 /// Header and viewer, up to the optional close-up of a task.
-pub const FIXED_FIELDS: usize = 93;
+pub const FIXED_FIELDS: usize = 101;
 
 pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     out.clear();
@@ -36,6 +36,10 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         })
         .collect();
     let disguised: Vec<usize> = (0..sim.actors.len()).filter(|&j| sim.actors[j].hidden()).collect();
+    // Both transmitters share the same radius, row and phase. No source
+    // handle, actor number or ordering by side travels with a call.
+    let mut calls: Vec<_> = sim.calls_at(me.pos).filter_map(|h| sim.prop(h)).collect();
+    calls.sort_by(|a, b| a.pos.x.total_cmp(&b.pos.x).then(a.pos.z.total_cmp(&b.pos.z)));
     let events: Vec<&Event> = sim
         .events
         .iter()
@@ -88,9 +92,16 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         sim.mists.len() as f32,
         sim.stock.floor(),
     ]);
-    // What everyone knows about each region: cell in its cradle, key found, machine spent.
-    out.extend((0..SECTORS).map(|s| flag(!sim.dark[s]) + 2.0 * flag(sim.keys[s]) + 4.0 * flag(sim.ran[s])));
-    debug_assert_eq!(out.len(), 44);
+    out.extend((0..SECTORS).map(|s| flag(!sim.dark[s]) + 2.0 * flag(sim.keys[s]) + 4.0 * flag(sim.ran[s]) + 8.0 * flag(sim.grounded[s])));
+    out.extend(sim.shop.rack.map(|n| n as f32));
+    out.extend_from_slice(&[
+        sim.shop.broken.first().map_or(0.0, |&k| k as u8 as f32),
+        sim.shop.broken.len() as f32,
+        sim.shop.unfound as f32,
+        sim.fault.map_or(-1.0, |s| s as f32),
+        calls.len() as f32,
+    ]);
+    debug_assert_eq!(out.len(), 52);
 
     // The viewer.
     let (focus, id) = match me.focus {
@@ -155,7 +166,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         flag(me.lamp),
         sim.tune().charges as f32,
         flag(me.reeling()) + 2.0 * flag(contact.guarded) + 4.0 * flag(sim.guarding(slot))
-            + 8.0 * flag(me.seized()) + 16.0 * flag(me.in_mist) + 32.0 * flag(no_room),
+            + 8.0 * flag(me.seized()) + 16.0 * flag(me.in_mist) + 32.0 * flag(no_room)
+            + 64.0 * flag(sim.can_signal(slot)) + 128.0 * flag(me.calling),
         sim.latch_progress(slot).unwrap_or(-1.0),
         me.ringing,
         breakaway,
@@ -168,7 +180,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     if let Some(id) = work {
         let w = &me.work;
         out.extend_from_slice(&[id as f32, w.stop as f32, w.hand.x, w.hand.z]);
-        if matches!(me.job, Job::Mine(_)) {
+        if me.job.splicing() || matches!(me.job, Job::Mine(_)) {
             out.extend_from_slice(&[PICK_RADIUS, w.bite / PICK_BITE]);
         } else {
             out.extend_from_slice(&[w.track[0].x, w.track[0].z]);
@@ -181,7 +193,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     for &j in &shown {
         let a = &sim.actors[j];
         // Rotate the three hatchling bodies between matches without drawing from the gameplay RNG.
-        let strain = if a.team == Team::Mimic { (sim.seed % 3 + a.name as u32) % 3 } else { 0 };
+        let variant = if a.team == Team::Mimic { (sim.seed % 3 + a.name as u32) % 3 } else { a.kit as u32 };
         // Only the surface actually growing on a visible actor. Never send
         // a target handle or the prop the hunter is looking at before a copy.
         let growing = if let Job::Morph(h) = a.job {
@@ -194,7 +206,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         let flags = bits.iter().enumerate().map(|(k, &b)| (b as u32) << k).sum::<u32>()
             | ((a.tool as u32) << 10)
             | ((a.native as u32) << 12)
-            | (strain << 13)
+            | (variant << 13)
             | (growing << 15);
         let (grip, squeeze, partner) = grip_on(a);
         let (held, by, _) = held_by(sim, a);
@@ -247,6 +259,9 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     for &(h, until) in &sim.cleared {
         out.extend_from_slice(&[h as f32, until - sim.time]);
     }
+    for p in calls {
+        out.extend_from_slice(&[p.pos.x, KINDS[p.kind as usize].h, p.pos.z, sim.map.sector_at(p.pos) as f32]);
+    }
     for e in events {
         out.extend_from_slice(&[e.seq as f32, e.what as u8 as f32, e.a, e.b, e.pos.x, e.pos.z]);
     }
@@ -267,7 +282,7 @@ fn progress(a: &Actor) -> f32 {
         Job::None => 0.0,
         Job::Spring { .. } => 1.0 - a.set,
         Job::Search(_) | Job::Seat(_) => a.work.stop as f32 / a.work.last as f32,
-        Job::Mine(_) => (a.work.stop as f32 + a.work.bite / PICK_BITE) / a.work.last as f32,
+        Job::Mine(_) | Job::Repair(_) | Job::Rebuild(_, _) => (a.work.stop as f32 + a.work.bite / PICK_BITE) / a.work.last as f32,
         job if matches!(job.mechanism(), Focus::Station(_)) => (a.work.stop as f32 + a.work.hand.z) / a.work.last as f32,
         _ => (a.job_t / a.job_len.max(0.01)).min(1.0),
     }

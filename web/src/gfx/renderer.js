@@ -13,6 +13,7 @@ import { FootShadows, Particles, dust } from './fx.js';
 import { Jets } from './jet.js';
 import { model, propGeometry, stationGeometry } from './models.js';
 import { SECTORS } from '../regions.js';
+import { callAge, gear, peg } from '../workshop.js';
 import { Post } from './post.js';
 import { Outlines } from './outlines.js';
 import { MAX_BLOBS, MAX_PINGS, MAX_POINTS, MAX_SPOTS, bakeTextures, objectMaterial, shared, worldMaterial } from './shaders.js';
@@ -179,6 +180,9 @@ export class Renderer {
     this.stations = scenery.stations.map((s) => ({ ...s, mesh: add(stationGeometry(s), s.x, 0, s.z, s.yaw, objectMaterial({ hinged: true })) }));
     this.#consoleSign(this.stations.find((s) => s.what === STATION.lift));
     this.#cabinetSign(this.stations.find((s) => s.what === STATION.resupply));
+    this.#toolWall(plain);
+    this.beacons = [];
+    this.beaconArt = this.#callSign();
     this.veins = scenery.veins.map((v, i) => ({ ...v, mesh: add(model(`vein.${i}`), v.x, 0, v.z, v.yaw, objectMaterial()) }));
     for (const d of scenery.doors) { add(model(`portal.${d.half}`), d.x, 0, d.z, d.alongX ? Math.PI / 2 : 0); this.#signs(d); }
 
@@ -351,6 +355,92 @@ export class Renderer {
     texture.needsUpdate = true;
   }
 
+  #toolWall(material) {
+    this.bays = this.stations.filter(({ what }) => peg[what] || what === STATION.bench).map(({ mesh, what }) => {
+      const art = this.#canvas(448, 128);
+      const panel = this.#panel(art.texture, 0.865, 0.252);
+      panel.position.set(0, 2.165, -0.214);
+      const kit = peg[what];
+      const tool = new THREE.Mesh(model(`kit.${kit ?? 1}`), material);
+      tool.layers.enable(1);
+      if (kit) tool.position.set(0, 1.35, 0.08);
+      else {
+        tool.position.set(-0.245, 1.36, 0.14);
+        tool.rotation.z = -0.25;
+        tool.scale.setScalar(0.43);
+      }
+      mesh.add(panel, tool);
+      return { art, kit, tool };
+    });
+  }
+
+  #drawBays({ shop, regions }) {
+    for (const bay of this.bays) {
+      const { kit, tool, art: { g, texture } } = bay;
+      const n = kit ? shop.rack[kit - 1] : shop.queued;
+      const online = regions[0].cell;
+      const key = [n, online, shop.bench, shop.unfound].join();
+      if (key === bay.key) continue;
+      bay.key = key;
+      tool.visible = n > 0;
+      if (!kit && shop.bench) tool.geometry = model(`kit.${shop.bench}`);
+      const item = gear[kit], color = item?.ink ?? '#ffb361';
+      let status;
+      if (!online) status = 'OFFLINE';
+      else if (!kit) status = n ? `FIX · ${gear[shop.bench].short.toUpperCase()}` : 'READY';
+      else if (n) status = `${n} AVAILABLE`;
+      else if (shop.bench === kit) status = 'AT BENCH';
+      else status = kit === peg[STATION.drill] && shop.unfound ? 'SALVAGE' : 'IN USE';
+      g.fillStyle = '#091012'; g.fillRect(0, 0, 448, 128);
+      g.textAlign = 'center';
+      g.font = 'bold 55px Bahnschrift, sans-serif';
+      g.fillStyle = online ? color : '#84776a';
+      g.fillText(item ? item.name.toUpperCase() : 'REPAIR', 224, 59, 416);
+      g.font = '600 38px Bahnschrift, sans-serif';
+      g.fillStyle = online && n ? '#edfcf5' : '#adb4af';
+      g.fillText(status, 224, 108, 416);
+      texture.needsUpdate = true;
+    }
+  }
+
+  #callSign() {
+    const { g, texture } = this.#canvas(128, 128);
+    const glow = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+    glow.addColorStop(0, '#ffb332'); glow.addColorStop(1, '#ff850000');
+    g.fillStyle = glow; g.fillRect(0, 0, 128, 128);
+    g.strokeStyle = '#ffe09b'; g.lineWidth = 8; g.lineCap = 'round';
+    g.fillStyle = '#fff6c9';
+    g.beginPath(); g.arc(64, 64, 11, 0, Math.PI * 2); g.fill();
+    for (const a of [0, Math.PI]) {
+      for (const r of [29, 47]) {
+        g.beginPath(); g.arc(64, 64, r, a - 0.7, a + 0.7); g.stroke();
+      }
+    }
+    this.mineResources.add(texture);
+    return texture;
+  }
+
+  #fieldCalls(s, me) {
+    while (this.beacons.length < s.calls.length) {
+      const material = new THREE.SpriteMaterial({ map: this.beaconArt, depthWrite: false, blending: THREE.AdditiveBlending });
+      this.mineResources.add(material);
+      const sprite = new THREE.Sprite(material);
+      this.beacons.push(sprite);
+      this.scene.add(sprite);
+    }
+    this.beacons.forEach((sprite, i) => {
+      const call = s.calls[i];
+      sprite.visible = !!call && (!me.mimic || me.set < 0.5);
+      if (!sprite.visible) return;
+      const age = callAge(s, call);
+      const blink = Math.exp(-5 * (age < 0.3 ? age : age - 0.3));
+      const d = Math.hypot(me.x - call.x, me.z - call.z);
+      sprite.material.opacity = 0.4 + 0.6 * blink;
+      sprite.position.set(call.x, call.y + 0.19, call.z);
+      sprite.scale.setScalar(0.24 + 0.027 * d + 0.08 * blink);
+    });
+  }
+
   /** Both approaches need a readable sign, including the back of the desk behind the mesh. */
   #consoleSign(desk) {
     const { g, texture } = this.#canvas(384, 120);
@@ -433,6 +523,9 @@ export class Renderer {
   react(e, view) {
     const P = this.particles, self = view.snap.slot;
     switch (e.what) {
+      case 'fieldCall':
+        this.ping(e.x, e.z, { range: 8, speed: 12, color: [1, 0.64, 0.19], strength: e.b ? 0.65 : 1, tail: 0.87 });
+        break;
       case 'footstep': this.ping(e.x, e.z, { range: 4 + 6 * e.b, color: [0.22, 0.75, 1.0], strength: 0.5 + 0.6 * e.b }); break;
       case 'falseStep': {
         // The second foot rings longer and carries the green of the repellent.
@@ -654,6 +747,7 @@ export class Renderer {
 
   #dressProps(dt, view, me) {
     const { snap } = view;
+    this.#fieldCalls(snap, me);
     for (const [h, v] of this.shakes) { const n = v - dt * 2.6; if (n <= 0) this.shakes.delete(h); else this.shakes.set(h, n); }
     const mark = snap.me.focus === FOCUS.prop && snap.me.offer ? snap.me.focusId : -1;
     const shiver = (h) => { const v = this.shakes.get(h) ?? 0; return v > 0 ? Math.sin(v * Math.PI) : 0; };
@@ -805,6 +899,7 @@ export class Renderer {
 
   #fixtures(dt, s, stage) {
     this.#drawBoard(s);
+    this.#drawBays(s);
     const cabinetOn = s.regions[0].cell;
     this.#drawShelf(cabinetOn ? s.stock : null);
     const open = s.lift === LIFT_STATE.open;
@@ -829,8 +924,11 @@ export class Renderer {
       let lit = 0.85;
       if (st.what === STATION.machine) {
         lit = s.regions[st.sector].ran ? 0.08 : 0.08 + 0.8 * Math.min(1, s.power[st.sector] * 4);
+        if (st.sector === s.fault) lit = 0.2 + 1.2 * Math.max(0, Math.cos(s.time * 7));
       } else if (st.what === STATION.resupply) {
         lit = cabinetOn ? 0.85 * s.power[0] : 0;
+      } else if (st.what !== STATION.lift) {
+        lit = cabinetOn ? 0.9 * s.power[0] : 0;
       }
       st.mesh.material.uniforms.uGlow.value = lit + (focus ? 0.5 + 0.4 * Math.sin(this.time * 6) : 0);
     });

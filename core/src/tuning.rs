@@ -36,8 +36,21 @@ pub const DUSK: f32 = 0.05;
 pub const EMERGENCY_LOW: f32 = 0.4;
 pub const ACT2_AT: f32 = 310.0;
 pub const ACT3_AT: f32 = 140.0;
-pub const SABOTAGE_SECONDS: f32 = 14.0;
-pub const SABOTAGE_COOLDOWN: f32 = 32.0;
+/// An exposed hunter must stay by the live machine through the cut.
+pub const SABOTAGE_HOLD: f32 = 1.6;
+pub const SABOTAGE_REACH: f32 = 2.2;
+pub const FIRST_CUT: f32 = 25.0;
+pub const SABOTAGE_COOLDOWN: f32 = 55.0;
+/// Extra seconds of reserve spent each second while a line is shorted.
+pub const FAULT_DRAIN: f32 = 0.4;
+
+// The tool wall, recovery bench and field cases.
+pub const CREW_PER_SET: usize = 3;
+pub const DRILL_YIELD: i32 = 2;
+pub const SECOND_CASE: f32 = 0.3;
+pub const CASE_RANGE: f32 = 18.0;
+pub const CASE_STOCK: f32 = 1.0;
+pub const SPLICE: f32 = 3.6;
 
 // The mine: a trunk from the lift to the diggings, and rooms hung off either side of it.
 /// The most rough cuts between rooms that happen to lie close. A mine has any number up to this, or none.
@@ -138,6 +151,8 @@ pub const FAR_FIRST: f32 = 24.0;
 pub const COMPANY: f32 = 26.0;
 pub const COMPANY_RANGE: f32 = 18.0;
 pub const CROWD: f32 = 16.0;
+/// Maximum extra walking cost to investigate a field call along a route.
+pub const CALL_DETOUR: f32 = 9.0;
 /// How badly a bot wants to walk a cell home beside whoever carries it.
 pub const ESCORT: f32 = 58.0;
 /// How far off a bot will answer a scream.

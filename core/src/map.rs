@@ -176,6 +176,10 @@ impl Prop {
         !self.used && (KINDS[self.kind as usize].container || self.kind == CRADLE)
     }
 
+    pub fn can_be_case(&self) -> bool {
+        self.kind != CRADLE && self.tempting()
+    }
+
     pub fn front(&self, clearance: f32) -> V2 {
         self.pos + v2(self.yaw.sin(), self.yaw.cos()) * (KINDS[self.kind as usize].hz + clearance)
     }
@@ -271,6 +275,10 @@ pub enum Station {
     Resupply = 1,
     /// What a region has to offer while its cell is still in place. See `Sim::run_machine`.
     Machine = 2,
+    Wrench = 3,
+    Harness = 4,
+    Drill = 5,
+    Bench = 6,
 }
 
 #[derive(Clone, Debug)]
@@ -279,6 +287,16 @@ pub struct Fixture {
     pub pos: V2,
     pub yaw: f32,
     pub sector: usize,
+}
+
+impl Fixture {
+    /// The four wall bays meet edge to edge. Aim at the actual face of each one.
+    pub fn bay(&self) -> Option<Obb> {
+        match self.what {
+            Station::Wrench | Station::Harness | Station::Drill | Station::Bench => Some(Obb::new(self.pos, 0.54, 0.35, self.yaw, 2.54)),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -562,6 +580,16 @@ impl Map {
                 }
             }
             for s in &self.stations {
+                if (s.pos.x - fix.x).abs() > r + 1.0 || (s.pos.z - fix.z).abs() > r + 1.0 {
+                    continue;
+                }
+                if let Some(bay) = s.bay() {
+                    let (d, n) = bay.push(fix);
+                    if d < r {
+                        fix += n * (r - d);
+                    }
+                    continue;
+                }
                 let d = fix.dist(s.pos);
                 if d < r + FIXTURE_RADIUS && d > 1e-4 {
                     fix += (fix - s.pos) * ((r + FIXTURE_RADIUS - d) / d);
@@ -578,7 +606,8 @@ impl Map {
     /// Sliding out of one obstacle can put a boot back in the other.
     /// A fixed number of pushes cannot always solve a tight corner.
     pub fn can_stand(&self, p: V2, r: f32, extra: &[Obb]) -> bool {
-        if self.sd(p) < r || extra.iter().any(|b| b.push(p).0 < r) || self.stations.iter().any(|s| p.dist(s.pos) < r + FIXTURE_RADIUS) {
+        let overlaps = |s: &Fixture| s.bay().map_or_else(|| p.dist(s.pos) < r + FIXTURE_RADIUS, |bay| bay.push(p).0 < r);
+        if self.sd(p) < r || extra.iter().any(|b| b.push(p).0 < r) || self.stations.iter().any(overlaps) {
             return false;
         }
         let mut clear = true;
@@ -601,6 +630,10 @@ impl Map {
                 moved |= shell.slide_off(b);
             }
             for s in &self.stations {
+                if let Some(bay) = s.bay() {
+                    moved |= shell.slide_off(&bay);
+                    continue;
+                }
                 let (d, n) = shell.push(s.pos);
                 if d < FIXTURE_RADIUS {
                     shell.c += n * (d - FIXTURE_RADIUS - 0.001);
@@ -687,6 +720,11 @@ impl Map {
         for (what, x, z, sector) in plan::STATIONS.iter().copied().chain(machines) {
             let (pos, yaw) = self.against_wall(v2(x, z), 0.34);
             self.stations.push(Fixture { what, pos, yaw, sector });
+        }
+        // East wall of the Shaft, between the two fixed pipe runs.
+        for (i, what) in [Station::Wrench, Station::Harness, Station::Drill, Station::Bench].into_iter().enumerate() {
+            let pos = v2(57.64, 12.1 + 1.08 * i as f32);
+            self.stations.push(Fixture { what, pos, yaw: -std::f32::consts::FRAC_PI_2, sector: BASE });
         }
         let h = LIFT_HALF;
         self.cage = vec![

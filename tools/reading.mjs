@@ -21,19 +21,25 @@ function look({ side, seed, views, every }) {
 
   // `Light::at_height`, from the same volumes the renderer draws with.
   const split = (v, n) => { const c = Math.min(Math.max(v - 0.5, 0), n - 1.01); return [Math.floor(c), c % 1]; };
-  const lamps = (x, y, z, power) => {
+  const lamps = (x, y, z, power, floor = false) => {
     const [[i, u], [j, w], [k, v]] = [split(x / 0.5, 192), split(y / 0.85, 8), split(z / 0.5, 160)], root = Array(8).fill(0);
     for (let c = 0; c < 8; c++) {
       const [di, dj, dk] = [c & 1, c >> 1 & 1, c >> 2];
-      const share = (di ? u : 1 - u) * (dj ? w : 1 - w) * (dk ? v : 1 - v) / 255, at = 4 * (i + di + 192 * (j + dj + 8 * (k + dk)));
-      for (let n = 0; n < 4; n++) { root[n] += share * a[at + n]; root[n + 4] += share * b[at + n]; }
+      const share = (di ? u : 1 - u) * (dj ? w : 1 - w) * (dk ? v : 1 - v), at = 4 * (i + di + 192 * (j + dj + 8 * (k + dk)));
+      // Light::at interpolates energy. Light::at_height interpolates the
+      // square roots stored in the texture and squares the result.
+      for (let n = 0; n < 4; n++) {
+        const low = a[at + n] / 255, high = b[at + n] / 255;
+        root[n] += share * (floor ? low * low : low);
+        root[n + 4] += share * (floor ? high * high : high);
+      }
     }
-    return root.reduce((sum, e, n) => sum + e * e * 1.6 * power[n], 0);
+    return root.reduce((sum, e, n) => sum + (floor ? e : e * e) * 1.6 * power[n], 0);
   };
   const curve = (e) => e * 1.25 * e / (e + 0.34), share = (e) => 1 - Math.exp(-1.1 * e);
   const BODY = [[0, 0.3, 0], [0, 0.9, 0], [0, 1.4, 0], [0.4, 0.6, 0], [-0.4, 0.6, 0], [0, 0.6, 0.4], [0, 0.6, -0.4]];
   const rule = hive ? (x, z, power) => share(BODY.reduce((sum, [dx, y, dz]) => sum + curve(lamps(x + dx, y, z + dz, power)), 0) / 7)
-    : (x, z, power) => share(curve(lamps(x, 1.275, z, power)));
+    : (x, z, power) => share(curve(lamps(x, 1.275, z, power, true)));
 
   const hidden = (eye, x, z, boxes) => boxes.some((o) => {
     const c = Math.cos(o.yaw), n = Math.sin(o.yaw), turn = (px, pz) => [(px - o.x) * c - (pz - o.z) * n, (px - o.x) * n + (pz - o.z) * c];
@@ -53,8 +59,12 @@ function look({ side, seed, views, every }) {
     const who = s.now.actors.filter((o) => o.mimic === hive && o.alive && !o.escaped && !o.set && !o.held && !o.repelled && !o.grip);
     if (s.now.outcome || !who.length) continue;
     s.slot = who[n % who.length].slot;
-    s.step(input.sample());
+    // Sim::advance measures a different set of actors each tick, just
+    // before they move. At zero interpolation the view is at that position.
+    do { s.step(input.sample()); } while (s.now.tick % 6 !== s.slot % 6 && !s.now.outcome);
+    if (s.now.outcome) break;
     const live = s.frame(0, input), me = { ...live.actors.get(s.slot), lamp: false }, power = [...live.snap.power];
+    if (!me.alive || me.escaped || me.set || me.held || me.repelled || me.grip) continue;
     const near = (list, reach) => list.some((o) => Math.hypot(o.x - me.x, o.z - me.z) < reach);
     // Where nothing else shines, this copy of the rule must agree with the game's own reading.
     if (!near(live.snap.flares, 11) && !(hive && near([...live.actors.values()].filter((o) => !o.mimic && o.lamp), 27))) {

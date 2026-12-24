@@ -40,6 +40,15 @@ Move with **WASD** and look with the mouse. Hold **Tab** for this shift’s map.
 
 **Mimics** · Tap **E** facing a prop to copy it. Press **Space** to fold into it or stand up. Once set, you see sound. Wait for a miner to reach inside, or **left-click** to spring at a turned back. On your feet, tap **R** to shed your shell. You run fastest bare in the dark. Eat the crew or keep them down here until the lights die.
 
+### The double click
+
+| The tool wall in the Shaft | The repair bench |
+| :---: | :---: |
+| [![A line wrench and a green haul harness hang beside an empty drill hook.](media/wall.jpg)](media/wall.jpg) | [![A miner guides the second numbered lead into a rock drill at the repair bench.](media/splice.jpg)](media/splice.jpg) |
+| Tap **E** to take a wrench for repairs or a harness for heavy loads. Swap whenever you come home. | Listen for a double click out in the mine. An amber case can send a damaged drill back here. Rebuild it and anyone can take it. |
+
+A mimic can short a machine, locking the region’s cell and draining the clock faster. Rewire it or open an amber case in the same region. A mimic hiding as a closed container can tap **E** to make that same double click. [Tools and traps](docs/14.6-workshop.md)
+
 ### Inside the toolbox
 
 The box on the left is listening. Select a frame to get a closer look.

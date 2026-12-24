@@ -92,6 +92,39 @@ impl Work {
         self.stop == self.last
     }
 
+    /// The leads on the left are in order. Match them to the numbered
+    /// sockets on the right. A line wrench bridges the whole bank.
+    pub fn splice(pattern: usize, wrench: bool) -> Self {
+        let mut work = Self { last: if wrench { 1 } else { 3 }, ..Self::default() };
+        if wrench {
+            work.track[1] = v2(0.67, 0.0);
+        } else {
+            let mut sockets = [0.27, 0.0, -0.27];
+            sockets.rotate_left(pattern % 3);
+            if pattern % 6 >= 3 {
+                sockets.swap(0, 1);
+            }
+            for (i, z) in sockets.into_iter().enumerate() {
+                work.track[i + 1] = v2(0.67, z);
+            }
+        }
+        work.hand = work.next_lead();
+        work
+    }
+
+    fn next_lead(&self) -> V2 {
+        v2(-0.67, if self.last == 1 { 0.0 } else { (1.0 - self.stop as f32) * 0.27 })
+    }
+
+    pub fn connect(&mut self, motion: V2) -> bool {
+        let stop = self.stop;
+        let done = self.chip(motion);
+        if !done && self.stop != stop {
+            self.hand = self.next_lead();
+        }
+        done
+    }
+
     /// Each layer of rock has a different fault. The pick starts at the centre.
     pub fn seam(vein: usize, left: i32, pos: V2) -> Self {
         let cut = vein * 5 + left as usize * 11 + pos.x as usize + pos.z as usize;

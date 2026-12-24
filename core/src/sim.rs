@@ -8,6 +8,7 @@ use crate::math::*;
 use crate::nav::Nav;
 use crate::tuning::*;
 use crate::work::Work;
+use crate::workshop::{Kit, Workshop};
 
 pub const DT: f32 = 1.0 / 60.0;
 
@@ -104,9 +105,17 @@ pub enum Job {
     Shed,
     /// Come out of cover towards one turned back. Check again on landing.
     Spring { victim: usize, direction: V2 },
+    /// Tap to exchange the tool on the suit with one on this peg.
+    Equip(usize),
+    Repair(usize),
+    Rebuild(usize, Kit),
 }
 
 impl Job {
+    pub fn splicing(self) -> bool {
+        matches!(self, Job::Repair(_) | Job::Rebuild(_, _))
+    }
+
     pub fn changing(self) -> bool {
         matches!(self, Job::Morph(_) | Job::Shed)
     }
@@ -129,6 +138,9 @@ impl Job {
             Job::Operate(_) => 13.0,
             Job::Shed => 14.0,
             Job::Spring { .. } => 15.0,
+            Job::Equip(_) => 16.0,
+            Job::Repair(_) => 17.0,
+            Job::Rebuild(_, _) => 18.0,
         }
     }
 
@@ -137,6 +149,7 @@ impl Job {
         match self {
             Job::Search(h) | Job::Seat(h) => Focus::Prop(h),
             Job::Mine(v) => Focus::Vein(v),
+            Job::Repair(s) | Job::Rebuild(s, _) => Focus::Station(s),
             Job::Resupply(s) | Job::Feed(s) | Job::Deposit(s) | Job::CallLift(s) | Job::Operate(s) => Focus::Station(s),
             _ => Focus::None,
         }
@@ -216,6 +229,10 @@ pub enum What {
     KeyFound,
     Operated,
     Jolted,
+    Salvaged,
+    Repaired,
+    Rebuilt,
+    Equipped,
 }
 
 /// Who gets to know.
@@ -264,6 +281,8 @@ pub struct Actor {
     pub winded: bool,
     pub charges: i32,
     pub tool: Tool,
+    /// A portable specialist tool worn in addition to the standard kit.
+    pub kit: Kit,
     /// A held key must not start work again after drawing spray or breaking free.
     wait_release: bool,
     pub flares: i32,
@@ -276,6 +295,8 @@ pub struct Actor {
 
     /// A new hunter has no shell. Kind and tint become meaningful on its first successful copy.
     pub native: bool,
+    /// Imitating a field case while set.
+    pub calling: bool,
     pub kind: u8,
     pub tint: u8,
     pub used: bool,
@@ -440,12 +461,13 @@ pub struct Sim {
     pub quota: i32,
     /// Sprays in the resupply cabinet, bought with banked richium and shared by the crew.
     pub stock: f32,
-    /// Per sector: whether its cell is gone, whether the crew has the key to it, whether its machine
-    /// has done its one job, and until when a mimic has cut its lamps.
+    pub shop: Workshop,
+    /// Per sector: cell removed, key recovered, machine spent, line protected.
     pub dark: [bool; SECTORS],
     pub keys: [bool; SECTORS],
     pub ran: [bool; SECTORS],
-    pub cut: [f32; SECTORS],
+    pub grounded: [bool; SECTORS],
+    pub fault: Option<usize>,
     pub power: [f32; CHANNELS],
     pub sabotage: f32,
     pub events: Vec<Event>,
@@ -464,6 +486,7 @@ impl Sim {
         let light = Light::bake(&map);
         let mut sim = Sim {
             seed,
+            shop: Workshop::new(&map, seed, miners),
             map,
             light,
             nav,
@@ -489,9 +512,10 @@ impl Sim {
             dark: [false; SECTORS],
             keys: [false; SECTORS],
             ran: [false; SECTORS],
-            cut: [0.0; SECTORS],
+            grounded: [false; SECTORS],
+            fault: None,
             power: [1.0; CHANNELS],
-            sabotage: 0.0,
+            sabotage: FIRST_CUT,
             events: vec![],
             event_seq: 0,
             chronicle: Chronicle::default(),
@@ -546,6 +570,7 @@ impl Sim {
             winded: false,
             charges: ACTS[self.act].charges,
             tool: if team == Team::Miner { Tool::Spray } else { Tool::Hands },
+            kit: Kit::None,
             wait_release: false,
             flares: 2,
             fear: 0.0,
@@ -555,6 +580,7 @@ impl Sim {
             breakaway_until: 0,
             beat: 0.0,
             native: team == Team::Mimic,
+            calling: false,
             kind: CRATE,
             tint: 0,
             used: false,
@@ -814,7 +840,8 @@ impl Sim {
             let v = if a.tag > 0.0 { v * 0.88 } else { v };
             return (v, v);
         }
-        let load = 1.0 - ORE_WEIGHT * a.ore as f32 - if a.core { CORE_WEIGHT } else { 0.0 };
+        let weight = ORE_WEIGHT * a.ore as f32 + if a.core { CORE_WEIGHT } else { 0.0 };
+        let load = if a.kit == Kit::Harness { 1.0 } else { 1.0 - weight };
         let k = act.miner_speed * load * if matches!(a.held, Held::Snared(_)) { SNARE_DRAG } else { 1.0 };
         (WALK * k, if a.winded { WALK * k } else { SPRINT * k })
     }
@@ -873,7 +900,7 @@ impl Sim {
 
     fn run_clock(&mut self) {
         if self.lift == Lift::Waiting {
-            self.clock -= DT;
+            self.clock -= if self.fault.is_some() { DT * (1.0 + FAULT_DRAIN) } else { DT };
             if self.clock <= 0.0 {
                 self.clock = 0.0;
                 self.power = [0.0; CHANNELS];
@@ -908,7 +935,7 @@ impl Sim {
         let target = clamp(DUSK + (1.0 - DUSK) * self.clock / CLOCK, DUSK, 1.0) * sag;
         self.ambient += clamp(target - self.ambient, -DT * 0.1, DT * 0.1);
         for s in 0..SECTORS {
-            let on = !self.dark[s] && self.cut[s] <= self.time;
+            let on = !self.dark[s] && self.fault != Some(s);
             let want = if on { self.ambient } else { 0.0 };
             // Lamps die fast and strike slowly.
             let rate = if want < self.power[s] { 0.8 } else { 0.5 };
@@ -1110,7 +1137,11 @@ impl Sim {
         }
         if reach <= REACH + 0.5 {
             for (j, s) in self.map.stations.iter().enumerate() {
-                offer(ball(s.pos, 1.15, 0.7), Focus::Station(j));
+                let hit = match s.bay() {
+                    Some(bay) => bay.ray(o, oy, d, dy, 0.0),
+                    None => ball(s.pos, 1.15, 0.7),
+                };
+                offer(hit, Focus::Station(j));
             }
             for (j, v) in self.map.veins.iter().enumerate().filter(|(_, v)| v.left > 0) {
                 offer(ball(v.pos, 1.0, 0.95), Focus::Vein(j));
@@ -1131,7 +1162,7 @@ impl Sim {
             }
             return match focus {
                 Focus::Prop(h) if !a.seized() && self.map.props.get(h).is_some_and(|p| !a.wearing(p)) => Some(Job::Morph(h)),
-                Focus::Station(s) => Some(Job::Sabotage(s)),
+                Focus::Station(s) if self.can_cut(i, s) => Some(Job::Sabotage(s)),
                 _ => None,
             };
         }
@@ -1144,7 +1175,8 @@ impl Sim {
                 } else if p.used {
                     (a.core && self.lift == Lift::Waiting).then_some(Job::Seat(h))
                 } else {
-                    (!a.core && self.keys[self.map.sector_at(p.pos)]).then_some(Job::Search(h))
+                    let region = self.map.sector_at(p.pos);
+                    (!a.core && self.keys[region] && self.fault != Some(region)).then_some(Job::Search(h))
                 }
             }),
             Focus::Vein(v) => (a.ore < ORE_CAP && !a.core && self.map.veins[v].left > 0).then_some(Job::Mine(v)),
@@ -1155,10 +1187,16 @@ impl Sim {
                     Station::Lift if a.core && self.lift_cores < LIFT_CORES => Some(Job::Feed(s)),
                     Station::Lift if a.ore > 0 && self.lift == Lift::Waiting => Some(Job::Deposit(s)),
                     Station::Lift if self.can_call() => Some(Job::CallLift(s)),
+                    Station::Machine if self.fault == Some(at.sector) => Some(Job::Repair(s)),
                     // Every machine runs on its own region's cell, and dies with the lamps.
                     Station::Machine if !self.ran[at.sector] && !self.dark[at.sector] && self.lift == Lift::Waiting => Some(Job::Operate(s)),
                     Station::Resupply if self.dark[BASE] => None,
                     Station::Resupply if a.fuel < FUEL_MAX - 2.0 || a.charges < self.tune().charges && self.stock >= 1.0 || a.flares < 1 => Some(Job::Resupply(s)),
+                    Station::Bench if !a.core && !self.dark[BASE] => self.shop.broken.first().map(|&kit| Job::Rebuild(s, kit)),
+                    Station::Wrench | Station::Harness | Station::Drill if !a.core && !self.dark[BASE] => {
+                        let kit = at.what.kit();
+                        (a.kit == kit || self.shop.available(kit) > 0).then_some(Job::Equip(s))
+                    }
                     _ => None,
                 }
             }
@@ -1250,7 +1288,8 @@ impl Sim {
                 }
             }
             if down(btn::USE) && !self.actors[i].wait_release {
-                if let Some(job) = self.offer(i, self.actors[i].focus) {
+                if let Some(job) = self.offer(i, self.actors[i].focus)
+                    && (!matches!(job, Job::Equip(_)) || hit(btn::USE)) {
                     self.begin(i, job);
                 }
             } else if down(btn::ALT) && self.actors[i].fuel >= act.scan_fuel {
@@ -1308,7 +1347,23 @@ impl Sim {
     }
 
     fn begin(&mut self, i: usize, job: Job) {
+        let wrench = self.actors[i].kit == Kit::Wrench;
         let len = match job {
+            Job::Equip(s) => {
+                let bay = &self.map.stations[s];
+                let a = &mut self.actors[i];
+                a.kit = self.shop.exchange(a.kit, bay.what.kit());
+                a.wait_release = true;
+                let kit = a.kit;
+                self.emit(What::Equipped, To::All, i as f32, kit as u8 as f32, bay.pos);
+                return;
+            }
+            Job::Repair(s) | Job::Rebuild(s, _) => {
+                self.actors[i].tool = Tool::Hands;
+                let pattern = s + self.seed as usize % 6 + self.shop.broken.len();
+                self.actors[i].work = Work::splice(pattern, wrench);
+                if wrench { SPLICE / 3.0 } else { SPLICE }
+            }
             Job::Search(h) | Job::Seat(h) => {
                 let Some(prop) = self.prop(h) else { return };
                 self.actors[i].tool = Tool::Hands;
@@ -1333,11 +1388,14 @@ impl Sim {
             Job::CallLift(_) => CALL_LIFT,
             _ => return,
         };
-        if let Focus::Station(s) = job.mechanism() {
+        if let Focus::Station(s) = job.mechanism() && !job.splicing() {
             let setting = s + self.lift_cores as usize + self.ore as usize + job.code() as usize + self.actors[i].ore as usize;
-            self.actors[i].work = Work::dial(setting, matches!(job, Job::Resupply(_) | Job::CallLift(_) | Job::Operate(_)));
+            let double = matches!(job, Job::Resupply(_) | Job::CallLift(_) | Job::Operate(_));
+            self.actors[i].work = Work::dial(setting, double && !wrench);
+            self.start(i, job, if double && wrench { len * 0.5 } else { len });
+        } else {
+            self.start(i, job, len);
         }
-        self.start(i, job, len);
         let pos = self.actors[i].pos;
         self.emit(What::Rummage, To::All, i as f32, job.code(), pos);
     }
@@ -1397,6 +1455,9 @@ impl Sim {
         let target = job.mechanism();
         if self.offer(i, target) != Some(job) {
             self.actors[i].job = Job::None;
+            if job.splicing() || matches!(job, Job::Operate(_)) {
+                self.actors[i].wait_release = true;
+            }
             return;
         }
         let a = &mut self.actors[i];
@@ -1405,6 +1466,7 @@ impl Sim {
         let complete = a.input.buttons & btn::HAND != 0 && match job {
             Job::Search(_) | Job::Seat(_) => a.work.slide(motion),
             Job::Mine(_) => a.work.chip(motion),
+            Job::Repair(_) | Job::Rebuild(_, _) => a.work.connect(motion),
             _ => a.work.tune(motion.x),
         };
         if a.work.stop != stop {
@@ -1442,9 +1504,24 @@ impl Sim {
             Job::Search(h) => self.open(i, h),
             Job::Seat(h) => self.seat(i, h),
             Job::Operate(s) => self.run_machine(i, s),
+            Job::Repair(s) => self.ground(i, self.map.stations[s].sector, self.map.stations[s].pos),
+            Job::Rebuild(s, _) => {
+                let kit = self.shop.rebuild();
+                // Everyone was working on the front item, even if the next
+                // one in the vise is another tool of exactly the same kind.
+                for other in &mut self.actors {
+                    if other.job == job {
+                        other.job = Job::None;
+                        other.wait_release = true;
+                    }
+                }
+                self.emit(What::Rebuilt, To::All, i as f32, kit as u8 as f32, self.map.stations[s].pos);
+            }
             Job::Mine(v) => {
-                self.map.veins[v].left -= 1;
-                self.actors[i].ore += 1;
+                let yield_ore = if self.actors[i].kit == Kit::Drill { DRILL_YIELD } else { 1 };
+                let taken = yield_ore.min(self.map.veins[v].left).min(ORE_CAP - self.actors[i].ore);
+                self.map.veins[v].left -= taken;
+                self.actors[i].ore += taken;
                 self.emit(What::Ore, To::All, i as f32, v as f32, self.map.veins[v].pos);
             }
             Job::Resupply(_) => {
@@ -1470,9 +1547,9 @@ impl Sim {
             }
             _ => {}
         }
-        // A cradle immediately offers the opposite action. One press
-        // must never undo the transfer the miner just finished.
-        if matches!(target, Focus::Prop(h) if self.map.props[h].kind == CRADLE) {
+        // A new job appears as soon as the line is safe, the tool is
+        // hung up or the cell changes hands. Wait for another press.
+        if job.splicing() || matches!(target, Focus::Prop(h) if self.map.props[h].kind == CRADLE) {
             self.actors[i].wait_release = true;
             return;
         }
@@ -1483,6 +1560,7 @@ impl Sim {
     }
 
     fn open(&mut self, i: usize, h: usize) {
+        let case = self.calling(h);
         let prop = &mut self.map.props[h];
         if prop.used {
             return;
@@ -1502,8 +1580,13 @@ impl Sim {
             Loot::Empty => {}
         }
         a.fear = (a.fear - 5.0).max(0.0);
-        self.emit(What::Loot, To::One(i), loot as u8 as f32, h as f32, at);
+        if !case || loot != Loot::Empty {
+            self.emit(What::Loot, To::One(i), loot as u8 as f32, h as f32, at);
+        }
         let sector = self.map.sector_at(at);
+        if case {
+            self.salvage(i, h);
+        }
         if loot == Loot::Key {
             self.keys[sector] = true;
             self.emit(What::KeyFound, To::All, i as f32, sector as f32, at);
@@ -1524,7 +1607,6 @@ impl Sim {
         self.actors[i].core = false;
         self.map.props[h].used = false;
         self.dark[sector] = false;
-        self.cut[sector] = 0.0;
         self.emit(What::Relight, To::All, sector as f32, i as f32, at);
     }
 
@@ -1584,6 +1666,7 @@ impl Sim {
     /// Release every hand still on this shell on the very step it gets up.
     /// A scan, unlike a bolt, can follow a hunter onto its feet.
     fn uncover(&mut self, m: usize) {
+        self.actors[m].calling = false;
         let h = DISGUISED + m;
         self.cleared.retain(|c| c.0 != h);
         for a in &mut self.actors {
@@ -1869,7 +1952,11 @@ impl Sim {
             self.snare(i, v);
             return;
         }
+        if hit(btn::USE) && !busy && self.can_signal(i) {
+            self.actors[i].calling = !self.actors[i].calling;
+        }
         if hit(btn::ALT) && self.actors[i].set >= 1.0 && self.actors[i].sonar <= 0.0 {
+            self.actors[i].calling = false;
             self.actors[i].sonar = act.sonar_cooldown;
             self.emit(What::Sonar, To::All, i as f32, SONAR_RANGE, pos);
             self.false_steps(i, 2);
@@ -1892,7 +1979,7 @@ impl Sim {
             if hit(btn::DRAW) && !a.native && !a.seized() {
                 self.start(i, Job::Shed, MORPH);
             } else if hit(btn::USE) && let Some(job) = self.offer(i, a.focus) {
-                self.start(i, job, if job.changing() { MORPH } else { 1.6 });
+                self.start(i, job, if job.changing() { MORPH } else { SABOTAGE_HOLD });
             }
         }
         if self.actors[i].job.changing() {
@@ -1900,15 +1987,15 @@ impl Sim {
             return;
         }
         if let Job::Sabotage(s) = self.actors[i].job {
+            let valid = self.can_cut(i, s);
             let a = &mut self.actors[i];
             a.job_t += DT;
-            if busy || !down(btn::USE) {
+            if busy || !down(btn::USE) || !valid {
                 a.job = Job::None;
             } else if a.job_t >= a.job_len {
                 a.job = Job::None;
                 let sector = self.map.stations[s].sector;
-                self.cut[sector] = self.time + SABOTAGE_SECONDS;
-                self.sabotage = SABOTAGE_COOLDOWN;
+                self.fault = Some(sector);
                 self.emit(What::Sabotage, To::All, sector as f32, i as f32, pos);
             }
         }
@@ -1981,17 +2068,13 @@ impl Sim {
     /// What a mimic would copy or cut: the prop best lined up with its gaze, or a node beside it.
     fn covet(&self, i: usize) -> Focus {
         let a = &self.actors[i];
-        if self.act >= 1 && self.sabotage <= 0.0 {
-            for (j, s) in self.map.stations.iter().enumerate() {
-                if s.what == Station::Machine && s.pos.dist(a.pos) < 2.2 && !self.dark[s.sector] && self.power[s.sector] > 0.05 {
-                    return Focus::Station(j);
-                }
-            }
+        let f = V2::facing(a.yaw);
+        if let Some(j) = (0..self.map.stations.len()).find(|&j| self.can_cut(i, j) && f.dot((self.map.stations[j].pos - a.pos).norm()) > 0.7) {
+            return Focus::Station(j);
         }
         if a.seized() {
             return Focus::None;
         }
-        let f = V2::facing(a.yaw);
         let mut best = (f32::MAX, Focus::None);
         self.map.near(a.pos, MORPH_RANGE, |h, p| {
             let to = p.pos - a.pos;
@@ -2145,6 +2228,7 @@ impl Sim {
                     return;
                 }
                 let v = &mut self.actors[victim];
+                self.shop.recover(std::mem::take(&mut v.kit));
                 v.alive = false;
                 v.held = Held::No;
                 v.job = Job::None;
