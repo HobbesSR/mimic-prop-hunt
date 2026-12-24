@@ -48,7 +48,8 @@ test('the ride down lets go of everyone exactly where the match has them', () =>
       assert.ok(Math.abs(Math.sin((ride.facing + turned - me.yaw) / 2)) < 0.02, 'the camera hands over facing the way out');
     }
     assert.ok(Math.abs(ride.t - RIDE) < 1e-6);
-    assert.deepEqual(live, before, 'the match was not touched');
+    // A clone forgets its classes, so compare like with like.
+    assert.deepEqual(structuredClone(live), before, 'the match was not touched');
     session.close();
   }
 });

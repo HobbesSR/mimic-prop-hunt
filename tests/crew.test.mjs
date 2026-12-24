@@ -6,6 +6,7 @@ import { HELD, JOB, KIT, STATION, TICK, TOOL } from '../web/src/core.js';
 import { MinerBody } from '../web/src/gfx/creatures.js';
 import { CRADLE, Transfers } from '../web/src/gfx/cell.js';
 import { atHandle } from '../web/src/gfx/crew.js';
+import { BootShadows } from '../web/src/gfx/fx.js';
 import { CrewSpacing } from '../web/src/gfx/crew-spacing.js';
 import { MinerKit } from '../web/src/gfx/kit.js';
 import { model, propGeometry } from '../web/src/gfx/models.js';
@@ -128,6 +129,19 @@ test('boots plant in the mine and leave the ground heel first', () => {
     assert.ok(planted > 10 && rolling > 10);
   }
   suit.dispose();
+});
+
+test('boots have a shadow each on the floor they stand on, and mimics have none under their feet', () => {
+  const suit = new MinerBody(1), shadows = new BootShadows(), rider = { ...miner, y: 8 };
+  suit.update(TICK, 0, rider, {});
+  // Whatever a mimic's body is, nothing here may ask for it.
+  shadows.update([{ slot: 4, mimic: true, set: 0, y: 8 }, rider], new Map([['1', suit]]));
+  const { attributes, instanceCount } = shadows.mesh.geometry;
+  assert.equal(instanceCount, 2);
+  for (let i = 0; i < 2; i++) assert.equal(attributes.shade.getZ(i), 8);
+  suit.dispose();
+  shadows.mesh.geometry.dispose();
+  shadows.mesh.material.dispose();
 });
 
 test('each blow reaches the seam, including the one that ends the job', () => {

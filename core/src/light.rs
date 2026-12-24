@@ -4,7 +4,7 @@
 
 use crate::map::*;
 use crate::math::*;
-use crate::tuning::GLARE;
+use crate::tuning::{GLARE, LAMP_REACH};
 
 pub const CHANNELS: usize = 8;
 /// The channel for the emergency lamps, which never go out.
@@ -137,6 +137,14 @@ impl Light {
 /// web/src/gfx/shaders.js draws with this same curve.
 pub fn look(e: f32) -> f32 {
     e * 1.25 * e / (e + 0.34)
+}
+
+/// A headlamp's light `len` metres off, where `c` is the cosine of the angle from where it points.
+/// `beam` in web/src/gfx/shaders.js draws with this same curve, and tests/core.test.mjs compares them.
+pub fn beam(c: f32, len: f32) -> f32 {
+    let cone = smoothstep(0.885, 0.975, c) + 0.25 * smoothstep(0.988, 0.9995, c) + 0.05 * smoothstep(0.70, 0.90, c);
+    let fade = (1.0 - smoothstep(5.0, LAMP_REACH, len)) * (0.36 + 0.64 * smoothstep(0.5, 3.5, len));
+    cone * fade / (1.0 + len * len * 0.035)
 }
 
 fn span(centre: f32, n: usize) -> (usize, usize) {

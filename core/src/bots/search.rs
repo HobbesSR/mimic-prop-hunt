@@ -41,7 +41,7 @@ impl Sim {
         if d > LOOK_RANGE || d > 1.4 && offset.norm().dot(V2::facing(me.yaw)) < 0.36 {
             return false;
         }
-        if d > 4.0 && (!me.lamp || d > 13.0) && self.light_at(at) < 0.08 {
+        if d > 4.0 && (!self.shining(me) || d > LAMP_SIGHT) && self.light_at(at) < 0.08 {
             return false;
         }
         // Look at the near face. A tall locker can screen its own centre.

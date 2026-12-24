@@ -7,6 +7,7 @@
 mod bots;
 pub mod chronicle;
 pub mod gas;
+pub mod harm;
 pub mod light;
 pub mod map;
 pub mod math;
@@ -14,6 +15,7 @@ pub mod mesh;
 pub mod nav;
 pub mod sim;
 pub mod snapshot;
+pub mod testbed;
 pub mod tuning;
 pub mod work;
 pub mod workshop;
@@ -23,11 +25,14 @@ use math::*;
 use sim::*;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 26;
+pub const VERSION: u32 = 27;
 
 pub struct Game {
     sim: Sim,
     out: Vec<f32>,
+    /// What the hive has been told of the light, and the last thing said.
+    harm: harm::Harm,
+    news: Vec<u8>,
     /// Matches the moving obstacles that the server uses for this player.
     solids: Solids,
 }
@@ -41,7 +46,7 @@ pub extern "C" fn version() -> u32 {
 pub extern "C" fn game_new(seed: u32, miners: u32, mimics: u32) -> *mut Game {
     let sim = Sim::new(seed, miners.clamp(1, 8) as usize, mimics.clamp(1, 4) as usize);
     let solids = Solids { walls: sim.map.cage.clone(), players: vec![] };
-    Box::into_raw(Box::new(Game { sim, out: vec![], solids }))
+    Box::into_raw(Box::new(Game { sim, out: vec![], harm: harm::Harm::default(), news: vec![], solids }))
 }
 
 /// # Safety
@@ -201,6 +206,80 @@ pub unsafe extern "C" fn game_reach(game: *mut Game, ax: f32, az: f32, bx: f32, 
     let (a, b) = (v2(ax, az), v2(bx, bz));
     let len = a.dist(b);
     if len < 0.1 { 1.0 } else { game!(game).sim.map.cast(a, (b - a).norm(), len) / len }
+}
+
+/// Write what has changed of the light round a hunter since it was last told, or all of it.
+/// Returns the length in bytes, or 0 for anyone who is not a hunter on its legs.
+///
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn game_harm(game: *mut Game, slot: u32, whole: u32) -> usize {
+    let g = game!(game);
+    g.harm.write(&g.sim, slot as usize, whole == 1, &mut g.news);
+    g.news.len()
+}
+
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn game_news(game: *mut Game) -> *const u8 {
+    game!(game).news.as_ptr()
+}
+
+/// The light a hunter standing here would feel, from 0 to 1. For checking the picture against.
+///
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn game_glare(game: *mut Game, x: f32, z: f32) -> f32 {
+    game!(game).sim.glare_at(v2(x, z))
+}
+
+/// Empty the match of people and loose lights. This and the four after it are only for the test bed.
+///
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn testbed_clear(game: *mut Game, tick: u32) {
+    game!(game).sim.testbed_clear(tick);
+}
+
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn testbed_power(game: *mut Game, channel: u32, power: f32) {
+    game!(game).sim.testbed_power(channel as usize, power);
+}
+
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn testbed_flare(game: *mut Game, x: f32, z: f32, left: f32) {
+    game!(game).sim.testbed_flare(v2(x, z), left);
+}
+
+/// `look` is a prop kind, then a tint from bit 8, then open, bare, headlamp and crouched from bit 16.
+///
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn testbed_put(
+    game: *mut Game, slot: u32, x: f32, z: f32, vx: f32, vz: f32, yaw: f32, pitch: f32, set: f32, look: u32,
+) {
+    let on = |bit: u32| look & (1 << bit) != 0;
+    game!(game).sim.testbed_put(slot as usize, testbed::Pose {
+        pos: v2(x, z), vel: v2(vx, vz), yaw: wrap_angle(yaw), pitch, set,
+        kind: (look as u8).min(KINDS.len() as u8 - 1), tint: (look >> 8) as u8,
+        used: on(16), native: on(17), lamp: on(18), crouch: on(19), fuel: (look >> 20 & 127) as f32,
+    });
+}
+
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn testbed_sonar(game: *mut Game, slot: u32) -> f32 {
+    game!(game).sim.testbed_sonar(slot as usize)
 }
 
 /// Start a predicting client's list of boxes again: the cage, with or without its gate.

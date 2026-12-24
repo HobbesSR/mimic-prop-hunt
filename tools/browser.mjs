@@ -40,14 +40,14 @@ export async function launch({ width = 1600, height = 900, ride = 0 } = {}) {
     throw error;
   }
   const problems = [];
-  const open = async (search = '') => {
+  const open = async (search = '', file = '') => {
     const page = await browser.newPage({ viewport: { width, height } });
     try {
       await page.addInitScript(pretendPointerLock);
       await page.addInitScript((on) => localStorage.setItem('mimic-hunt', JSON.stringify({ ...JSON.parse(localStorage.getItem('mimic-hunt') ?? '{}'), ride: on })), ride > 0);
       page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(`${m.type()}: ${m.text()}`); });
       page.on('pageerror', (e) => problems.push(`uncaught: ${e.stack ?? e}`));
-      await page.goto(`http://localhost:${server.port}/?debug${search}`);
+      await page.goto(`http://localhost:${server.port}/${file}?debug${search}`);
       return page;
     } catch (error) {
       await page.close();

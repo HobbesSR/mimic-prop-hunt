@@ -1,5 +1,6 @@
 // Menus, the frame loop, and the socket.
 import { HELD, LIFT_STATE, OUTCOME, KINDS, RIDE, STRAINS, isReport, loadCore, readReport } from './core.js';
+import { isHarm } from './harm.js';
 import { LocalSession, NetSession, clamp, wrap } from './session.js';
 import { Renderer } from './gfx/renderer.js';
 import { loadModels } from './gfx/models.js';
@@ -183,6 +184,7 @@ function connect(first) {
     if (!mine()) return;
     if (typeof data !== 'string') {
       if (game.mode !== 'net') return;
+      if (isHarm(data)) { game.session.harm.hear(new Uint8Array(data)); return; }
       const flat = new Float32Array(data);
       if (isReport(flat)) game.report = flat; else game.session.receive(flat);
       return;

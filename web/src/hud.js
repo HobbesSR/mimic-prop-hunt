@@ -180,6 +180,7 @@ export class Hud {
       return s.me.blend < 0.4 ? ['Find somewhere you belong', 'Stand beside others like you. Press Space to hide.'] : ['Set here, or stalk someone busy', 'Miners stand still while they mine and search.'];
     }
     const m = s.me;
+    if (m.lamp) this.litOnce = true;
     if (m.held) return ['', ''];
     if (s.lift === LIFT_STATE.open) {
       if (aboard(me)) return ['You’re aboard', 'Cover the gate. Keep your crew free.'];
@@ -193,6 +194,7 @@ export class Hud {
     if (m.ore && (m.ore >= 4 || s.ore + m.ore >= s.quota || nearShaft)) return ['Bank richium at the lift console', 'Hold E at the yellow desk beside the gate.', this.desk];
     if (!s.grid) return s.cores < s.coresNeeded ? this.#region(s, me)
       : ['Finish the quota', 'Get the last richium to the lift and catch the brake before the car passes.'];
+    if (!this.litOnce && m.light < 0.2 && m.fuel > 0) return ['Press F for your headlamp', 'It burns the fuel you run on. Switch off in the light to save it.'];
     const valve = this.scenery.stations.find(st => st.what === STATION.valve && s.regions[st.sector].leaking
       && Math.hypot(st.x - me.x, st.z - me.z) < 10 && sectorAt(this.scenery, me.x, me.z) === st.sector);
     if (valve && s.grid > 0.12) {
@@ -201,7 +203,7 @@ export class Hud {
     if (m.charges === 0) return s.stock
       ? ['You’re out of repellent', `The green cabinet in the Shaft has ${sprays(s.stock)}.`, this.refill]
       : ['You’re out of repellent, and so is the cabinet', m.ore ? 'Bank your richium to stock it.' : 'Mine richium and bank it to stock more.', m.ore ? this.desk : undefined];
-    if (m.fuel < 12) return ['Low fuel', 'Refill at the green cabinet in the Shaft.', this.refill];
+    if (m.fuel < 14) return m.lamp ? ['Your lamp is dying', 'Refill at the green cabinet in the Shaft, or switch off to get a little back.', this.refill] : ['Low fuel', 'Walk with the lamp off to recover a little, or fill up at the green cabinet.', this.refill];
     if (s.fault >= 0) {
       const machine = this.scenery.stations.find((st) => st.what === STATION.machine && st.sector === s.fault);
       const name = MACHINES[s.fault].name.toLowerCase();
@@ -437,6 +439,9 @@ export class Hud {
     } else {
       $('#fuel').style.setProperty('--v', m.fuel / 100);
       this.#class('#fuel', 'low', m.fuel < 15);
+      this.#class('#fuel', 'burning', m.lamp);
+      if (this.lampWas && !m.lamp && m.fuel < 1) this.feed('Your lamp is out of fuel', 'bad');
+      this.lampWas = m.lamp;
       this.#say('#charges', pips(m.charges, Math.max(m.fullCharges, m.charges)), true);
       this.#spray(m, me);
       this.#say('#stock', !s.regions[0].cell ? 'No power' : s.stock ? sprays(s.stock) : 'None');

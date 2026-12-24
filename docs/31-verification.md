@@ -23,6 +23,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | Blender sources or exports | [22.4.2](22.4.2-assets.md) | Re-export, `npm run build`, then `node --test tests/art.test.mjs` |
 | Mimic meshes | [22.4.1](22.4.1-morphing.md) | `node --test tests/morph.test.mjs`, then [motion probes](31.1-tools.md#shell-changes) |
 | The ride down, the endings | [22.3.1](22.3.1-stages.md) | `node --test tests/stage.test.mjs`, then look at one from each side |
+| A look that needs a person to judge it | [31.1.3](31.1.3-test-bed.md) | Set it up as a scene in the test bed, and send the link |
 | Shaders, light, levels of graphics | [22.4](22.4-rendering.md) | `node --test tests/browser/light.test.mjs`, then [the light and the frame time](31.1.2-picture.md) |
 | Menus, HUD, input, sound | [22.3](22.3-client.md) | `node --test "tests/browser/*.test.mjs"`, or just the file in question |
 | Server or netcode | [22.5](22.5-server.md) | `node --test tests/server.test.mjs` |
@@ -38,13 +39,14 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | stage | The ride hands over exactly where the match begins, and no scene changes the match |
 | honours | The words on the report are true of whole matches |
 | record | What the browser remembers adds up, and survives nonsense in storage |
+| grounding | Props throw shadows away from their lamps, and a settled mimic throws the same one |
 | pace | When a slow machine gets simpler graphics, and when it is left alone |
 | score | Every scene can be played, the music in a match stays low, and the radio makes sense |
 | art | Exported bounds, hinges, sockets and wall fittings against seeded walking space |
 | morph | A new copy starts invisible and a closing shell recovers the prop while a second hunter wears it |
 | crew | Suit spacing, foot contact, tools, shared locks, cell transfers and the sleeve at the edge of the lens |
 | server | Rooms, events, bad input and file serving, over real sockets |
-| browser | Real key presses, two browsers in one match, a whole match on each side, resource counts on replay, console warnings, a settled mimic against its prop, and the light as each side reads it |
+| browser | Real key presses, two browsers in one match, a whole match on each side, resource counts on replay, console warnings, a settled mimic against its prop, the light as each side reads it, and every scene of the test bed |
 | licences | Every dependency is declared, and the notices are current |
 | docs | Links, numbering and size, and that every name in a document still exists |
 

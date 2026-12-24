@@ -1233,6 +1233,64 @@ fn flare_beside(sim: &mut Sim, pos: V2) {
 }
 
 #[test]
+fn a_headlamp_burns_the_fuel_they_run_on_and_stutters_before_it_goes_out() {
+    let (mut sim, a, _) = stage();
+    let tap = |sim: &mut Sim| {
+        for buttons in [btn::LAMP, 0] {
+            press(sim, a, buttons);
+            sim.step();
+        }
+    };
+    // Off to begin with, and free while it is.
+    assert!(!sim.actors[a].lamp);
+    run(&mut sim, 2.0);
+    assert_eq!(sim.actors[a].fuel, FUEL_MAX);
+    tap(&mut sim);
+    assert!(sim.actors[a].lamp && sim.shining(&sim.actors[a]));
+    let before = sim.actors[a].fuel;
+    run(&mut sim, 4.0);
+    assert!((before - sim.actors[a].fuel - 4.0 * LAMP_FUEL).abs() < 0.1);
+
+    // The last of it, watched every tick.
+    sim.actors[a].fuel = LAMP_LOW;
+    let (mut out, mut changes, mut was, start) = (0, vec![], true, sim.time);
+    while sim.actors[a].lamp {
+        let on = sim.shining(&sim.actors[a]);
+        if was && !on {
+            changes.push(sim.time);
+        }
+        out += !on as i32;
+        was = on;
+        sim.step();
+        assert!(sim.time - start < 60.0, "it must go out");
+    }
+    assert!((sim.time - start - LAMP_LOW / LAMP_FUEL).abs() < 1.0);
+    assert!(changes.len() > 8 && out > 30, "{} stutters, {out} ticks", changes.len());
+    assert!(changes.windows(3).all(|w| w[2] - w[0] > 1.0), "slow enough for any eyes");
+    assert!(changes.last().unwrap() - start > 25.0 && changes[0] - start > 0.5);
+    assert!(!sim.shining(&sim.actors[a]));
+
+    // It cannot be lit on nothing. Left off, enough comes back for a while.
+    tap(&mut sim);
+    run(&mut sim, 6.0);
+    assert!(sim.actors[a].fuel > 4.0);
+}
+
+#[test]
+fn a_headlamp_reaches_no_further_than_it_is_drawn() {
+    let (mut sim, a, m) = stage();
+    face_off(&mut sim, a, m, 5.0);
+    let spot = sim.actors[m].pos;
+    sim.actors[a].lamp = false;
+    let dark = sim.glare_at(spot);
+    sim.actors[a].lamp = true;
+    assert!(sim.glare_at(spot) > dark + 0.1);
+    use mimic_core::light::beam;
+    assert!(beam(1.0, LAMP_REACH) == 0.0 && beam(0.69, 4.0) == 0.0);
+    assert!((1..30).all(|i| beam(1.0, 3.5 + i as f32 * 0.4) <= beam(1.0, 3.1 + i as f32 * 0.4)));
+}
+
+#[test]
 fn light_adds_up_on_the_body_and_fades_with_distance() {
     let (mut sim, a, m) = stage();
     face_off(&mut sim, a, m, 5.0);

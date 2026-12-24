@@ -217,7 +217,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         } else {
             0
         };
-        let bits = [a.crouch, a.sprint, a.lamp, a.core, a.seen, a.repelled > 0.0, a.reeling(), a.setting, a.escaped, a.seared];
+        // A lamp that has stuttered is out for everyone who looks at it, its wearer too.
+        let bits = [a.crouch, a.sprint, sim.shining(a), a.core, a.seen, a.repelled > 0.0, a.reeling(), a.setting, a.escaped, a.seared];
         let flags = bits.iter().enumerate().map(|(k, &b)| (b as u32) << k).sum::<u32>()
             | ((a.tool as u32) << 10)
             | ((a.native as u32) << 12)
