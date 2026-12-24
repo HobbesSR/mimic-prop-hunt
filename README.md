@@ -4,7 +4,7 @@ A **reverse prop hunt** in your browser. Miners need ore and power cells to esca
 
 [![Mimic Hunt. Miners dig for ore and collect a power cell. A mimic copies a toolbox and grabs the miner who opens it. A teammate sprays it off. Another toolbox rides the lift out with them.](media/mimic-hunt.gif)][film]
 
-[Download The Last Pull · 34 seconds with sound · MP4, 39 MB][film]
+[Download The Last Pull · 34 seconds with sound · MP4, 40 MB][film]
 
 [film]: https://github.com/HobbesSR/mimic-prop-hunt/raw/refs/heads/main/media/mimic-hunt.mp4
 
@@ -65,6 +65,7 @@ After the shift, scrub through the replay map to see every hiding place you walk
 *A Blender study of one ore cart. The orange guides mark its leg joints. The wireframe and walking pose come from the game’s animation system.*
 
 - Open `art/props.blend` and turn on **Overlays → Extras** to find each hip, knee and toe. The same cart supplies the disguise and the plates that move over the body from `art/mimic.blend`. [Joints](docs/22.4.2-assets.md#joints) · [Living shapes](docs/22.4.2-assets.md#living-shapes)
+- Open `art/crew.blend` to fit a tool to the gloves. The miners grip the cell by its rails and aim the pick by its cutting edge. [Working hands](docs/22.4.6-miners.md)
 - Open `art/level.blend` to move the lift room, machines and fittings. The seed digs the rest. Export the plan and scenery together, then check the new layout and the view back to the lift with `npm run shots -- above shaft`. [Level plan](docs/22.4.2-assets.md#level) · [Export commands](docs/22.4.2-assets.md#export)
 
 ## Work on the game
@@ -76,6 +77,7 @@ The Rust simulation in `core/` owns the mine, light, rules and bots. The same We
 | `npm run dev` | Serve locally and rebuild on edits |
 | `npm run build` | Build the browser files in `web/dist/` |
 | `npm run shots -- bluff clear bolt save` | Build and replay the four views above in Chrome or Edge. Find them in `.shots/` |
+| `npm run shots -- strike cradle pickup` | Watch the pick hit gold, then see two miners work one lock and the blue suit lift the cell |
 | `npm run balance -- 200 4 3 --hive` | Play 200 headless matches and follow ambushes through to rescues or meals |
 | `npm test` | Run every suite, including browser play when Chrome or Edge is installed |
 

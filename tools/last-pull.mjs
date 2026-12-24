@@ -1,5 +1,5 @@
-// Play both sides of the same bluff on raw seed 39608. Only the inputs are scripted.
-import { BTN, DISGUISED, HELD, TICK } from '../web/src/core.js';
+// Watch the crew at work and play both sides of the toolbox bluff on raw seed 39608.
+import { BTN, DISGUISED, HELD, JOB, TICK } from '../web/src/core.js';
 
 function play({ slot, tick, buttons, disguised, dt }) {
   Object.assign(mh.settings, { crew: 4, hive: 3, ride: false });
@@ -91,7 +91,41 @@ function view(slot, tick, check) {
   };
 }
 
+// The opening of the film comes from the unsteered bot shift. Draw the
+// run-up so the feet, shoulder offset and cell all arrive under their own power.
+function crew(slot, tick, camera, check) {
+  return async page => {
+    const frame = await page.evaluate(({ slot, tick, camera, dt }) => {
+      Object.assign(mh.settings, { crew: 4, hive: 3, ride: false });
+      mh.solo('spectate', 39608);
+      const { game } = mh, s = game.session;
+      s.slot = slot;
+      game.shot = camera;
+      document.querySelector('#hud').hidden = true;
+      for (let i = 0; i < tick - 120; i++) s.step();
+      s.events.length = 0;
+      s.before = s.now;
+      const events = [];
+      for (let i = 0; i < 120; i++) {
+        mh.tick(dt);
+        for (const event of game.view.events) {
+          if (event.a === slot) events.push({ what: event.what, tick: s.now.tick });
+        }
+      }
+      game.paused = true;
+      return { tick: s.now.tick, carrying: s.now.me.core, miners: s.now.actors.filter(a => !a.mimic), events };
+    }, { slot, tick, camera, dt: TICK });
+    if (frame.tick !== tick || !check(frame)) throw new Error(`The filmed shift changed at tick ${tick}`);
+  };
+}
+
 export const lastPull = {
+  strike: crew(3, 2201, { x: 37.62, y: 1.32, z: 59.21, yaw: 1.42, pitch: -0.01, fov: 43 },
+    f => f.events.some(e => e.what === 'pick' && e.tick === 2200)),
+  cradle: crew(1, 5544, { x: 81.22, y: 1.27, z: 60.84, yaw: 1.52, pitch: -0.10, fov: 43 },
+    f => f.miners.filter(a => a.job === JOB.search && Math.hypot(a.x - 78.05, a.z - 60.67) < 0.10).length === 2),
+  pickup: crew(1, 5564, { x: 80.35, y: 1.21, z: 62.44, yaw: 0.861, pitch: -0.065, fov: 43 },
+    f => f.carrying && f.events.some(e => e.what === 'coreTaken' && e.tick === 5547)),
   bluff: view(4, 1078, f => f.steady),
   clear: view(3, 1109, f => f.hidden && f.clear),
   bolt: view(3, 1177, f => f.hidden && f.bolt),
