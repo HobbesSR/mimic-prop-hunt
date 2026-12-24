@@ -523,10 +523,11 @@ void main() {
   if (uMood == 0.0 && surface < 0.5) {
     // The hive feels the boundary on the ground. A thin, broken edge
     // keeps the lamp colours legible. Only the planter sees the bud site.
-    float level = textureLod(tGas, vWorld.xz / VOLUME.xz, 0.0).r;
-    float lip = smoothstep(0.008, 0.05, level) * (1.0 - smoothstep(0.055, 0.095, level));
+    // The edge of a burst pipe's spray is green, and it stings.
+    vec2 level = textureLod(tGas, vWorld.xz / VOLUME.xz, 0.0).rg;
+    vec2 lip = smoothstep(vec2(0.008), vec2(0.05), level) * (1.0 - smoothstep(vec2(0.055), vec2(0.095), level));
     float pulse = 0.6 + 0.4 * sin(uTime * 1.8 + 0.4 * vWorld.x + 1.6 * vWorld.z);
-    outColor.rgb += vec3(0.042, 0.008, 0.095) * lip * pulse * (1.0 - uEcho);
+    outColor.rgb += (vec3(0.042, 0.008, 0.095) * lip.r + vec3(0.012, 0.15, 0.055) * lip.g) * pulse * (1.0 - uEcho);
     if (uPlant.x >= 0.0) {
       vec2 r = vWorld.xz - uPlant;
       float d = length(r);

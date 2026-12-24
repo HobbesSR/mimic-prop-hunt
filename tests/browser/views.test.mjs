@@ -120,7 +120,7 @@ test('every living spore has a body even when one hunter grows a colony', async 
     const view = game.session.frame(1 / 60, input);
     game.session.frame = () => view;
     const patches = Array.from({ length: 6 }, (_, i) => ({
-      kind: 2, x: 48, z: 17 + i * 7, stage: i % 3 + 1, level: 0.3, growth: 0.2, own: i < 3,
+      kind: 1, x: 48, z: 17 + i * 7, stage: i % 3 + 1, level: 0.3, growth: 0.2, own: i < 3,
     }));
     view.snap.clouds.push(...patches);
     function frame() {

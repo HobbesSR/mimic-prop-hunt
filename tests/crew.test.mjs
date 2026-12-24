@@ -86,12 +86,14 @@ test('the cell fits the cradle and both gloves on the way out and back in', () =
 });
 
 test('the next carrier can catch a falling cell even when the loose list swaps indices', () => {
-  const meshes = [new Mesh(), new Mesh()], transfers = new Transfers(meshes);
+  const meshes = [new Mesh(), new Mesh()], transfers = new Transfers(meshes, {
+    rest: ({ snap }) => snap.loose, took: 'coreTaken', dropped: 'coreDropped', from: () => null,
+  });
   const first = { x: 1, z: 2 }, second = { x: 5, z: 8 };
   const held = new Mesh();
   held.position.set(0, 1, 2);
   function frame(loose, events) {
-    transfers.update(TICK, { snap: { slot: 1, loose }, events }, { props: [] }, new Map(), held);
+    transfers.update(TICK, { snap: { slot: 1, loose }, events }, new Map(), held);
   }
   frame([first, second], [{ what: 'coreDropped', a: 1, ...first }]);
   assert.ok(meshes[0].position.equals(held.position));

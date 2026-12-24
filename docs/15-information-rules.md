@@ -10,12 +10,12 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - The reminder to face an attacker with idle hands appears only on a visible, unfolded hunter in front and in reach. During a scan the same advice applies to every prop.
 - Turning the graphics down must not show a miner more. Every level draws the haze, so a figure down the passage stands out equally on all of them.
 - They hear skittering, setting down, the crack of a spring and sonar, placed in space and muffled by rock.
-- The [field case](14.6-workshop.md#the-double-click) double click, echo, rings, map symbol and prompt depend only on position, time and the state of the line. Both teams get the same nearby calls. Sort by position. No source type, handle, owner or signal count for the rest of the region travels with them.
+- The [field case](14.6-workshop.md#the-double-click) double click, echo, rings, map symbol and prompt depend only on position and time. Both teams get the same nearby calls. Sort by position. No source type, handle, owner or signal count for the rest of the region travels with them.
 - An exposed mimic has an amber outline through walls until its tag fades. The outline follows the shell even if the hunter changes shape or sets during the tag.
 - A grappled teammate is outlined in red and named at any distance, because rescue is the point. A miner can see both outlines when the two overlap. A free miner aiming a jet at a hunter in a snare or grapple sees the friend they could free. The cone updates as both move.
 - A miner working a mechanism sees the close-up across most of the screen, with sound and some peripheral vision. Only the operator gets the layout and the clicks of locks and meters. Other players can hear rummaging and individual pick strikes.
 - A dead miner is told what caught them: which hunter, the shape it wore, how long it had waited there and whether it had lied to them. Nobody else is told, and a grappled miner learns nothing until rescue is out of the question. The dead also see roaming mimics near any living miner, because they are looking over that miner's shoulder. A disguise holds for them too.
-- Anyone close can see what a miner holds and hear the can coming out of its holster. A set hunter sees a small echo from the draw. Only the miner sees the charge counter. Both sides can see a tool on a suit. Only fellow miners see it beside the name. The state of the wall, bench and lines is public.
+- Anyone close can see what a miner holds and hear the can coming out of its holster. A set hunter sees a small echo from the draw. Only the miner sees the charge counter. Both sides can see a tool on a suit. Only fellow miners see it beside the name. The state of the wall, the benches, the kits on the rack and the spray line is public.
 
 ## Mimics
 
@@ -30,9 +30,9 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - A hidden hunter sees how far a miner has moved its bolt and hears a muffled knock at each turn. If two are trying, only the furthest progress shows. The exterior lock looks and sounds the same as a real one.
 - A violet bar on a hive name shows the progress of its snare or meal. The green [breakaway](14.2-mimics.md#hunting-together) timer shows only for the freed miner and hunters whose lunge would otherwise connect. Hands on the latch take priority over the prompt to spring. The miner’s timer is independent of any other hunter, including a hidden one.
 - The recovery click after a spray is private. Seared skin is audible in the mine and visible on a bare body. A set mimic never shows or sounds it, whatever light it sits in.
-- Everyone sees which regions still have their cell, whose key is found and which machines have run. The lights and the noise give most of it away. No screen says which cradle is real.
-- Gas follows the same floor paths for both sides. A spore announces where it rooted or grew. Its owner, charge and aiming ring stay private. The miner sees fog, hears the pressure jet and gets a cue for a root in spray reach. The hive sees the growth through clear air. Tool wear is private in hand and visible on the wall. See [gas](14.7-gas.md).
-- Miners see how many sprays the [cabinet](14.4-lift-and-objectives.md#the-cabinet) holds. The sign on its door tells anyone who can read it, but a mimic gets no gauge.
+- Everyone sees which regions have a cell, which machines are broken and which have finished. The lights and the noise give most of it away. No screen says which cradle is real.
+- Gas follows the same floor paths for both sides. A spore announces where it rooted or grew. Its owner, charge and aiming ring stay private. The miner sees fog, hears the pressure jet and gets a cue for a root in spray reach. How worn a machine is shows only in its lamps. The snapshot has the number, and no screen gives it. The hive sees the growth through clear air. Tool wear is private in hand and visible on the wall. See [gas](14.7-gas.md).
+- Miners see how many sprays the [tank](14.4-lift-and-objectives.md#the-cabinet) holds, and how full a tap is while they stand at it. The sign on the cabinet door tells anyone who can read it, but a mimic gets no gauge.
 
 ## Everyone, afterwards
 

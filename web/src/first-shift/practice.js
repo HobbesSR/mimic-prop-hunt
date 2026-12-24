@@ -134,7 +134,7 @@ export class Practice extends LocalSession {
       if (step.demo === BTN.draw || step.demo === BTN.fire) return { ...step, key: 'Release E', hint: 'Pull your hands free so you can draw the can with R.' };
       if (step.demo === BTN.alt && !this.body.mimic) return { ...step, key: 'Release E', hint: 'Pull your hand out, then check the closed lid with the scanner.' };
       if (this.recording) {
-        if ([JOB.mine, JOB.repair, JOB.rebuild].includes(me.work.job)) return { ...step, key: 'E + mouse' };
+        if ([JOB.mine, JOB.repair, JOB.rebuild, JOB.assemble].includes(me.work.job)) return { ...step, key: 'E + mouse' };
         const { mx, mz } = hand(me.work);
         const key = mx ? (mx > 0 ? '→' : '←') : mz ? (mz > 0 ? '↑' : '↓') : '';
         return { ...step, key: key ? 'E + ' + key : 'Hold E' };

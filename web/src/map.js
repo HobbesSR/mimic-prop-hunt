@@ -5,12 +5,15 @@ import { SECTOR_PAINT } from './gfx/renderer.js';
 import { MACHINES, SECTORS } from './regions.js';
 import { callAge, gear, peg } from './workshop.js';
 
+const BENCHES = { [STATION.bench]: 'vise', [STATION.kitBench]: 'press' };
+
 const artCache = new WeakMap();
 // Keep lettering outside the busy lift room. The leader ends at the actual station.
 const fixtures = {
   [STATION.lift]: ['Lift console', '#ffc05a', 55.5, 3],
   [STATION.resupply]: ['Resupply', '#7dffb0', 39.5, 3],
-  [STATION.bench]: ['Tool wall', '#89e8d7', 65, 6],
+  [STATION.bench]: ['Repair bench', '#89e8d7', 66, 12.5],
+  [STATION.kitBench]: ['Kit bench', '#8fb8ff', 66, 5],
 };
 
 /** Plans are drawn with the lift at the bottom, so that going on into the mine is going up. */
@@ -141,17 +144,19 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
   }
   for (const st of scenery.stations) {
     if (st.what === STATION.valve) {
-      if (s.regions[st.sector].leaking) valve(st.x, st.z);
+      const { leaking, burst, collar } = s.regions[st.sector];
+      if (leaking) valve(st.x, st.z);
+      else if (burst) node(st.x, st.z, '#ff7141');
+      else dot(st.x, st.z, 5, collar ? '#8fb8ff' : '#7dffb0');
       continue;
     }
     if (st.what === STATION.machine) {
-      const { cell, ran, grounded } = s.regions[st.sector];
-      const fault = s.fault === st.sector;
-      const cut = me.mimic && cell && !grounded && s.sabotage <= 0 && s.fault < 0 && s.power[st.sector] > 0.05 && !s.lift;
-      const name = MACHINES[st.sector].name;
-      const online = cell && !ran && s.grid > 0;
+      const { needed, begun, ran, broken: fault, running: online, done } = s.regions[st.sector];
+      const cut = me.mimic && online && s.sabotage <= 0 && !s.lift;
+      const { name } = MACHINES[st.sector];
       node(st.x, st.z, fault ? '#ff7141' : online ? SECTOR_PAINT[st.sector] : '#5b574e');
-      const text = fault ? (me.mimic ? 'Repair' : 'Fix') + ' · ' + name : cut ? 'Cut · ' + name : name;
+      const job = ran ? ' · Done' : begun ? ` · ${Math.floor(done * 100)}%` : needed ? ' · To run' : '';
+      const text = fault ? 'Broken · ' + name : (cut ? 'Break · ' + name : name) + job;
       label(text, st.x + Math.sin(st.yaw) * 5.2, st.z + Math.cos(st.yaw) * 2.6 - 0.7,
         fault ? '#ff9876' : cut ? '#d8b8ff' : online ? '#e9dfc7' : '#8f897b', 15);
       continue;
@@ -159,23 +164,25 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
     if (peg[st.what]) continue;
     const [text, ink, x, z] = fixtures[st.what];
     const cabinet = st.what === STATION.resupply;
-    const wall = st.what === STATION.bench;
-    const offline = (wall || cabinet) && !s.regions[0].cell;
-    const color = offline ? '#a39a90' : ink;
+    const bench = BENCHES[st.what], broken = bench && s.shop[bench].broken;
+    const offline = (bench || cabinet) && !s.regions[0].cell;
+    const color = offline ? '#a39a90' : broken ? '#ff7141' : ink;
     g.lineWidth = 1.5; g.strokeStyle = color;
     g.beginPath(); g.moveTo(...at(st.x, st.z)); g.lineTo(...at(x, z + 1.8)); g.stroke();
     dot(st.x, st.z, 7, color);
     const name = cabinet && !me.mimic ? `${text} · ${s.stock}` : text;
-    label(offline ? 'No power' : name, x, z, color);
-    if (wall && !offline && s.shop.bench && !me.mimic) label(`Repair ${gear[s.shop.bench].short.toLowerCase()}`, x, z - 2.2, '#ffc372', 15);
+    label(offline ? 'No power' : broken ? `${text} · Broken` : name, x, z, color);
+    if (offline || broken || me.mimic) continue;
+    if (st.what === STATION.bench && s.shop.bench) label(`Mend the ${gear[s.shop.bench].short.toLowerCase()}`, x, z - 2.2, '#ffc372', 15);
+    if (st.what === STATION.kitBench) label(`${s.shop.kits} kit${s.shop.kits === 1 ? '' : 's'} on the rack`, x, z - 2.2, '#b9d0ff', 15);
   }
   sectorLabels(scenery).forEach(([x, z], i) => {
-    const { cell, key } = s.regions[i], dark = i && !cell;
-    const fault = i === s.fault;
-    label(SECTORS[i] + (fault ? ' · FAULT' : dark ? ', dark' : i && key ? ', unlocked' : ''), x, z, dark || fault ? '#ff7157' : '#e9dfc7', 19);
+    const { cell, broken: fault } = s.regions[i], dark = i && !cell;
+    label(SECTORS[i] + (dark ? ', dark' : fault ? ', no light' : ''), x, z, dark || fault ? '#ff7157' : '#e9dfc7', 19);
   });
   scenery.veins.forEach((v, i) => { if (s.veins[i] > 0) dot(v.x, v.z, 6, '#ffae3d'); });
   for (const core of s.loose) dot(core.x, core.z, 7, '#4fb8ff');
+  for (const kit of s.kits) dot(kit.x, kit.z, 7, '#ff9966');
   for (const p of s.calls) beacon(p.x, p.z, Math.max(0, 1 - callAge(s, p)));
   if (me.mimic) {
     for (const c of s.clouds) {
@@ -203,5 +210,5 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
   dot(...onPlan(23, 83.1), 7, '#4fb8ff'); label('Loose cell', ...onPlan(29, 83.7), '#e9dfc7');
   node(...onPlan(41, 83.1), '#d8d3c4'); label('Machine', ...onPlan(47, 83.7), '#e9dfc7');
   beacon(...onPlan(58, 83.1), 0); label('Case call', ...onPlan(64, 83.7), '#ffe098');
-  valve(...onPlan(76, 83.1)); label('Gas valve', ...onPlan(82, 83.7), '#ff9b67');
+  valve(...onPlan(76, 83.1)); label('Burst pipe', ...onPlan(82, 83.7), '#ff9b67');
 }

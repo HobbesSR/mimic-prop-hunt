@@ -4,8 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { launch } from './browser.mjs';
 import { lastPull } from './last-pull.mjs';
-import { shift } from './shift.mjs';
-import { JOB, LIFT, STATION, TOOL } from '../web/src/core.js';
+import { JOB, KIT, LIFT, STATION, TOOL } from '../web/src/core.js';
 
 const out = fileURLToPath(new URL('../.shots/', import.meta.url));
 mkdirSync(out, { recursive: true });
@@ -221,7 +220,49 @@ const listening = (phantom) => (page) => page.evaluate((phantom) => {
   throw new Error('No footfall in the sample');
 }, phantom);
 
+/** Look at the fixture of a kind in a region, after doing something to it and letting `seconds` pass. */
+const fixture = (what, sector, { act = '', seconds = 0.5, dist = 3.2, side = 0.5, y = 1.55, pitch = -0.1, fov = 62, lamp = false } = {}) => async (page) => {
+  await page.evaluate(({ what, sector, act, seconds, dist, side, y, pitch, fov, lamp }) => {
+    mh.solo('miner', 7);
+    const { game, input } = mh, s = game.session, stations = s.game.scenery().stations;
+    const i = stations.findIndex((t) => t.what === what && t.sector === sector), at = stations[i];
+    if (act) s.game[act](act === 'collar' ? sector : i);
+    for (let k = 0; k < seconds * 60; k++) s.step(input.sample());
+    s.events.length = 0;
+    const t = at.yaw + side, x = at.x + Math.sin(t) * dist, z = at.z + Math.cos(t) * dist;
+    game.shot = { x, y, z, yaw: t, pitch, fov, lamp };
+    mh.show(null); document.querySelector('#hud').hidden = true;
+  }, { what, sector, act, seconds, dist, side, y, pitch, fov, lamp });
+  await settle(page, 900);
+};
+/** Your own view in front of a fixture, with a tool on and perhaps a load in your arms. */
+const equipped = (what, sector, kit, load = {}, act = '', buttons = 0) => async (page) => {
+  await page.evaluate(({ what, sector, kit, load, act, buttons }) => {
+    mh.solo('miner');
+    const { game, input } = mh, s = game.session, stations = s.game.scenery().stations;
+    const i = stations.findIndex((t) => t.what === what && t.sector === sector), at = stations[i];
+    if (act) s.game[act](i);
+    s.game.gear(s.slot, kit, load);
+    s.game.wasm.testbed_put(s.game.ptr, s.slot, at.x + 1.35 * Math.sin(at.yaw), at.z + 1.35 * Math.cos(at.yaw), 0, 0, at.yaw, -0.2, 0, 100 << 20);
+    input.yaw = at.yaw; input.pitch = -0.2;
+    const sample = input.sample.bind(input);
+    if (buttons) input.sample = () => ({ ...sample(), buttons });
+    for (let k = 0; k < 10; k++) s.step(input.sample());
+  }, { what, sector, kit, load, act, buttons });
+  await settle(page, 1300);
+};
+
 const SCENES = {
+  toolwall: fixture(STATION.crimper, 0, { dist: 4.3, side: -0.1, fov: 70 }),
+  kitbench: fixture(STATION.kitBench, 0, { dist: 1.9, side: -0.35 }),
+  pump: fixture(STATION.machine, 5, { dist: 3, side: 0.45 }),
+  broken: fixture(STATION.machine, 1, { act: 'break', seconds: 1.5 }),
+  burst: fixture(STATION.valve, 1, { act: 'break', seconds: 7, dist: 5.5, side: 0.4 }),
+  leak: fixture(STATION.valve, 5, { act: 'break', seconds: 7, dist: 5.5, side: 0.4, lamp: true }),
+  collar: fixture(STATION.valve, 1, { act: 'collar', dist: 2.2 }),
+  kit: equipped(STATION.machine, 1, KIT.wrench, { parts: true }, 'break'),
+  mend: equipped(STATION.machine, 1, KIT.wrench, { parts: true }, 'break', 4),
+  crimp: equipped(STATION.kitBench, 0, KIT.crimper, {}, '', 4),
   range: echoRange(false),
   sweep: echoRange(true),
   menu: async (page) => { await settle(page, 2500); },
@@ -251,7 +292,6 @@ const SCENES = {
   grapple,
   rescue,
   ...lastPull,
-  ...shift,
   held: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 2)); await ride(page, (a) => a.held === 2); await settle(page, 900); },
   snared: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 1)); await ride(page, (a) => a.held === 1); await settle(page, 300); },
   seared: async (page) => {

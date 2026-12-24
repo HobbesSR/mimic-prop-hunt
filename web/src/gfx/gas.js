@@ -1,12 +1,12 @@
 // The mine supplies sparse distances through open floor. A growing plume
 // moves along those distances, with overlapping sources taking the stronger
-// dose just as they do on the server.
+// dose just as they do on the server. Red is caustic gas, green is spray.
 import { GAS, SIZE } from '../core.js';
 import { ease } from '../session.js';
 import { model } from './models.js';
 import { objectMaterial } from './shaders.js';
 
-function coat(pixels, field, level, reach) {
+function coat(pixels, field, level, reach, channel) {
   if (level <= 0) return;
   const radius = level * reach;
   for (let j = 0; j < field.length; j += 2) {
@@ -14,7 +14,7 @@ function coat(pixels, field, level, reach) {
     if (d >= radius) continue;
     const x = Math.max(0, (d / radius - 0.35) / 0.65);
     const dose = level * (1 - x * x * (3 - 2 * x));
-    pixels[i] = Math.max(pixels[i], Math.round(dose * 255));
+    pixels[i * 2 + channel] = Math.max(pixels[i * 2 + channel], Math.round(dose * 255));
   }
 }
 
@@ -41,7 +41,7 @@ export class Air {
         field = this.game.air(c.x, c.z);
         this.fields.set(tile, field);
       }
-      coat(pixels, field, c.level, s.cloudReach);
+      coat(pixels, field, c.level, s.cloudReach, c.kind === GAS.pipe ? 1 : 0);
     }
     this.texture.needsUpdate = true;
   }

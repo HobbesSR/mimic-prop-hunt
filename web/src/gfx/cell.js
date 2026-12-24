@@ -1,5 +1,6 @@
 // One live cell changes owners at the instant the socket empties. Both
 // views follow the same extraction, from the contacts to the carrier.
+// A repair kit has the same handles, and is carried and dropped the same way.
 import { Euler, MathUtils, Mesh, Quaternion, Vector3 } from 'three';
 import { JOB, KINDS } from '../core.js';
 import { clamp, ease, wrap } from '../session.js';
@@ -12,6 +13,12 @@ const turn = new Euler(0, 0, 0, 'YXZ');
 const socket = new Vector3(), wrist = new Vector3(), rotation = new Quaternion(), frame = new Quaternion();
 const up = new Vector3(0, 1, 0);
 
+/** What fills both of a miner's arms. A repair kit goes down on the floor while it is used up. */
+export function burden({ core, parts, job }) {
+  if (core) return model('core');
+  return parts && job !== JOB.repair ? model('repair.kit') : null;
+}
+
 function dock(site, facing) {
   // The rails are symmetric. Keep the chosen pair through the lift,
   // even if the operator changes heading on the way out.
@@ -21,22 +28,24 @@ function dock(site, facing) {
 
 // Loose cells can change array index when a miner takes one. Match their
 // resting places first and pass the last visible position to the new grip.
+// `rest` lists what lies on the floor, and `from` is the fixture it was lifted off.
 export class Transfers {
-  constructor(meshes) {
-    this.meshes = meshes;
+  constructor(meshes, { rest, took, dropped, from }) {
+    Object.assign(this, { meshes, rest, took, dropped, from });
     this.ground = [];
     this.taken = new Map();
   }
 
-  update(dt, { snap, events }, scenery, bodies, held) {
+  update(dt, view, bodies, held) {
+    const { snap, events } = view;
     const before = this.ground;
-    this.ground = snap.loose.map(({ x, z }) => {
+    this.ground = this.rest(view).map(({ x, z }) => {
       const i = before.findIndex(c => c.x === x && c.z === z);
       return i >= 0 ? before.splice(i, 1)[0] : { x, z, point: new Vector3(x, 0.02, z), rotation: new Quaternion() };
     });
     this.taken.clear();
     for (const e of events) {
-      if (e.what === 'coreDropped') {
+      if (e.what === this.dropped) {
         const item = this.ground.find(c => c.x === e.x && c.z === e.z && !c.start);
         const last = e.a === snap.slot && held?.visible ? held : bodies.get(String(e.a))?.core;
         if (!item || !last?.visible) continue;
@@ -45,9 +54,9 @@ export class Transfers {
         item.yaw = turn.setFromQuaternion(item.release, 'YXZ').y;
         item.age = 0;
       }
-      if (e.what === 'coreTaken') {
-        const cradle = scenery.props.find(p => p.kind === CRADLE && p.x === e.x && p.z === e.z);
-        if (cradle) this.taken.set(e.a, cradle);
+      if (e.what === this.took) {
+        const fixture = this.from(e);
+        if (fixture) this.taken.set(e.a, fixture);
         else if (before.length) {
           // The pickup event on the floor is at the miner's feet.
           const gap = c => Math.hypot(c.x - e.x, c.z - e.z);
@@ -96,7 +105,9 @@ export class CellLift {
     const wasAtSocket = this.socket;
     const feeding = pose.job === JOB.feed && site;
     this.socket = site?.kind === CRADLE;
-    this.active = this.socket || pose.core;
+    const load = burden(pose);
+    this.load = load ?? this.load;
+    this.active = this.socket || !!load;
     const changed = site !== this.site;
     this.site = site;
     if (changed && this.socket) this.origin = dock(site, pose.yaw);
@@ -104,8 +115,8 @@ export class CellLift {
       // Stop with the base against the sloping face of the lift console.
       this.origin = { x: site.x + Math.sin(site.yaw) * 0.45, y: 0.86, z: site.z + Math.cos(site.yaw) * 0.45, yaw: site.yaw };
     }
-    const lifting = pose.core && !this.loaded;
-    this.loaded = !!pose.core;
+    const lifting = load && !this.loaded;
+    this.loaded = !!load;
     if (lifting) {
       this.limit = 1;
       if (!wasAtSocket || (take && (take.x !== this.origin.x || take.z !== this.origin.z))) {

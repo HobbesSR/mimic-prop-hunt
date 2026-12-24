@@ -86,7 +86,7 @@ test('the shadow of a prop goes out with the lamp that throws it', async () => {
       data.set(still);
       if (!shaded) for (let i = 0; i < data.length; i += 4) data[i + 1] = data[i + 2] = 0;
       renderer.scene.traverse((o) => { const u = o.material?.uniforms?.tFloorAo; if (u?.value) u.value.needsUpdate = true; });
-      const snap = { ...live.snap, power: live.snap.power.map((p, i) => (i === best.region && !on ? 0 : p)), disguised: [], flares: [], mists: [] };
+      const snap = { ...live.snap, power: live.snap.power.map((_, i) => (i === best.region && !on ? 0 : 1)), disguised: [], flares: [], mists: [] };
       for (let i = 0; i < 40; i++) { renderer.time = 10; renderer.draw(0.05, { snap, actors: new Map([[me.slot, { ...me, x: 5, z: 5 }]]), events: [] }, { free: { x: at[0], y: 1.8, z: at[1], yaw: at[2], pitch: -0.72, fov: 62 } }); }
       const p = renderer.project(best.x, 0, best.z), px = new Uint8Array(4 * 81);
       gl.readPixels(Math.round(p.x * gl.drawingBufferWidth / innerWidth) - 4, Math.round((1 - p.y / innerHeight) * gl.drawingBufferHeight) - 4, 9, 9, gl.RGBA, gl.UNSIGNED_BYTE, px);
@@ -140,11 +140,12 @@ test('a hunter down the passage stands out as much on every level of graphics', 
 });
 
 test('a hunter sees the dark cold and miners warm, and its pulse finds them where no other sound would', async () => {
-  const page = await ready('&seed=7');
+  // A mine with nothing standing in the first eighteen metres of the trunk.
+  const page = await ready('&seed=8');
   const seen = await page.evaluate(async () => {
     window.requestAnimationFrame = () => 0;
     await new Promise((ok) => setTimeout(ok, 60));
-    mh.solo('mimic', 7);
+    mh.solo('mimic', 8);
     const { game, input, renderer } = mh, live = game.session.frame(1 / 60, input), gl = renderer.gl.getContext();
     const hunter = { ...live.actors.get(live.snap.slot), x: 48, z: 24, kind: 0, native: false, set: 0, exposure: 0, vx: 0, vz: 0 };
     const walker = { ...live.actors.get(0), slot: 100, x: 46.9, yaw: 0, vx: 0, vz: 0, lamp: false };

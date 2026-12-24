@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 29;
+export const VERSION = 30;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
@@ -15,20 +15,23 @@ export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, 
 export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanStart', 'scanClear', 'scanMimic', 'spray', 'repelled',
   'snare', 'grapple', 'eaten', 'freed', 'rummage', 'loot', 'pick', 'ore', 'coreTaken', 'coreFed', 'oreBanked', 'blackout', 'relight',
   'act', 'liftCalled', 'liftHere', 'liftGone', 'flareThrown', 'twitch', 'phantom', 'heartbeat', 'resupplied', 'sabotage', 'over',
-  'morph', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'seared', 'recovered', 'misted', 'draw', 'ready', 'mirage', 'keyFound', 'operated', 'jolted',
-  'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom'];
+  'morph', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'seared', 'recovered', 'misted', 'draw', 'ready', 'mirage', 'started', 'operated', 'jolted',
+  'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared'];
 export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, feed: 5, deposit: 6, callLift: 7, spray: 8, draw: 9, sabotage: 10, morph: 11, seat: 12, operate: 13, shed: 14, spring: 15,
-  equip: 16, repair: 17, rebuild: 18, seal: 19 };
+  equip: 16, repair: 17, rebuild: 18, seal: 19, assemble: 20, kit: 21, fit: 22 };
 export const changingShape = (job) => job === JOB.morph || job === JOB.shed;
 export const TOOL = { hands: 0, spray: 1, pick: 2 };
-export const FOCUS = { none: 0, prop: 1, vein: 2, station: 3, core: 4 };
-export const STATION = { lift: 0, resupply: 1, machine: 2, wrench: 3, harness: 4, drill: 5, bench: 6, valve: 7 };
-export const GAS = { pipe: 0, seam: 1, spore: 2 };
-export const KIT = { none: 0, wrench: 1, harness: 2, drill: 3 };
+export const FOCUS = { none: 0, prop: 1, vein: 2, station: 3, core: 4, kit: 5 };
+export const STATION = { lift: 0, resupply: 1, machine: 2, wrench: 3, harness: 4, drill: 5, bench: 6, valve: 7, crimper: 8, kitBench: 9 };
+/** What a cloud is: the crew's spray from a burst pipe, or caustic gas from a root. */
+export const GAS = { pipe: 0, spore: 1 };
+export const KIT = { none: 0, wrench: 1, harness: 2, drill: 3, crimper: 4 };
+/** What a miner found under a lid: `Loot` in core/src/map.rs. */
+export const LOOT = { empty: 0, core: 1, collar: 2, wrench: 3, harness: 4, drill: 5, crimper: 6 };
 export const GRIP = { open: 0, snare: 1, grapple: 2, digest: 3 };
 export const HELD = { no: 0, snared: 1, grappled: 2 };
-/** Numbers from core/src/tuning.rs that the HUD has to speak of: a full bag, and light that sears. */
-export const ORE_CAP = 4, SEAR = 0.6;
+/** Numbers from core/src/tuning.rs that the HUD has to speak of: a full bag, light that sears, hooks for repair kits. */
+export const ORE_CAP = 4, SEAR = 0.6, KIT_RACK = 3;
 export const LIFT_STATE = { waiting: 0, called: 1, open: 2, gone: 3 };
 /** How a hiding spell finished, or how a hunter came at its victim: `End` in core/src/chronicle.rs. */
 export const END = { waiting: 0, left: 1, sprang: 2, opened: 3, stripped: 4 };
@@ -117,6 +120,15 @@ export class Game {
   }
   sonar(slot) { return this.wasm.testbed_sonar(this.ptr, slot); }
   lastCell(slot) { this.wasm.testbed_last_cell(this.ptr, slot); }
+  /** Hand a miner a tool, with a cell or a repair kit in their arms. */
+  gear(slot, kit, { core = false, parts = false } = {}) { this.wasm.testbed_gear(this.ptr, slot, kit, core ? 1 : parts ? 2 : 0); }
+  /** Break the fixture at this index in the list of stations. A pipe starts to leak. */
+  break(station) { this.wasm.testbed_break(this.ptr, station); }
+  /** Say outright whether a fixture is whole. `leak` is how thick a burst pipe's cloud hangs, from 0 to 1. */
+  works(station, broken, leak = 0) { this.wasm.testbed_works(this.ptr, station, broken ? 1 : 0, leak); }
+  /** One full-grown root and its gas, or none. */
+  root(x, z, level) { this.wasm.testbed_root(this.ptr, x, z, level); }
+  collar(sector) { this.wasm.testbed_collar(this.ptr, sector); }
 
   /** Tell a predicting copy what the server says is solid. */
   walls(gateOpen, disguised, players = []) {
@@ -154,7 +166,7 @@ export class Game {
   }
 }
 
-const HEAD = 66;
+const HEAD = 91;
 const SELF = 54;
 const ACTOR = 30;
 
@@ -169,20 +181,26 @@ export function decode(f) {
     cores: f[6], coresNeeded: f[7], ore: f[8], quota: f[9], lift: f[10], liftT: f[11],
     slot: f[12], ack: f[13], sabotage: f[14], stowaway: f[15] === 1,
     power: Array.from(f.subarray(16, 24)),
+    // `cell` to `broken` are the region's machine, the rest its length of the spray line.
     regions: Array.from(f.subarray(38, 44), (b, i) => ({
-      cell: !!(b & 1), key: !!(b & 2), ran: !!(b & 4), grounded: !!(b & 8),
-      leaking: !!(b & 16), sealed: !!(b & 32), seized: !!(b & 64), rust: f[57 + i],
+      cell: !!(b & 1), needed: !!(b & 2), begun: !!(b & 4), ran: !!(b & 8), broken: !!(b & 16),
+      running: !!(b & 1) && !(b & 16) && f[4] > 0, done: f[44 + i], wear: f[50 + i],
+      leaking: !!(b & 32), burst: !!(b & 64), collar: !!(b & 128), rust: f[56 + i], tap: f[62 + i],
     })),
-    shop: { rack: Array.from(f.subarray(44, 47)), bench: f[47], queued: f[48], unfound: f[49], wear: Array.from(f.subarray(63, 66)) },
-    fault: f[50],
-    grid: f[52], drain: f[53], descent: f[54], cloudReach: f[56],
+    shop: {
+      rack: Array.from(f.subarray(68, 72)), wear: Array.from(f.subarray(72, 76)), bench: f[76], queued: f[77],
+      drills: f[78], kits: f[79], collars: f[80],
+      vise: { broken: !!(f[81] & 1), wear: f[89] }, press: { broken: !!(f[81] & 2), wear: f[90] },
+    },
+    grid: f[84], drain: f[85], descent: f[86], cloudReach: f[88],
     eta: f[32], canCall: f[33] === 1, eventSeq: f[34], stock: f[37],
   };
   const [actors, disguised, loose, flares, cleared, events, props, veins] = f.subarray(24, 32);
   const m = f.subarray(HEAD + 5, HEAD + SELF);
+  const [wear, gas, incubation, siteX, siteZ] = f.subarray(HEAD, HEAD + 5);
   s.me = {
-    wear: f[66], gas: f[67], incubation: f[68], site: f[69] < 0 ? null : { x: f[69], z: f[70] },
-    fuel: m[0], charges: m[1], flares: m[2], fear: m[3], ore: m[4], core: m[5] === 1, job: m[6], jobT: m[7],
+    wear, gas, incubation, site: siteX < 0 ? null : { x: siteX, z: siteZ },
+    fuel: m[0], charges: m[1], flares: m[2], fear: m[3], ore: m[4], core: !!(m[5] & 1), parts: !!(m[5] & 2), job: m[6], jobT: m[7],
     focus: m[8], focusId: m[9], offer: m[10], light: m[11], seen: m[12] === 1, set: m[13], setting: m[14] === 1,
     blend: m[15], sonar: m[16], cooldown: m[17], repelled: m[18], tag: m[19], needle: m[20], scanned: m[21] > 0, scanT: m[21],
     walk: m[22], sprint: m[23], held: m[24], heldBy: m[25], squeeze: m[26], grip: m[27], gripT: m[28],
@@ -210,9 +228,10 @@ export function decode(f) {
     crouch: !!(a[11] & 1), sprint: !!(a[11] & 2), lamp: !!(a[11] & 4), core: !!(a[11] & 8), seen: !!(a[11] & 16),
     repelled: !!(a[11] & 32), reeling: !!(a[11] & 64), setting: !!(a[11] & 128), escaped: !!(a[11] & 256), seared: !!(a[11] & 512),
     tool: (a[11] >> 10) & 3, native: !!(a[11] & 4096), job: a[12], jobT: a[13],
-    strain: a[1] ? (a[11] >> 13) & 3 : 0, kit: a[1] ? KIT.none : (a[11] >> 13) & 3,
+    // A miner's tool and the repair kit in its hands share these bits with a hunter's body and new skin.
+    strain: a[1] ? (a[11] >> 13) & 3 : 0, kit: a[1] ? KIT.none : (a[11] >> 13) & 7, parts: !a[1] && !!(a[11] & (1 << 16)),
     sprayRescue: !!(a[11] & (1 << 23)),
-    morph: (a[11] >> 15) & 31 ? {
+    morph: a[1] && (a[11] >> 15) & 31 ? {
       kind: ((a[11] >> 15) & 31) - 1, tint: (a[11] >> 20) & 3, used: !!(a[11] & (1 << 22)),
     } : null,
     kind: a[14], tint: a[15], used: a[16] === 1, body: a[17], set: a[18],
@@ -220,11 +239,12 @@ export function decode(f) {
   }));
   s.disguised = take(disguised, 8, (p) => ({ handle: p[0], kind: p[1], tint: p[2], used: p[3] === 1, x: p[4], z: p[5], yaw: p[6], tag: p[7] }));
   s.loose = take(loose, 2, (p) => ({ x: p[0], z: p[1] }));
+  s.kits = take(f[82], 2, (p) => ({ x: p[0], z: p[1] }));
   s.flares = take(flares, 5, (p) => ({ x: p[0], y: p[1], z: p[2], left: p[3], strength: p[4] }));
   s.mists = take(f[36], 4, (p) => ({ x: p[0], z: p[1], radius: p[2], age: p[3] }));
   s.cleared = take(cleared, 2, (p) => ({ handle: p[0], left: p[1] }));
-  s.calls = take(f[51], 4, (p) => ({ x: p[0], y: p[1], z: p[2], sector: p[3] }));
-  s.clouds = take(f[55], 6, (p) => {
+  s.calls = take(f[83], 4, (p) => ({ x: p[0], y: p[1], z: p[2], sector: p[3] }));
+  s.clouds = take(f[87], 6, (p) => {
     const cloud = { kind: p[0], x: p[1], z: p[2], level: p[3] };
     if (p[0] === GAS.pipe) Object.assign(cloud, { station: p[4], leaking: !!p[5] });
     if (p[0] === GAS.spore) Object.assign(cloud, { stage: p[4] & 3, own: !!(p[4] & 4), inCone: !!(p[4] & 8), growth: p[5] });

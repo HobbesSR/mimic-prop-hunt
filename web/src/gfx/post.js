@@ -41,10 +41,12 @@ void main() {
     float b = uHeadOn > 0.0 ? beam(uHead, uHeadDir, p) : 0.0;
     float torch = b > 0.0 ? b * airShadow(p) * uHeadOn : 0.0;
     sum += vec3(1.0, 0.95, 0.84) * torch * 0.016 * drift * dt * clear;
-    float gas = uMood > 0.0 ? textureLod(tGas, p.xz / VOLUME.xz, 0.0).r : 0.0;
+    vec2 fumes = uMood > 0.0 ? textureLod(tGas, p.xz / VOLUME.xz, 0.0).rg : vec2(0.0);
+    float gas = max(fumes.r, fumes.g);
     if (gas > 0.002) {
       // Rust-coloured fumes roll up from ankle height. A mature bed
       // reaches above a helmet and scatters the beam back into the lens.
+      // A burst pipe fills a room the same way, with the crew's green spray.
       vec2 slide = p.xz * 0.16 + p.y * vec2(0.07, -0.14) + uTime * vec2(-0.023, 0.015);
       float swirl = textureLod(tWear, slide, 1.0).w;
       float cloud = textureLod(tWear, slide * 1.5 + vec2(swirl * 0.46, -uTime * 0.043), 1.0).w;
@@ -54,7 +56,10 @@ void main() {
       float density = gas * layer * (0.16 + 0.31 * eddy);
       float through = exp(-density * dt);
       vec3 amber = mix(vec3(0.52, 0.19, 0.026), vec3(1.0, 0.61, 0.13), eddy);
-      sum += amber * (vec3(0.038 + 0.15 * torch) + 0.41 * light) * clear * (1.0 - through);
+      vec3 green = mix(vec3(0.02, 0.36, 0.17), vec3(0.34, 0.95, 0.38), eddy);
+      // Where the two meet the thicker one shows, in tongues. Mixed they would be neither.
+      float ours = smoothstep(-0.05, 0.05, fumes.g - fumes.r + (eddy - 0.5) * 0.16);
+      sum += mix(amber, green, ours) * (vec3(0.038 + 0.15 * torch) + 0.41 * light) * clear * (1.0 - through);
       clear *= through;
     }
   }

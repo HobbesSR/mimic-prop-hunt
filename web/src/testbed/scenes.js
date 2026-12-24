@@ -1,6 +1,6 @@
 // What the test bed can show. A scene is one entry in SCENES: add one to ask a question, delete it
 // once the question is settled. Nothing else names them.
-import { KINDS, LIFT } from '../core.js';
+import { KINDS, KIT, LIFT, STATION } from '../core.js';
 import { SECTORS } from '../regions.js';
 import { ease } from '../session.js';
 
@@ -23,6 +23,9 @@ export const DIALS = {
   paint: { label: 'Paling of harmless orange', game: 1, max: 1.15, turn: (v, { shared }) => { shared.uTry.value.y = v; } },
   gleam: { label: 'A hunter’s own glow', game: 1, max: 1.5, turn: (v, { shared }) => { shared.uTry.value.z = v; } },
   told: { label: 'Light map from the rules' },
+  works: { label: 'Machine broken', turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.machine, region).station, v); } },
+  leak: { label: 'Green mist from the pipe', max: 1, turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.valve, region).station, v > 0, v); } },
+  fog: { label: 'Amber fog from a spore', max: 1, turn: (v, { stage }) => { stage.fog(v); } },
   bare: { label: 'Without a shell', turn: (v, { stage }) => { stage.me.native = v; } },
   fold: { label: 'Folded', max: 1, turn: (v, { stage }) => { for (const t of stage.things) if (t.folds) t.set = v; } },
   shell: { label: 'Shell', max: KINDS.length - 1, step: 1, show: (v) => KINDS[v].name, turn: (v, { stage }) => { for (const t of stage.things) if (t.folds) t.kind = v; } },
@@ -154,6 +157,40 @@ export const SCENES = [
       // It starts at what the rules ask for.
       values.gap ??= stage.rule;
       stage.wait = Math.max(0.4, values.gap);
+    },
+  },
+  {
+    id: 'tools', title: 'The tool wall',
+    ask: 'Six bays: a bench, four tools and a bench. Can you tell them apart from across the room, and tell who is wearing what? The crimper and everything it makes is chalk white. Is that right beside the orange, green and amber? One miner has a repair kit in their arms.',
+    view: 'round', dials: { lamps: 1, torch: false, headlamps: false },
+    set(s) {
+      const wall = s.fixture(STATION.wrench, 0), t = wall.yaw;
+      const line = [KIT.wrench, KIT.crimper, KIT.harness, KIT.drill].map((kit, i) => {
+        const at = wall.front(3.1), side = (i - 1.5) * 1.25;
+        return s.miner({ x: at.x + Math.cos(t) * side, z: at.z - Math.sin(t) * side }, { yaw: t + Math.PI + (i - 1.5) * 0.25, lamp: false, kit, parts: kit === KIT.wrench });
+      });
+      const at = wall.front(1.6);
+      return { things: line, orbit: { ...at, y: 1.15, yaw: t, pitch: -0.12, dist: 4.6 } };
+    },
+  },
+  {
+    id: 'machine', title: 'Broken down',
+    ask: 'You have the wrench on and a repair kit in your arms. Can you tell the machine has stopped before you reach it, and does the kit in your hands leave you enough to see by? Switch the breakdown off to compare.',
+    view: 'eyes', region: 1, dials: { works: true, lamps: 0, emergency: 0.8, headlamps: true },
+    set(s, region) {
+      const at = s.fixture(STATION.machine, region), me = s.beside(at, 3.6, at.yaw, 0.35);
+      const friend = s.beside(at, 3.2, at.yaw + 0.9, 0.35);
+      return { things: [s.miner(me, { yaw: s.facing(me, at), kit: KIT.wrench, parts: true }), s.miner(friend, { yaw: s.facing(friend, at) + 0.4, kit: KIT.crimper })], pitch: -0.12 };
+    },
+  },
+  {
+    id: 'burst', title: 'Two kinds of fog',
+    ask: 'Green mist from a burst pipe is spray, and on the crew’s side. Amber fog from a spore eats everything they own. Can you tell which is which in the dark, and with your lamp on? Slide one down to see the other alone.',
+    view: 'eyes', region: 2, dials: { leak: 1, fog: 1, lamps: 0.3, emergency: 0.6, headlamps: true },
+    set(s, region) {
+      const at = s.fixture(STATION.valve, region), me = s.beside(at, 5.5, at.yaw, 0.35), root = s.beside(me, 5, s.longest(me), 0.5);
+      s.fog(1, root);
+      return { things: [s.miner(me, { yaw: s.facing(me, at) }), s.miner(s.beside(at, 2.2, at.yaw + 0.5, 0.35), { yaw: at.yaw })], pitch: -0.1 };
     },
   },
   {

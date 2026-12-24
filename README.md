@@ -34,28 +34,28 @@ To host, use `npm run lan` in place of `npm start`. Choose **Host a game**, shar
 
 [![Two miners in Excavation. One heads to the gold seam. The other approaches two red toolboxes beside a blue work light.](media/excavation.jpg)](media/excavation.jpg)
 
-*Lindqvist is looking for the key to Excavation. Only one of those toolboxes was here when the lift arrived.*
+*Lindqvist is looking for a spare power cell. Only one of those toolboxes was here when the lift arrived.*
 
 **WASD** moves, the mouse looks and **Tab** shows the map. The tunnels change every shift. Listen for footsteps.
 
-**Miners** · Search for each region’s key. Pull its cell and the room goes dark. Hold **E** and aim at gold to mine richium. Load the cells, bank ore and call the lift at the yellow console. Get aboard.
+**Miners** · Carry power cells into the deep and start the machines the lift is waiting for. When they’re done, pull the cells and the rooms go dark. Hold **E** and aim at gold to mine richium. Load the cells, bank ore and call the lift at the yellow console. Get aboard.
 
 **Mimics** · Tap **E** to copy a prop. **Space** folds you in or lets you stand. While set you see sound. Let them reach inside, or **left-click** to spring at a turned back. Tap **R** standing to shed your shell and run bare.
 
-### The double click
+### What breaks
 
-| The tool wall in the Shaft | The repair bench |
+| The tool wall in the Shaft | A repair kit in the making |
 | :---: | :---: |
-| [![A line wrench and a green haul harness hang beside an empty drill hook.](media/wall.jpg)](media/wall.jpg) | [![A miner guides the second numbered lead into a rock drill at the repair bench.](media/splice.jpg)](media/splice.jpg) |
-| Tap **E** to take a wrench for repairs or a harness for heavy loads. Swap whenever you come home. | Listen for a double click out in the mine. An amber case can send a damaged drill back here. Rebuild it and anyone can take it. |
+| [![Six bays: a kit bench, a white crimper, an orange line wrench, a green haul harness, an empty drill hook and a repair bench.](media/wall.jpg)](media/wall.jpg) | [![A gloved hand carries the first of three numbered leads across the kit bench.](media/splice.jpg)](media/splice.jpg) |
+| Tap **E** to take a tool. The wrench mends, the crimper makes repair kits, the harness hauls and the drill digs. | Only the crimper can make a kit. Carry it to whatever broke, with both hands full and a friend watching. |
 
-A short locks a cell and drains the grid. Rewire the machine or open a local amber case. A mimic folded into a closed box can tap **E** to imitate its call. [Tools and traps](docs/14.6-workshop.md)
+Every shut box holds something that lasts: a spare cell, a drill, another tool or a collar for a pipe. A double click means a cell or a drill, or a mimic making the same call. [Tools and finds](docs/14.6-workshop.md)
 
 ### The last descent
 
-Follow the hiss. Hold **E** to close the valve and refill a spray. Gas eats tools. Even in the dark you can rebuild them by hand.
+A folded mimic grows a spore. Aim at the floor and press **G**. Its amber fog eats machines, pipes and tools. Each spray kills one stage.
 
-A folded mimic grows a spore. Aim at the floor and press **G**. Each spray kills one stage. Leave a bud and it grows back.
+The spray comes up a pipe from the pump in the deep. A burst pours it out in a green cloud that drives mimics off, for as long as it lasts.
 
 When the grid fails, the lift falls. Finish loading and catch the brake at the console. [The last descent](docs/14.7-gas.md)
 
@@ -96,7 +96,7 @@ Rust in `core/` owns the mine, light, rules and bots. Its WebAssembly runs local
 | `npm run dev` | Serve locally and rebuild on edits |
 | `npm run build` | Build the browser files in `web/dist/` |
 | `npm run shots -- bluff clear bolt save` | Build and replay the four views above in Chrome or Edge. Find them in `.shots/` |
-| `npm run shots -- strike cradle pickup` | Watch the pick hit gold, then see two miners work one lock and the blue suit lift the cell |
+| `npm run shots -- broken mend burst` | See a machine break down, hold the panel that mends it and stand in the mist from a burst pipe |
 | `npm run balance -- 200 4 3 --hive` | Play 200 headless matches and follow ambushes through to rescues or meals |
 | `npm test` | Run every suite, including browser play when Chrome or Edge is installed |
 

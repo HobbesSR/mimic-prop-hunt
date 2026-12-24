@@ -1,5 +1,6 @@
 // Wearable equipment and its fitted first-person gloves share the workshop models.
 import { Quaternion, Vector3 } from 'three';
+import { JOB, KIT } from '../core.js';
 import { atHandle } from './crew.js';
 import { cellInHand } from './cell.js';
 import { model } from './models.js';
@@ -7,6 +8,15 @@ import { model } from './models.js';
 const fitted = new Map();
 const frame = new Quaternion(), wrist = new Vector3();
 const up = new Vector3(0, 1, 0);
+
+const mending = new Set([JOB.repair, JOB.rebuild, JOB.seal, JOB.fit]);
+/** The tool a job puts to use, if this miner wears the right one. */
+export function inUse({ job, kit }) {
+  return kit === KIT.wrench && mending.has(job) || kit === KIT.crimper && job === JOB.assemble ? kit : KIT.none;
+}
+
+/** Where a repair kit sits on the bench's rack, from the bottom. */
+export const rackSlot = i => new Vector3(0.27, 0.994 + 0.28 * i, 0);
 
 export function kitGeometry(kind) {
   if (!fitted.has(kind)) {

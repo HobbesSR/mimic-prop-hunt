@@ -23,6 +23,7 @@ pub mod workshop;
 use map::*;
 use math::*;
 use sim::*;
+use workshop::Kit;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
 pub const VERSION: u32 = 30;
@@ -287,6 +288,44 @@ pub unsafe extern "C" fn testbed_sonar(game: *mut Game, slot: u32) -> f32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn testbed_last_cell(game: *mut Game, slot: u32) {
     game!(game).sim.testbed_last_cell(slot as usize);
+}
+
+/// `load` is 1 for a power cell and 2 for a repair kit.
+///
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn testbed_gear(game: *mut Game, slot: u32, kit: u32, load: u32) {
+    let kit = [Kit::None, Kit::Wrench, Kit::Harness, Kit::Drill, Kit::Crimper].get(kit as usize).copied().unwrap_or_default();
+    game!(game).sim.testbed_gear(slot as usize, kit, load == 1, load == 2);
+}
+
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn testbed_break(game: *mut Game, station: u32) {
+    game!(game).sim.testbed_break(station as usize);
+}
+
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn testbed_collar(game: *mut Game, sector: u32) {
+    game!(game).sim.testbed_collar(sector as usize);
+}
+
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn testbed_works(game: *mut Game, station: u32, broken: u32, leak: f32) {
+    game!(game).sim.testbed_works(station as usize, broken == 1, leak);
+}
+
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn testbed_root(game: *mut Game, x: f32, z: f32, level: f32) {
+    game!(game).sim.testbed_root(v2(x, z), level);
 }
 
 /// Start a predicting client's list of boxes again: the cage, with or without its gate.

@@ -14,7 +14,7 @@ import { Colony } from './colony.js';
 import { Grasp } from './grasp.js';
 import { curl, foldKnee, glove, gripFrame, minerParts, tuck } from './crew.js';
 import { objectMaterial } from './shaders.js';
-import { kitGeometry } from './workshop.js';
+import { inUse, kitGeometry } from './workshop.js';
 
 const bracePoint = new THREE.Vector3();
 const sole = new THREE.Quaternion(), roll = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -377,14 +377,16 @@ export class MinerBody {
     const lifting = this.cell.active && !pinned;
     const { work } = this;
     const drill = pose.kit === KIT.drill;
-    const patch = pose.job === JOB.repair || pose.job === JOB.rebuild || pose.job === JOB.seal;
+    const patch = inUse(pose);
     this.pick.geometry = drill ? kitGeometry(KIT.drill) : this.barePick;
     const pickParent = drill ? this.chest : this.arms[1].lower;
     if (this.pick.parent !== pickParent) pickParent.add(this.pick);
-    this.core.visible = pose.core;
+    this.core.visible = this.cell.loaded;
+    if (this.core.visible) this.core.geometry = this.cell.load;
     this.spray.visible = !pinned && !lifting && !work.active && (pose.tool === TOOL.spray || (draw && pose.jobT > 0.48));
     this.pick.visible = !pinned && !lifting && (work.mining || (!work.active && pose.tool === TOOL.pick));
-    this.wrench.visible = !pinned && !lifting && work.active && patch && pose.kit === KIT.wrench;
+    this.wrench.visible = !pinned && !lifting && work.active && patch > 0;
+    if (this.wrench.visible) this.wrench.geometry = kitGeometry(patch);
     this.stowed.visible = !!pose.kit && !(drill && this.pick.visible) && !this.wrench.visible;
     if (this.stowed.visible) {
       this.stowed.geometry = kitGeometry(pose.kit);

@@ -2,12 +2,13 @@
 import { SIZE } from './core.js';
 
 export const SECTORS = ['The Shaft', 'Processing', 'Refinery', 'Maintenance', 'Quarters', 'Excavation'];
-/** The machine in each region: `Sim::run_machine` in core/src/sim.rs. The caves have seams instead. */
+/** The machine in each region, and what finishing its job is worth: `Sim::finish_job` in core/src/sim.rs. */
 export const MACHINES = {
-  1: { name: 'Press', offer: 'Hold to run the press for richium', why: 'The press will send a last batch of richium to the lift.', done: 'The press has run. More richium at the lift' },
-  2: { name: 'Still', offer: 'Hold to run the still for spray', why: 'The still will put spray in the crew’s cabinet.', done: 'The still has run. More spray in the cabinet' },
-  3: { name: 'Winch', offer: 'Hold to service the winch', why: 'Service the winch and the lift will come down sooner.', done: 'The winch is serviced. The lift will come sooner' },
-  4: { name: 'Batteries', offer: 'Hold to connect the batteries', why: 'Connect the batteries to restore grid charge.', done: 'Batteries online · Grid recharged' },
+  1: { name: 'Press', offer: 'Hold to start the press', why: 'It sends a last batch of richium to the lift.', done: 'The press has finished. More richium at the lift' },
+  2: { name: 'Still', offer: 'Hold to start the still', why: 'It puts spray in the crew’s tank.', done: 'The still has finished. More spray in the tank' },
+  3: { name: 'Winch', offer: 'Hold to start the winch', why: 'Once it’s wound, the lift comes down sooner.', done: 'The winch is wound. The lift will come sooner' },
+  4: { name: 'Batteries', offer: 'Hold to start the batteries charging', why: 'They give the grid some charge back.', done: 'Batteries charged · Grid topped up' },
+  5: { name: 'Pump', offer: 'Hold to start the pump', why: 'It fills the crew’s tank for as long as it runs.', done: 'The pump has finished its job. It fills the tank while it has a cell' },
 };
 
 export const sectorAt = (scenery, x, z) => {

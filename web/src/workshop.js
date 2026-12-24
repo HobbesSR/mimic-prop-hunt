@@ -1,35 +1,58 @@
+// The tool wall, the two benches, and what a broken fixture wants. The wall and the prompts read the
+// same rows of the snapshot.
+//
 // The two sides see the same field call. Everything about its presentation
 // comes from the snapshot position and time, never the identity of the source.
-import { KIT, STATION } from './core.js';
+import { KIT, KIT_RACK, LOOT, STATION } from './core.js';
 
 export const gear = {
-  [KIT.wrench]: { name: 'Line wrench', short: 'Wrench', perk: 'Faster repairs, dials and valves', ink: '#ff9966' },
-  [KIT.harness]: { name: 'Haul harness', short: 'Harness', perk: 'Full speed with cells and ore', ink: '#74f7cf' },
+  [KIT.wrench]: { name: 'Line wrench', short: 'Wrench', perk: 'Mends whatever breaks', ink: '#ff9966' },
+  [KIT.harness]: { name: 'Haul harness', short: 'Harness', perk: 'Full speed with a load', ink: '#74f7cf' },
   [KIT.drill]: { name: 'Rock drill', short: 'Drill', perk: 'Mine two richium at once', ink: '#ffd563' },
+  [KIT.crimper]: { name: 'Crimper', short: 'Crimper', perk: 'Makes repair kits', ink: '#8fb8ff' },
 };
-export const peg = { [STATION.wrench]: KIT.wrench, [STATION.harness]: KIT.harness, [STATION.drill]: KIT.drill };
+export const peg = { [STATION.wrench]: KIT.wrench, [STATION.harness]: KIT.harness, [STATION.drill]: KIT.drill, [STATION.crimper]: KIT.crimper };
+/** The tool in a lid, by what was found. */
+export const foundTool = { [LOOT.wrench]: KIT.wrench, [LOOT.harness]: KIT.harness, [LOOT.drill]: KIT.drill, [LOOT.crimper]: KIT.crimper };
 
-export function bayPrompt(what, shop, kit) {
+/** What a broken fixture still wants from this miner. The two benches take no kit. */
+export function missing(kit, parts, bench = false) {
+  if (kit !== KIT.wrench) return bench || parts ? 'Broken · Needs the wrench' : 'Broken · Needs the wrench and a repair kit';
+  return bench ? 'Broken · Empty your hands first' : 'Broken · Bring a repair kit';
+}
+
+export function bayPrompt(what, shop, { kit, parts }) {
   if (what === STATION.bench) {
-    if (shop.bench) return ['E', `Rebuild ${gear[shop.bench].name.toLowerCase()} · Returns to wall`, 0];
-    return ['', shop.unfound ? 'Repair bench · Find a broken drill in an amber case' : 'Repair bench · All tools in service', 0];
+    if (shop.vise.broken) return kit === KIT.wrench && !parts ? ['E', 'Hold to mend the repair bench', 0] : ['', missing(kit, parts, true), 0];
+    if (shop.bench) return parts ? ['', 'Put down the repair kit first', 0] : ['E', `Mend the ${gear[shop.bench].name.toLowerCase()} · Returns to wall`, 0];
+    return ['', 'Repair bench · Every tool is sound', 0];
+  }
+  if (what === STATION.kitBench) {
+    const rack = `${shop.kits} of ${KIT_RACK} on the rack`;
+    if (shop.press.broken) return kit === KIT.wrench && !parts ? ['E', 'Hold to mend the kit bench', 0] : ['', missing(kit, parts, true), 0];
+    if (parts) return shop.kits < KIT_RACK ? ['E', 'Hang the repair kit up', 0] : ['', 'The rack is full', 0];
+    if (kit === KIT.crimper && shop.kits < KIT_RACK) return ['E', `Hold to make a repair kit · ${rack}`, 0];
+    if (shop.kits) return ['E', `Take a repair kit · ${rack}`, 0];
+    return ['', 'No repair kits · The crimper makes them', 0];
   }
   const id = peg[what], item = gear[id];
-  if (kit === id) return ['E', `Return ${item.name.toLowerCase()} to the wall`, 0];
+  if (parts) return ['', 'Put down the repair kit first', 0];
+  if (kit === id) return ['E', `Return the ${item.name.toLowerCase()} to the wall`, 0];
   if (shop.rack[id - 1]) {
     const wear = shop.wear[id - 1];
     const condition = wear ? ` · ${Math.ceil(100 * (1 - wear))}% left` : '';
-    return ['E', `${kit ? 'Swap for' : 'Take'} ${item.name.toLowerCase()}${condition} · ${item.perk}`, 0];
+    return ['E', `${kit ? 'Swap for the' : 'Take the'} ${item.name.toLowerCase()}${condition} · ${item.perk}`, 0];
   }
-  if (shop.bench === id) return ['', `${item.name} · Rebuild it at the bench`, 0];
-  if (id === KIT.drill && shop.unfound) return ['', 'Rock drill · Search amber cases for parts', 0];
-  return ['', `${item.name} · All copies checked out`, 0];
+  if (shop.bench === id) return ['', `${item.name} · Mend it at the bench`, 0];
+  if (id === KIT.drill && shop.drills) return ['', 'Rock drill · Out there in an amber case', 0];
+  return ['', `${item.name} · Somebody has it`, 0];
 }
 
-export const callPeriod = (s, p) => p.sector === s.fault ? 3.2 : 6.4;
+/** Seconds between the double clicks of a field case. */
+export const CALL_PERIOD = 6.4;
 
 export function callAge(s, p) {
-  return (s.time + 0.71 * p.x + 0.39 * p.z) % callPeriod(s, p);
+  return (s.time + 0.71 * p.x + 0.39 * p.z) % CALL_PERIOD;
 }
 
 // Cross each beat once, even when several frames use the same packet.

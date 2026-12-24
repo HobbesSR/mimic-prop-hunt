@@ -3,10 +3,10 @@
 import { Group, MathUtils, Mesh } from 'three';
 import { HELD, JOB, KIT, TOOL } from '../core.js';
 import { clamp, ease, lerp, wrap } from '../session.js';
-import { carryInView, cellInHand } from './cell.js';
+import { burden, carryInView, cellInHand } from './cell.js';
 import { model } from './models.js';
 import { objectMaterial } from './shaders.js';
-import { kitGeometry, toolInHand, toolSleeves } from './workshop.js';
+import { inUse, kitGeometry, toolInHand, toolSleeves } from './workshop.js';
 
 const { smoothstep } = MathUtils;
 
@@ -27,12 +27,13 @@ export class MinerKit extends Group {
     this.visible = state.held !== HELD.grappled;
     this.position.copy(camera.position);
     this.quaternion.copy(camera.quaternion);
-    const { job, jobT, work, core } = state;
+    const { job, jobT, work } = state;
+    const load = burden(state), core = !!load;
     const scanning = job === JOB.scan;
     const spraying = job === JOB.spray;
     const drill = me.kit === KIT.drill;
     const mining = job === JOB.mine;
-    const patch = job === JOB.repair || job === JOB.rebuild || job === JOB.seal;
+    const patch = inUse({ job, kit: me.kit });
     const ready = me.tool === TOOL.spray && !work;
     const pick = me.tool === TOOL.pick && (!work || drill && mining);
     const { x: pitch, y: yaw } = camera.rotation;
@@ -44,7 +45,7 @@ export class MinerKit extends Group {
     if (job === JOB.draw) p.spray = smoothstep(jobT, 0.28, 0.94) - 1;
     else p.spray = lerp(p.spray, spraying ? 1 : ready ? 0 : -1, follow);
     p.pick = lerp(p.pick, pick ? 1 : 0, follow);
-    p.wrench = lerp(p.wrench, patch && me.kit === KIT.wrench ? 1 : 0, follow);
+    p.wrench = lerp(p.wrench, patch ? 1 : 0, follow);
     p.scan = lerp(p.scan, scanning ? 1 : work || core ? -1 : 0, ease(13, dt));
 
     // The wrist trails the eye. Keep a sharp turn or a change of seat
@@ -92,6 +93,7 @@ export class MinerKit extends Group {
     }
     this.wrench.visible = !core && p.wrench > 0.03;
     if (this.wrench.visible) {
+      if (patch) this.wrench.geometry = kitGeometry(patch);
       this.pick.visible = this.spray.visible = false;
       this.wrench.position.set(0.25 + bx, -0.55 - (1 - p.wrench) * 0.45 + by, -0.64);
       this.wrench.rotation.set(0.18, -0.12, -0.24 + (reduced ? 0 : Math.sin(jobT * Math.PI * 5) * 0.10));
@@ -115,6 +117,7 @@ export class MinerKit extends Group {
     dial.uGlow.value = 0.42 + read * 0.8;
 
     this.cell.visible = core;
+    if (core) this.cell.geometry = load;
     if (core) carryInView(this.cell, body, camera, bx, by, read);
   }
 }

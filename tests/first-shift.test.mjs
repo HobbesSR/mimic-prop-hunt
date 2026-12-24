@@ -55,17 +55,18 @@ test('every lesson records a film and can be completed through live inputs', () 
     } finally { attempt.close(); }
     const solved = new Practice(core, item);
     try {
-      const initialStock = solved.now.stock;
       drive(solved, demonstrate);
       assert.equal(solved.passed, true, `${item.id}: ${solved.failure} at step ${solved.index + 1}`);
       if (item.id === 'lift') {
         assert.equal(solved.now.outcome, OUTCOME.escaped);
         assert.equal(solved.body.escaped, true);
       }
-      if (item.id === 'ore') {
-        assert.ok(solved.now.ore > 0);
-        assert.ok(solved.now.stock > initialStock);
-      }
+      if (item.id === 'ore') assert.ok(solved.now.ore > 0);
+      if (item.id === 'machine') assert.ok(solved.now.regions[5].running && solved.now.regions[5].begun);
+      if (item.id === 'kit') assert.equal(solved.now.shop.kits, 2);
+      if (item.id === 'repair') assert.ok(solved.now.regions[1].running && !solved.now.me.parts);
+      if (item.id === 'valve') assert.ok(solved.now.regions[1].burst && !solved.now.regions[1].leaking);
+      if (item.id === 'short') assert.ok(solved.now.regions[1].broken && !solved.now.regions[1].running);
     } finally { solved.close(); }
   }
 });
@@ -108,16 +109,16 @@ test('holding forward through the spray leaves the hunter in the light until it 
 });
 
 test('a failed search starts over in a fresh attempt', () => {
-  const failed = new Practice(core, lesson('key'));
+  const failed = new Practice(core, lesson('search'));
   try {
     drive(failed, r => ({ ...idle(r), ...hand(r.now.me.work) }));
     assert.ok(failed.failure);
     assert.equal(failed.passed, false);
-    const retry = new Practice(core, lesson('key'));
+    const retry = new Practice(core, lesson('search'));
     try {
       assert.equal(retry.index, 0);
       assert.equal(retry.failure, '');
-      assert.equal(retry.now.used[63], 0);
+      assert.equal(retry.now.used[37], 0);
       drive(retry, demonstrate);
       assert.equal(retry.passed, true, retry.failure);
     } finally { retry.close(); }

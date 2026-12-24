@@ -74,6 +74,14 @@ impl Cloud {
         self.level += clamp(to - self.level, -DT / CLOUD_CLEAR, DT / fill);
     }
 
+    /// Hang at this strength from now on, for scenes.
+    pub fn hang(&mut self, map: &Map, level: f32) {
+        if level > 0.0 && self.field.is_empty() {
+            self.field = distances(map, self.pos);
+        }
+        self.level = level.clamp(0.0, 1.0);
+    }
+
     pub fn at(&self, tile: usize) -> f32 {
         if self.level <= 0.0 { return 0.0; }
         let d = self.field[tile] as f32 * 0.1;

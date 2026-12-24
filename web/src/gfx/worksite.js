@@ -5,9 +5,11 @@ import { JOB, KINDS, STATION } from '../core.js';
 import { model, stationGeometry } from './models.js';
 
 const stations = {
-  [JOB.feed]: STATION.lift, [JOB.deposit]: STATION.lift, [JOB.callLift]: STATION.lift,
-  [JOB.resupply]: STATION.resupply, [JOB.operate]: STATION.machine,
-  [JOB.repair]: STATION.machine, [JOB.rebuild]: STATION.bench, [JOB.seal]: STATION.valve,
+  [JOB.feed]: [STATION.lift], [JOB.deposit]: [STATION.lift], [JOB.callLift]: [STATION.lift],
+  [JOB.resupply]: [STATION.resupply, STATION.valve], [JOB.operate]: [STATION.machine],
+  [JOB.repair]: [STATION.machine, STATION.bench, STATION.kitBench, STATION.valve],
+  [JOB.rebuild]: [STATION.bench], [JOB.assemble]: [STATION.kitBench],
+  [JOB.seal]: [STATION.valve], [JOB.fit]: [STATION.valve],
 };
 const box = new Box3();
 
@@ -15,12 +17,12 @@ export function worksite(pose, scenery, snap) {
   if (!scenery) return null;
   const prop = pose.job === JOB.search || pose.job === JOB.seat;
   const mine = pose.job === JOB.mine;
-  const station = stations[pose.job];
-  if (!prop && !mine && station == null) return null;
+  const fixtures = stations[pose.job];
+  if (!prop && !mine && !fixtures) return null;
   const fx = -Math.sin(pose.yaw), fz = -Math.cos(pose.yaw);
   let best = Infinity, site = null;
   function consider(p) {
-    if (station != null && p.what !== station) return;
+    if (fixtures && !fixtures.includes(p.what)) return;
     const dx = p.x - pose.x, dz = p.z - pose.z;
     if (dx * dx + dz * dz > 16) return;
     const distance = Math.hypot(dx, dz);
@@ -138,10 +140,12 @@ export function contacts(job, site, scenery, position, helping) {
     // A second operator can brace the casing without reaching through
     // the first operator's wrist for the same crank.
     const geometry = stationGeometry(site);
+    // A collar goes on above the wheel.
+    const raise = job === JOB.fit ? 0.5 : 0;
     return {
       yaw,
-      support: surface(site, geometry, yaw, -0.23, 1.15, 0),
-      control: surface(site, geometry, yaw, 0.24, 1.07, 0),
+      support: surface(site, geometry, yaw, -0.23, 1.15 + raise, 0),
+      control: surface(site, geometry, yaw, 0.24, 1.07 + raise, 0),
     };
   }
   if (job === JOB.mine) {

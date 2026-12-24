@@ -14,8 +14,17 @@ test('a miner can walk, look, search, draw and spray', async () => {
   await page.waitForFunction(([x, z]) => { const v = mh.game.view, a = v.actors.get(v.snap.slot); return Math.hypot(a.x - x, a.z - z) > 1.5; }, [from.x, from.z], { timeout: 8000 });
   await page.keyboard.up('KeyW');
 
-  // Walk to the nearest closed container in view and open it, steering with the mouse's angles.
+  // Walk to a closed container and open it, steering with the mouse's angles. Only two in a
+  // region have anything in them, and none is near the lift, so start in front of one.
   await page.evaluate(() => {
+    {
+      const { session, view } = mh.game, { game } = session, scenery = game.scenery();
+      const lids = scenery.props.map((p, i) => ({ ...p, i })).filter((p) => [0, 2, 3, 4, 12].includes(p.kind) && !view.snap.used[p.i]);
+      const front = lids.map((p) => ({ x: p.x + 3 * Math.sin(p.yaw), z: p.z + 3 * Math.cos(p.yaw), yaw: p.yaw, p }))
+        .find((at) => game.reach(at.x, at.z, at.p.x + 0.8 * Math.sin(at.yaw), at.p.z + 0.8 * Math.cos(at.yaw)) === 1
+          && scenery.props.every((q) => Math.hypot(q.x - at.x, q.z - at.z) > 1.2));
+      game.wasm.testbed_put(game.ptr, view.snap.slot, front.x, front.z, 0, 0, front.yaw, 0, 0, 100 << 20);
+    }
     const lids = [0, 2, 3, 4, 12], { game, input } = mh, { props } = game.session.game.scenery();
     const spot = (a) => props.map((p, i) => ({ ...p, i })).filter((p) => lids.includes(p.kind) && !game.view.snap.used[p.i] && game.session.game.reach(a.x, a.z, p.x, p.z) > 0.93)
       .sort((p, q) => Math.hypot(p.x - a.x, p.z - a.z) - Math.hypot(q.x - a.x, q.z - a.z))[0];

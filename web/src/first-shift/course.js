@@ -1,19 +1,23 @@
 // The player is always first in the cast. Locations are in mine 1.
 // Each instruction is passed by a visible consequence in a real local game.
-import { BTN, FOCUS, GRIP, JOB, KIT, LIFT, LIFT_STATE, TOOL } from '../core.js';
+import { BTN, FOCUS, GRIP, JOB, KIT, LIFT, LIFT_STATE, STATION, TOOL } from '../core.js';
 import { aboard } from '../stage.js';
-import { atCall, callAge, callPeriod, fieldCalls } from '../workshop.js';
+import { CALL_PERIOD, atCall, callAge, fieldCalls } from '../workshop.js';
 import { hand } from './hand.js';
 
 const miner = (x, z, yaw, pitch) => ({ x, z, yaw, pitch, mimic: false });
 const hunter = (x, z, yaw, look = {}) => ({ x, z, yaw, pitch: -0.21, mimic: true, ...look });
-const toolbox = miner(10.661, 51.573, 0, -0.54);
-const cradle = { x: 14.46, z: 50.05 };
-const seam = miner(30.92, 61.65, 0, -0.53);
+const crate = miner(74.42, 33.48, 1.55, -0.54);
+const cradle = { x: 55.05, z: 34.02 };
+const byPress = miner(57.1, 38.2, 0.45, -0.3);
+const socket = miner(43.62, 70.96, 2.68, -0.3);
+const pump = miner(46.25, 71.55, Math.PI, -0.3);
+const seam = miner(66.65, 16.51, 1.84, -0.53);
 const entrance = miner(48, 19, -0.43, -0.2);
 const desk = { x: 51.3, z: 11.7 };
-const wrench = miner(56.24, 12.1, -Math.PI / 2, -0.18);
-const valve = miner(63.8, 70.7, 3.12, -0.34);
+const crimper = miner(56.24, 12.1, -Math.PI / 2, -0.18);
+const kitBench = miner(56.24, 11.02, -Math.PI / 2, -0.18);
+const valve = miner(60.75, 37.75, 0, -0.34);
 const press = miner(56.68, 37.41, 1.26, -0.33);
 const cutter = hunter(press.x, press.z, press.yaw, { native: true });
 const spare = miner(48, 14, 0, 0);
@@ -24,11 +28,14 @@ const shade = { x: 39.1, z: 19.1 };
 // Enter deep shade first. Allow the last few involuntary steps to
 // bring the hunter a little closer to the lamp without a flickering cue.
 const inShade = (r, limit = 0.15) => !r.body.seared && r.now.me.light < limit;
-const copy = hunter(80.369, 62.639, -0.879, { native: true });
+const copy = hunter(29.22, 18.18, -1.54, { native: true });
 const planter = hunter(31.5, 63, Math.PI, { kind: 1, pitch: -0.52 });
 // Finish settling before the other actor turns towards this locker.
 const locker = hunter(48, 61, 0, { kind: 2, set: 0.999 });
 const passer = miner(48, 58.8, 0, -0.24);
+
+// The one fixture of a kind in a region.
+const fixture = (r, what, sector) => r.game.scenery().stations.findIndex(s => s.what === what && s.sector === sector);
 
 const event = what => r => r.now.events.some(e => e.what === what);
 // Slow the hand enough to follow each change of direction.
@@ -95,7 +102,7 @@ function lineUp(r) {
   }
 }
 
-// Pick up where the toolbox scene ended. Find the light before walking.
+// Find the light before walking to it.
 function findCell(r) {
   const angle = turnTo(r, cradle);
   if (Math.abs(angle) < 0.02) return { mz: 1, pitch: -0.35 };
@@ -103,7 +110,7 @@ function findCell(r) {
   return { yaw: r.body.yaw + turn, pitch: r.body.pitch + (-0.35 - r.body.pitch) * 0.08 };
 }
 
-const atCradle = r => r.now.me.focus === FOCUS.prop && r.now.me.focusId === 1;
+const atCradle = r => r.now.me.focus === FOCUS.prop && r.now.me.focusId === 0;
 function approach(r) {
   if (atCradle(r)) return;
   const turn = turnTo(r, cradle);
@@ -129,7 +136,7 @@ function crossSeam(r) {
 function budGuide(r) {
   const { incubation, prey } = r.now.me;
   const hint = prey >= 0 ? 'You could spring now, but it would cost the bud. Let them pass.'
-    : 'Stay folded. Follow the footsteps. Where the miner walks, your gas will eat their tools.';
+    : 'Stay folded. Follow the footsteps. Your gas will eat whatever stands in it: machines, pipes and the tools they wear.';
   return { title: 'Growing a bud · ' + Math.floor(incubation * 100) + '%', hint };
 }
 
@@ -197,24 +204,20 @@ function investigate(r) {
 
 const crew = [
   {
-    id: 'key', title: 'Check the lid', skill: 'Scan and search',
-    intro: 'Each lit region hides a key. A closed lid could have teeth.',
-    cast: [toolbox], shot: [12.12, 1.42, 51.93, 10.66, 0.8, 50.32],
+    id: 'search', title: 'Check the lid', skill: 'Scan and search',
+    intro: 'Two lids in every region hold something good. A closed lid could have teeth.',
+    cast: [crate], shot: [75.05, 1.5, 35.1, 73.2, 0.7, 33.5],
     steps: [
-      scan('Read the toolbox', 'Keep the cross on the lid until the scan finishes.', r => r.now.events.some(e => e.what === 'scanClear' && e.a === 63)),
-      pull('Slide the bolt', 'Follow the lit path with the mouse or arrow keys. Let go of E to pull out.', event('keyFound')),
+      scan('Read the crate', 'Keep the cross on the lid until the scan finishes.', r => r.now.events.some(e => e.what === 'scanClear' && e.a === 37)),
+      pull('Slide the bolt', 'Follow the lit path with the mouse or arrow keys. Let go of E to pull out.', event('loot')),
     ],
-    failed: r => r.index === 0 && r.now.used[63] ? 'You reached inside before scanning. Check the toolbox first, while you can still see the room.' : '',
-    end: 'The crew shares that key. Now any miner can take the cell from the blue cradle in this region.',
+    failed: r => r.index === 0 && r.now.used[37] ? 'You reached inside before scanning. Check the crate first, while you can still see the room.' : '',
+    end: 'A spare cell. The crew can always escape without searching. But every find lasts the whole shift, so early ones pay off most.',
   },
   {
     id: 'cell', title: 'Lights out', skill: 'Carry a cell by headlamp',
-    intro: 'The key fits this cradle. Its cell powers the whole room.',
-    cast: [toolbox], shot: [13.26, 1.62, 53.52, 12.65, 1.01, 50.54],
-    prepare(r) {
-      r.perform(s => s.now.used[63], work);
-      r.place([toolbox]);
-    },
+    intro: 'This cell runs the press and lights the whole room. Something deeper needs it more.',
+    cast: [byPress], shot: [58.05, 1.62, 36.3, 55.2, 0.95, 34.3],
     steps: [
       { key: 'W', title: 'Approach the blue cell', hint: 'Stop when the pull prompt appears.',
         demo: findCell, delay: 50, guide: approach, passed: atCradle },
@@ -224,51 +227,82 @@ const crew = [
         demo: BTN.lamp, passed: r => r.now.me.lamp && r.now.me.core },
     ],
     failed: r => r.index === 2 && !r.now.me.core ? 'The cell left your hands. Keep it with you and switch on your headlamp.' : '',
-    end: 'Carry the cell to the yellow console. Drawing spray drops it. A teammate with a full can makes a good escort.',
+    end: 'Carry it to a machine that needs it, and to the lift at the end. Drawing spray drops it. A teammate with a full can makes a good escort.',
+  },
+  {
+    id: 'machine', title: 'Wake the pump', skill: 'Seat a cell and start a machine',
+    intro: 'Excavation is dark and the spray line is dry. The pump needs the cell in your arms.',
+    cast: [socket], shot: [45.1, 1.6, 69.2, 43.6, 1, 71.8],
+    prepare(r) {
+      r.game.gear(r.slot, KIT.none, { core: true });
+      r.rehearse(1, 0);
+    },
+    steps: [
+      { ...pull('Seat the cell', 'Hold E and slide the cell down into the cradle.', r => r.now.regions[5].running), cut: r => r.place([pump]) },
+      pull('Start the pump', 'Steer left or right. Rest the needle in each green stripe.', r => r.now.regions[5].begun),
+    ],
+    failed: r => !r.index && !r.now.me.core && !r.now.regions[5].cell ? 'The cell left your hands. Keep hold of it and put it in the cradle.' : '',
+    end: 'The pump is running, and spray is on its way up the line. The lift waits until each needed machine has run for a minute.',
   },
   {
     id: 'ore', title: 'Gold in the rock', skill: 'Mine, rearm and bank richium',
     intro: 'One piece of richium in your pack. Take the last one from this seam and bring both to the lift.',
-    cast: [seam], radius: 10, shot: [32.22, 1.46, 61.65, 30.9, 0.97, 60.45],
+    cast: [seam], radius: 10, shot: [67.6, 1.5, 17.9, 65.8, 0.97, 16.7],
     prepare(r) { r.perform(s => s.now.me.ore === 1, work); },
     steps: [
       pull('Break the last cluster', 'Guide the pick onto each gold crystal with the mouse or arrow keys.', r => r.now.me.ore > 1),
       backToShaft,
       walkToDesk,
-      { ...pull('Bank the richium', 'Rest the needle inside the green stripe. Watch the quota and the spray refills.', event('oreBanked')),
+      { ...pull('Bank the richium', 'Rest the needle inside the green stripe. Watch the quota.', event('oreBanked')),
         guide: r => atDesk(r) ? null : lookBack(r, desk) ?? walkToDesk },
     ],
     failed: r => r.index < 2 && !r.now.me.charges ? 'The can is dry. Save a charge so you can draw it after mining.' : '',
-    end: 'Your load counts toward the quota and stocked a refill in the green cabinet. Bank early. The cabinet needs power.',
+    end: 'Your load counts toward the quota. The lift won’t come without it. Bank early, before something catches you with a full pack.',
   },
   {
-    id: 'valve', title: 'Under pressure', skill: 'Take a wrench and stop a leak',
-    intro: 'Gas eats tools and drains the grid. Pick your job at the tool wall.',
-    cast: [wrench], shot: [55.4, 1.58, 13.65, 57.56, 1.15, 12.3],
+    id: 'kit', title: 'The kit maker', skill: 'Take a tool and make a repair kit',
+    intro: 'Hunters break machines and pipes. Mending one takes a repair kit, and only the crimper makes them.',
+    cast: [crimper], shot: [55.3, 1.58, 13.5, 57.56, 1.15, 11.6],
     steps: [
-      { key: 'E', title: 'Borrow the line wrench', hint: 'Tap the wrench peg. We’ll cut straight to the leak in Excavation.',
-        demo: BTN.use, guide: lineUp, passed: r => r.body.kit === KIT.wrench, cut: r => r.place([valve]) },
-      pull('Turn the orange wheel', 'Hold E and steer through each turn. The wrench shortens the job.', event('sealed')),
+      { key: 'E', title: 'Take the crimper', hint: 'Tap its peg on the tool wall. You can carry one tool at a time.',
+        demo: BTN.use, guide: lineUp, passed: r => r.body.kit === KIT.crimper, cut: r => r.place([kitBench]) },
+      pull('Make a repair kit', 'Steer each loose end to its numbered socket and hold it there until it catches.', event('kitMade')),
     ],
-    end: 'The pipe is shut for good. Sealing a powered line earns an extra spray. Anyone can do the work by hand.',
+    end: 'Kits cost nothing but time, and the rack holds three. Fill it early. Whoever wears the wrench will need them.',
   },
   {
-    id: 'repair', title: 'Back on line', skill: 'Splice a damaged circuit', opposite: 'short',
-    intro: 'A hunter cut this machine. The key won’t free its cell while the line is dead.',
-    cast: [spare, cutter], shot: [56.86, 1.5, 34.82, 55.76, 1, 37.1],
+    id: 'repair', title: 'Back on line', skill: 'Mend a broken machine', opposite: 'short',
+    intro: 'A hunter broke the press. You have the wrench. All you need is a kit from the bench.',
+    cast: [kitBench], shot: [55.1, 1.6, 9.7, 57.3, 1.2, 11.1], radius: 6,
     prepare(r) {
-      r.settle(s => !s.now.sabotage);
-      r.perform(s => s.now.fault >= 0, 0, BTN.use);
-      r.place([press, { ...cutter, x: spare.x, z: spare.z }]);
+      r.game.gear(r.slot, KIT.wrench);
+      r.game.break(fixture(r, STATION.machine, 1));
+      r.rehearse(1, 0);
     },
     steps: [
-      pull('Join the leads', 'Steer each loose end to its numbered socket and hold it there until it catches.', event('repaired')),
+      { key: 'E', title: 'Take a repair kit', hint: 'Tap E at the rack. It fills both arms, and drawing spray drops it.',
+        demo: BTN.use, guide: lineUp, passed: r => r.now.me.parts, cut: r => r.place([press]) },
+      pull('Bridge the leads', 'Pull the wrench across to the far side and hold it there until it catches.', event('repaired')),
     ],
-    end: 'Power restored. A wrench bridges all the leads at once. A real amber case in the same region also clears the fault.',
+    failed: r => r.index && !r.now.me.parts && !event('repaired')(r) ? 'You dropped the kit. Keep your spray holstered until the machine is mended.' : '',
+    end: 'The press is running and the lights are back. The two benches are the only things a wrench can mend without a kit.',
+  },
+  {
+    id: 'valve', title: 'Under pressure', skill: 'Shut a burst pipe',
+    intro: 'Roots ate through the spray line. The crew’s spray is pouring into this room, and the tank by the lift is draining.',
+    cast: [valve], shot: [62.1, 1.6, 38.6, 60.75, 1.2, 36.7],
+    prepare(r) {
+      r.game.break(fixture(r, STATION.valve, 1));
+      r.rehearse(90, 0);
+    },
+    steps: [
+      pull('Turn the orange wheel', 'Hold E and steer through each turn. Anyone can do it. The wrench takes half as long.', event('sealed')),
+    ],
+    end: 'The leak has stopped. No spray gets past here until somebody mends the pipe with the wrench and a kit. While it leaks, the cloud keeps hunters away.',
   },
   {
     id: 'prune', title: 'Cut it back', skill: 'Kill a growing spore', opposite: 'root',
-    intro: 'This growth is two stages deep. The gas eats tools and drains the grid. Two direct shots can kill it.',
+    intro: 'This growth is two stages deep. Its gas eats tools, machines and pipes, and drains the grid. Two direct shots can kill it.',
     cast: [spare, { ...planter, set: 0.999 }], shot: [33.43, 1.25, 63.47, 31.5, 0.65, 64.84],
     ending: [34.71, 1.57, 65.31, 31.53, 0.64, 64.46], endingSpeed: 3,
     prepare(r) {
@@ -316,13 +350,13 @@ const crew = [
   },
   {
     id: 'decoy', title: 'A bad signal', skill: 'Expose an ambush', opposite: 'call',
-    intro: 'An amber call promises equipment. Scan before committing your hands.',
+    intro: 'An amber call promises a cell or a drill. Scan before committing your hands.',
     cast: [passer, locker], shot: [49.65, 1.6, 58.05, 48, 1.14, 60.65],
     prepare(r) {
       r.cast[0].yaw = Math.PI;
       r.rehearse(2, 0, BTN.use);
       r.cue(1, 0);
-      r.settle(s => callPeriod(s.now, locker) - callAge(s.now, locker) < 2);
+      r.settle(s => CALL_PERIOD - callAge(s.now, locker) < 2);
     },
     steps: [
       scan('Check the caller', 'Aim at the locker. Hold until you get a reading.', event('scanMimic')),
@@ -338,7 +372,7 @@ const crew = [
   },
   {
     id: 'lift', title: 'Last cage out', skill: 'Call the lift and escape',
-    intro: 'The ore is in. You’ve brought the last cell home. The yellow console is yours.',
+    intro: 'The quota is in and the machines have run. You’ve brought the last cell home. The yellow console is yours.',
     cast: [miner(50.6, 13.14, -0.45, -0.33)], shot: [48.94, 1.5, 12.78, 51.12, 1.16, 11.96],
     prepare(r) { r.game.lastCell(r.slot); },
     steps: [
@@ -363,8 +397,8 @@ const hive = [
   {
     id: 'copy', title: 'Wear the room', skill: 'Copy, fold and listen',
     intro: 'A bare hunter is quick and burns easily. Steal a shape to lie in wait.',
-    cast: [copy, spare], shot: [79.33, 1.25, 60.03, 80.72, 0.72, 62.23],
-    change: [78.94, 0.88, 60.94, 80.4, 0.8, 62.7],
+    cast: [copy, spare], shot: [27.6, 1.25, 20.2, 29.4, 0.72, 18.2],
+    change: [27.4, 0.88, 19.6, 29.3, 0.8, 18.2],
     steps: [
       { key: 'E', title: 'Copy the crate', hint: 'Look at a crate and tap E. Your feet root while the new skin grows.',
         demo: BTN.use, guide: lineUp, passed: r => !r.body.native && r.body.kind === 0 && r.now.me.job === JOB.none },
@@ -407,15 +441,15 @@ const hive = [
     end: 'The root grows on its own. Stay folded to earn another bud. Space your roots apart to cover different routes.',
   },
   {
-    id: 'short', title: 'Cut the power', skill: 'Sabotage a machine', opposite: 'repair',
-    intro: 'A live machine can buy the crew time. Catch it before they run it.',
+    id: 'short', title: 'Stop the press', skill: 'Break a machine', opposite: 'repair',
+    intro: 'A machine lights its room while it runs. Break it and the room is yours.',
     cast: [cutter, spare], shot: [56.08, 1.12, 34.69, 55.91, 0.85, 37.2],
     prepare(r) { r.settle(s => !s.now.sabotage); },
     steps: [
-      { key: 'Hold E', title: 'Short the machine', hint: 'Keep facing the machine and hold E until the line goes dark.',
-        demo: BTN.use, guide: lineUp, passed: r => r.now.fault >= 0 },
+      { key: 'Hold E', title: 'Break the machine', hint: 'Keep facing the machine and hold E until it stops.',
+        demo: BTN.use, guide: lineUp, passed: r => r.now.regions[1].broken },
     ],
-    end: 'The fault locks this region’s cell and drains the grid. A miner can splice the line or search a real amber case here.',
+    end: 'It stays dark until somebody brings the wrench and a repair kit. The grid drains faster while it is broken. Your claws need a rest before the next one.',
   },
   {
     id: 'spring', title: 'Wait for the turn', skill: 'Spring at a miner’s back',
@@ -481,7 +515,7 @@ const hive = [
     id: 'call', title: 'The last pull', skill: 'Lure a miner and bluff a scan', opposite: 'decoy',
     intro: 'This time you’re the locker. Draw a miner close, beat the scan and let them open you.',
     cast: [locker, { ...passer, z: 56.95, yaw: Math.PI * 0.45 }], shot: [51.09, 1.5, 59.49, 48, 1.05, 59.1],
-    prepare(r) { r.settle(s => callPeriod(s.now, locker) - callAge(s.now, locker) < 4.6); },
+    prepare(r) { r.settle(s => CALL_PERIOD - callAge(s.now, locker) < 4.6); },
     direct: investigate,
     steps: [
       { key: 'E', title: 'Make the amber call', hint: 'Tap E to call a miner. Get ready to bluff their scan with A or D.',

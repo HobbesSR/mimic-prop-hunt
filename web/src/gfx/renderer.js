@@ -1,6 +1,6 @@
 // Turns a session's view into a picture.
 import * as THREE from 'three';
-import { DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
+import { DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, ease, lerp, wrap } from '../session.js';
 import { MimicBody, MinerBody, bitePitch, kneel } from './creatures.js';
 import { CrewSpacing } from './crew-spacing.js';
@@ -17,6 +17,7 @@ import { Air, Spores } from './gas.js';
 import { model, propGeometry, stationGeometry } from './models.js';
 import { SECTORS } from '../regions.js';
 import { callAge, gear, peg } from '../workshop.js';
+import { rackSlot } from './workshop.js';
 import { Post } from './post.js';
 import { Outlines } from './outlines.js';
 import { MAX_BLOBS, MAX_PINGS, MAX_POINTS, MAX_SPOTS, bakeTextures, objectMaterial, shared, worldMaterial } from './shaders.js';
@@ -188,7 +189,9 @@ export class Renderer {
       st.wheel = new THREE.Mesh(model('valve.wheel'), plain);
       st.wheel.position.set(0, 1.18, 0.285);
       st.wheel.layers.enable(1);
-      st.mesh.add(st.wheel);
+      st.collar = new THREE.Mesh(model('valve.collar'), plain);
+      st.collar.visible = false;
+      st.mesh.add(st.wheel, st.collar);
     }
     this.spores = new Spores(add, this.mineResources);
     this.#consoleSign(this.stations.find((s) => s.what === STATION.lift));
@@ -237,7 +240,18 @@ export class Renderer {
     this.scene.add(this.particles.mesh, motes);
     this.mineResources.add(motes.geometry);
     this.mineResources.add(this.particles.mesh.geometry);
-    this.cells = new Transfers(Array.from({ length: 10 }, () => add(model('core'), 0, -9, 0)));
+    this.cells = new Transfers(Array.from({ length: 10 }, () => add(model('core'), 0, -9, 0)), {
+      rest: ({ snap }) => snap.loose, took: 'coreTaken', dropped: 'coreDropped',
+      from: (e) => scenery.props.find((p) => p.kind === CRADLE && p.x === e.x && p.z === e.z),
+    });
+    const kitBench = this.stations.find((s) => s.what === STATION.kitBench);
+    this.kits = new Transfers(Array.from({ length: 24 }, () => add(model('repair.kit'), 0, -9, 0)), {
+      took: 'kitTaken', dropped: 'kitDropped',
+      // One that is being used up stands open by the miner's knee.
+      rest: ({ snap, actors }) => [...snap.kits, ...[...actors.values()].filter((a) => a.parts && a.alive && a.job === JOB.repair).map(({ x, z, yaw }) => ({
+        x: x - 0.36 * Math.sin(yaw) - 0.4 * Math.cos(yaw), z: z - 0.36 * Math.cos(yaw) + 0.4 * Math.sin(yaw), yaw }))],
+      from: (e) => kitBench && e.x === kitBench.x && e.z === kitBench.z ? { ...kitBench.mesh.localToWorld(rackSlot(e.b)), yaw: kitBench.yaw } : null,
+    });
     this.sticks = Array.from({ length: 10 }, () => add(model('flare'), 0, -9, 0, 0, objectMaterial()));
     this.ticks = Array.from({ length: 24 }, () => this.#tick());
 
@@ -277,7 +291,7 @@ export class Renderer {
       return t;
     };
     flat('tSdf', Uint16Array.from(this.scenery.sdf, (v) => THREE.DataUtils.toHalfFloat(v)), gx, gz, THREE.RedFormat, THREE.HalfFloatType);
-    this.air = new Air(this.game, flat('tGas', new Uint8Array(tx * tz), tx, tz, THREE.RedFormat, THREE.UnsignedByteType));
+    this.air = new Air(this.game, flat('tGas', new Uint8Array(tx * tz * 2), tx, tz, THREE.RGFormat, THREE.UnsignedByteType));
     const paint = SECTOR_PAINT.map((c) => new THREE.Color(c));
     const tint = new Uint8Array(tx * tz * 4);
     this.scenery.sectors.forEach((s, i) => tint.set((paint[s] ?? paint[0]).toArray().map((v) => v * 255).concat(255), i * 4));
@@ -335,7 +349,7 @@ export class Renderer {
     }
   }
 
-  /** Over the cabinet, how many sprays the crew's richium has bought. */
+  /** Over the cabinet, how many sprays the line has put in the tank. */
   #cabinetSign(cabinet) {
     this.shelfArt = this.#canvas(384, 120);
     this.shelfStock = undefined;
@@ -360,10 +374,21 @@ export class Renderer {
   }
 
   #toolWall(material) {
-    this.bays = this.stations.filter(({ what }) => peg[what] || what === STATION.bench).map(({ mesh, what }) => {
+    this.bays = this.stations.filter(({ what }) => peg[what] || what === STATION.bench || what === STATION.kitBench).map(({ mesh, what }) => {
       const art = this.#canvas(448, 128);
       const panel = this.#panel(art.texture, 0.865, 0.252);
       panel.position.set(0, 2.165, -0.214);
+      mesh.add(panel);
+      if (what === STATION.kitBench) {
+        const kits = Array.from({ length: KIT_RACK }, (_, i) => {
+          const item = new THREE.Mesh(model('repair.kit'), material);
+          item.position.copy(rackSlot(i));
+          item.layers.enable(1);
+          mesh.add(item);
+          return item;
+        });
+        return { art, kits };
+      }
       const kit = peg[what];
       const tool = new THREE.Mesh(model(`kit.${kit ?? 1}`), material);
       tool.layers.enable(1);
@@ -373,34 +398,38 @@ export class Renderer {
         tool.rotation.z = -0.25;
         tool.scale.setScalar(0.43);
       }
-      mesh.add(panel, tool);
+      mesh.add(tool);
       return { art, kit, tool };
     });
   }
 
   #drawBays({ shop, regions }) {
     for (const bay of this.bays) {
-      const { kit, tool, art: { g, texture } } = bay;
-      const n = kit ? shop.rack[kit - 1] : shop.queued;
-      const online = regions[0].cell;
+      const { kit, kits, tool, art: { g, texture } } = bay;
+      const n = kits ? shop.kits : kit ? shop.rack[kit - 1] : shop.queued;
+      const broken = kits ? shop.press.broken : !kit && shop.vise.broken;
+      const online = regions[0].cell && !broken;
       const wear = kit ? shop.wear[kit - 1] : 0;
-      const key = [n, online, shop.bench, shop.unfound, wear].join();
+      const key = [n, online, broken, shop.bench, shop.drills, wear].join();
       if (key === bay.key) continue;
       bay.key = key;
-      tool.visible = n > 0;
-      if (!kit && shop.bench) tool.geometry = model(`kit.${shop.bench}`);
-      const item = gear[kit], color = item?.ink ?? '#ffb361';
+      if (tool) tool.visible = n > 0;
+      kits?.forEach((item, i) => { item.visible = i < n; });
+      if (tool && !kit && shop.bench) tool.geometry = model(`kit.${shop.bench}`);
+      const item = gear[kit], color = item?.ink ?? (kits ? gear[KIT.crimper].ink : '#ffb361');
       let status;
-      if (!online) status = 'OFFLINE';
+      if (broken) status = 'BROKEN';
+      else if (!online) status = 'OFFLINE';
+      else if (kits) status = n ? `${n} OF ${KIT_RACK}` : 'EMPTY';
       else if (!kit) status = n ? `FIX · ${gear[shop.bench].short.toUpperCase()}` : 'READY';
       else if (n) status = wear ? `${n} READY · ${Math.ceil((1 - wear) * 100)}%` : `${n} AVAILABLE`;
       else if (shop.bench === kit) status = 'AT BENCH';
-      else status = kit === peg[STATION.drill] && shop.unfound ? 'SALVAGE' : 'IN USE';
+      else status = kit === KIT.drill && shop.drills ? 'SALVAGE' : 'IN USE';
       g.fillStyle = '#091012'; g.fillRect(0, 0, 448, 128);
       g.textAlign = 'center';
       g.font = 'bold 55px Bahnschrift, sans-serif';
-      g.fillStyle = online ? color : '#84776a';
-      g.fillText(item ? item.name.toUpperCase() : 'REPAIR', 224, 59, 416);
+      g.fillStyle = broken ? '#ff7a5c' : online ? color : '#84776a';
+      g.fillText(item ? item.name.toUpperCase() : kits ? 'REPAIR KITS' : 'REPAIR', 224, 59, 416);
       g.font = '600 38px Bahnschrift, sans-serif';
       g.fillStyle = online && n ? '#edfcf5' : '#adb4af';
       g.fillText(status, 224, 108, 416);
@@ -479,7 +508,8 @@ export class Renderer {
   }
   #drawBoard(s) {
     const charge = Math.ceil(s.grid * 100);
-    const key = [s.cores, s.ore, s.lift, Math.ceil(s.liftT), charge, Math.ceil(s.descent)].join();
+    const jobs = s.regions.filter((r) => r.needed), done = jobs.filter((r) => r.ran).length;
+    const key = [s.cores, s.ore, s.lift, Math.ceil(s.liftT), charge, Math.ceil(s.descent), done].join();
     if (key === this.boardKey) return;
     this.boardKey = key;
     const { c, g, texture } = this.boardArt;
@@ -493,7 +523,11 @@ export class Renderer {
       g.fillStyle = '#c9c2b0'; font(44, 400); g.fillText(note, 36, 206);
     } else {
       g.fillStyle = '#c9c2b0'; font(34, 400); g.fillText('Power cells', 34, 52); g.fillText('Richium', 34, 168);
-      for (let i = 0; i < s.coresNeeded; i++) { g.fillStyle = i < s.cores ? '#4fb8ff' : '#1b2730'; g.fillRect(34 + i * 74, 68, 62, 40); }
+      // The needed machines stand beside the cells while there is a grid to run them.
+      if (jobs.length && charge) g.fillText('Machines', 346, 52);
+      const pips = (x, n, lit, on, off) => { for (let i = 0; i < n; i++) { g.fillStyle = i < lit ? on : off; g.fillRect(x + i * 46, 68, 38, 40); } };
+      pips(34, s.coresNeeded, s.cores, '#4fb8ff', '#1b2730');
+      if (charge) pips(346, jobs.length, done, '#7dffb0', '#17291f');
       g.fillStyle = '#2a2114'; g.fillRect(34, 184, 430, 40);
       g.fillStyle = '#ffae3d'; g.fillRect(34, 184, 430 * Math.min(1, s.ore / s.quota), 40);
       g.fillStyle = '#e9dfc7'; font(40); g.fillText(`${s.ore} of ${s.quota}`, 482, 218);
@@ -537,7 +571,10 @@ export class Renderer {
           gravity: 3.2, life: 0.83, jitter: 0.13, size: 0.053, color: [1.1, 0.56, 0.04] });
         break;
       case 'rupture': case 'sealed':
-        this.ping(e.x, e.z, { range: 10, speed: 10, color: [0.97, 0.53, 0.14], strength: 0.83 });
+        this.ping(e.x, e.z, { range: 10, speed: 10, color: [0.3, 1.0, 0.6], strength: 0.83 });
+        break;
+      case 'started': case 'sabotage':
+        this.ping(e.x, e.z, { range: 9, speed: 10, color: [0.97, 0.53, 0.14], strength: 0.7 });
         break;
       case 'fieldCall':
         this.ping(e.x, e.z, { range: 8, speed: 12, color: [1, 0.64, 0.19], strength: e.b ? 0.65 : 1, tail: 0.87 });
@@ -607,7 +644,7 @@ export class Renderer {
     this.cam.kick = this.cam.bob = 0;
     this.shakes.clear();
     this.crew.spots.clear();
-    this.cells.ground.length = 0;
+    this.cells.ground.length = this.kits.ground.length = 0;
     for (const body of this.bodies.values()) {
       if (body instanceof MimicBody) body.show(false);
       else body.resetMotion();
@@ -628,7 +665,7 @@ export class Renderer {
     this.time += dt;
     shared.uTime.value = this.time;
     for (const e of view.events) this.react(e, view);
-    this.cells.update(dt, view, this.scenery, this.bodies, this.hands.visible ? this.hands.cell : null);
+    for (const loads of [this.cells, this.kits]) loads.update(dt, view, this.bodies, this.hands.visible ? this.hands.cell : null);
     this.#lamps(dt, snap);
     this.#aim(dt, view, me, look);
     this.#dressProps(dt, view, me);
@@ -883,7 +920,7 @@ export class Renderer {
         const sleeves = pinned && firstPerson && a.slot === snap.slot;
         const threat = pinned && [...actors.values()].find(o => o.mimic && o.partner === a.slot);
         body.root.visible = sleeves || !!look.free || a.slot !== snap.slot;
-        const take = this.cells.taken.get(a.slot);
+        const take = this.cells.taken.get(a.slot) ?? this.kits.taken.get(a.slot);
         const hit = view.events.find(e => e.what === 'pick' && e.a === a.slot);
         body.update(dt, this.time, a, {
           cutaway: crowd, threat, sleeves, position, scenery: this.scenery, snap, take, hit, wheels: this.wheels,
@@ -961,6 +998,17 @@ export class Renderer {
     }
   }
 
+  /** What is broken lies dark but for a fizz of sparks now and then. Returns its glow. */
+  #sputter(s, st, i, dt) {
+    const beat = (s.time * 0.55 + i * 0.37) % 1, live = beat < 0.07 || beat > 0.11 && beat < 0.14;
+    if (live && s.me.set <= 0.5 && Math.random() < dt * 45) {
+      const { x, z, yaw } = this.scenery.stations[i];
+      this.particles.burst(3, { x: x + Math.sin(yaw) * 0.35, y: 1.15, z: z + Math.cos(yaw) * 0.35, vx: Math.sin(yaw) * 0.7, vz: Math.cos(yaw) * 0.7, vy: 0.9,
+        spread: 1.3, color: [3.4, 1.7, 0.5], size: 0.016, life: 0.55, gravity: 6 });
+    }
+    return live ? 1.25 : 0.05;
+  }
+
   #fixtures(dt, s, stage) {
     this.#drawBoard(s);
     this.#drawBays(s);
@@ -982,16 +1030,20 @@ export class Renderer {
       } else crank.value = angle ?? crank.value * Math.exp(-dt * 14);
       const focus = s.me.focus === FOCUS.station && s.me.focusId === i && (s.me.offer || s.me.job === JOB.sabotage);
       let lit = 0.85;
+      const region = s.regions[st.sector];
       if (st.what === STATION.machine) {
-        lit = s.regions[st.sector].ran ? 0.08 : 0.08 + 0.8 * Math.min(1, s.power[st.sector] * 4);
-        if (st.sector === s.fault) lit = 0.2 + 1.2 * Math.max(0, Math.cos(s.time * 7));
+        // It burns brighter while its job runs.
+        lit = region.running ? region.begun && !region.ran ? 1.05 + 0.25 * Math.sin(s.time * 4) : 0.7 : 0.08;
+        if (region.broken) lit = this.#sputter(s, st, i, dt);
       } else if (st.what === STATION.resupply) {
         lit = cabinetOn ? Math.max(0.22, 0.85 * s.power[0]) : 0;
       } else if (st.what === STATION.valve) {
-        const pipe = s.regions[st.sector];
-        lit = pipe.leaking ? 1.1 + 0.7 * Math.cos(6 * s.time) : pipe.sealed ? 0.08 : 0.25;
+        lit = region.leaking ? 1.1 + 0.7 * Math.cos(6 * s.time) : region.burst ? 0.08 : 0.25;
+        st.collar.visible = region.collar;
       } else if (st.what !== STATION.lift) {
         lit = cabinetOn ? Math.max(0.22, 0.9 * s.power[0]) : 0;
+        const broken = st.what === STATION.bench && s.shop.vise.broken || st.what === STATION.kitBench && s.shop.press.broken;
+        if (broken) lit = this.#sputter(s, st, i, dt);
       }
       st.mesh.material.uniforms.uGlow.value = lit + (focus ? 0.5 + 0.4 * Math.sin(this.time * 6) : 0);
     });
@@ -999,7 +1051,7 @@ export class Renderer {
       if (!c.leaking || c.kind !== GAS.pipe || s.me.set > 0.5 || Math.random() >= dt * 30) continue;
       const yaw = this.stations[c.station].yaw;
       this.particles.burst(3, { x: c.x, y: 1.86, z: c.z, vx: 1.55 * Math.sin(yaw), vz: 1.55 * Math.cos(yaw),
-        spread: 0.28, jitter: 0.028, size: 0.078, life: 1.24, drag: 1.9, gravity: 1.86, grow: 5, color: [0.35, 0.14, 0.018] });
+        spread: 0.28, jitter: 0.028, size: 0.078, life: 1.24, drag: 1.9, gravity: 1.86, grow: 5, color: [0.07, 0.36, 0.13] });
     }
     for (const m of s.mists) {
       if (s.me.set > 0.5 || m.age > 0.94 || Math.random() > dt * 28) continue;

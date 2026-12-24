@@ -1,6 +1,6 @@
 // A mine that is never played. Scenes put people, flares and props in it, and the core says what the
 // rules make of them, so the light and what a hunter feels are the game's own.
-import { KINDS, SIZE, TICK, decode } from '../core.js';
+import { KINDS, KIT, SIZE, STATION, TICK, decode } from '../core.js';
 import { cameraRoom, wallDistance } from '../gfx/surfaces.js';
 import { Harm } from '../harm.js';
 import { sectorAt } from '../regions.js';
@@ -38,6 +38,10 @@ export class Stage {
 
   clear() {
     this.power = [0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.4, 0.4];
+    // Whatever the last scene broke is whole again.
+    for (const station of (this.wrecks ??= new Map()).keys()) this.game.works(station, false);
+    this.wrecks.clear();
+    this.fog(0);
     /** The first is whoever is looking. */
     this.things = [];
     this.events = [];
@@ -55,6 +59,25 @@ export class Stage {
   mimic(at, more) { return { what: 'mimic', name: 'Mimic', yaw: 0, set: 0, kind: 0, tint: 0, ...at, ...more }; }
   flare(at, more) { return { what: 'flare', name: 'Flare', yaw: 0, left: 20, ...at, ...more }; }
   prop(at, more) { const p = { what: 'prop', yaw: 0, kind: 0, tint: 0, used: false, ...at, ...more }; return { name: KINDS[p.kind].name, ...p }; }
+
+  /** The index of a region's fixture, and where to stand to use it. */
+  fixture(what, sector) {
+    const station = this.scenery.stations.findIndex((s) => s.what === what && s.sector === sector), { x, z, yaw } = this.scenery.stations[station];
+    return { station, x, z, yaw, front: (far, side = 0) => ({ x: x + Math.sin(yaw + side) * far, z: z + Math.cos(yaw + side) * far }) };
+  }
+  /** Break a fixture or put it right. `leak` hangs a cloud from a pipe, from 0 to 1. */
+  wreck(station, broken, leak = 0) {
+    const state = broken ? 1 + leak : 0;
+    if ((this.wrecks.get(station) ?? 0) === state) return;
+    this.wrecks.set(station, state);
+    this.game.works(station, broken, leak);
+  }
+  /** Spore gas from one root, from 0 to 1. */
+  fog(level, at = this.root) {
+    if (this.root === at && this.foggy === level) return;
+    [this.root, this.foggy] = [at, level];
+    this.game.root(at?.x ?? 0, at?.z ?? 0, at ? level : 0);
+  }
 
   /** The light a hunter here would feel from the lamps, 0 to 1. */
   glare(x, z) { return this.game.glare(x, z); }
@@ -139,6 +162,7 @@ export class Stage {
     }
     const actors = this.things.filter((t) => t.slot !== undefined).map((t) => ({ ...t, mimic: t.what === 'mimic' }));
     this.game.pose({ power: this.power, flares: this.things.filter((t) => t.what === 'flare'), actors, tick: Math.floor(this.time / TICK) });
+    for (const t of this.things) if (t.what === 'miner') this.game.gear(t.slot, t.kit ?? KIT.none, t);
   }
 
   /** A sonar pulse from whoever is looking. Returns the wait that the rules ask for. */

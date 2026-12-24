@@ -2,14 +2,14 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { BTN, DISGUISED, GRIP, HELD, JOB, KINDS, LIFT, ORE_CAP, SEAR, SIZE, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
+import { BTN, DISGUISED, GAS, GRIP, HELD, JOB, KINDS, KIT_RACK, LIFT, ORE_CAP, SEAR, SIZE, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
 import { shared } from '../web/src/gfx/shaders.js';
 import { Harm, isHarm } from '../web/src/harm.js';
 import { LocalSession, NetSession } from '../web/src/session.js';
 import { DIALS, SCENES } from '../web/src/testbed/scenes.js';
 import { Stage } from '../web/src/testbed/stage.js';
 import { Air } from '../web/src/gfx/gas.js';
-import { callPeriod, fieldCalls } from '../web/src/workshop.js';
+import { CALL_PERIOD, fieldCalls } from '../web/src/workshop.js';
 
 const read = (p) => readFile(new URL(`../${p}`, import.meta.url));
 const core = await loadCore(await read('web/dist/mimic.wasm'));
@@ -34,7 +34,7 @@ test('fresh mimic snapshots identify the native form', () => {
 
 test('a visible copy stays tied to the chosen prop when the hunter looks elsewhere', () => {
   // A mine where the hunter hatches in view of the crew.
-  const game = core.newGame(46, 4, 3);
+  const game = core.newGame(195, 4, 3);
   try {
     const hunter = game.join(1), miner = game.join(0);
     const view = () => decode(game.snapshot(hunter));
@@ -102,7 +102,7 @@ test('names and numbers copied from Rust still match it', async () => {
   const rows = [...map.match(/pub const KINDS: \[Kind; \d+\] = \[([\s\S]*?)\n\];/)[1].matchAll(/kind\(([\d.]+), ([\d.]+), ([\d.]+),/g)].map((m) => m.slice(1).map(Number));
   assert.deepEqual(rows, KINDS.map((k) => [k.hx, k.hz, k.h]));
   const tuning = await rust('tuning.rs');
-  for (const [name, value] of Object.entries({ ORE_CAP, SEAR })) assert.equal(+tuning.match(new RegExp(`const ${name}: \\w+ = ([\\d.]+);`))[1], value, name);
+  for (const [name, value] of Object.entries({ KIT_RACK, ORE_CAP, SEAR })) assert.equal(+tuning.match(new RegExp(`const ${name}: \\w+ = ([\\d.]+);`))[1], value, name);
 });
 
 test('a snapshot decodes to exactly its own length, whoever it is for', () => {
@@ -116,7 +116,7 @@ test('a snapshot decodes to exactly its own length, whoever it is for', () => {
     assert.ok(flat.every(Number.isFinite), 'every float is a number');
     assert.ok(s.actors.every((a) => a.x > 0 && a.x < SIZE.width && a.z > 0 && a.z < SIZE.depth));
     const work = s.me.work ? 4 + s.me.work.track.length * 2 : 0;
-    const floats = 120 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
+    const floats = 145 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
     assert.equal(flat.length, floats);
   }
   game.free();
@@ -124,10 +124,8 @@ test('a snapshot decodes to exactly its own length, whoever it is for', () => {
 
 test('both clicks reach the hive exactly once even across repeated network frames', () => {
   const source = { x: 0, y: 1, z: 0, sector: 2 };
-  const snap = { slot: 4, calls: [source], fault: -1 };
-  const period = callPeriod(snap, source);
-  assert.equal(callPeriod({ fault: 2 }, source), period / 2);
-  assert.equal(callPeriod({ fault: 1 }, source), period);
+  const snap = { slot: 4, calls: [source] };
+  const period = CALL_PERIOD;
   const events = [];
   let previous = { ...snap, time: period - 0.02 };
   for (const t of [0.01, 0.01, 0.16, 0.29, 0.33, 0.33, 0.4]) {
@@ -162,11 +160,15 @@ test('the plume stays put and grows in both views after its owner moves away', (
 });
 
 test('the air texture agrees with the miner’s exposure as a cloud grows', () => {
-  const game = core.newGame(19, 1, 1);
+  const game = core.newGame(1, 1, 1);
   try {
     const miner = game.join(0);
-    game.join(1);
-    const pixels = new Uint8Array(SIZE.tx * SIZE.tz);
+    const hunter = game.join(1);
+    const at = { x: 31.5, z: 63, yaw: Math.PI, pitch: -0.52 };
+    game.pose({ power: Array(8).fill(1), actors: [
+      { slot: miner, x: 38.9, z: 65.3, yaw: 0 }, { slot: hunter, mimic: true, kind: 1, set: 0.999, ...at },
+    ] });
+    const pixels = new Uint8Array(SIZE.tx * SIZE.tz * 2);
     const texture = { image: { data: pixels }, needsUpdate: false };
     const air = new Air(game, texture);
     const sample = () => {
@@ -176,20 +178,43 @@ test('the air texture agrees with the miner’s exposure as a cloud grows', () =
       const tile = Math.floor(actor.z * SIZE.tz / SIZE.depth) * SIZE.tx
         + Math.floor(actor.x * SIZE.tx / SIZE.width);
       air.update(s);
-      assert.ok(Math.abs(pixels[tile] / 255 - s.me.gas) <= 1 / 255,
-        `texture ${pixels[tile] / 255} and exposure ${s.me.gas} at tile ${tile}`);
+      assert.ok(Math.abs(pixels[tile * 2] / 255 - s.me.gas) <= 1 / 255,
+        `texture ${pixels[tile * 2] / 255} and exposure ${s.me.gas} at tile ${tile}`);
       return { s, tile };
     };
 
     game.step();
     const clean = sample();
     assert.equal(clean.s.me.gas, 0);
-    for (let i = 1; i <= 10800; i++) game.step();
-    const growing = sample();
+    // Grow a bud and plant it, then stand the miner a few steps from the root.
+    let root;
+    for (let i = 0; i < 6000 && !root; i++) {
+      const ripe = decode(game.snapshot(hunter)).me.incubation === 1;
+      game.input(hunter, { ...still.sample(), ...at, buttons: ripe ? BTN.flare : 0 });
+      game.step();
+      root = decode(game.snapshot(miner)).clouds.find(c => c.kind === GAS.spore);
+    }
+    assert.ok(root, 'the hunter plants a spore');
+    const near = game.air(root.x, root.z);
+    const spot = near.findIndex((d, i) => i % 2 === 1 && d > 1.4 && d < 1.8);
+    const [x, z] = [(near[spot - 1] % SIZE.tx + 0.5) / 2, (Math.floor(near[spot - 1] / SIZE.tx) + 0.5) / 2];
+    game.pose({ power: Array(8).fill(1), actors: [{ slot: miner, x, z, yaw: 0 }] });
+    let growing;
+    for (let i = 0; i < 3600; i++) {
+      game.step();
+      if (i % 30) continue;
+      growing = sample();
+      if (growing.s.me.gas > 0.05) break;
+    }
     assert.ok(growing.s.me.gas > 0.05);
-    for (let i = 0; i < 300; i++) game.step();
-    const exposed = sample();
-    assert.ok(exposed.s.me.gas > 0.15 && exposed.s.me.gas > growing.s.me.gas);
+    let exposed;
+    for (let i = 1; i < 3600; i++) {
+      game.step();
+      if (i % 30) continue;
+      exposed = sample();
+      if (exposed.s.me.gas > growing.s.me.gas + 0.1) break;
+    }
+    assert.ok(exposed.s.me.gas > growing.s.me.gas + 0.1);
 
     const source = exposed.s.clouds.find(c => {
       const field = game.air(c.x, c.z);
@@ -199,7 +224,7 @@ test('the air texture agrees with the miner’s exposure as a cloud grows', () =
     const field = game.air(source.x, source.z);
     const entry = field.findIndex((value, i) => i % 2 === 0 && value === exposed.tile);
     assert.ok(entry > 0 && field[entry + 1] > 0, 'the miner is away from the source tile');
-    assert.ok(field.length / 2 < pixels.length, 'the field contains sparse tile indices');
+    assert.ok(field.length < pixels.length, 'the field contains sparse tile indices');
     assert.ok(pixels.some(value => value > 0));
     air.update({ ...exposed.s, tick: exposed.s.tick + 6, clouds: [] });
     assert.ok(pixels.every(value => value === 0), 'removed sources clear their texture');
@@ -222,8 +247,8 @@ test('a hunter is told how much light is on it, and a miner how bright the room 
     }
     // Standing still, the skin has caught up with the light.
     assert.ok(seen < 0.6);
-    // The cabinet starts with one spray for each miner.
-    assert.equal(decode(game.snapshot(slot)).stock, 1);
+    // The tank by the lift starts with two sprays for each miner.
+    assert.equal(decode(game.snapshot(slot)).stock, 2);
   } finally {
     game.free();
   }
@@ -375,7 +400,7 @@ test('remote miners show cell ownership from the newest snapshot on take and rel
 });
 
 test('a fold brakes on Space and prediction stops with the shell if packets stall', () => {
-  const seed = 30;
+  const seed = 26;
   const game = core.newGame(seed, 4, 3);
   const slot = game.join(1);
   const net = new NetSession(core, { readyState: 0 }, { seed, miners: 4, mimics: 3, slot });
@@ -581,18 +606,21 @@ test('memory does not grow without end as matches come and go', () => {
 });
 
 test('local and buffered views draw a disguise exactly once through setting and rising', () => {
-  // A mine where the hunter hatches close enough for the crew to see it.
-  const setup = { seed: 46, miners: 4, mimics: 3 };
+  const setup = { seed: 195, miners: 4, mimics: 3 };
   for (const hive of [false, true]) {
     const local = new LocalSession(core, { ...setup, team: 'spectate' });
-    const hunter = local.game.join(1);
-    const yaw = decode(local.game.snapshot(hunter)).actors.find(a => a.slot === hunter).yaw;
-    local.slot = hive ? hunter + 1 : 0;
+    // A miner in the Shaft watches a hunter fold down and get up again.
+    const miner = local.game.join(0), hunter = local.game.join(1), yaw = 0;
+    local.game.pose({ power: Array(8).fill(1), actors: [
+      { slot: miner, x: 48, z: 13, yaw: Math.PI }, { slot: hunter, mimic: true, kind: 1, x: 48, z: 19, yaw },
+      { slot: hunter + 1, mimic: true, kind: 1, x: 31.5, z: 63, yaw },
+    ] });
+    local.slot = hive ? hunter + 1 : miner;
     const net = new NetSession(core, { readyState: 0 }, { ...setup, slot: local.slot });
     let settled = false, revealed = false;
     try {
       for (let tick = 0; tick < 270; tick++) {
-        const buttons = tick === 4 ? BTN.use : tick === 100 || tick === 230 ? BTN.set : 0;
+        const buttons = tick === 100 || tick === 230 ? BTN.set : 0;
         local.game.input(hunter, { ...still.sample(), yaw, buttons });
         local.step(still.sample());
         // Deliver snapshots at server cadence. Hold the interpolation clock

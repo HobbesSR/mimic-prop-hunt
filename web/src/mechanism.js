@@ -404,6 +404,8 @@ function drawPatchLead(g, work, hand, powered, bite) {
   }
 }
 
+const splices = (job) => job === JOB.repair || job === JOB.rebuild || job === JOB.assemble;
+
 // Orthographic views of the actual kit. Keep the hand inside the recess,
 // clear of the instructions and the progress lights on the outside frame.
 function reachIn(g, image, work, bite, powered) {
@@ -440,7 +442,7 @@ function reachIn(g, image, work, bite, powered) {
     // The point of the pick is at (587, 72) in the tool plate.
     g.drawImage(image, 512, 0, 512, 640, -75, -72, 512, 640);
   } else {
-    if (work.job === JOB.repair || work.job === JOB.rebuild) {
+    if (splices(work.job)) {
       g.translate(px(work), py(work));
       g.rotate(-0.46 + work.x * 0.23);
       g.scale(0.75, 0.75);
@@ -544,7 +546,7 @@ function drawValve(g, work, image) {
   arrow(g, 770, 276, directionAngle, 25, amber);
   type(g, direction, 770, 319, 23, '#ffe1a0', 'center');
   type(g, 'CLOCKWISE', 230, 247, 18, '#e9d8b5', 'center');
-  type(g, 'SEAL VALVE', 230, 274, 15, '#b4b9a9', 'center');
+  type(g, work.job === JOB.fit ? 'FIT COLLAR' : 'SHUT VALVE', 230, 274, 15, '#b4b9a9', 'center');
   type(g, `${work.stop} / ${work.track.length - 1}`, 230, 319, 25, mint, 'center');
 }
 
@@ -569,8 +571,8 @@ export class Mechanism {
     const returning = job === JOB.seat;
     const latch = job === JOB.search || returning;
     const mine = job === JOB.mine;
-    const patch = job === JOB.repair || job === JOB.rebuild;
-    const valve = job === JOB.seal;
+    const patch = splices(job);
+    const valve = job === JOB.seal || job === JOB.fit;
     const powered = (mine && kit === KIT.drill) || (patch && kit === KIT.wrench);
     const image = powered ? this.tools : this.hands;
     const steps = work.track.length - 1;
@@ -590,13 +592,13 @@ export class Mechanism {
         housing(bg, returning ? 'Slide the cell back' : 'Slide the bolt', part, work.id, 'Move mouse or arrow keys', canDraw);
         keyway(bg, work.track, returning);
       } else if (valve) {
-        housing(bg, 'Seal the gas leak', part, work.id, 'Mouse / keys to turn', canDraw);
+        housing(bg, job === JOB.fit ? 'Bolt the collar on' : 'Shut the valve', part, work.id, 'Mouse / keys to turn', canDraw);
       } else if (mine) {
         housing(bg, powered ? 'Drill the gold' : 'Aim at the gold', part, work.id, 'Move mouse or arrow keys', canDraw);
         const points = work.track.slice(1).map((p) => [px(p), py(p)]);
         seam(bg, points, work.stop, grain(work.id));
       } else if (patch) {
-        housing(bg, job === JOB.repair ? 'Restore power' : 'Rebuild tool', part, work.id, 'Mouse / WASD to connect', canDraw);
+        housing(bg, { [JOB.repair]: 'Mend it', [JOB.rebuild]: 'Mend the tool', [JOB.assemble]: 'Make a repair kit' }[job], part, work.id, 'Mouse / WASD to connect', canDraw);
         patchBay(bg, work);
       } else {
         housing(bg, 'Steady in green', part, work.id, 'Move mouse or use  ←  →');

@@ -2,10 +2,11 @@
 //! The test bed holds the pose. In practice the normal rules take over from there.
 
 use crate::light::CHANNELS;
-use crate::map::{BASE, SECTORS};
+use crate::map::{BASE, SECTORS, Station};
 use crate::math::*;
 use crate::sim::*;
 use crate::tuning::{LIFT_CORES, SEAR, SONAR_RANGE};
+use crate::workshop::{Kit, Works};
 
 #[derive(Clone, Copy, Default)]
 pub struct Pose {
@@ -63,6 +64,48 @@ impl Sim {
         self.lift_cores = LIFT_CORES - 1;
         miner.tool = Tool::Hands;
         miner.core = true;
+    }
+
+    /// Hand a miner a tool, and a cell or a repair kit to carry.
+    pub fn testbed_gear(&mut self, slot: usize, kit: Kit, core: bool, parts: bool) {
+        let Some(miner) = self.actors.get_mut(slot).filter(|a| a.free_miner()) else { return };
+        miner.tool = Tool::Hands;
+        (miner.kit, miner.wear, miner.core, miner.parts) = (kit, 0.0, core, parts && !core);
+    }
+
+    /// Break a region's machine or its length of pipe, or in the Shaft one of the benches.
+    pub fn testbed_break(&mut self, station: usize) {
+        if self.map.stations.get(station).is_some_and(|s| s.what.breaks()) {
+            self.wreck(station, None);
+        }
+    }
+
+    /// Say whether a fixture is whole, and how thick the cloud from a burst pipe hangs there.
+    pub fn testbed_works(&mut self, station: usize, broken: bool, leak: f32) {
+        let Some(at) = self.map.stations.get(station).filter(|s| s.what.breaks()) else { return };
+        self.works[station] = Works { wear: if broken { 1.0 } else { 0.0 }, broken };
+        if at.what == Station::Valve {
+            let sector = at.sector;
+            self.gas.pipes[sector].leaking = broken && leak > 0.0;
+            self.gas.pipes[sector].cloud.hang(&self.map, leak);
+        }
+    }
+
+    /// One full-grown root, with its gas out as far as this. Zero takes it away.
+    pub fn testbed_root(&mut self, pos: V2, level: f32) {
+        self.gas.spores.clear();
+        if level > 0.0 {
+            self.gas.sprout(&self.map, 0, pos);
+            self.gas.spores[0].gas.level = clamp(level, 0.0, 1.0);
+        }
+    }
+
+    /// Fit a collar without the work.
+    pub fn testbed_collar(&mut self, sector: usize) {
+        if let Some(pipe) = self.gas.pipes.get_mut(sector) {
+            debug_assert_eq!(self.map.stations[pipe.station].what, Station::Valve);
+            pipe.collar = true;
+        }
     }
 
     /// Put hunters last. Each one feels whatever light is there already, for as long as it takes.
