@@ -178,6 +178,8 @@ export class MinerBody {
     this.spray = mesh(parts.sprayer, this.arms[1].lower, 0, 0, 0);
     this.pick = mesh(parts.pick, this.arms[1].lower, 0, 0, 0);
     this.scan = mesh(parts.scanner, this.arms[0].lower, 0, 0, 0);
+    this.scan.material = objectMaterial({ hinged: true });
+    this.scan.material.uniforms.uCutaway = this.material.uniforms.uCutaway;
     this.steps = new MinerSteps();
     this.work = new MinerWork();
     this.cell = new CellLift();
@@ -196,6 +198,7 @@ export class MinerBody {
   dispose() {
     this.material.dispose();
     this.head.material.dispose();
+    this.scan.material.dispose();
     for (const { hand } of this.arms) hand.geometry.dispose();
   }
   update(dt, time, pose, { cutaway = 0, threat, sleeves = false, position = pose, scenery, snap, take, hit, wheels }) {
@@ -338,6 +341,9 @@ export class MinerBody {
     }
     if (this.spray.visible) mount(this.spray, this.arms[1], 1);
     if (this.pick.visible) mount(this.pick, this.arms[1], 1, true);
-    if (this.scan.visible) mount(this.scan, this.arms[0], -1);
+    if (this.scan.visible) {
+      mount(this.scan, this.arms[0], -1);
+      this.scan.material.uniforms.uOpen.value = pose.jobT;
+    }
   }
 }

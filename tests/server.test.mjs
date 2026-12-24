@@ -134,6 +134,9 @@ test('only the built game is served, and only its own page may play', async () =
   const panel = await fetch(`${http}/assets/panel.svg`);
   assert.equal(panel.headers.get('content-type'), 'image/svg+xml');
   assert.match(await panel.text(), /<svg\b/);
+  const hands = await fetch(`${http}/assets/hands.webp`);
+  assert.equal(hands.headers.get('content-type'), 'image/webp');
+  assert.equal(Buffer.from(await hands.arrayBuffer()).toString('ascii', 8, 12), 'WEBP');
   assert.equal((await fetch(`${http}/art/props.blend`)).status, 404);
   const notices = await fetch(`${http}/THIRD-PARTY-NOTICES.txt`);
   assert.match(notices.headers.get('content-type'), /text\/plain/);

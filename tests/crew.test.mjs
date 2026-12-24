@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Box3, Mesh, Quaternion, Vector3 } from 'three';
+import { Box3, Mesh, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import '../tools/load-models.mjs';
 import { HELD, JOB, STATION, TICK, TOOL } from '../web/src/core.js';
 import { MinerBody } from '../web/src/gfx/creatures.js';
 import { CRADLE, Transfers } from '../web/src/gfx/cell.js';
 import { atHandle } from '../web/src/gfx/crew.js';
 import { CrewSpacing } from '../web/src/gfx/crew-spacing.js';
+import { MinerKit } from '../web/src/gfx/kit.js';
 import { model, propGeometry } from '../web/src/gfx/models.js';
 
 const miner = {
@@ -152,6 +153,31 @@ test('each blow reaches the seam, including the one that ends the job', () => {
   }
   assert.ok(targets[0].distanceTo(targets[1]) > 0.08);
   suit.dispose();
+});
+
+test('the last strike keeps the cut end of the sleeve out of the widest view', () => {
+  const kit = new MinerKit(), suit = new MinerBody(1);
+  const camera = new PerspectiveCamera(95 + 7, 21 / 9, 0.05, 120);
+  const pose = { ...miner, tool: TOOL.pick, charges: 1, fullCharges: 2 };
+  const sleeve = kit.pick.geometry, end = [], point = new Vector3();
+  sleeve.computeBoundingBox();
+  for (let i = 0; i < sleeve.attributes.position.count; i++) {
+    point.fromBufferAttribute(sleeve.attributes.position, i);
+    if (point.z > sleeve.boundingBox.max.z - 0.001) end.push(point.clone());
+  }
+  assert.ok(end.length);
+  for (let frame = 0; frame < 48; frame++) {
+    suit.work.age = frame * TICK;
+    suit.run = Math.min(1, frame / 10);
+    suit.swing = Math.sin(frame * 0.18);
+    kit.update(TICK, frame * TICK, camera, 0, false, pose, pose, suit);
+    kit.pick.updateMatrix();
+    assert.ok(kit.pick.visible);
+    for (const vertex of end) {
+      point.copy(vertex).applyMatrix4(kit.pick.matrix).project(camera);
+      assert.ok(point.z < -1 || Math.abs(point.x) > 1 || point.y < -1, `sleeve at frame ${frame}`);
+    }
+  }
 });
 
 test('one operator turns the actual crank and a helper braces the casing', () => {

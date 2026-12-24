@@ -437,7 +437,24 @@ export class Hud {
     this.#say('#trace p', busy ? 'Scanning' : t.result === 'mimic' ? 'Mimic' : 'Clear');
     const c = $('#trace canvas'), g = c.getContext('2d'), now = performance.now() / 1000;
     g.clearRect(0, 0, c.width, c.height);
-    g.strokeStyle = !busy && t.result === 'mimic' ? '#ff5a3c' : '#7dffb0';
+    const ink = !busy && t.result === 'mimic' ? '#ff6748' : '#7dffb0';
+    g.fillStyle = ink;
+    g.globalAlpha = 0.14;
+    for (let x = 10; x < c.width; x += 20) g.fillRect(x, 0, 1, c.height);
+    for (let y = 15; y < c.height; y += 20) g.fillRect(0, y, c.width, 1);
+    if (busy) {
+      const head = s.me.jobT * c.width;
+      const trail = g.createLinearGradient(head - 55, 0, head, 0);
+      trail.addColorStop(0, '#7dffb000');
+      trail.addColorStop(1, ink);
+      g.fillStyle = trail;
+      g.fillRect(head - 55, 0, 55, c.height);
+      g.globalAlpha = 0.8;
+      g.fillStyle = '#ffbc55';
+      g.fillRect(head, 0, 2, c.height);
+    }
+    g.globalAlpha = 1;
+    g.strokeStyle = ink;
     g.lineWidth = 2;
     g.beginPath();
     for (let x = 0; x <= c.width; x += 2) {

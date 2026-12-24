@@ -321,9 +321,52 @@ function drawNeedle(g, work) {
   }
 }
 
+// Orthographic views of the actual kit. Keep the hand inside the recess,
+// clear of the instructions and the progress lights on the outside frame.
+function reachIn(g, image, work, bite) {
+  if (!image.naturalWidth) return;
+  const mining = work.job === JOB.mine;
+  const latch = work.job === JOB.search || work.job === JOB.seat;
+  g.save();
+  g.beginPath();
+  g.roundRect(79, 107, 842, 370, 16);
+  g.clip();
+  g.shadowOffsetY = 9;
+  g.shadowBlur = 15;
+  g.shadowColor = '#070a0bd4';
+  if (mining) {
+    const wind = Math.sin(Math.min(1, bite * 1.85) * Math.PI / 2);
+    // Bite resets on the hit. Reach the rock just before that last tick.
+    const cut = Math.min(1, Math.max(0, (bite - 0.51) / 0.39)) ** 2;
+    const lift = (1 - cut) * (1 + wind);
+    // At the far right the haft has to cross the body to fit in the seam.
+    const across = Math.min(0.70, Math.max(0, work.x) ** 2 * 1.8);
+    g.translate(px(work) + (42 - 35 * across) * lift, py(work) - 34 * lift);
+    g.rotate(-0.28 + 0.22 * lift + across);
+    g.scale(0.67, 0.67);
+    // The point of the pick is at (587, 72) in the tool plate.
+    g.drawImage(image, 512, 0, 512, 640, -75, -72, 512, 640);
+  } else {
+    if (latch) {
+      g.translate(px(work), py(work));
+      g.rotate(-0.64 - work.x * 0.22 + work.z * 0.26);
+      g.scale(0.79, 0.79);
+    } else {
+      g.translate(500, 408);
+      g.rotate(-0.54 + 0.62 * work.x);
+      g.scale(0.74, 0.74);
+    }
+    g.drawImage(image, 0, 0, 512, 640, -246, latch ? -68 : -104, 512, 640);
+  }
+  g.restore();
+}
+
 export class Mechanism {
   constructor(canvas) {
     this.canvas = canvas;
+    this.kit = new Image();
+    this.kit.onload = () => { this.key = null; };
+    this.kit.src = 'assets/hands.webp';
     this.back = document.createElement('canvas');
     for (const c of [canvas, this.back]) {
       c.width = WIDTH * 1.5;
@@ -354,7 +397,7 @@ export class Mechanism {
       } else if (mine) {
         housing(bg, 'Aim at the gold', part, work.id, 'Move mouse or arrow keys', canDraw);
         const points = work.track.slice(1).map((p) => [px(p), py(p)]);
-        seam(bg, points, work.stop, work.track[0].x * scale, grain(work.id));
+        seam(bg, points, work.stop, grain(work.id));
       } else {
         housing(bg, 'Steady in green', part, work.id, 'Move mouse or use  ←  →');
         dialFace(bg, notch);
@@ -376,7 +419,8 @@ export class Mechanism {
       if (i === work.stop && partial > 0) plate(g, x, 51, (spacing - 5) * partial, 17, 2, mint);
     }
     if (latch) drawBolt(g, work);
-    else if (mine) pick(g, px(work), py(work), bite);
-    else drawNeedle(g, work);
+    else if (!mine) drawNeedle(g, work);
+    reachIn(g, this.kit, work, bite);
+    if (mine) pick(g, px(work), py(work), bite, px(notch), py(notch), work.track[0].x * scale);
   }
 }

@@ -17,7 +17,7 @@ const readCore = async () => loadCore(await readFile(path.join(dist, 'mimic.wasm
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.wasm': 'application/wasm', '.map': 'application/json', '.txt': 'text/plain; charset=utf-8',
-  '.glb': 'model/gltf-binary', '.svg': 'image/svg+xml',
+  '.glb': 'model/gltf-binary', '.svg': 'image/svg+xml', '.webp': 'image/webp',
 };
 
 export async function serve({ port = 8080, lan = false, log = console.log, ride } = {}) {

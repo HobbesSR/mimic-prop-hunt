@@ -4,7 +4,8 @@ import { DISGUISED, FOCUS, GRIP, HELD, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATI
 import { clamp, lerp, wrap } from '../session.js';
 import { MimicBody, MinerBody, bitePitch, kneel } from './creatures.js';
 import { CrewSpacing } from './crew-spacing.js';
-import { CRADLE, Transfers, cellInHand, carryInView } from './cell.js';
+import { CRADLE, Transfers } from './cell.js';
+import { MinerKit } from './kit.js';
 import { Chase } from './chase.js';
 import { prepareShells } from './morph.js';
 import { formOf } from './shells.js';
@@ -221,15 +222,7 @@ export class Renderer {
     this.sticks = Array.from({ length: 10 }, () => add(model('flare'), 0, -9, 0, 0, objectMaterial()));
     this.ticks = Array.from({ length: 24 }, () => this.#tick());
 
-    this.hands = new THREE.Group();
-    this.poses = null;
-    const inHand = objectMaterial({ inHand: true });
-    this.spray = new THREE.Mesh(model('sprayer.hand'), objectMaterial({ inHand: true, hinged: true }));
-    this.pick = new THREE.Mesh(model('pick.hand'), inHand);
-    this.scan = new THREE.Mesh(model('scanner.hand'), objectMaterial({ inHand: true }));
-    this.held = cellInHand(inHand);
-    for (const m of [this.spray, this.pick, this.scan, this.held]) m.frustumCulled = false;
-    this.hands.add(this.spray, this.pick, this.scan, this.held);
+    this.hands = new MinerKit();
     this.scene.add(this.hands);
     // All scenery materials belong to this mine. Most geometry belongs
     // to the shared model library. Actors added later own their materials.
@@ -496,7 +489,7 @@ export class Renderer {
     this.time += dt;
     shared.uTime.value = this.time;
     for (const e of view.events) this.react(e, view);
-    this.cells.update(dt, view, this.scenery, this.bodies, this.hands.visible ? this.held : null);
+    this.cells.update(dt, view, this.scenery, this.bodies, this.hands.visible ? this.hands.cell : null);
     this.#lamps(dt, snap);
     this.#aim(dt, view, me, look);
     this.#dressProps(dt, view, me);
@@ -506,7 +499,7 @@ export class Renderer {
     this.#lights(view, me, hive, look);
     this.#echo(dt, me, snap, hive, view.stage);
     this.#night(dt, me, snap, hive, view.stage, look);
-    this.jets.update(dt, view, this.bodies, this.hands.visible ? this.spray : null);
+    this.jets.update(dt, view, this.bodies, this.hands.visible ? this.hands.spray : null);
     this.particles.update(dt);
 
     const c = this.cam;
@@ -573,7 +566,7 @@ export class Renderer {
     if (!me) return;
     if (this.lastSlot !== snap.slot) {
       this.lastSlot = snap.slot;
-      this.poses = null;
+      this.hands.pose = null;
       shared.uEcho.value = shared.uNight.value = 0;
       c.x = me.x; c.z = me.z; c.dead = 0;
       this.chase.reset(me.mimic ? formOf(me).h : 0);
@@ -651,45 +644,6 @@ export class Renderer {
       this.lampCamera.updateMatrixWorld();
       shared.uHeadMatrix.value.multiplyMatrices(this.lampCamera.projectionMatrix, this.lampCamera.matrixWorldInverse);
     }
-  }
-
-
-  #hands(dt, snap, me) {
-    const h = this.hands, cam = this.camera, s = snap.me;
-    const stride = clamp(Math.hypot(me.vx, me.vz) / 4.7, 0, 1);
-    // Nothing in your hands helps once it has you.
-    h.visible = s.held !== HELD.grappled;
-    h.position.copy(cam.position);
-    h.quaternion.copy(cam.quaternion);
-    const poses = this.poses ??= { spray: me.tool === TOOL.spray ? 0 : -1, pick: 0, scan: 0 };
-    const busy = !!s.work;
-    if (s.job === JOB.draw) {
-      // Track the actual draw. At the click the barrel has to be up even on a slow frame.
-      poses.spray = THREE.MathUtils.smoothstep(s.jobT, 0.12, 0.94) - 1;
-    } else {
-      const ready = me.tool === TOOL.spray && !busy;
-      poses.spray += ((s.job === JOB.spray ? 1 : ready ? 0 : -1) - poses.spray) * ease(17, dt);
-    }
-    poses.pick += ((me.tool === TOOL.pick && !busy ? 1 : 0) - poses.pick) * ease(17, dt);
-    poses.scan += ((s.job === JOB.scan ? 1 : busy || s.core ? -1 : 0) - poses.scan) * ease(11, dt);
-    const bx = Math.cos(this.cam.bob) * 0.012 * stride, by = Math.abs(Math.sin(this.cam.bob)) * -0.014 * stride + Math.sin(this.time * 1.4) * 0.002;
-    const up = Math.max(0, poses.spray), away = Math.max(0, -poses.spray);
-    this.spray.visible = away < 0.98;
-    // The last graduation is the extra charge you can scavenge above a refill.
-    this.spray.material.uniforms.uOpen.value = s.charges / (s.fullCharges + 1);
-    this.spray.position.set(0.23 - up * 0.10 + bx, -0.20 + up * 0.05 - away * 0.35 + by, -0.44 - up * 0.08 + this.cam.kick * 0.05);
-    const running = me.sprint ? 1 - up : 0;
-    this.spray.rotation.set(0.08 - up * 0.085 + this.cam.kick * 0.065 - running * 0.35, 0.1, -0.62 * away - running * 0.25);
-    this.pick.visible = poses.pick > 0.03;
-    this.pick.position.set(0.30 + bx, -0.77 + poses.pick * 0.50 + by, -0.49);
-    this.pick.rotation.set(-0.32 - (me.sprint ? 0.34 : 0), -0.51, -0.24 - 0.4 * (1 - poses.pick));
-    const up2 = Math.max(0, poses.scan), away2 = Math.max(0, -poses.scan);
-    this.scan.visible = !s.core || up2 >= 0.26;
-    this.scan.position.set(-0.212 + up2 * 0.082 + bx, -0.264 + up2 * 0.124 - away2 * 0.35 + by * 0.8, -0.46 + up2 * 0.03);
-    this.scan.rotation.set(-0.25 + up2 * 0.25, 0.35 - up2 * 0.25, 0.08);
-    this.scan.material.uniforms.uGlow.value = 0.3 + up2 * 1.1 * (0.6 + 0.4 * Math.sin(this.time * 30));
-    this.held.visible = s.core;
-    if (s.core) carryInView(this.held, this.bodies.get(String(me.slot)), cam, bx, by, up2);
   }
 
   #dressProps(dt, view, me) {
@@ -793,7 +747,10 @@ export class Renderer {
         }
       }
     }
-    if (firstPerson && !view.stage) this.#hands(dt, snap, me);
+    if (firstPerson && !view.stage) {
+      const suit = this.bodies.get(String(me.slot));
+      this.hands.update(dt, this.time, this.camera, this.cam.kick, this.reducedMotion.matches, me, snap.me, suit);
+    }
     // A suit can come after its attacker in the snapshot. Solve the grip
     // only when both poses, including a first-person suit, are current.
     for (const a of actors.values()) {

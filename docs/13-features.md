@@ -11,12 +11,12 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Four arms seize a suit, both hands brace and the mouth [swallows the catch](22.4.3.1-swallow.md) | Built | [22.4.3](22.4.3-contact.md) |
 | Suits step around one another, lift cells by the handles, swing the pick into a crystal and turn the machines’ handwheels | Built | [22.4.6](22.4.6-miners.md) |
 | Face a hunter to block its lunge. A spring from hiding gives a warning before it lands | Built | [14.2](14.2-mimics.md#grabbing) |
-| Proactive scanning, and repellent | Built | [14.1](14.1-miners.md) |
+| A [sweeping scanner](22.4.6-miners.md#inside-the-helmet) and a repellent sprayer | Built | [14.1](14.1-miners.md) |
 | Light sears bare skin in proportion to what lands on it: slower legs, weaker grip, slower shape changes. A finished disguise is safe | Built | [14.3](14.3-light-and-acts.md#bright-and-dark) |
 | Spray costs a charge as the jet leaves the can, sends a hunter reeling and leaves a spreading cloud | Built | [14.1](14.1-miners.md#repellent), [14.2](14.2-mimics.md#sprayed) |
 | Banked richium stocks a spray cabinet the whole crew shares | Built | [14.4](14.4-lift-and-objectives.md#the-cabinet) |
 | Hunt in pairs, cover a rescue and take a step after being sprayed free | Built. A feeding hunter blocks the rescuer’s path | [14.2](14.2-mimics.md#hunting-together) |
-| A close-up task that splits a miner's attention | Built. Slide a bolt, aim a pick or steady a needle while listening for danger | [14.1](14.1-miners.md#searching), [14.4](14.4-lift-and-objectives.md#station-controls) |
+| A [close-up task](22.3-client.md#close-work) that splits a miner's attention | Built. Slide a bolt, aim a pick or steady a needle while listening for danger | [14.1](14.1-miners.md#searching), [14.4](14.4-lift-and-objectives.md#station-controls) |
 | Searches holster the spray, mining equips a pick and R draws the can | Built. Drawing takes time and can start during work or a snare | [14.1](14.1-miners.md#repellent) |
 | Fuel and repellent that need trips back to base | Built | [14.1](14.1-miners.md) |
 | Mimics see by sound once set | Built. Range blurs echoes, sonar sharpens them and spray leaves phantoms | [14.2](14.2-mimics.md#sonar) |

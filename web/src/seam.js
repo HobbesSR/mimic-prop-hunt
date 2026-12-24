@@ -67,7 +67,7 @@ function crystal(g, x, y, angle, scale, gold) {
   g.restore();
 }
 
-export function seam(g, points, stop, radius, rand) {
+export function seam(g, points, stop, rand) {
   g.save();
   g.beginPath();
   g.roundRect(117, 115, 766, 353, 15);
@@ -95,19 +95,22 @@ export function seam(g, points, stop, radius, rand) {
     crystal(g, x - 21, y + 6, -0.67, 0.86, active);
     crystal(g, x + 26, y + 5, 0.98, 0.74, active);
     crystal(g, x + 1, y - 4, 0.19, 1.17, active);
-    if (active) for (let k = 0; k < 4; k++) {
-      g.beginPath();
-      g.arc(x, y, radius, (k + 0.2) * turn / 4, (k + 0.8) * turn / 4);
-      g.strokeStyle = '#fff7b5';
-      g.lineWidth = 4;
-      g.stroke();
-    }
   });
   g.restore();
 }
 
-export function pick(g, x, y, bite) {
+export function pick(g, x, y, bite, targetX, targetY, radius) {
   g.save();
+  // Keep the sight on the next crystal even when the sleeve passes over it.
+  g.beginPath();
+  for (let k = 0; k < 4; k++) {
+    const start = (k + 0.2) * turn / 4;
+    g.moveTo(targetX + Math.cos(start) * radius, targetY + Math.sin(start) * radius);
+    g.arc(targetX, targetY, radius, start, (k + 0.8) * turn / 4);
+  }
+  g.strokeStyle = '#fff7b5';
+  g.lineWidth = 4;
+  g.stroke();
   g.translate(x, y);
   const hot = bite > 0;
   if (hot) {
