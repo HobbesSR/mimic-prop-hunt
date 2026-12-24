@@ -6,7 +6,7 @@
 
 ## Before calling a change done
 
-`npm test` builds everything and runs every suite side by side, in about half a minute. The browser suite skips only when Chrome and Edge are both missing. A startup failure fails the suite. Set `CHROME` to the path of a compatible executable if necessary.
+`npm test` builds everything and runs the heavy suites side by side. The server suite follows so real-time socket input has the CPU to itself. The browser suite skips only when Chrome and Edge are both missing. A startup failure fails the suite. Set `CHROME` to the path of a compatible executable if necessary.
 
 ## While working
 

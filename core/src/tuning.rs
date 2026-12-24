@@ -163,6 +163,8 @@ pub const SPRINT_FUEL: f32 = 7.5;
 pub const LAMP_FUEL: f32 = 0.45;
 /// Below this much fuel a lamp stutters, more and more until it goes out.
 pub const LAMP_LOW: f32 = 14.0;
+/// Let a beam settle between a bot’s switch presses at the edge of a pool of light.
+pub const LAMP_SETTLE: f32 = 1.0;
 /// How far a headlamp carries, and how far off it can pick out a hunter in the dark.
 pub const LAMP_REACH: f32 = 15.0;
 pub const LAMP_SIGHT: f32 = 9.0;

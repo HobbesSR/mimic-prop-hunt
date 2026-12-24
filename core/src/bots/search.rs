@@ -184,6 +184,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_miner_can_use_a_lid_from_the_side_after_deciding_whether_to_scan() {
+        let mut sim = Sim::new(14, 1, 1);
+        let h = sim.shop.cases[0];
+        let p = &sim.map.props[h];
+        let at = p.pos;
+        let mut me = sim.actors[0].clone();
+        me.pos = p.front(0.6) + V2::facing(p.yaw).perp() * 0.75;
+        me.yaw = (at - me.pos).yaw();
+        me.pitch = -0.45;
+        sim.actors[0] = me.clone();
+        me.focus = sim.aim(0, REACH);
+        assert_eq!(me.focus, Focus::Prop(h));
+        let mut b = Brain::default();
+        sim.notice_lids(&mut b, &me);
+        b.go(Goal::Search(at), 10.0);
+        for scan in [true, false] {
+            b.judged = Some(scan);
+            let mut input = Input::default();
+            sim.pursue(0, &mut b, &mut input, &me);
+            assert_eq!(input.buttons, if scan { btn::ALT } else { btn::USE });
+            assert_eq!((input.mx, input.mz), (0.0, 0.0));
+        }
+    }
+
+    #[test]
     fn a_case_and_a_copy_leave_the_same_memory() {
         let mut sim = Sim::new(14, 4, 1);
         let h = sim.shop.cases[0];

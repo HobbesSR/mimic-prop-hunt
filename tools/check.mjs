@@ -21,11 +21,14 @@ const results = await Promise.all([
   run('rules', 'cargo', ['test', '--release', '--tests', '--manifest-path', 'core/Cargo.toml']),
   // A second build with overflow checks and debug assertions on.
   run('rules, debug build', 'cargo', ['test', '--tests', '--manifest-path', 'core/Cargo.toml']),
-  ...['core', 'stage', 'honours', 'score', 'record', 'pace', 'grounding', 'art', 'morph', 'crew', 'server'].map((f) => run(f, ...node(f))),
+  ...['core', 'stage', 'honours', 'score', 'record', 'pace', 'grounding', 'art', 'morph', 'crew'].map((f) => run(f, ...node(f))),
   run('browser', ...browser),
   run('licences', process.execPath, ['tools/notices.mjs', '--check']),
   run('docs', process.execPath, ['tools/docs.mjs', '--check']),
 ]);
+// The socket tests send real-time input packets against a wall clock.
+// Give them their own turn after the browsers and native workers exit.
+results.push(await run('server', ...node('server')));
 for (const r of results) {
   console.log(`${r.ok ? 'passed' : 'FAILED'}  ${r.name}  ${r.seconds ?? 0} s  ${r.text.match(/skipped [1-9].*/)?.[0] ?? ''}`);
   if (!r.ok) console.log(r.text.split('\n').filter((l) => !/^\s+(duration_ms|type:)/.test(l)).slice(-60).join('\n'));
