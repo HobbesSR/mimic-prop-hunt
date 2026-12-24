@@ -28,6 +28,8 @@ impl Station {
 
 pub struct Workshop {
     pub rack: [u8; 3],
+    /// Only damaged copies need a record. Hand out the freshest first.
+    returned: [Vec<f32>; 3],
     pub broken: Vec<Kit>,
     pub unfound: u8,
     pub cases: Vec<usize>,
@@ -47,26 +49,39 @@ impl Workshop {
             cases.extend(boxes.into_iter().take(1 + rolls.chance(SECOND_CASE) as usize));
         }
         let copies = crew.div_ceil(CREW_PER_SET) as u8;
-        Self { rack: [copies, copies, 0], broken: vec![], unfound: copies, cases }
+        Self { rack: [copies, copies, 0], returned: Default::default(), broken: vec![], unfound: copies, cases }
     }
 
     pub fn available(&self, kit: Kit) -> u8 {
         if kit == Kit::None { 0 } else { self.rack[kit as usize - 1] }
     }
 
-    fn hang(&mut self, kit: Kit) {
+    fn hang(&mut self, kit: Kit, wear: f32) {
         if kit != Kit::None {
-            self.rack[kit as usize - 1] += 1;
+            let peg = kit as usize - 1;
+            self.rack[peg] += 1;
+            if wear > 0.0 {
+                self.returned[peg].push(wear);
+                self.returned[peg].sort_by(|a, b| b.total_cmp(a));
+            }
         }
     }
 
-    pub fn exchange(&mut self, worn: Kit, bay: Kit) -> Kit {
-        self.hang(worn);
+    pub fn next_wear(&self, peg: usize) -> f32 {
+        let tools = &self.returned[peg];
+        if tools.len() < self.rack[peg] as usize { 0.0 } else { tools.last().copied().unwrap_or_default() }
+    }
+
+    pub fn exchange(&mut self, worn: Kit, wear: f32, bay: Kit) -> (Kit, f32) {
+        self.hang(worn, wear);
         if worn == bay {
-            return Kit::None;
+            return (Kit::None, 0.0);
         }
-        self.rack[bay as usize - 1] -= 1;
-        bay
+        let peg = bay as usize - 1;
+        let next = self.next_wear(peg);
+        if next > 0.0 { self.returned[peg].pop(); }
+        self.rack[peg] -= 1;
+        (bay, next)
     }
 
     pub fn recover(&mut self, kit: Kit) {
@@ -77,7 +92,7 @@ impl Workshop {
 
     pub fn rebuild(&mut self) -> Kit {
         let kit = self.broken.remove(0);
-        self.hang(kit);
+        self.hang(kit, 0.0);
         kit
     }
 }

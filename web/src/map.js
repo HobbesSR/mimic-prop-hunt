@@ -1,6 +1,6 @@
 // The Tab map uses only public fixtures, depleted veins, loose cells and the viewer's own team.
 // A cradle is a prop, and one of them may be lying, so none of them is ever marked.
-import { LIFT, LIFT_STATE, SIZE, STATION } from './core.js';
+import { GAS, LIFT, LIFT_STATE, SIZE, STATION } from './core.js';
 import { SECTOR_PAINT } from './gfx/renderer.js';
 import { MACHINES, SECTORS } from './regions.js';
 import { callAge, gear, peg } from './workshop.js';
@@ -51,10 +51,37 @@ export function floorPlan(scenery) {
   return art;
 }
 
-export function drawMap(canvas, scenery, s, me, actors, name) {
+// The same field as the rolling gas on screen. Flip both axes to put
+// the cage at the foot of the map and cache it between hazard samples.
+const fumes = new WeakMap();
+function plumePlan(texture) {
+  let chart = fumes.get(texture);
+  if (!chart) {
+    const canvas = document.createElement('canvas');
+    canvas.width = SIZE.tx;
+    canvas.height = SIZE.tz;
+    const g = canvas.getContext('2d');
+    chart = { g, img: g.createImageData(SIZE.tx, SIZE.tz) };
+    fumes.set(texture, chart);
+  }
+  if (chart.version !== texture.version) {
+    const level = texture.image.data, pixels = chart.img.data;
+    for (let i = 0; i < level.length; i++) {
+      const j = 4 * (level.length - i - 1);
+      pixels[j] = 238; pixels[j + 1] = 110; pixels[j + 2] = 26;
+      pixels[j + 3] = 148 * Math.sqrt(level[i] / 255);
+    }
+    chart.g.putImageData(chart.img, 0, 0);
+    chart.version = texture.version;
+  }
+  return chart.g.canvas;
+}
+
+export function drawMap(canvas, scenery, s, me, actors, name, gas) {
   const g = canvas.getContext('2d'), k = canvas.width / SIZE.width;
   g.clearRect(0, 0, canvas.width, canvas.height);
   g.drawImage(floorPlan(scenery), 0, 0, canvas.width, SIZE.depth * k);
+  if (gas) g.drawImage(plumePlan(gas), 0, 0, canvas.width, SIZE.depth * k);
   const at = (x, z) => onPlan(x, z).map((v) => v * k);
   const dot = (x, z, r, color) => {
     g.fillStyle = color;
@@ -95,6 +122,15 @@ export function drawMap(canvas, scenery, s, me, actors, name) {
     }
   };
 
+  const valve = (x, z) => {
+    dot(x, z, 12, '#171010');
+    const [u, v] = at(x, z);
+    g.strokeStyle = '#ff8655'; g.lineWidth = 3;
+    g.beginPath(); g.arc(u, v, 8, 0, 2 * Math.PI);
+    g.moveTo(u - 8, v); g.lineTo(u + 8, v);
+    g.moveTo(u, v - 8); g.lineTo(u, v + 8); g.stroke();
+  };
+
   // The cage is open at the top, where its gate is.
   const [left, top] = at(LIFT.x + LIFT.half, LIFT.z + LIFT.half), side = LIFT.half * 2 * k;
   g.strokeStyle = '#ffd55a'; g.lineWidth = 3;
@@ -104,15 +140,20 @@ export function drawMap(canvas, scenery, s, me, actors, name) {
     g.beginPath(); g.moveTo(left, top); g.lineTo(left + side, top); g.stroke(); g.setLineDash([]);
   }
   for (const st of scenery.stations) {
+    if (st.what === STATION.valve) {
+      if (s.regions[st.sector].leaking) valve(st.x, st.z);
+      continue;
+    }
     if (st.what === STATION.machine) {
       const { cell, ran, grounded } = s.regions[st.sector];
       const fault = s.fault === st.sector;
-      const cut = me.mimic && cell && !grounded && s.sabotage <= 0 && s.fault < 0;
+      const cut = me.mimic && cell && !grounded && s.sabotage <= 0 && s.fault < 0 && s.power[st.sector] > 0.05 && !s.lift;
       const name = MACHINES[st.sector].name;
-      node(st.x, st.z, fault ? '#ff7141' : cell && !ran ? SECTOR_PAINT[st.sector] : '#5b574e');
+      const online = cell && !ran && s.grid > 0;
+      node(st.x, st.z, fault ? '#ff7141' : online ? SECTOR_PAINT[st.sector] : '#5b574e');
       const text = fault ? (me.mimic ? 'Repair' : 'Fix') + ' · ' + name : cut ? 'Cut · ' + name : name;
       label(text, st.x + Math.sin(st.yaw) * 5.2, st.z + Math.cos(st.yaw) * 2.6 - 0.7,
-        fault ? '#ff9876' : cut ? '#d8b8ff' : cell && !ran ? '#e9dfc7' : '#8f897b', 15);
+        fault ? '#ff9876' : cut ? '#d8b8ff' : online ? '#e9dfc7' : '#8f897b', 15);
       continue;
     }
     if (peg[st.what]) continue;
@@ -136,6 +177,14 @@ export function drawMap(canvas, scenery, s, me, actors, name) {
   scenery.veins.forEach((v, i) => { if (s.veins[i] > 0) dot(v.x, v.z, 6, '#ffae3d'); });
   for (const core of s.loose) dot(core.x, core.z, 7, '#4fb8ff');
   for (const p of s.calls) beacon(p.x, p.z, Math.max(0, 1 - callAge(s, p)));
+  if (me.mimic) {
+    for (const c of s.clouds) {
+      if (c.kind !== GAS.spore || !c.stage) continue;
+      dot(c.x, c.z, 9, '#12101b');
+      dot(c.x, c.z, 3 + c.stage, c.own ? '#89ffe1' : '#c098ff');
+      if (c.own) label('Your spore', c.x, c.z, '#89ffe1', 15, true);
+    }
+  }
 
   const team = [...actors.values()].filter((a) => a.alive && !a.escaped && a.mimic === me.mimic);
   for (const a of team) {
@@ -150,8 +199,9 @@ export function drawMap(canvas, scenery, s, me, actors, name) {
   }
 
   g.fillStyle = '#393733'; g.fillRect(38, 807, canvas.width - 76, 1);
-  dot(...onPlan(14, 83.1), 6, '#ffae3d'); label('Richium', ...onPlan(19, 83.7), '#e9dfc7');
-  dot(...onPlan(31, 83.1), 7, '#4fb8ff'); label('Loose cell', ...onPlan(37.2, 83.7), '#e9dfc7');
-  node(...onPlan(51, 83.1), '#d8d3c4'); label('Machine', ...onPlan(57, 83.7), '#e9dfc7');
-  beacon(...onPlan(70, 83.1), 0); label('Case call', ...onPlan(76, 83.7), '#ffe098');
+  dot(...onPlan(7, 83.1), 6, '#ffae3d'); label('Richium', ...onPlan(12, 83.7), '#e9dfc7');
+  dot(...onPlan(23, 83.1), 7, '#4fb8ff'); label('Loose cell', ...onPlan(29, 83.7), '#e9dfc7');
+  node(...onPlan(41, 83.1), '#d8d3c4'); label('Machine', ...onPlan(47, 83.7), '#e9dfc7');
+  beacon(...onPlan(58, 83.1), 0); label('Case call', ...onPlan(64, 83.7), '#ffe098');
+  valve(...onPlan(76, 83.1)); label('Gas valve', ...onPlan(82, 83.7), '#ff9b67');
 }

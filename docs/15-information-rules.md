@@ -30,6 +30,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - A violet bar on a hive name shows the progress of its snare or meal. The green [breakaway](14.2-mimics.md#hunting-together) timer shows only for the freed miner and hunters whose lunge would otherwise connect. Hands on the latch take priority over the prompt to spring. The miner’s timer is independent of any other hunter, including a hidden one.
 - The recovery click after a spray is private. Seared skin is audible in the mine and visible on a bare body. A set mimic never shows or sounds it, whatever light it sits in.
 - Everyone sees which regions still have their cell, whose key is found and which machines have run. The lights and the noise give most of it away. No screen says which cradle is real.
+- Gas follows the same floor paths for both sides. A spore announces where it rooted or grew. Its owner, charge and aiming ring stay private. The miner sees fog, hears the pressure jet and gets a cue for a root in spray reach. The hive sees the growth through clear air. Tool wear is private in hand and visible on the wall. See [gas](14.7-gas.md).
 - Miners see how many sprays the [cabinet](14.4-lift-and-objectives.md#the-cabinet) holds. The sign on its door tells anyone who can read it, but a mimic gets no gauge.
 
 ## Everyone, afterwards

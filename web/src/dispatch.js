@@ -6,14 +6,18 @@ const small = (n) => count(n).toLowerCase();
 const plural = (n, word) => `${small(n)} ${word}${n === 1 ? '' : 's'}`;
 
 /** The first thing anyone hears. */
-export const welcome = ({ snap, actors }) => (actors.get(snap.slot)?.mimic ? 'They’re down. Find something to be.'
-  : `${snap.cores ? `${count(snap.cores)} ${snap.cores > 1 ? 'cells' : 'cell'} aboard. Bring the other ${small(snap.coresNeeded - snap.cores)}` : 'Bring a power cell from every region'} and ${snap.quota} richium. Don’t trust the furniture.`);
+export const welcome = ({ snap, actors }) => (actors.get(snap.slot)?.mimic
+  ? 'They struck gas. Find a shell. Stay hidden to grow a spore.'
+  : `We struck gas in Excavation. Bring ${plural(snap.coresNeeded - snap.cores, 'cell')} and ${snap.quota} richium. Watch the furniture.`);
 
 /** What to say about an event, or `null`. `name` turns a slot into a name. */
 export function dispatchLine(e, { snap, actors }, name) {
   const hive = actors.get(snap.slot)?.mimic, left = [...actors.values()].filter((a) => !a.mimic && a.alive).length;
   const cores = Math.max(0, snap.coresNeeded - snap.cores), ore = Math.max(0, snap.quota - snap.ore);
   switch (e.what) {
+    case 'gridLost':
+      return hive ? 'Grid down. Keep them off the yellow console until the car passes.'
+        : 'We lost the grid. The car’s falling. Finish loading and catch it at the yellow console!';
     case 'sabotage':
       return hive ? `They’ll need to fix ${SECTORS[e.a]}. Give them a reason to open you.`
         : `Short in ${SECTORS[e.a]}. Wire up the machine or find an amber case there. Watch for copies.`;
@@ -33,7 +37,9 @@ export function dispatchLine(e, { snap, actors }, name) {
       if (snap.lift) return null;
       if (e.a === 1) return hive ? 'Their lights are starting to go.' : 'The grid’s failing. It only gets darker from here.';
       return hive ? 'It’s almost dark.' : 'That’s nearly all the power we have. Finish up.';
-    case 'liftCalled': return hive ? 'They’ve called the lift. The last lights are dying. Go to the shaft.' : 'Lift’s on its way. It’s drawing on the Shaft’s own lights, and they won’t last.';
+    case 'liftCalled':
+      if (snap.grid === 0) return hive ? 'They caught the lift. Cut them off at the gate.' : 'Brake caught. Hold the gate until the car arrives.';
+      return hive ? 'They’ve called the lift. The last lights are dying. Go to the shaft.' : 'Lift’s on its way. It’s drawing on the Shaft’s own lights, and they won’t last.';
     case 'liftHere': return hive ? 'It’s open. Don’t let them leave.' : 'It’s down. Get in.';
     default: return null;
   }

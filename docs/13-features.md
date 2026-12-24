@@ -20,7 +20,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Searches holster the spray, mining equips a pick and R draws the can | Built. Drawing takes time and can start during work or a snare | [14.1](14.1-miners.md#repellent) |
 | Fuel and repellent that need trips back to base | Built | [14.1](14.1-miners.md) |
 | Mimics see by sound once set | Built. Range blurs echoes, sonar finds miners a long way off and spray leaves phantoms | [14.2](14.2-mimics.md#sonar) |
-| Failing light as the clock, in three acts, down to near darkness | Built | [14.3](14.3-light-and-acts.md) |
+| Failing grid and a last chance to catch the lift | Built. Leak, dig or sow to spend charge. | [14.7](14.7-gas.md) |
 | Mimics are faster the darker it is, and see the dark as cold and light and miners as hot | Built | [14.3](14.3-light-and-acts.md#bright-and-dark), [22.4.5](22.4.5-mimic-sight.md) |
 | The lift runs on a power cell from every region, so the crew waits in the dark | Built. Each cell takes its region's lights | [14.4](14.4-lift-and-objectives.md#keys-and-cells) |
 | A reason to visit each region | Built. A press, a still, a winch, batteries and the seams | [14.4](14.4-lift-and-objectives.md#a-reason-to-go) |
@@ -33,9 +33,10 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Procedural mine layouts | Built. New passages, machinery and cave routes each shift | [14.4](14.4-lift-and-objectives.md#finding-a-route), [22.6](22.6-mine-and-light.md#the-mine) |
 | Editable art for characters, tools, props and the mine | Built. The game loads the exported assets | [22.4.2](22.4.2-assets.md) |
 | Team map and bearings to the console, resupply and gate | Built | [14.4](14.4-lift-and-objectives.md) |
-| Mimics hinder the miners' work | Built. A short locks a cell, stops a machine and speeds up the clock | [14.2](14.2-mimics.md#sabotage) |
+| Mimics hinder the miners' work | Built. A short locks a cell, stops a machine and drains the grid | [14.2](14.2-mimics.md#sabotage) |
 | A mini-game for a mimic keeping up its disguise | Built. Steer the needle and hold still through a scan | [14.2](14.2-mimics.md#holding-its-breath) |
 | Repairing sabotaged equipment as a task | Built. Rewire the machine or find a real transmitter | [14.6](14.6-workshop.md#getting-the-power-back) |
+| Incubating spores and wearing out tools | Built. Spray a bud away or let the fog thicken | [14.7](14.7-gas.md) |
 | Swapping jobs, salvage and replacing lost tools | Built. The workshop scales with crew size | [14.6](14.6-workshop.md#the-wall) |
 | A mimic working the object it is imitating | Partly. It can imitate a field case's double click and call miners over | [14.6](14.6-workshop.md#the-double-click) |
 | Solo play against bots, either side | Built | [22.7](22.7-bots.md) |

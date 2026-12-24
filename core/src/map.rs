@@ -279,6 +279,7 @@ pub enum Station {
     Harness = 4,
     Drill = 5,
     Bench = 6,
+    Valve = 7,
 }
 
 #[derive(Clone, Debug)]
@@ -294,6 +295,7 @@ impl Fixture {
     pub fn bay(&self) -> Option<Obb> {
         match self.what {
             Station::Wrench | Station::Harness | Station::Drill | Station::Bench => Some(Obb::new(self.pos, 0.54, 0.35, self.yaw, 2.54)),
+            Station::Valve => Some(Obb::new(self.pos, 0.44, 0.36, self.yaw, 3.1)),
             _ => None,
         }
     }
@@ -357,9 +359,13 @@ impl Map {
         // Repack this floor before baking the light or assigning any seats.
         for _ in 0..8 {
             let nav = map.stock(rng);
-            if map.accessible(&nav) {
-                return (map, nav);
+            if map.accessible(&nav) && map.place_valves(&nav) {
+                let nav = Nav::new(&map);
+                if map.accessible(&nav) {
+                    return (map, nav);
+                }
             }
+            map.stations.retain(|s| s.what != Station::Valve);
             map.props.clear();
             map.cradles = [usize::MAX; SECTORS];
             map.veins.clear();
@@ -373,6 +379,9 @@ impl Map {
         let mut reserve = Rng::new(9);
         let mut map = Self::carve(&mut reserve);
         let nav = map.stock(&mut reserve);
+        assert!(map.place_valves(&nav), "reserve valve placement");
+        let nav = Nav::new(&map);
+        assert!(map.accessible(&nav), "reserve valve approaches");
         (map, nav)
     }
 
@@ -415,6 +424,47 @@ impl Map {
         self.place_props(rng);
         self.hide_loot(rng);
         Nav::new(self)
+    }
+
+    /// Hang valves after stocking so their placement consumes no match randomness.
+    fn place_valves(&mut self, nav: &Nav) -> bool {
+        for sector in 0..SECTORS {
+            let target = if sector == EXCAVATION {
+                None
+            } else {
+                self.stations.iter().find(|s| s.sector == sector && s.what == if sector == BASE { Station::Resupply } else { Station::Machine }).map(|s| s.pos)
+            };
+            let mut best: Option<(f32, Fixture)> = None;
+            for z in 2..TZ - 2 {
+                for x in 2..TX - 2 {
+                    let p = v2((x as f32 + 0.5) * TILE, (z as f32 + 0.5) * TILE);
+                    if self.sector_at(p) != sector || !(0.25..0.8).contains(&self.sd(p)) { continue; }
+                    let (pos, yaw) = self.against_wall(p, 0.36);
+                    let n = v2(yaw.sin(), yaw.cos());
+                    let side = n.perp();
+                    let front = pos + n * 1.25;
+                    if self.sector_at(pos) != sector || self.sector_at(front) != sector
+                        || self.sd(pos - side * 0.44) < 0.22 || self.sd(pos + side * 0.44) < 0.22
+                        || self.sd(front) < 0.65 || !self.sees(front, pos)
+                        || (sector == BASE && (pos.x > 39.0 || !(7.0..19.0).contains(&pos.z)))
+                        || self.stations.iter().any(|s| s.pos.dist(pos) < 2.5)
+                        || self.veins.iter().any(|v| v.pos.dist(pos) < 2.0)
+                        || self.doors.iter().any(|d| v2(d.0, d.1).dist(pos) < d.2 + 1.1)
+                        || self.fittings.iter().any(|f| f.kind <= Fitting::BERTH && f.pos.dist(pos) < 1.5)
+                        || self.props.iter().any(|prop| prop.solid().push(pos).0 < 0.9 || prop.solid().push(front).0 < 0.65)
+                    { continue; }
+                    let stand = nav.nearest(front);
+                    if !nav.is_free(stand) || stand.dist(front) > 0.55 || !self.sees(stand, pos) { continue; }
+                    let distance = target.map_or_else(|| self.veins.iter().map(|v| v.pos.dist(pos)).fold(f32::INFINITY, f32::min), |t| t.dist(pos));
+                    let score = (distance - if sector == BASE { 4.0 } else if sector == EXCAVATION { 3.0 } else { 6.0 }).abs();
+                    if best.as_ref().is_none_or(|(old, _)| score < *old) {
+                        best = Some((score, Fixture { what: Station::Valve, pos, yaw, sector }));
+                    }
+                }
+            }
+            if let Some((_, fixture)) = best { self.stations.push(fixture); } else { return false; }
+        }
+        true
     }
 
     fn accessible(&self, nav: &Nav) -> bool {
@@ -511,6 +561,19 @@ impl Map {
         }
         let dir = d * (1.0 / len);
         self.cast(a, dir, len) >= len && !self.screened(a, dir, len - 0.5)
+    }
+
+    /// A bud sits on the floor. Even a low box can hide its roots.
+    pub(crate) fn sees_floor(&self, from: V2, eye: f32, to: V2) -> bool {
+        let ray = to - from;
+        if self.cast(from, ray.norm(), ray.len()) < ray.len() {
+            return false;
+        }
+        let mut blocked = false;
+        self.near_segment(from, to, |p| {
+            blocked |= p.solid().ray(from, eye, ray, 0.12 - eye, 0.0).is_some_and(|t| t < 1.0);
+        });
+        !blocked
     }
 
     pub(crate) fn screened(&self, from: V2, dir: V2, range: f32) -> bool {

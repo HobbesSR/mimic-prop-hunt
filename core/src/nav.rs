@@ -45,7 +45,7 @@ impl Nav {
                 let mut d = map.sd(p);
                 map.near(p, 2.2, |_, prop| d = d.min(prop.solid().push(p).0));
                 for s in &map.stations {
-                    d = d.min(s.pos.dist(p) - 0.3);
+                    d = d.min(if s.what == Station::Valve { s.bay().unwrap().push(p).0 } else { s.pos.dist(p) - 0.3 });
                 }
                 // The cage counts as solid even with its gate open: nobody paths through the lift by accident.
                 d.min((p.x - LIFT.x).abs().max((p.z - LIFT.z).abs()) - LIFT_HALF - 0.12)

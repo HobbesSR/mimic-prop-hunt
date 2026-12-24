@@ -3,7 +3,7 @@
 import { KIT, STATION } from './core.js';
 
 export const gear = {
-  [KIT.wrench]: { name: 'Line wrench', short: 'Wrench', perk: 'One lead or dial contact', ink: '#ff9966' },
+  [KIT.wrench]: { name: 'Line wrench', short: 'Wrench', perk: 'Faster repairs, dials and valves', ink: '#ff9966' },
   [KIT.harness]: { name: 'Haul harness', short: 'Harness', perk: 'Full speed with cells and ore', ink: '#74f7cf' },
   [KIT.drill]: { name: 'Rock drill', short: 'Drill', perk: 'Mine two richium at once', ink: '#ffd563' },
 };
@@ -16,7 +16,11 @@ export function bayPrompt(what, shop, kit) {
   }
   const id = peg[what], item = gear[id];
   if (kit === id) return ['E', `Return ${item.name.toLowerCase()} to the wall`, 0];
-  if (shop.rack[id - 1]) return ['E', `${kit ? 'Swap for' : 'Take'} ${item.name.toLowerCase()} · ${item.perk}`, 0];
+  if (shop.rack[id - 1]) {
+    const wear = shop.wear[id - 1];
+    const condition = wear ? ` · ${Math.ceil(100 * (1 - wear))}% left` : '';
+    return ['E', `${kit ? 'Swap for' : 'Take'} ${item.name.toLowerCase()}${condition} · ${item.perk}`, 0];
+  }
   if (shop.bench === id) return ['', `${item.name} · Rebuild it at the bench`, 0];
   if (id === KIT.drill && shop.unfound) return ['', 'Rock drill · Search amber cases for parts', 0];
   return ['', `${item.name} · All copies checked out`, 0];

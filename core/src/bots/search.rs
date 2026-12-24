@@ -45,7 +45,7 @@ impl Sim {
             return false;
         }
         // Look at the near face. A tall locker can screen its own centre.
-        self.map.sees(me.pos, at - offset.norm() * d.min(0.45))
+        self.map.sees(me.pos, at - offset.norm() * d.min(0.45)) && self.gas.clear_sight(me.pos, at)
     }
 
     pub(super) fn notice_lids(&self, b: &mut Brain, me: &Actor) {
@@ -134,7 +134,7 @@ impl Sim {
             b.guard = None;
             return false;
         }
-        let exposed = |a: &Actor| a.free_miner() && matches!(a.job, Job::Search(_) | Job::Repair(_) | Job::Mine(_))
+        let exposed = |a: &Actor| a.free_miner() && matches!(a.job, Job::Search(_) | Job::Repair(_) | Job::Mine(_) | Job::Seal(_))
             && a.pos.dist(me.pos) < COVER_RANGE;
         if self.tick % 12 == i as u32 % 12 {
             b.guard = self.actors.iter().enumerate()

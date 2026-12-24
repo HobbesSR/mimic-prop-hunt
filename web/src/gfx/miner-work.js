@@ -115,16 +115,29 @@ export class MinerWork {
     } else {
       this.progress += (pose.jobT - this.progress) * blend;
       const { control, wheel, support } = this.marks;
+      if (pose.job === JOB.seal && !helping) {
+        wheels?.set(site, -pose.jobT * Math.PI * (pose.kit === KIT.wrench ? 1 : 2));
+      }
       if (wheel) {
-        this.open = 0.5 - 0.5 * Math.cos(this.progress * Math.PI * 2);
-        control.copy(wheel.radius).applyAxisAngle(wheel.shaft, wheel.sweep * this.open).add(wheel.centre);
-        wheels?.set(site, this.open);
+        if (wheel.valve) {
+          // Regrip once per ratchet while the symmetric rim keeps turning.
+          const strokes = pose.kit === KIT.wrench ? 2 : 4;
+          const phase = (pose.jobT * strokes) % 1;
+          const release = smoothstep(phase, 0.8, 1);
+          this.open = smoothstep(phase, 0, 0.8) * (1 - release);
+          control.copy(wheel.radius).applyAxisAngle(wheel.shaft, -Math.PI / 2 * this.open)
+            .add(wheel.centre).addScaledVector(wheel.shaft, 0.07 * Math.sin(Math.PI * release));
+        } else {
+          this.open = 0.5 - 0.5 * Math.cos(this.progress * Math.PI * 2);
+          control.copy(wheel.radius).applyAxisAngle(wheel.shaft, wheel.sweep * this.open).add(wheel.centre);
+          wheels?.set(site, this.open);
+        }
       }
       const depth = Math.max(Math.hypot(position.x - control.x, position.z - control.z),
         Math.hypot(position.x - support.x, position.z - support.z) - 0.07);
       const low = 1 - smoothstep(control.y, 0.65, 1.24);
       this.pull = Math.sin(this.progress * Math.PI * 5);
-      step = clamp(depth - 0.65 + low * 0.071, -0.14, 0.565);
+      step = clamp(depth - (wheel?.valve ? 0.48 : 0.65) + low * 0.071, -0.14, 0.565);
       drop = 0.045 + low * (wheel ? 0.22 : 0.13);
       bend = 0.15 + low * 0.51 + 0.068 * this.pull;
       twist = aim + 0.093 * this.pull;

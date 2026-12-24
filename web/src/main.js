@@ -129,7 +129,7 @@ function finish(view) {
       ? [snap.stowaway ? 'You rode up with them' : 'They got away', snap.stowaway ? 'There’s a whole town up there.' : `${out} of ${of} made it to the lift.`]
       : [me.escaped ? 'You got out' : me.alive ? 'They left without you' : 'They got out. You didn’t', snap.stowaway ? `${out} of ${of} got out. Something else was in the lift.` : `${out} of ${of} got out.`],
     [OUTCOME.eaten]: hive ? ['Nobody left', 'The mine is yours.'] : ['Nobody came back up', 'The company is already hiring.'],
-    [OUTCOME.dark]: hive ? ['The lights are out', 'They can’t see you now. They can’t see anything.'] : ['The lights went out', 'The grid died with you still down there.'],
+    [OUTCOME.dark]: hive ? ['They missed the lift', 'The car fell past the gate. The dark is yours.'] : ['The lift fell past', 'The emergency brake never caught. You’re down here with them.'],
     [OUTCOME.abandoned]: hive ? ['The lift left empty', 'They’re all still down here with you.'] : ['The lift left empty', 'Nobody was standing in it.'],
   }[snap.outcome];
   $('#over-title').textContent = title;
@@ -161,7 +161,7 @@ function finish(view) {
 function written({ snap, actors }, report, titles) {
   const first = actors.get([...game.seats][0]), me = actors.get(snap.slot), side = first.mimic ? 'mimic' : 'miner', at = game.session.game.seed;
   const how = me.mimic
-    ? { [OUTCOME.escaped]: snap.stowaway ? 'Rode up with them' : 'They got away', [OUTCOME.eaten]: 'Nobody left', [OUTCOME.dark]: 'Lights out', [OUTCOME.abandoned]: 'Nobody got out' }[snap.outcome]
+    ? { [OUTCOME.escaped]: snap.stowaway ? 'Rode up with them' : 'They got away', [OUTCOME.eaten]: 'Nobody left', [OUTCOME.dark]: 'Missed the lift', [OUTCOME.abandoned]: 'Nobody got out' }[snap.outcome]
     : me.escaped ? 'Got out' : me.alive ? 'Left behind' : 'Eaten';
   const hide = report ? hidingPlaces(report).filter((h) => h.slot === first.slot).sort((p, q) => q.time - p.time)[0] : null;
   const news = record.add({ seed: at, side, score: first.mimic ? first.stats[0] : +(!me.mimic && me.escaped), how, hide, titles: titles.filter((h) => game.seats.has(h.slot)).map((h) => h.title) });

@@ -51,7 +51,7 @@ fn work_at(sim: &mut Sim, i: usize, target: Focus) {
         begun |= a.job != Job::None;
         let notch = a.work.track.get(a.work.stop + 1).copied().unwrap_or_default();
         let motion = match a.job {
-            Job::Search(_) | Job::Seat(_) | Job::Mine(_) | Job::Repair(_) | Job::Rebuild(_, _) => (notch - a.work.hand).norm(),
+            Job::Search(_) | Job::Seat(_) | Job::Mine(_) | Job::Repair(_) | Job::Rebuild(_, _) | Job::Seal(_) => (notch - a.work.hand).norm(),
             Job::None => V2::default(),
             _ => v2(if (a.work.hand.x - notch.x).abs() > notch.z { (notch.x - a.work.hand.x).signum() } else { 0.0 }, 0.0),
         };
@@ -107,6 +107,123 @@ fn two_miners_competing_for_last_copy_cannot_duplicate_it() {
     assert_eq!(sim.actors.iter().filter(|a| a.kit == Kit::Wrench).count(), 1);
     assert_eq!(sim.shop.available(Kit::Wrench), 0);
     assert_eq!(sim.offer(1, target), None);
+}
+
+#[test]
+fn putting_a_worn_tool_back_does_not_clean_it() {
+    let mut sim = stage(3);
+    equip(&mut sim, 0, Station::Wrench);
+    sim.actors[0].wear = 0.7;
+    equip(&mut sim, 0, Station::Harness);
+    assert_eq!(sim.actors[0].wear, 0.0);
+    assert_eq!(sim.shop.next_wear(0), 0.7);
+    equip(&mut sim, 1, Station::Wrench);
+    assert_eq!(sim.actors[1].wear, 0.7);
+    assert_eq!(sim.shop.next_wear(0), 0.0);
+}
+
+#[test]
+fn even_the_last_broken_wrench_can_be_rebuilt_by_hand_in_the_dark() {
+    let mut sim = stage(3);
+    let bench = Focus::Station(station(&sim, Station::Bench));
+    let first = sim.shop.cases[0];
+    work_at(&mut sim, 0, Focus::Prop(first));
+    work_at(&mut sim, 0, bench);
+    let tools = [Station::Wrench, Station::Harness, Station::Drill];
+    for (i, what) in tools.into_iter().enumerate() {
+        equip(&mut sim, i, what);
+    }
+    let valve = sim.gas.pipes[EXCAVATION].station;
+    let mouth = &sim.map.stations[valve];
+    let pos = mouth.pos - V2::facing(mouth.yaw) * 1.25;
+    for a in &mut sim.actors[..3] {
+        a.pos = pos;
+        a.wear = 0.9999;
+    }
+    sim.clock = DT;
+    for _ in 0..12 { sim.step(); }
+    assert_eq!(sim.clock, 0.0);
+    assert_eq!(sim.shop.rack, [0; 3]);
+    assert_eq!(sim.shop.broken, [Kit::Wrench, Kit::Harness, Kit::Drill]);
+    assert!(sim.actors[..3].iter().all(|a| a.alive && a.kit == Kit::None && a.wear == 0.0));
+    for _ in tools { work_at(&mut sim, 0, bench); }
+    assert_eq!(sim.shop.rack, [1; 3]);
+    assert!(sim.shop.broken.is_empty());
+    equip(&mut sim, 0, Station::Wrench);
+    assert_eq!(sim.actors[0].kit, Kit::Wrench);
+    assert_eq!(sim.actors[0].wear, 0.0);
+}
+
+#[test]
+fn valves_use_real_quarter_turns_and_stop_the_pressure() {
+    for wrench in [false, true] {
+        let mut sim = stage(3);
+        if wrench { equip(&mut sim, 0, Station::Wrench); }
+        for _ in 0..(PIPE_FILL / DT) as usize + 2 { sim.step(); }
+        let sector = EXCAVATION;
+        let valve = sim.gas.pipes[sector].station;
+        let target = Focus::Station(valve);
+        assert_eq!(sim.offer(0, target), Some(Job::Seal(valve)));
+        let aim = aim_at(&mut sim, 0, target);
+        sim.steer(0, Input { buttons: btn::USE, ..aim });
+        for _ in 0..60 { sim.step(); }
+        assert_eq!(sim.actors[0].job, Job::Seal(valve));
+        assert_eq!(sim.actors[0].work.last, if wrench { 2 } else { 4 });
+        assert_eq!(sim.actors[0].work.stop, 0);
+        work_at(&mut sim, 0, target);
+        assert!(sim.gas.pipes[sector].sealed);
+        assert_eq!(sim.actors[0].charges, sim.tune().charges + 1);
+        assert_eq!(sim.offer(1, target), None);
+        assert!(sim.gas.pipes[sector].gas.level > 0.0);
+        for _ in 0..(CLOUD_CLEAR / DT) as usize + 2 { sim.step(); }
+        assert_eq!(sim.gas.pipes[sector].gas.level, 0.0);
+        assert_eq!(sim.gas.drain.pipes, 0.0);
+    }
+}
+
+#[test]
+fn a_dead_line_can_be_sealed_by_hand_but_has_no_pressure_to_spare() {
+    let mut sim = stage(3);
+    sim.clock = DT;
+    sim.step();
+    let valve = sim.gas.pipes[EXCAVATION].station;
+    let charges = sim.actors[0].charges;
+    work_at(&mut sim, 0, Focus::Station(valve));
+    assert!(sim.gas.pipes[EXCAVATION].sealed);
+    assert_eq!(sim.actors[0].charges, charges);
+}
+
+#[test]
+fn catching_the_emergency_car_spends_the_time_already_used_in_the_dark() {
+    let mut sim = stage(3);
+    sim.clock = DT;
+    let desk = Focus::Station(station(&sim, Station::Lift));
+    sim.lift_cores = LIFT_CORES;
+    sim.ore = sim.quota;
+    sim.step();
+    assert_eq!(sim.gas.descent, Some(sim.eta()));
+    assert!(sim.power.iter().all(|&p| p == 0.0));
+    for _ in 0..60 { sim.step(); }
+    let left = sim.gas.descent.unwrap();
+    work_at(&mut sim, 0, desk);
+    assert!(matches!(sim.lift, Lift::Called(t) if t > 0.0 && t < left));
+    assert_eq!(sim.gas.descent, None);
+    for _ in 0..(left / DT) as usize + 1 { sim.step(); }
+    assert!(matches!(sim.lift, Lift::Open(_)));
+}
+
+#[test]
+fn servicing_the_winch_never_shortens_the_chance_to_catch_the_car() {
+    let mut sim = stage(3);
+    sim.clock = DT;
+    sim.ran[MAINTENANCE] = true;
+    sim.lift_cores = LIFT_CORES;
+    sim.ore = sim.quota;
+    sim.step();
+    assert_eq!(sim.gas.descent, Some(LIFT_ETA));
+    let desk = Focus::Station(station(&sim, Station::Lift));
+    work_at(&mut sim, 0, desk);
+    assert!(matches!(sim.lift, Lift::Called(t) if t > 0.0 && t <= sim.eta()));
 }
 
 #[test]
@@ -207,7 +324,8 @@ fn fault_interlocks_real_and_disguised_cradles_and_repairs_permanently() {
     assert_eq!(sim.offer(0, fake), None);
     let clock = sim.clock;
     sim.step();
-    assert!((clock - sim.clock - DT * (1.0 + FAULT_DRAIN)).abs() < 0.0001);
+    assert_eq!(sim.gas.drain.fault, FAULT_DRAIN);
+    assert!((clock - sim.clock - DT * (1.0 + FAULT_DRAIN + sim.gas.drain.pipes)).abs() < 0.0001);
     sim.actors[mimic].pos = LIFT;
     work_at(&mut sim, 0, Focus::Station(machine));
     assert_eq!(sim.fault, None);
@@ -246,6 +364,22 @@ fn wrench_reduces_splice_and_dial_work() {
     assert_eq!(plain.actors[0].work.last, 2);
     assert_eq!(equipped.actors[0].work.last, 1);
     assert!(equipped.actors[0].job_len < plain.actors[0].job_len);
+}
+
+#[test]
+fn a_bot_releases_the_bench_between_identical_repairs() {
+    let mut sim = stage(3);
+    let bench = station(&sim, Station::Bench);
+    sim.shop.recover(Kit::Drill);
+    sim.shop.recover(Kit::Drill);
+    sim.actors[0].pos = sim.map.stations[bench].pos - v2(4.0, 0.0);
+    sim.actors[0].human = false;
+    for _ in 0..1200 {
+        sim.step();
+        if sim.shop.broken.is_empty() { break; }
+    }
+    assert_eq!(sim.shop.available(Kit::Drill), 2);
+    assert!(sim.shop.broken.is_empty());
 }
 
 #[test]

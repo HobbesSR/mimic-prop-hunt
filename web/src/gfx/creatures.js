@@ -307,7 +307,7 @@ export class MinerBody {
     const lifting = this.cell.active && !pinned;
     const { work } = this;
     const drill = pose.kit === KIT.drill;
-    const patch = pose.job === JOB.repair || pose.job === JOB.rebuild;
+    const patch = pose.job === JOB.repair || pose.job === JOB.rebuild || pose.job === JOB.seal;
     this.pick.geometry = drill ? kitGeometry(KIT.drill) : this.barePick;
     const pickParent = drill ? this.chest : this.arms[1].lower;
     if (this.pick.parent !== pickParent) pickParent.add(this.pick);

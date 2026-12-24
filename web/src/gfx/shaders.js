@@ -26,6 +26,7 @@ export const shared = {
   uPower: { value: new Float32Array(8) },
   uLampColor: { value: vec(8, () => new THREE.Color()) },
   tSdf: { value: null }, tFloorAo: { value: null }, tSector: { value: null },
+  tGas: { value: null }, uPlant: { value: new THREE.Vector2(-1, -1) },
   tRock: { value: null }, tPanel: { value: null }, tPlate: { value: null }, tWear: { value: null },
   tSinew: { value: null }, tVeins: { value: null },
   uHead: { value: new THREE.Vector3() }, uHeadDir: { value: new THREE.Vector3(0, 0, -1) }, uHeadOn: { value: 0 },
@@ -347,6 +348,8 @@ void main() {
 
 const WORLD_FRAGMENT = FRAGMENT + /* glsl */ `
 in vec4 vInfo;
+uniform sampler2D tGas;
+uniform vec2 uPlant;
 
 // How far one pixel reaches. Taken before any branch, where every graphics card agrees on it.
 vec3 stepX, stepY;
@@ -424,6 +427,22 @@ void main() {
     if (wall) s.ao *= 1.0 - 0.7 * uMood * textureLod(tFloorAo, (vWorld.xz + N.xz * 0.14) / VOLUME.xz, 0.0).r * (1.0 - smoothstep(0.3, 1.2, vWorld.y));
   }
   outColor = finish(s);
+  if (uMood == 0.0 && surface < 0.5) {
+    // The hive feels the boundary on the ground. A thin, broken edge
+    // keeps the lamp colours legible. Only the planter sees the bud site.
+    float level = textureLod(tGas, vWorld.xz / VOLUME.xz, 0.0).r;
+    float lip = smoothstep(0.008, 0.05, level) * (1.0 - smoothstep(0.055, 0.095, level));
+    float pulse = 0.6 + 0.4 * sin(uTime * 1.8 + 0.4 * vWorld.x + 1.6 * vWorld.z);
+    outColor.rgb += vec3(0.042, 0.008, 0.095) * lip * pulse * (1.0 - uEcho);
+    if (uPlant.x >= 0.0) {
+      vec2 r = vWorld.xz - uPlant;
+      float d = length(r);
+      float bud = 1.0 - smoothstep(0.055, 0.095, d);
+      float rim = 1.0 - smoothstep(0.014, 0.047, abs(d - 0.34 - 0.017 * sin(4.0 * uTime)));
+      float gaps = smoothstep(-0.72, -0.6, cos(3.0 * atan(r.y, r.x)));
+      outColor.rgb += vec3(0.10, 0.64, 0.42) * (bud + rim * gaps);
+    }
+  }
 }`;
 
 // ---- Props, people, fixtures and the hive ----

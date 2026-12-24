@@ -1,6 +1,6 @@
 // Turns a session's view into a picture.
 import * as THREE from 'three';
-import { DISGUISED, FOCUS, GRIP, HELD, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
+import { DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, lerp, wrap } from '../session.js';
 import { MimicBody, MinerBody, bitePitch, kneel } from './creatures.js';
 import { CrewSpacing } from './crew-spacing.js';
@@ -11,6 +11,7 @@ import { prepareShells } from './morph.js';
 import { formOf } from './shells.js';
 import { FootShadows, Particles, dust } from './fx.js';
 import { Jets } from './jet.js';
+import { Air, Spores } from './gas.js';
 import { model, propGeometry, stationGeometry } from './models.js';
 import { SECTORS } from '../regions.js';
 import { callAge, gear, peg } from '../workshop.js';
@@ -178,6 +179,13 @@ export class Renderer {
     });
     this.wheels = new Map();
     this.stations = scenery.stations.map((s) => ({ ...s, mesh: add(stationGeometry(s), s.x, 0, s.z, s.yaw, objectMaterial({ hinged: true })) }));
+    for (const st of this.stations.filter(s => s.what === STATION.valve)) {
+      st.wheel = new THREE.Mesh(model('valve.wheel'), plain);
+      st.wheel.position.set(0, 1.18, 0.285);
+      st.wheel.layers.enable(1);
+      st.mesh.add(st.wheel);
+    }
+    this.spores = new Spores(add);
     this.#consoleSign(this.stations.find((s) => s.what === STATION.lift));
     this.#cabinetSign(this.stations.find((s) => s.what === STATION.resupply));
     this.#toolWall(plain);
@@ -262,6 +270,7 @@ export class Renderer {
       return t;
     };
     flat('tSdf', Uint16Array.from(this.scenery.sdf, (v) => THREE.DataUtils.toHalfFloat(v)), gx, gz, THREE.RedFormat, THREE.HalfFloatType);
+    this.air = new Air(this.game, flat('tGas', new Uint8Array(tx * tz), tx, tz, THREE.RedFormat, THREE.UnsignedByteType));
     const paint = SECTOR_PAINT.map((c) => new THREE.Color(c));
     const tint = new Uint8Array(tx * tz * 4);
     this.scenery.sectors.forEach((s, i) => tint.set((paint[s] ?? paint[0]).toArray().map((v) => v * 255).concat(255), i * 4));
@@ -379,7 +388,8 @@ export class Renderer {
       const { kit, tool, art: { g, texture } } = bay;
       const n = kit ? shop.rack[kit - 1] : shop.queued;
       const online = regions[0].cell;
-      const key = [n, online, shop.bench, shop.unfound].join();
+      const wear = kit ? shop.wear[kit - 1] : 0;
+      const key = [n, online, shop.bench, shop.unfound, wear].join();
       if (key === bay.key) continue;
       bay.key = key;
       tool.visible = n > 0;
@@ -388,7 +398,7 @@ export class Renderer {
       let status;
       if (!online) status = 'OFFLINE';
       else if (!kit) status = n ? `FIX · ${gear[shop.bench].short.toUpperCase()}` : 'READY';
-      else if (n) status = `${n} AVAILABLE`;
+      else if (n) status = wear ? `${n} READY · ${Math.ceil((1 - wear) * 100)}%` : `${n} AVAILABLE`;
       else if (shop.bench === kit) status = 'AT BENCH';
       else status = kit === peg[STATION.drill] && shop.unfound ? 'SALVAGE' : 'IN USE';
       g.fillStyle = '#091012'; g.fillRect(0, 0, 448, 128);
@@ -473,7 +483,8 @@ export class Renderer {
     m.position.set(LIFT.x, 3.62, LIFT.z + LIFT.half + 0.16);
   }
   #drawBoard(s) {
-    const key = [s.cores, s.ore, s.lift, Math.ceil(s.liftT), Math.ceil(s.clock)].join();
+    const charge = Math.ceil(s.grid * 100);
+    const key = [s.cores, s.ore, s.lift, Math.ceil(s.liftT), charge, Math.ceil(s.descent)].join();
     if (key === this.boardKey) return;
     this.boardKey = key;
     const { c, g, texture } = this.boardArt;
@@ -491,7 +502,9 @@ export class Renderer {
       g.fillStyle = '#2a2114'; g.fillRect(34, 184, 430, 40);
       g.fillStyle = '#ffae3d'; g.fillRect(34, 184, 430 * Math.min(1, s.ore / s.quota), 40);
       g.fillStyle = '#e9dfc7'; font(40); g.fillText(`${s.ore} of ${s.quota}`, 482, 218);
-      g.fillStyle = s.clock < 140 ? '#ff5a3c' : '#e9dfc7'; font(84); g.fillText(clockText(s.clock), 560, 118);
+      g.fillStyle = charge < 25 ? '#ff5a3c' : '#e9dfc7';
+      font(34); g.fillText(charge ? 'GRID' : 'BRAKE', 560, 47);
+      font(74); g.fillText(charge ? `${charge}%` : clockText(s.descent), 560, 118);
     }
     texture.needsUpdate = true;
   }
@@ -523,6 +536,14 @@ export class Renderer {
   react(e, view) {
     const P = this.particles, self = view.snap.slot;
     switch (e.what) {
+      case 'planted': case 'bloom': case 'sporeHit':
+        this.ping(e.x, e.z, { range: 5, speed: 6, color: [0.44, 0.96, 0.76], strength: 0.65 });
+        P.burst(e.what === 'planted' ? 14 : 30, { x: e.x, z: e.z, y: e.what === 'bloom' ? e.b * 0.21 : 0.32, spread: 0.83, vy: 1.4,
+          gravity: 3.2, life: 0.83, jitter: 0.13, size: 0.053, color: [1.1, 0.56, 0.04] });
+        break;
+      case 'rupture': case 'sealed':
+        this.ping(e.x, e.z, { range: 10, speed: 10, color: [0.97, 0.53, 0.14], strength: 0.83 });
+        break;
       case 'fieldCall':
         this.ping(e.x, e.z, { range: 8, speed: 12, color: [1, 0.64, 0.19], strength: e.b ? 0.65 : 1, tail: 0.87 });
         break;
@@ -591,6 +612,10 @@ export class Renderer {
     this.#dressProps(dt, view, me);
     this.#people(dt, view, me, look);
     this.#falseCrew(dt, view);
+    this.air.update(snap);
+    this.spores.update(dt, snap, this.particles, hive);
+    const target = hive && !look.free && !view.stage && snap.me.site;
+    shared.uPlant.value.set(target ? target.x : -1, target ? target.z : -1);
     this.#fixtures(dt, snap, view.stage);
     this.#lights(view, me, hive, look);
     this.#echo(dt, me, snap, hive, view.stage);
@@ -903,7 +928,10 @@ export class Renderer {
     const cabinetOn = s.regions[0].cell;
     this.#drawShelf(cabinetOn ? s.stock : null);
     const open = s.lift === LIFT_STATE.open;
-    const y = s.lift === LIFT_STATE.waiting ? 9 : s.lift === LIFT_STATE.called ? clamp((s.liftT - 0.6) * 0.95, 0, 9) : s.lift === LIFT_STATE.gone ? 12 : 0;
+    const descent = s.descent >= 0 ? s.descent : s.liftT;
+    const y = s.lift === LIFT_STATE.waiting && s.descent < 0 ? 9
+      : s.lift === LIFT_STATE.called || s.descent >= 0 ? clamp((descent - 0.6) * 0.95, 0, 9)
+      : s.lift === LIFT_STATE.gone ? 12 : 0;
     this.platform.position.y += (y - this.platform.position.y) * ease(4, dt);
     this.gate.position.y += ((open ? 2.75 : 0) - this.gate.position.y) * ease(4, dt);
     if (stage) {
@@ -919,19 +947,31 @@ export class Renderer {
     });
     this.stations.forEach((st, i) => {
       const crank = st.mesh.material.uniforms.uOpen;
-      crank.value = this.wheels.get(this.scenery.stations[i]) ?? crank.value * Math.exp(-dt * 14);
+      const angle = this.wheels.get(this.scenery.stations[i]);
+      if (st.wheel) {
+        if (angle != null) st.wheel.rotation.z = angle;
+      } else crank.value = angle ?? crank.value * Math.exp(-dt * 14);
       const focus = s.me.focus === FOCUS.station && s.me.focusId === i && (s.me.offer || s.me.job === JOB.sabotage);
       let lit = 0.85;
       if (st.what === STATION.machine) {
         lit = s.regions[st.sector].ran ? 0.08 : 0.08 + 0.8 * Math.min(1, s.power[st.sector] * 4);
         if (st.sector === s.fault) lit = 0.2 + 1.2 * Math.max(0, Math.cos(s.time * 7));
       } else if (st.what === STATION.resupply) {
-        lit = cabinetOn ? 0.85 * s.power[0] : 0;
+        lit = cabinetOn ? Math.max(0.22, 0.85 * s.power[0]) : 0;
+      } else if (st.what === STATION.valve) {
+        const pipe = s.regions[st.sector];
+        lit = pipe.leaking ? 1.1 + 0.7 * Math.cos(6 * s.time) : pipe.sealed ? 0.08 : 0.25;
       } else if (st.what !== STATION.lift) {
-        lit = cabinetOn ? 0.9 * s.power[0] : 0;
+        lit = cabinetOn ? Math.max(0.22, 0.9 * s.power[0]) : 0;
       }
       st.mesh.material.uniforms.uGlow.value = lit + (focus ? 0.5 + 0.4 * Math.sin(this.time * 6) : 0);
     });
+    for (const c of s.clouds) {
+      if (!c.leaking || c.kind !== GAS.pipe || s.me.set > 0.5 || Math.random() >= dt * 30) continue;
+      const yaw = this.stations[c.station].yaw;
+      this.particles.burst(3, { x: c.x, y: 1.86, z: c.z, vx: 1.55 * Math.sin(yaw), vz: 1.55 * Math.cos(yaw),
+        spread: 0.28, jitter: 0.028, size: 0.078, life: 1.24, drag: 1.9, gravity: 1.86, grow: 5, color: [0.35, 0.14, 0.018] });
+    }
     for (const m of s.mists) {
       if (s.me.set > 0.5 || m.age > 0.94 || Math.random() > dt * 28) continue;
       const angle = Math.random() * Math.PI * 2;

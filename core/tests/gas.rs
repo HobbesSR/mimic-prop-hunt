@@ -1,0 +1,137 @@
+use mimic_core::gas::{distances, ROCK};
+use mimic_core::map::*;
+use mimic_core::math::*;
+use mimic_core::sim::*;
+use mimic_core::tuning::*;
+
+fn shift() -> Sim {
+    let mut sim = Sim::new(42, 3, 1);
+    for a in &mut sim.actors { a.human = true; }
+    sim
+}
+
+fn run(sim: &mut Sim, seconds: f32) {
+    for _ in 0..(seconds / DT).ceil() as u32 { sim.step(); }
+}
+
+#[test]
+fn gas_pays_for_the_bend_and_stops_at_solid_rock() {
+    let mut map = shift().map;
+    let origin = v2(4.25, 4.25);
+    let across = v2(8.25, 4.25);
+    let distance = |map: &Map| distances(map, origin)[Map::tile(across)];
+    map.sdf.fill(1.0);
+    let direct = distance(&map);
+    assert_eq!(direct, 40);
+    // A wall with its end inside the cloud's reach.
+    for z in 0..28 { map.sdf[z * GX + 24..z * GX + 28].fill(-1.0); }
+    assert!(!map.sees(origin, across));
+    let around = distance(&map);
+    assert!(around > direct && around < ROCK);
+    for z in 28..GZ { map.sdf[z * GX + 24..z * GX + 28].fill(-1.0); }
+    assert_eq!(distance(&map), ROCK);
+    assert!(distances(&map, v2(f32::NAN, 2.0)).iter().all(|&d| d == ROCK));
+}
+
+fn plant(sim: &mut Sim) -> V2 {
+    let hunter = &mut sim.actors[3];
+    hunter.native = false;
+    hunter.set = 1.0;
+    hunter.setting = true;
+    hunter.pos = sim.nav.nearest(LIFT + v2(0.0, 9.0));
+    run(sim, INCUBATE - 0.2);
+    assert_eq!(sim.plant_site(3), None);
+    run(sim, 0.3);
+    let (yaw, at) = (0..32).find_map(|k| {
+        let yaw = k as f32 * 0.2;
+        sim.actors[3].yaw = yaw;
+        sim.plant_site(3).map(|site| (yaw, site))
+    }).expect("a clear patch in the Shaft");
+    sim.steer(3, Input { yaw, buttons: btn::FLARE, ..Input::default() });
+    sim.step();
+    assert_eq!(sim.gas.spores.len(), 1);
+    assert!(sim.actors[3].hidden());
+    assert_eq!(sim.actors[3].incubation, 0.0);
+    assert_eq!(sim.gas.spores[0].gas.pos, at);
+    sim.steer(3, Input { yaw, ..Input::default() });
+    at
+}
+
+fn spray(sim: &mut Sim, at: V2, slot: usize) {
+    let miner = &mut sim.actors[slot];
+    miner.pos = at;
+    let yaw = (at - sim.actors[3].pos).yaw();
+    sim.steer(slot, Input { yaw, buttons: btn::FIRE, ..Input::default() });
+    sim.step();
+    sim.steer(slot, Input { yaw, ..Input::default() });
+    run(sim, SPRAY_CAST);
+}
+
+#[test]
+fn one_squeeze_per_stage_then_regrowth_unless_the_root_is_gone() {
+    let mut sim = shift();
+    run(&mut sim, 1.0);
+    assert_eq!(sim.actors[3].incubation, 0.0, "no incubation bare");
+    let at = plant(&mut sim);
+    let count = |sim: &Sim| distances(&sim.map, at).iter().enumerate()
+        .filter(|(i, _)| sim.gas.spores[0].gas.at(*i) > 0.0).count();
+    let mut tiles = 0;
+    run(&mut sim, CLOUD_CLEAR);
+    for stage in 1..=3 {
+        if stage > 1 { run(&mut sim, SPORE_GROW); }
+        assert_eq!(sim.gas.spores[0].stage, stage);
+        assert!((sim.gas.at(at) - SPORE_LEVEL[stage]).abs() < 0.001);
+        let size = count(&sim);
+        assert!(size > tiles);
+        tiles = size;
+    }
+    spray(&mut sim, at, 0);
+    run(&mut sim, MIST_LIFE);
+    assert_eq!(sim.gas.spores[0].stage, 2, "lingering mist cannot spend a charge twice");
+    assert!(count(&sim) < tiles);
+    run(&mut sim, SPORE_GROW + SPORE_REST);
+    assert_eq!(sim.gas.spores[0].stage, 3, "a surviving root grows back");
+    spray(&mut sim, at, 0);
+    spray(&mut sim, at, 1);
+    spray(&mut sim, at, 1);
+    assert_eq!(sim.gas.spores[0].stage, 0);
+    assert!(sim.gas.spores[0].gas.level > 0.0, "the last fumes need to clear");
+    run(&mut sim, SPORE_GROW + SPORE_REST);
+    assert!(sim.gas.spores.is_empty());
+    assert_eq!(sim.actors[0].charges + sim.actors[1].charges, 0);
+}
+
+#[test]
+fn planting_and_prospective_aim_never_identify_a_prop_to_the_crew() {
+    let mut sim = shift();
+    let at = plant(&mut sim);
+    let e = sim.events.iter().find(|e| e.what == What::Planted).unwrap();
+    assert_eq!((e.a, e.b, e.pos), (0.0, 0.0, at));
+    run(&mut sim, INCUBATE + 0.2);
+    let view = |sim: &Sim, slot| {
+        let mut buf = vec![];
+        mimic_core::snapshot::write(sim, slot, sim.event_seq, &mut buf);
+        buf
+    };
+    let miner = view(&sim, 0);
+    let owner = view(&sim, 3);
+    sim.actors[3].incubation = 0.0;
+    sim.gas.spores[0].owner = usize::MAX;
+    assert_eq!(miner, view(&sim, 0));
+    assert_ne!(owner, view(&sim, 3));
+}
+
+#[test]
+fn ignoring_the_breach_loses_the_grid_even_if_no_one_mines() {
+    let mut sim = shift();
+    let initial = sim.map.veins.iter().map(|v| v.left).sum::<i32>();
+    while sim.clock > 0.0 && sim.time <= CLOCK { sim.step(); }
+    assert!(sim.time < CLOCK);
+    assert!(sim.gas.pipes.iter().all(|p| p.leaking));
+    assert_eq!(sim.map.veins.iter().map(|v| v.left).sum::<i32>(), initial);
+    assert_eq!(sim.gas.descent, Some(sim.eta()));
+    assert_eq!(sim.outcome, Outcome::Playing);
+    assert!(sim.actors.iter().all(|a| a.alive));
+    run(&mut sim, LIFT_ETA + 0.1);
+    assert_eq!(sim.outcome, Outcome::Dark);
+}

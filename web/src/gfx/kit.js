@@ -32,7 +32,7 @@ export class MinerKit extends Group {
     const spraying = job === JOB.spray;
     const drill = me.kit === KIT.drill;
     const mining = job === JOB.mine;
-    const patch = job === JOB.repair || job === JOB.rebuild;
+    const patch = job === JOB.repair || job === JOB.rebuild || job === JOB.seal;
     const ready = me.tool === TOOL.spray && !work;
     const pick = me.tool === TOOL.pick && (!work || drill && mining);
     const { x: pitch, y: yaw } = camera.rotation;

@@ -7,7 +7,7 @@ import { model, stationGeometry } from './models.js';
 const stations = {
   [JOB.feed]: STATION.lift, [JOB.deposit]: STATION.lift, [JOB.callLift]: STATION.lift,
   [JOB.resupply]: STATION.resupply, [JOB.operate]: STATION.machine,
-  [JOB.repair]: STATION.machine, [JOB.rebuild]: STATION.bench,
+  [JOB.repair]: STATION.machine, [JOB.rebuild]: STATION.bench, [JOB.seal]: STATION.valve,
 };
 const box = new Box3();
 
@@ -122,6 +122,18 @@ export function contacts(job, site, scenery, position, helping) {
   const dx = position.x - site.x, dz = position.z - site.z;
   const yaw = Math.atan2(dx, dz);
   if (site.what != null) {
+    if (!helping && job === JOB.seal) {
+      const local = a.set(dx, 0, dz).applyAxisAngle(up, -site.yaw);
+      if (local.z > 0.285) {
+        const centre = new Vector3(0, 1.18, 0.285).applyAxisAngle(up, site.yaw)
+          .add(new Vector3(site.x, 0, site.z));
+        const support = new Vector3(-0.34, 1.16, 0.285).applyAxisAngle(up, site.yaw)
+          .add(new Vector3(site.x, 0, site.z));
+        const radius = new Vector3(0.246, 0, 0).applyAxisAngle(up, site.yaw);
+        const shaft = new Vector3(0, 0, 1).applyAxisAngle(up, site.yaw);
+        return { yaw, support, control: centre.clone(), wheel: { centre, radius, shaft, front: site.yaw, valve: true } };
+      }
+    }
     if (!helping && stationGeometry(site).userData.cranks?.length) return regulator(site, position);
     // A second operator can brace the casing without reaching through
     // the first operator's wrist for the same crank.

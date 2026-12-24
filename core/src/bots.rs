@@ -10,6 +10,7 @@ use crate::workshop::Kit;
 use std::f32::consts::PI;
 
 mod search;
+mod gas;
 use search::Lid;
 
 #[derive(Clone, Copy, Debug)]
@@ -120,6 +121,11 @@ impl Sim {
             Team::Mimic => self.think_mimic(i, &mut b),
         };
         let me = &self.actors[i];
+        // The next tool can arrive in the vise before we leave the bench.
+        // Lift the hand even when the destination and job are identical.
+        if me.wait_release {
+            input.buttons &= !btn::USE;
+        }
         if me.team == Team::Miner && me.tool != Tool::Spray && me.charges > 0 {
             // Cautious miners check the can while looking around. Everyone prepares for a rescue.
             let cautious = b.caution >= DRAW_CAUTION || me.fear > FEAR_HEARTBEAT;
@@ -146,7 +152,7 @@ impl Sim {
         let work = &me.work;
         let due = me.job_len * (work.stop + 1) as f32 / work.last as f32;
         let target = work.track[work.stop + 1];
-        if matches!(me.job, Job::Search(_) | Job::Seat(_)) {
+        if matches!(me.job, Job::Search(_) | Job::Seat(_) | Job::Seal(_)) {
             // The first step engages the lock before the mechanism is visible.
             let motion = (target - work.hand) * (1.0 / ((DT + due - me.job_t).max(DT) * HAND_SPEED));
             input.mx = clamp(motion.x, -1.0, 1.0);
@@ -349,6 +355,9 @@ impl Sim {
             b.think = now + 0.5;
         }
 
+        if threat.is_none() && self.clear_spore(i, b, &me, &mut input) {
+            return input;
+        }
         if self.cover(i, b, &me, &mut input) {
             return input;
         }
@@ -521,7 +530,8 @@ impl Sim {
         let carried_cores = self.actors.iter().filter(|a| a.alive && a.core).count() as i32;
         // Past the quota, ore still buys spray. Someone short of it goes digging for the cabinet.
         let full = self.tune().charges;
-        let short = me.charges < full - 1 && self.stock + carried_ore as f32 * SPRAYS_PER_ORE < 1.0;
+        let urgent = self.clock <= ACT3_AT;
+        let short = !urgent && me.charges < full - 1 && self.stock + carried_ore as f32 * SPRAYS_PER_ORE < 1.0;
         // Whoever is already at a seam will bring back a full load.
         let coming: i32 = self.actors.iter().enumerate().filter(|(j, a)| *j != i && a.free_miner() && matches!(a.brain.goal, Goal::Mine(_))).map(|(_, a)| ORE_CAP - a.ore).sum();
         let need_ore = (self.quota - self.ore - carried_ore - coming).max(if short { 2 } else { 0 });
@@ -532,14 +542,18 @@ impl Sim {
         }
         let home = self.station(Station::Resupply);
         let stocked = self.stock >= 1.0;
-        // It is a long walk back for fuel, so nobody sets out without it.
-        if here == BASE && !self.dark[BASE] && (me.fuel < 70.0 || me.charges < full && stocked) {
+        // The trunk counts as Shaft all the way to the face. Turning
+        // back halfway through every sprint used to strand the last cell.
+        let near = me.pos.dist(self.map.stations[home].pos);
+        let top_up = me.fuel < 70.0 || me.charges < full && stocked;
+        let empty = me.charges == 0 && stocked || me.fuel < 14.0 || me.fuel < 45.0 && me.charges < 2 && stocked;
+        if here == BASE && near < 16.0 && top_up && (!urgent || empty) {
             return Goal::Visit(home);
         }
-        if me.charges == 0 && stocked || me.fuel < 14.0 || me.fuel < 45.0 && me.charges < 2 && stocked {
+        if empty && !urgent {
             return Goal::Visit(home);
         }
-        if here == BASE && need_cores > 0 && self.fault.is_none() && self.clock > ACT3_AT
+        if here == BASE && near < 18.0 && need_cores > 0 && self.fault.is_none() && !urgent
             && let Some(goal) = self.outfit(&me, b, need_ore > 0) {
             return goal;
         }
@@ -624,6 +638,20 @@ impl Sim {
                 consider(41.0 + more + if short { 8.0 } else { 0.0 } - far(vein.pos) * 0.8, Goal::Mine(v), claimed.contains(&Goal::Mine(v)), &mut rng);
             }
         }
+        // Seal a leak on the way through. A worker carrying the wrench
+        // will cross a branch, but never send two or delay the last load.
+        if self.clock > ACT3_AT * 0.5 && self.fault.is_none() && (need_cores > 0 || need_ore > 0) {
+            let wrench = me.kit == Kit::Wrench;
+            for (s, pipe) in self.gas.pipes.iter().enumerate() {
+                let goal = Goal::Visit(pipe.station);
+                if !pipe.leaking || claimed.contains(&goal) || self.dark[s] && s != EXCAVATION { continue; }
+                let pos = self.map.stations[pipe.station].pos;
+                if me.pos.dist(pos) < if wrench { 30.0 } else { 14.0 } {
+                    let weight = if wrench { 56.0 } else { 39.0 };
+                    consider(weight + self.gas.rust[s] * 12.0 - far(pos), goal, false, &mut rng);
+                }
+            }
+        }
         self.rng = rng;
         best.1
     }
@@ -638,6 +666,10 @@ impl Sim {
             },
             Goal::Mine(v) => (self.map.veins[v].pos, 1.0, 1.35),
             Goal::Take(p) => (p, 0.25, 1.2),
+            Goal::Visit(s) if self.map.stations[s].what == Station::Valve => {
+                let valve = &self.map.stations[s];
+                (valve.pos - V2::facing(valve.yaw) * 1.25, 1.18, 0.5)
+            }
             Goal::Visit(s) if self.map.stations[s].bay().is_some() => (self.map.stations[s].pos - v2(1.3, 0.0), 1.35, 0.55),
             Goal::Visit(s) => (self.map.stations[s].pos, 1.15, 1.35),
             Goal::Rescue(j) => (self.actors[j].pos, 0.8, 1.9),
@@ -664,7 +696,7 @@ impl Sim {
             }
             Self::walk(input, dir);
             let far = me.pos.dist(target) > 14.0;
-            let urgent = matches!(b.goal, Goal::Rescue(_) | Goal::Flee(_));
+            let urgent = matches!(b.goal, Goal::Rescue(_) | Goal::Flee(_)) || self.clock == 0.0 && me.fuel > 8.0;
             if urgent || far && me.fuel > if me.core || me.ore > 0 { 8.0 } else { 55.0 } {
                 input.buttons |= btn::SPRINT;
             }
@@ -856,6 +888,9 @@ impl Sim {
             } else if self.tick % 30 == 0 && self.closest_heard(b, me.pos, 16.0).is_none() && self.lids_near(me.pos) < 2 {
                 // This room has been picked clean. Nobody is coming back to it.
                 b.patience = b.patience.min(now + 5.0);
+            }
+            if hidden && near.is_none() && self.sow(i, &me, &mut input) {
+                return input;
             }
             if hidden && !me.seen && !repair && self.tick % 60 == i as u32 {
                 if let Some(hunt) = self.stalk(b, me.pos) {

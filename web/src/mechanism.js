@@ -460,6 +460,94 @@ function reachIn(g, image, work, bite, powered) {
   g.restore();
 }
 
+// The square work track drives a circular grip. The bright arc marks the
+// quarter-turn currently being worked, regardless of its starting corner.
+function drawValve(g, work, image) {
+  const cx = 500, cy = 291, radius = 133;
+  const angle = Math.atan2(-work.z, work.x);
+  const start = work.track[work.stop], target = work.track[work.stop + 1];
+  const startAngle = Math.atan2(-start.z, start.x);
+  const dx = target.x - start.x, dz = target.z - start.z;
+  const direction = dx > 0 ? 'RIGHT' : dx < 0 ? 'LEFT' : dz > 0 ? 'UP' : 'DOWN';
+  const directionAngle = dx > 0 ? 0 : dx < 0 ? Math.PI : dz > 0 ? -Math.PI / 2 : Math.PI / 2;
+  const x = cx + Math.cos(angle) * radius, y = cy + Math.sin(angle) * radius;
+
+  circle(g, cx, cy + 8, 166, '#100d0a');
+  circle(g, cx, cy, 163, wash(g, cx, 125, cx, 455, '#c2a575', '#584b39', '#282822'));
+  circle(g, cx, cy, 150, '#202623');
+  circle(g, cx, cy, 145, wash(g, cx, 146, cx, 436, '#4b5146', '#242b28', '#3a3b30'));
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    screw(g, cx + Math.cos(a) * 155, cy + Math.sin(a) * 155, 5);
+  }
+  // The active sweep sits beneath the moving wheel and its glove.
+  g.beginPath();
+  g.arc(cx, cy, 151, startAngle, startAngle + Math.PI / 2);
+  g.strokeStyle = '#ffbc4a';
+  g.lineWidth = 6;
+  g.stroke();
+
+  g.save();
+  g.translate(cx, cy);
+  g.rotate(angle);
+  g.shadowColor = '#080907bb';
+  g.shadowBlur = 10;
+  g.shadowOffsetY = 7;
+  g.lineCap = 'round';
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2;
+    g.beginPath();
+    g.moveTo(Math.cos(a) * 28, Math.sin(a) * 28);
+    g.lineTo(Math.cos(a) * radius, Math.sin(a) * radius);
+    g.lineWidth = 24;
+    g.strokeStyle = '#49301a';
+    g.stroke();
+    g.lineWidth = 14;
+    g.strokeStyle = '#bd7834';
+    g.stroke();
+  }
+  g.beginPath();
+  g.arc(0, 0, radius, 0, Math.PI * 2);
+  g.lineWidth = 25;
+  g.strokeStyle = '#402a1b';
+  g.stroke();
+  g.shadowColor = 'transparent';
+  g.lineWidth = 16;
+  g.strokeStyle = '#bd7936';
+  g.stroke();
+  g.lineWidth = 4;
+  g.strokeStyle = '#f0bd72';
+  g.stroke();
+  circle(g, 0, 0, 39, '#362519');
+  circle(g, 0, 0, 33, wash(g, 0, -33, 0, 33, '#f2c683', '#a35d29', '#56321c'));
+  circle(g, 0, 0, 22, '#34312a');
+  screw(g, 0, 0, 12);
+  g.restore();
+
+  if (image.naturalWidth) {
+    g.save();
+    g.beginPath();
+    g.roundRect(79, 107, 842, 370, 16);
+    g.clip();
+    g.shadowColor = '#070a0bd4';
+    g.shadowOffsetY = 9;
+    g.shadowBlur = 15;
+    g.translate(x, y);
+    g.rotate(-0.64 - (x - cx) / radius * 0.22 - (y - cy) / radius * 0.26);
+    g.scale(0.79, 0.79);
+    g.drawImage(image, 0, 0, 512, 640, -246, -68, 512, 640);
+    g.restore();
+  }
+  // Instructions sit above the hand so the requested movement stays visible.
+  plate(g, 685, 209, 171, 135, 10, '#141b19');
+  type(g, 'TURN', 770, 233, 17, '#d2cbb8', 'center');
+  arrow(g, 770, 276, directionAngle, 25, amber);
+  type(g, direction, 770, 319, 23, '#ffe1a0', 'center');
+  type(g, 'CLOCKWISE', 230, 247, 18, '#e9d8b5', 'center');
+  type(g, 'SEAL VALVE', 230, 274, 15, '#b4b9a9', 'center');
+  type(g, `${work.stop} / ${work.track.length - 1}`, 230, 319, 25, mint, 'center');
+}
+
 export class Mechanism {
   constructor(canvas) {
     this.canvas = canvas;
@@ -482,6 +570,7 @@ export class Mechanism {
     const latch = job === JOB.search || returning;
     const mine = job === JOB.mine;
     const patch = job === JOB.repair || job === JOB.rebuild;
+    const valve = job === JOB.seal;
     const powered = (mine && kit === KIT.drill) || (patch && kit === KIT.wrench);
     const image = powered ? this.tools : this.hands;
     const steps = work.track.length - 1;
@@ -490,6 +579,7 @@ export class Mechanism {
     // A prop handle can move to a new room and return with a different lid.
     let key = part + '-' + notch.x;
     if (latch) key = [part, job, work.id, ...work.track.map((p) => p.x + ',' + p.z)].join('/');
+    if (valve) key = [part, job, work.id, work.stop, ...work.track.map((p) => p.x + ',' + p.z)].join('/');
     if (mine || patch) key = [part, job, work.id, work.stop, ...work.track.slice(1).map((p) => p.x + ',' + p.z)].join('/');
     key += canDraw ? '-draw' : '';
     if (powered) key += '-powered';
@@ -499,6 +589,8 @@ export class Mechanism {
       if (latch) {
         housing(bg, returning ? 'Slide the cell back' : 'Slide the bolt', part, work.id, 'Move mouse or arrow keys', canDraw);
         keyway(bg, work.track, returning);
+      } else if (valve) {
+        housing(bg, 'Seal the gas leak', part, work.id, 'Mouse / keys to turn', canDraw);
       } else if (mine) {
         housing(bg, powered ? 'Drill the gold' : 'Aim at the gold', part, work.id, 'Move mouse or arrow keys', canDraw);
         const points = work.track.slice(1).map((p) => [px(p), py(p)]);
@@ -519,12 +611,16 @@ export class Mechanism {
     g.clearRect(0, 0, WIDTH, HEIGHT);
     g.drawImage(this.back, 0, 0, WIDTH, HEIGHT);
     const spacing = 240 / steps;
-    const partial = mine || patch ? bite : latch ? 0 : work.z;
+    const partial = mine || patch ? bite : latch || valve ? 0 : work.z;
     for (let i = 0; i < steps; i++) {
       const colour = i < work.stop ? mint : i === work.stop ? amber : '#343b3a';
       const x = 664 + i * spacing;
       plate(g, x, 51, spacing - 5, 17, 2, colour);
       if (i === work.stop && partial > 0) plate(g, x, 51, (spacing - 5) * partial, 17, 2, mint);
+    }
+    if (valve) {
+      drawValve(g, work, image);
+      return;
     }
     if (patch) {
       drawPatchLead(g, work, image, powered, bite);

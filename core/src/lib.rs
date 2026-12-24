@@ -6,6 +6,7 @@
 
 mod bots;
 pub mod chronicle;
+pub mod gas;
 pub mod light;
 pub mod map;
 pub mod math;
@@ -22,7 +23,7 @@ use math::*;
 use sim::*;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 25;
+pub const VERSION: u32 = 26;
 
 pub struct Game {
     sim: Sim,
@@ -150,6 +151,23 @@ pub unsafe extern "C" fn game_table(game: *mut Game, which: u32) -> usize {
         10 => map.fittings.iter().flat_map(|f| [f.kind as f32, f.pos.x, f.pos.z, f.yaw]).collect(),
         _ => vec![],
     };
+    g.out.len()
+}
+
+/// Sparse pairs of tile index and travel distance in metres. The
+/// renderer requests these once when a patch of gas first appears.
+///
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn game_air(game: *mut Game, x: f32, z: f32) -> usize {
+    let g = game!(game);
+    g.out.clear();
+    for (i, d) in gas::distances(&g.sim.map, v2(x, z)).into_iter().enumerate() {
+        if d != gas::ROCK {
+            g.out.extend_from_slice(&[i as f32, d as f32 * 0.1]);
+        }
+    }
     g.out.len()
 }
 
