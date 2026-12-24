@@ -1829,6 +1829,10 @@ fn false_echoes_require_ringing_and_sonar_can_create_them() {
     press(&mut sim, hunter, btn::ALT);
     sim.step();
     assert!(sim.events.iter().any(|e| e.seq > before && e.what == What::Mirage && e.to == To::One(hunter)));
+    // The pulse crosses the mine. What it seems to find is close enough to tempt.
+    assert!(sim.events.iter().any(|e| e.seq > before && e.what == What::Sonar && e.b == SONAR_RANGE));
+    let here = sim.actors[hunter].pos;
+    assert!(sim.events.iter().filter(|e| e.seq > before && e.what == What::Mirage).all(|e| e.pos.dist(here) <= MIRAGE_RANGE));
 
     press(&mut sim, hunter, 0);
     run(&mut sim, RINGING + 1.0);

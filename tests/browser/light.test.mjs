@@ -1,0 +1,182 @@
+// What the light may and may not tell: never that a prop is a mimic, and always roughly where it is dark.
+import assert from 'node:assert/strict';
+import { misread, reading } from '../../tools/reading.mjs';
+import { browser } from './page.mjs';
+
+const { test, ready } = await browser();
+
+test('a settled mimic is drawn exactly like the prop it copies, in lamplight and in a blackout', async () => {
+  const page = await ready('&seed=7');
+  const found = await page.evaluate(async () => {
+    window.requestAnimationFrame = () => 0;
+    await new Promise((ok) => setTimeout(ok, 60));
+    mh.solo('miner', 7);
+    const { game, input, renderer } = mh, { game: core } = game.session, { scenery } = renderer, gl = renderer.gl.getContext();
+    const live = game.session.frame(1 / 60, input), me = { ...live.actors.get(live.snap.slot), lamp: false };
+    // One of each kind, with a clear place to stand and look at it. Every other one that opens is open.
+    const picks = new Map();
+    scenery.props.forEach((p, h) => {
+      if (picks.has(p.kind)) return;
+      for (let k = 0; k < 8; k++) {
+        const t = k * Math.PI / 4 + 0.3, [x, z] = [p.x + Math.sin(t) * 2.4, p.z + Math.cos(t) * 2.4];
+        const clear = core.reach(x, z, p.x, p.z) === 1 && !scenery.props.some((o) => o !== p && Math.hypot(o.x - x, o.z - z) < 1.1);
+        if (clear) { picks.set(p.kind, { ...p, h, open: h % 2 === 1, free: { x, y: 1.6, z, yaw: t, pitch: -0.32, fov: 62 } }); return; }
+      }
+    });
+    const list = [...picks.values()], used = live.snap.used.map((u, h) => list.find((p) => p.h === h)?.open ?? u);
+    const away = scenery.props.map((p, h) => (list.some((o) => o.h === h) ? { ...p, x: -40, z: -40 } : p));
+    const shoot = (props, disguised, dark) => {
+      let r = 1;
+      Math.random = () => (r = (r * 16807) % 2147483647) / 2147483647;
+      renderer.load({ ...scenery, props }, core);
+      const snap = { ...live.snap, used, disguised, ...(dark ? { power: live.snap.power.map((p, i) => (i === 6 ? p : 0)) } : {}) };
+      return list.map((p) => {
+        // The headlamp trails the head. Let it catch up.
+        for (let i = 0; i < 6; i++) renderer.draw(0.1, { snap, actors: new Map([[me.slot, me]]), events: [] }, { free: { ...p.free, lamp: dark } });
+        const pixels = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+        gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        return pixels;
+      });
+    };
+    const copies = list.map((p, i) => ({ handle: 1100 + i, kind: p.kind, tint: p.tint, used: p.open, x: p.x, z: p.z, yaw: p.yaw, tag: 0 }));
+    const apart = (a, b) => a.map((shot, i) => { let worst = 0, seen = 0; for (let k = 0; k < shot.length; k++) { const d = Math.abs(shot[k] - b[i][k]); worst = Math.max(worst, d); if (d > 12) seen++; } return { worst, seen }; });
+    return [false, true].map((dark) => {
+      const real = shoot(scenery.props, [], dark);
+      return { mimic: apart(real, shoot(away, copies, dark)), missing: apart(real, shoot(away, [], dark)) };
+    });
+  });
+  assert.ok(found[0].mimic.length > 10, 'most kinds of prop were found');
+  const [lit, dark] = found.map((f) => f.missing.map((d) => d.seen));
+  assert.ok(lit.every((n, i) => n + dark[i] > 400), `every prop is in one of its pictures: ${lit} and ${dark}`);
+  for (const { mimic } of found) assert.ok(mimic.every((d) => d.worst <= 1), `nothing sets a mimic apart: ${JSON.stringify(mimic)}`);
+  await page.close();
+});
+
+test('floor that looks darker is darker in the rules, for each side by its own rule', async () => {
+  for (const [side, limit, close] of [['mimic', 0.2, 0.02], ['miner', 0.1, 0.06]]) {
+    const views = [], error = [];
+    for (const seed of [7, 33]) {
+      const page = await ready('&seed=7');
+      const found = await reading(page, { side, seed, views: 12 });
+      views.push(...found.views);
+      error.push(...found.error);
+      await page.close();
+    }
+    const { share, pairs } = misread(views, 1);
+    assert.ok(error.length && Math.max(...error) < close, `the check measures what the game does: ${Math.max(...error)}`);
+    assert.ok(pairs > 500, `${side}: ${pairs} pairs`);
+    assert.ok(share < limit, `${side}: ${(100 * share).toFixed(1)}% of ${pairs} pairs mislead`);
+  }
+});
+
+test('a hunter down the passage stands out as much on every level of graphics', async () => {
+  const page = await ready('&seed=7');
+  const seen = await page.evaluate(async () => {
+    window.requestAnimationFrame = () => 0;
+    await new Promise((ok) => setTimeout(ok, 60));
+    mh.solo('miner', 7);
+    const { game, input, renderer } = mh, live = game.session.frame(1 / 60, input);
+    const me = { ...live.actors.get(live.snap.slot), x: 48, z: 24, lamp: true };
+    // A miner is never told where the hunters are, so make one.
+    const hunter = { ...me, slot: 99, mimic: true, kind: 2, native: false, set: 0, grip: 0, partner: -1, exposure: 0, lamp: false, yaw: 0.4, body: 0.4, pitch: 0, x: 48.3, vx: 0, vz: 0 };
+    // One size for every level, as the screen makes of them.
+    const [w, h] = [640, 360], screen = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
+    const snap = { ...live.snap, power: live.snap.power.map((p, i) => (i === 6 ? p : 0)), disguised: [], flares: [] };
+    const shoot = (far) => {
+      let r = 1;
+      Math.random = () => (r = (r * 16807) % 2147483647) / 2147483647;
+      const there = new Map([[me.slot, me]]);
+      if (far) there.set(99, { ...hunter, z: me.z + far });
+      for (let i = 0; i < 9; i++) { renderer.time = 10; renderer.draw(0.05, { snap, actors: there, events: [] }, { yaw: Math.PI, pitch: -0.05 }); }
+      screen.drawImage(renderer.gl.domElement, 0, 0, w, h);
+      return screen.getImageData(0, 0, w, h).data;
+    };
+    const out = {};
+    for (const level of ['low', 'laptop', 'medium', 'high']) {
+      renderer.setQuality(level);
+      const empty = shoot(0);
+      out[level] = [10, 16].map((far) => {
+        const shot = shoot(far), at = renderer.project(48.3, 0.8, me.z + far), [x, y, half] = [at.x * w / innerWidth, at.y * h / innerHeight, 450 / far].map(Math.round);
+        let sum = 0;
+        for (let j = y - half; j < y + half; j++) for (let i = x - half; i < x + half; i++) for (let k = 0; k < 3; k++) sum += Math.abs(shot[4 * (j * w + i) + k] - empty[4 * (j * w + i) + k]);
+        return sum / (12 * half * half);
+      });
+    }
+    return out;
+  });
+  assert.ok(seen.medium.every((d) => d > 1.5), `there is a hunter to see: ${seen.medium}`);
+  for (const [level, by] of Object.entries(seen)) by.forEach((d, i) => assert.ok(Math.abs(d / seen.medium[i] - 1) < 0.15, `${level} shows ${JSON.stringify(seen)}`));
+  await page.close();
+});
+
+test('a hunter sees the dark cold and miners warm, and its pulse finds them where no other sound would', async () => {
+  const page = await ready('&seed=7');
+  const seen = await page.evaluate(async () => {
+    window.requestAnimationFrame = () => 0;
+    await new Promise((ok) => setTimeout(ok, 60));
+    mh.solo('mimic', 7);
+    const { game, input, renderer } = mh, live = game.session.frame(1 / 60, input), gl = renderer.gl.getContext();
+    const hunter = { ...live.actors.get(live.snap.slot), x: 48, z: 24, kind: 0, native: false, set: 0, exposure: 0, vx: 0, vz: 0 };
+    const walker = { ...live.actors.get(0), slot: 100, x: 46.9, yaw: 0, vx: 0, vz: 0, lamp: false };
+    const snap = { ...live.snap, power: live.snap.power.map(() => 0), disguised: [], flares: [], mists: [] };
+    // Red less blue, on the miner's chest and on open floor.
+    const look = (set, far, frames) => {
+      const view = { snap: { ...snap, me: { ...snap.me, set, prey: -1, ringing: 0, daze: 0 } }, actors: new Map([[hunter.slot, { ...hunter, set }], [100, { ...walker, z: hunter.z + far }]]), events: [] };
+      for (let i = 0; i < frames; i++) renderer.draw(1 / 60, view, { yaw: Math.PI, pitch: -0.045 });
+      return [[46.9, 1.1, hunter.z + far], [46, 0, hunter.z + 3]].map((p) => {
+        const at = renderer.project(...p), px = new Uint8Array(100);
+        gl.readPixels(Math.round(at.x * gl.drawingBufferWidth / innerWidth) - 2, Math.round((1 - at.y / innerHeight) * gl.drawingBufferHeight) - 2, 5, 5, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        return px.reduce((sum, v, i) => sum + (i % 4 === 0 ? v : i % 4 === 2 ? -v : 0), 0) / 25;
+      });
+    };
+    const out = { dark: look(0, 5, 150) };
+    look(1, 18, 90);
+    const pulse = (by) => { renderer.pings.length = 0; renderer.react({ what: 'sonar', a: by, b: 33, x: hunter.x, z: hunter.z }, { snap }); return look(1, 18, 42); };
+    out.own = pulse(hunter.slot);
+    out.other = pulse(hunter.slot + 1);
+    // How far each sound shows a set hunter anything, at its loudest.
+    out.reach = {};
+    for (const what of ['footstep', 'motor', 'landed', 'gate', 'heartbeat', 'rummage', 'pick', 'spray', 'snare', 'grapple']) {
+      renderer.pings.length = 0;
+      renderer.react({ what, a: 0, b: 1, x: 0, z: 0 }, { snap });
+      out.reach[what] = renderer.pings[0].range;
+    }
+    return out;
+  });
+  const [body, floor] = seen.dark;
+  assert.ok(body > 30 && floor < -10, `a warm miner in a cold room: ${seen.dark}`);
+  assert.ok(seen.own[0] > 20 && seen.other[0] < 0, `the sender alone hears a body ring: ${seen.own} and ${seen.other}`);
+  assert.ok(Math.max(...Object.values(seen.reach)) < 20, `no sound reaches as far as a pulse: ${JSON.stringify(seen.reach)}`);
+  await page.close();
+});
+
+test('nothing a hunter sees in the dark breaks the picture', async () => {
+  const page = await ready('&seed=7');
+  const broken = await page.evaluate(async () => {
+    window.requestAnimationFrame = () => 0;
+    await new Promise((ok) => setTimeout(ok, 60));
+    mh.solo('spectate', 7);
+    const { game, input, renderer } = mh, s = game.session, step = () => { s.events.length = 0; s.step(input.sample()); };
+    for (let i = 0; i < 1500; i++) step();
+    let bad = 0, frames = 0;
+    for (let turn = 0; turn < 4; turn++) {
+      const roaming = s.now.actors.filter((a) => a.mimic && a.alive && !a.set);
+      if (roaming.length) s.slot = roaming[turn % roaming.length].slot;
+      // Its skin only folds while it moves.
+      for (let i = 0; i < 100; i++) {
+        step();
+        const view = s.frame(1 / 60, input), me = view.actors.get(s.slot);
+        renderer.draw(1 / 60, view, { yaw: me.yaw, pitch: me.pitch });
+        if (i < 60 || i % 10) continue;
+        const { width, height } = renderer.post.scene, pixels = new Uint16Array(width * height * 4);
+        renderer.gl.readRenderTargetPixels(renderer.post.scene, 0, 0, width, height, pixels);
+        // Half floats with every exponent bit set: infinite, or not a number.
+        for (const v of pixels) if ((v & 0x7c00) === 0x7c00) bad++;
+        frames++;
+      }
+    }
+    return { bad, frames };
+  });
+  assert.deepEqual(broken, { bad: 0, frames: 16 });
+  await page.close();
+});

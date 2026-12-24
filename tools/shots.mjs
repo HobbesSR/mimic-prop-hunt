@@ -134,7 +134,7 @@ const echoRange = (pulse) => (page) => page.evaluate((pulse) => {
   const draw = () => renderer.draw(1 / 60, view, { yaw: Math.PI, pitch: -0.045 });
   for (let i = 0; i < 35; i++) draw();
   renderer.pings.length = 0;
-  if (pulse) renderer.react({ what: 'sonar', a: me.slot, b: 11, x: me.x, z: me.z }, view);
+  if (pulse) renderer.react({ what: 'sonar', a: me.slot, b: 33, x: me.x, z: me.z }, view);
   for (let i = 0; i < 35; i++) draw();
   for (const [x, z] of positions) renderer.ping(x, z, { range: 7, color: [0.22, 0.75, 1], strength: 0.8 });
   for (let i = 0; i < 9; i++) draw();

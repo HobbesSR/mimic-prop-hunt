@@ -8,6 +8,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - A roaming mimic is listed only within about 30 metres, or while it holds someone.
 - The hunter alone sees which prop it is lining up. Once it commits, anyone in view can watch the shell grow or retreat. The click of a new shell and the tear when it sheds are audible to nearby miners. Only the hunter hears the contractions along the way.
 - The reminder to face an attacker with idle hands appears only on a visible, unfolded hunter in front and in reach. During a scan the same advice applies to every prop.
+- Turning the graphics down must not show a miner more. Every level draws the haze, so a figure down the passage stands out equally on all of them.
 - They hear skittering, setting down, the crack of a spring and sonar, placed in space and muffled by rock.
 - An exposed mimic has an amber outline through walls until its tag fades. The outline follows the shell even if the hunter changes shape or sets during the tag.
 - A grappled teammate is outlined in red and named at any distance, because rescue is the point. A miner can see both outlines when the two overlap.

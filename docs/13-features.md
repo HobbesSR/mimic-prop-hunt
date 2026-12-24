@@ -19,9 +19,9 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | A [close-up task](22.3-client.md#close-work) that splits a miner's attention | Built. Slide a bolt, aim a pick or steady a needle while listening for danger | [14.1](14.1-miners.md#searching), [14.4](14.4-lift-and-objectives.md#station-controls) |
 | Searches holster the spray, mining equips a pick and R draws the can | Built. Drawing takes time and can start during work or a snare | [14.1](14.1-miners.md#repellent) |
 | Fuel and repellent that need trips back to base | Built | [14.1](14.1-miners.md) |
-| Mimics see by sound once set | Built. Range blurs echoes, sonar sharpens them and spray leaves phantoms | [14.2](14.2-mimics.md#sonar) |
+| Mimics see by sound once set | Built. Range blurs echoes, sonar finds miners a long way off and spray leaves phantoms | [14.2](14.2-mimics.md#sonar) |
 | Failing light as the clock, in three acts, down to near darkness | Built | [14.3](14.3-light-and-acts.md) |
-| Mimics are faster the darker it is, and see threads on the rock where light is missing | Built | [14.3](14.3-light-and-acts.md#bright-and-dark), [22.4.5](22.4.5-mimic-sight.md) |
+| Mimics are faster the darker it is, and see the dark as cold and light and miners as hot | Built | [14.3](14.3-light-and-acts.md#bright-and-dark), [22.4.5](22.4.5-mimic-sight.md) |
 | The lift runs on a power cell from every region, so the crew waits in the dark | Built. Each cell takes its region's lights | [14.4](14.4-lift-and-objectives.md#keys-and-cells) |
 | A reason to visit each region | Built. A press, a still, a winch, batteries and the seams | [14.4](14.4-lift-and-objectives.md#a-reason-to-go) |
 | One trunk from the lift, rooms hung off it, dim ends and optional cuts between them | Built | [14.4](14.4-lift-and-objectives.md#finding-a-route), [22.6](22.6-mine-and-light.md#the-mine) |

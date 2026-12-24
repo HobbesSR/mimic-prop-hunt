@@ -262,6 +262,9 @@ pub const HATCH_COPY: f32 = 14.0;
 pub const HATCH_LID: f32 = 2.0;
 /// Clear run for the chase camera behind a new hunter.
 pub const HATCH_ROOM: f32 = 3.5;
-pub const SONAR_RANGE: f32 = 11.0;
+/// Far beyond anything a miner can be heard doing. The wave always takes the same time to get there.
+pub const SONAR_RANGE: f32 = 33.0;
+/// Imagined footsteps stay close enough to be mistaken for prey.
+pub const MIRAGE_RANGE: f32 = 9.5;
 /// After the coating dries, the first few seconds of echovision can still invent footsteps.
 pub const RINGING: f32 = 12.0;

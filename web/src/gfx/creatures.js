@@ -180,6 +180,7 @@ export class MinerBody {
     this.scan = mesh(parts.scanner, this.arms[0].lower, 0, 0, 0);
     this.scan.material = objectMaterial({ hinged: true });
     this.scan.material.uniforms.uCutaway = this.material.uniforms.uCutaway;
+    for (const { material } of [this, this.head, this.scan]) material.uniforms.uWarm.value = 1;
     this.steps = new MinerSteps();
     this.work = new MinerWork();
     this.cell = new CellLift();

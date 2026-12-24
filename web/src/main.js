@@ -8,6 +8,7 @@ import { Input } from './input.js';
 import { Audio } from './audio.js';
 import { Hud } from './hud.js';
 import { Record, mineName } from './record.js';
+import { Pace } from './pace.js';
 import { hidingPlaces } from './honours.js';
 import { Report } from './report.js';
 import { endingScene, reportScene } from './score.js';
@@ -350,19 +351,14 @@ function watchNext(step) {
 $('#view').addEventListener('mousedown', (e) => { if (e.button === 0 || e.button === 2) watchNext(e.button ? -1 : 1); });
 
 let last = 0;
-const pace = { slow: 0, frames: -90 };
+const pace = new Pace(settings.quality);
 /** Step the graphics down on a machine that cannot keep up, unless the player chose them. */
 function watchPace(ms) {
-  if (settings.chosen || document.hidden || ms > 250 || ++pace.frames < 0) return;
-  pace.slow += ms > 24 ? 1 : 0;
-  if (pace.frames < 150) return;
-  if (pace.slow > 100 && settings.quality !== 'low') {
-    settings.quality = settings.quality === 'high' ? 'medium' : 'low';
-    $('#quality').value = settings.quality;
-    renderer.setQuality(settings.quality);
-    remember();
-  }
-  Object.assign(pace, { slow: 0, frames: -30 });
+  const level = settings.chosen || document.hidden ? undefined : pace.frame(ms);
+  if (!level) return;
+  settings.quality = $('#quality').value = level;
+  renderer.setQuality(level);
+  remember();
 }
 function frame(now) {
   requestAnimationFrame(frame);

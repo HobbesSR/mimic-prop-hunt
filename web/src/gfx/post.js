@@ -12,24 +12,31 @@ uniform vec3 uEye;
 uniform float uTime;
 uniform vec4 uPointPos[${MAX_POINTS}];
 uniform vec3 uPointColor[${MAX_POINTS}];
-uniform int uPoints;
+uniform int uPoints, uSteps;
 in vec2 vUv;
 out vec4 outColor;
+// The jitter and the blur soften the edge, so one reading does for a shadow in the air.
+float airShadow(vec3 p) {
+  vec4 q = uHeadMatrix * vec4(p, 1.0);
+  if (q.w <= 0.0) return 0.0;
+  vec3 s = q.xyz / q.w * 0.5 + 0.5;
+  return step(s.z, textureLod(tHeadShadow, s.xy, 0.0).r);
+}
 void main() {
   float z = texture(tDepth, vUv).r;
   vec4 h = uUnproject * vec4(vec3(vUv, z) * 2.0 - 1.0, 1.0);
   vec3 d = h.xyz / h.w - uEye;
   float len = min(length(d), 30.0);
   d = normalize(d);
-  const int STEPS = 18;
   float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + fract(uTime * 7.0) * 0.618);
   vec3 sum = vec3(0.0);
-  float dt = len / float(STEPS);
-  for (int i = 0; i < STEPS; i++) {
+  float dt = len / float(uSteps);
+  for (int i = 0; i < uSteps; i++) {
     vec3 p = uEye + d * (float(i) + jitter) * dt;
     float drift = 0.7 + 0.5 * sin(p.x * 0.9 + uTime * 0.13) * sin(p.z * 0.8 - uTime * 0.1) * sin(p.y * 1.7 + uTime * 0.07);
     sum += lampLight(p) * 0.006 * drift * dt;
-    if (uHeadOn > 0.0) sum += vec3(1.0, 0.95, 0.84) * beam(uHead, uHeadDir, p) * headShadow(p, 0.0) * 0.016 * drift * dt * uHeadOn;
+    float b = uHeadOn > 0.0 ? beam(uHead, uHeadDir, p) : 0.0;
+    if (b > 0.0) sum += vec3(1.0, 0.95, 0.84) * b * airShadow(p) * 0.016 * drift * dt * uHeadOn;
   }
   for (int i = 0; i < uPoints; i++) {
     // Air glowing round a point light, integrated along the ray.
@@ -260,7 +267,7 @@ void main() {
 export class Post {
   constructor(renderer) {
     this.renderer = renderer;
-    this.haze = new Pass(HAZE, { ...shared, tDepth: { value: null }, uUnproject: { value: new THREE.Matrix4() } });
+    this.haze = new Pass(HAZE, { ...shared, tDepth: { value: null }, uUnproject: { value: new THREE.Matrix4() }, uSteps: { value: 12 } });
     // The alpha channel stores the fraction of the scene still visible through the mist.
     this.mist = new Pass(MIST, { ...this.haze.material.uniforms, uMist: { value: new THREE.Vector4() } }, {
       transparent: true, blending: THREE.CustomBlending,
@@ -300,7 +307,7 @@ export class Post {
     this.returns = make(w / 2, h / 2, { minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true });
     this.fog = [make(w / 2, h / 2), make(w / 2, h / 2)];
     this.mips = Array.from({ length: 6 }, (_, i) => make(w / 2 ** (i + 1), h / 2 ** (i + 1)));
-    this.useHaze = haze;
+    this.haze.material.uniforms.uSteps.value = haze;
     this.lens.material.uniforms.uSize.value.set(w, h);
   }
   render(camera, mists, marks) {
@@ -312,12 +319,11 @@ export class Post {
       r.render(marks, camera);
       r.setClearColor(0, 1);
     }
-    const echo = shared.uEcho.value > 0.95;
-    if (!this.useHaze || echo) {
+    const haze = shared.uEcho.value <= 0.95;
+    if (!haze) {
       r.setRenderTarget(this.fog[0]);
       r.clear();
     }
-    const haze = (this.useHaze || mists.length) && !echo;
     if (haze || shared.uEcho.value > 0) {
       const u = this.haze.material.uniforms;
       u.uUnproject.value.copy(camera.projectionMatrix).multiply(camera.matrixWorldInverse);
@@ -325,7 +331,7 @@ export class Post {
       u.uUnproject.value.invert();
     }
     if (haze) {
-      if (this.useHaze) this.haze.render(r, this.fog[0]);
+      this.haze.render(r, this.fog[0]);
       r.autoClear = false;
       for (const m of mists) {
         this.plume.center.set(m.x, 1, m.z);

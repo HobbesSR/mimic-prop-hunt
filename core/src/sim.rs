@@ -1753,7 +1753,7 @@ impl Sim {
             let spread = if attempt < 16 { 0.66 } else { std::f32::consts::PI };
             let offset = noise.range(0.06, spread) * if attempt % 2 == 0 { side } else { -side };
             let ray = V2::facing(yaw + offset);
-            let from = origin + ray * noise.range(GRAB + 2.4, SONAR_RANGE - 1.5);
+            let from = origin + ray * noise.range(GRAB + 2.4, MIRAGE_RANGE);
             if first.is_some_and(|other| from.dist(other) < 3.0) || !self.nav.is_free(from) {
                 continue;
             }

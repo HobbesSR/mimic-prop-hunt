@@ -28,10 +28,12 @@ export function clockText(seconds) {
   return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
 }
 const LAMP_LIGHT = [[1, 0.84, 0.64], [1, 0.66, 0.34], [0.62, 1, 0.80], [0.70, 0.86, 1], [1, 0.76, 0.62], [1, 0.58, 0.26], [1, 0.07, 0.03], [0.5, 0.75, 1]];
+/** Haze is a number of steps through the air, never none: it hides what is far off, and must hide it from everyone. */
 const QUALITY = {
-  low: { scale: 0.7, samples: 0, haze: false, shadow: 512 },
-  medium: { scale: 1, samples: 2, haze: true, shadow: 1024 },
-  high: { scale: 1.5, samples: 4, haze: true, shadow: 1024 },
+  low: { scale: 0.7, samples: 0, haze: 8, shadow: 512 },
+  laptop: { scale: 0.8, samples: 2, haze: 12, shadow: 512 },
+  medium: { scale: 1, samples: 2, haze: 12, shadow: 1024 },
+  high: { scale: 1.5, samples: 4, haze: 18, shadow: 1024 },
 };
 const AO_SCALE = 10;
 /** Where the lining starts, the height of one section, and its lamps above the section's foot. */
@@ -449,7 +451,8 @@ export class Renderer {
         break;
       }
       case 'skitter': if (e.a !== self) this.ping(e.x, e.z, { range: 3, color: [0.5, 0.2, 0.7], strength: 0.4 }); break;
-      case 'sonar': this.ping(e.x, e.z, { range: e.b, speed: 13, color: [0.62, 0.36, 1.0], strength: 1.5, tail: 0.28, sonar: e.a }); break;
+      // However far it goes, it gets there in the same time and lingers for as long.
+      case 'sonar': this.ping(e.x, e.z, { range: e.b, speed: e.b * 1.18, color: [0.62, 0.36, 1.0], strength: 1.5, tail: 3.1 / e.b, sonar: e.a }); break;
       case 'spray': {
         this.ping(e.x, e.z, { range: 7, color: [0.3, 1.0, 0.6], strength: 1 });
         if (e.a === self) this.cam.kick = 1;

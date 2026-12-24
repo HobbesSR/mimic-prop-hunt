@@ -279,7 +279,7 @@ class LightsOut extends Stage {
     snap.power = snap.power.map((p, i) => p * (i === 6 ? 1 - smooth((t - 1.8) / 0.6) : dip));
     stage.lift = 9;
     if (alive && me.mimic) stage.echo = smooth((t - 1.9) / 0.8);
-    if (alive && me.mimic && this.passes(2)) this.cue('sonar', me, me.slot, 22);
+    if (alive && me.mimic && this.passes(2)) this.cue('sonar', me, me.slot, 33);
     if (alive && !me.mimic) {
       // The helmet lamp is the last light in the mine.
       const lamp = t < 2.7 || (t < 3.5 && Math.sin(t * 53) + Math.sin(t * 31) > 0.5);

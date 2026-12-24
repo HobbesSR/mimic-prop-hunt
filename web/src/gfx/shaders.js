@@ -2,7 +2,7 @@
 //   - lamps come from volumes baked by the core, one channel per sector, so a blackout is a number;
 //   - loose lights (headlamps, flares, cores) are shadowed by walking the core's distance field;
 //   - your own headlamp also has a real shadow map, because that is the shadow you stare at;
-//   - a mimic on its legs sees threads grow over whatever the light leaves dark;
+//   - a mimic on its legs sees the dark in cold colours, and light and miners in hot ones;
 //   - and a set mimic sees none of that, only surfaces that sound has touched.
 import * as THREE from 'three';
 import { SIZE } from '../core.js';
@@ -115,9 +115,10 @@ float echoLoss(vec3 point) {
   // front reaches it. The improvement recedes with the same moving wave.
   float radial = distance(point.xz, uSweep.xy);
   float behind = uSweep.z - radial;
-  float focus = smoothstep(-0.15, 1.65, behind) * (1.0 - smoothstep(1.7, 6.5, behind));
+  float since = behind / max(uSweep.w, 1.0);
+  float focus = smoothstep(-0.014, 0.15, since) * (1.0 - smoothstep(0.155, 0.59, since));
   focus *= 1.0 - smoothstep(uSweep.w - 0.5, uSweep.w + 0.1, radial);
-  return loss * (1.0 - 0.56 * focus);
+  return loss * (1.0 - 0.86 * focus);
 }
 `;
 
@@ -191,11 +192,14 @@ vec3 shade(Surface s) {
   if (uHeadOn > 0.0) {
     vec3 L = normalize(uHead - vWorld);
     float b = beam(uHead, uHeadDir, vWorld);
-    if (b > 0.001) c += lit(s, V, L, vec3(1.0, 0.95, 0.84) * 3.0 * b * uHeadOn * headShadow(vWorld + s.normal * 0.03, 0.0006)) * mix(1.0, s.ao, 0.5);
+    // A surface turned away from a light needs no shadow from it.
+    if (b > 0.001 && dot(s.normal, L) > 0.0) c += lit(s, V, L, vec3(1.0, 0.95, 0.84) * 3.0 * b * uHeadOn * headShadow(vWorld + s.normal * 0.03, 0.0006)) * mix(1.0, s.ao, 0.5);
   }
+  // The same goes for loose lights, except that a mimic sees the heat of light on either side.
+  bool sees = uNight > 0.004;
   for (int i = 0; i < uSpots; i++) {
     float b = beam(uSpotPos[i].xyz, uSpotDir[i], vWorld) * uSpotPos[i].w;
-    if (b > 0.004) {
+    if (b > 0.004 && (sees || dot(s.normal, uSpotPos[i].xyz - vWorld) > 0.0)) {
       b *= rockShadow(uSpotPos[i].xz, vWorld.xz);
       harsh += 1.6 * b;
       c += lit(s, V, normalize(uSpotPos[i].xyz - vWorld), vec3(0.92, 0.96, 1.0) * 2.8 * b) * s.ao;
@@ -204,7 +208,7 @@ vec3 shade(Surface s) {
   for (int i = 0; i < uPoints; i++) {
     vec3 d = uPointPos[i].xyz - vWorld;
     float r = uPointPos[i].w, q = dot(d, d) / (r * r);
-    if (q < 1.0) {
+    if (q < 1.0 && (sees || dot(s.normal, d) > 0.0)) {
       vec3 glow = uPointColor[i] * (1.0 - q) * (1.0 - q) / (1.0 + dot(d, d) * 0.6) * rockShadow(uPointPos[i].xz, vWorld.xz);
       // A flare stings. Cores and the hive's own light only fill the dark.
       fallen += max(glow.r, max(glow.g, glow.b));
@@ -221,13 +225,16 @@ float line(float x) {
   return 1.0 - smoothstep(0.0, max(w, 0.02), d);
 }
 
+// Set for miners. Both of a mimic's senses pick them out by their warmth.
+float warm = 0.0;
+
 // What a set mimic perceives: contours, lit by the sounds passing over them.
 vec3 echo(vec3 n) {
   float loss = echoLoss(vWorld);
   vec3 g = vWorld * vec3(2.0, 2.5, 2.0);
   vec3 use = 1.0 - smoothstep(0.55, 0.9, abs(n));
   float mesh = max(max(line(g.x) * use.x, line(g.y) * use.y), line(g.z) * use.z);
-  float rim = pow(1.0 - abs(dot(n, normalize(uEye - vWorld))), 3.0);
+  float rim = pow(max(1.0 - abs(dot(n, normalize(uEye - vWorld))), 0.0), 3.0);
   float form = mix(0.10 + 0.75 * mesh + 0.55 * rim, 0.17 + 0.25 * rim, loss);
   vec3 c = vec3(0.0);
   for (int i = 0; i < uPings; i++) {
@@ -235,50 +242,56 @@ vec3 echo(vec3 n) {
     float behind = uPing[i].z - d;
     float arrival = smoothstep(-0.35, 0.0, behind);
     float wave = arrival * exp(-max(behind, 0.0) * uPingColor[i].w);
-    float front = arrival * (1.0 - smoothstep(0.0, 0.35 + 0.8 * loss, behind));
+    float front = arrival * (1.0 - smoothstep(0.0, max(0.35, 0.1 / uPingColor[i].w) + 0.8 * loss, behind));
     c += uPingColor[i].rgb * uPing[i].w * (wave * form + front * (0.55 - 0.32 * loss));
+  }
+  if (warm > 0.0 && uSweep.w > 0.0) {
+    // Walls pass a pulse on. A body rings with it for a moment, to whoever sent it.
+    float d = distance(vWorld.xz, uSweep.xy), since = (uSweep.z - d) / uSweep.w;
+    float ring = smoothstep(0.0, 0.03, since) * (1.0 - smoothstep(0.25, 1.0, since)) * (1.0 - smoothstep(uSweep.w - 1.0, uSweep.w, d));
+    c += vec3(1.1, 0.40, 0.17) * ring * (0.35 + 0.9 * form);
   }
   float near = exp(-pow(distance(vWorld, uSelf) / 1.7, 2.0));
   return c + vec3(0.16, 0.10, 0.24) * form * near;
 }
 
-// The rock's own cracks, wrapped round a shape: a branching net that thins out with distance.
-float web(vec3 p, vec3 n) {
-  vec3 w = pow(abs(n), vec3(4.0));
-  w /= w.x + w.y + w.z;
-  float h = texture(tRock, p.zy).z * w.x + texture(tRock, p.xz).z * w.y + texture(tRock, p.xy).z * w.z;
-  return 1.0 - smoothstep(0.21, 0.40, h);
-}
-
-// What a mimic on its legs makes of the dark. Threads grow wherever light is missing, by as much as
-// it is missing, and reach further the less there is on the mimic itself. They run from its own
-// teal to the violet of its hearing, and sounds travel along them, so folding only straightens
-// into a grid what was already there.
-vec3 night(vec3 c, Surface s, vec3 at, vec3 n) {
-  float dark = exp(-3.4 * (fallen + harsh)), away = distance(vWorld, uSelf);
-  // Eyes this wide take lamplight badly.
-  c *= 1.0 + 0.7 * uNight * (1.0 - exp(-3.4 * harsh));
-  float reach = exp(-pow(away / mix(3.5, 17.0, uNight), 2.0));
-  float power = uNight * dark * reach;
+// What a mimic on its legs makes of the dark: a cold picture of the room, clear as far as its eyes
+// have opened. Light is what burns it, so light is what looks hot, by as much as it would hurt.
+// Shapes only, never a pattern laid over them. The grid belongs to hearing.
+vec3 night(vec3 c, Surface s) {
+  // The curve of glare_at in core/src/sim.rs, a little steeper so that a small harm still shows.
+  float sting = 1.0 - exp(-2.0 * harsh), dark = (1.0 - sting) * exp(-3.4 * fallen), away = distance(vWorld, uSelf);
+  float heat = dot(c, vec3(0.3, 0.6, 0.1)) * (1.0 + 0.9 * sting);
+  c = mix(c, heat * mix(vec3(1.9, 0.62, 0.16), vec3(1.35, 0.98, 0.58), smoothstep(0.05, 0.6, heat)), 0.8 * uNight * sting);
+  float power = uNight * exp(-pow(away / mix(3.5, 22.0, uNight), 2.0));
   if (power < 0.004) return c;
-  // Thick strands, and finer ones branching between them close by.
-  float net = max(web(at, n), 0.55 * web(at * 2.7 + 0.4, n) * exp(-away * 0.22)), rim = pow(1.0 - abs(dot(n, normalize(uEye - vWorld))), 3.0);
-  float flow = 0.62 + 0.38 * sin(away * 1.5 - uTime * 1.7 + net * 2.0);
-  vec3 hue = mix(vec3(0.05, 0.52, 0.50), vec3(0.46, 0.25, 1.05), smoothstep(0.3, 0.9, dark * uNight) * smoothstep(2.0, 11.0, away));
-  float tone = dot(s.albedo, vec3(0.3, 0.6, 0.1));
-  float form = (0.05 + 0.34 * tone) * (0.55 + 0.45 * n.y) * s.ao + 0.10 * rim;
-  vec3 sight = hue * (form + 0.62 * net * net * flow);
+  // The eyes throw their own light, so whatever is near and faces them is clearest.
+  float facing = min(abs(dot(s.normal, normalize(uEye - vWorld))), 1.0);
+  // Wet skin can work out a shade darker than black.
+  float tone = max(dot(s.albedo, vec3(0.3, 0.6, 0.1)), 0.0);
+  float form = (0.12 + 0.62 * facing * facing + 0.26 * max(s.normal.y, 0.0)) * s.ao * (0.08 + 1.2 * sqrt(tone));
+  float value = form * (0.22 + 0.95 / (1.0 + away * away * 0.028));
+  vec3 cold = mix(vec3(0.004, 0.006, 0.022), vec3(0.010, 0.080, 0.105), smoothstep(0.0, 0.36, value));
+  cold = mix(cold, vec3(0.13, 0.50, 0.40), smoothstep(0.30, 1.05, value));
+  float rim = pow(1.0 - facing, 3.0);
+  cold += vec3(0.012, 0.095, 0.10) * rim * s.ao;
+  vec3 body = mix(vec3(0.10, 0.012, 0.008), vec3(0.85, 0.30, 0.075), smoothstep(0.04, 0.75, form)) + vec3(0.75, 0.21, 0.05) * rim;
+  // Going from dark to light a surface turns from cold to hot and only ever gets brighter, so there
+  // is no dim ring round a pool of light to mistake for shelter.
+  vec3 ember = 1.8 * dot(cold, vec3(0.3, 0.6, 0.1)) * vec3(1.9, 0.62, 0.16);
+  vec3 sight = mix(cold * dark + ember * sting, body * dark, warm);
+  // A sound close by crosses the room as one clean ring.
   for (int i = 0; i < uPings; i++) {
     float behind = uPing[i].z - distance(vWorld, vec3(uPing[i].x, 0.6, uPing[i].y));
-    float front = smoothstep(-0.35, 0.0, behind) * (1.0 - smoothstep(0.0, 1.1, behind));
-    sight += uPingColor[i].rgb * uPing[i].w * front * (0.03 + 0.55 * net);
+    float front = smoothstep(-0.35, 0.0, behind) * (1.0 - smoothstep(0.0, max(0.7, 0.1 / uPingColor[i].w), behind));
+    sight += uPingColor[i].rgb * uPing[i].w * front * (0.06 + 0.45 * form);
   }
   return c + sight * power;
 }
 
-vec4 finish(Surface s, vec3 at, vec3 n) {
+vec4 finish(Surface s) {
   vec3 c = uEcho < 0.999 ? shade(s) : vec3(0.0);
-  if (uNight > 0.004 && uEcho < 0.999) c = night(c, s, at, n);
+  if (uNight > 0.004 && uEcho < 0.999) c = night(c, s);
   if (uEcho > 0.001) c = mix(c, echo(s.normal), uEcho);
   return vec4(c, 1.0);
 }
@@ -303,23 +316,25 @@ void main() {
 const WORLD_FRAGMENT = FRAGMENT + /* glsl */ `
 in vec4 vInfo;
 
+// How far one pixel reaches. Taken before any branch, where every graphics card agrees on it.
+vec3 stepX, stepY;
+
 // A texture stores its normal in xy, its cavity in z and its wear in w.
-vec4 plane(sampler2D t, vec2 uv, vec3 axis, float flip, float w, inout vec3 n, float bump) {
-  vec4 s = texture(t, uv);
-  vec2 d = (s.xy * 2.0 - 1.0) * bump * w;
-  vec3 u = abs(axis.y) > 0.5 ? vec3(1, 0, 0) : (abs(axis.x) > 0.5 ? vec3(0, 0, 1) : vec3(1, 0, 0));
-  vec3 v = abs(axis.y) > 0.5 ? vec3(0, 0, 1) : vec3(0, 1, 0);
-  n += u * d.x + v * d.y;
-  return s * w;
-}
+// Most of the mine faces one way, so leave out the projections that would add next to nothing.
 vec4 triplanar(sampler2D t, float scale, vec3 N, inout vec3 n, float bump) {
   vec3 w = pow(abs(N), vec3(5.0));
+  w = max(w / (w.x + w.y + w.z) - 0.03, 0.0);
   w /= w.x + w.y + w.z;
-  vec3 p = vWorld * scale;
-  return plane(t, p.zy, vec3(1, 0, 0), 1.0, w.x, n, bump) + plane(t, p.xz, vec3(0, 1, 0), 1.0, w.y, n, bump) + plane(t, p.xy, vec3(0, 0, 1), 1.0, w.z, n, bump);
+  vec3 p = vWorld * scale, dx = stepX * scale, dy = stepY * scale;
+  vec4 sum = vec4(0.0);
+  if (w.x > 0.0) { vec4 s = textureGrad(t, p.zy, dx.zy, dy.zy); n.zy += (s.xy * 2.0 - 1.0) * bump * w.x; sum += s * w.x; }
+  if (w.y > 0.0) { vec4 s = textureGrad(t, p.xz, dx.xz, dy.xz); n.xz += (s.xy * 2.0 - 1.0) * bump * w.y; sum += s * w.y; }
+  if (w.z > 0.0) { vec4 s = textureGrad(t, p.xy, dx.xy, dy.xy); n.xy += (s.xy * 2.0 - 1.0) * bump * w.z; sum += s * w.z; }
+  return sum;
 }
 
 void main() {
+  stepX = dFdx(vWorld); stepY = dFdy(vWorld);
   vec3 N = normalize(vNormal);
   float surface = vInfo.x, rock = smoothstep(0.35, 0.65, vInfo.y);
   Surface s;
@@ -327,21 +342,23 @@ void main() {
   vec3 tint = texture(tSector, vWorld.xz / VOLUME.xz).rgb;
 
   vec3 nr = N, nb = N;
-  vec4 r = triplanar(tRock, 0.21, N, nr, 1.5);
-  vec4 r2 = triplanar(tRock, 0.83, N, nr, 0.7);
+  vec4 r = vec4(0.5), r2 = vec4(0.5);
+  if (rock > 0.0) { r = triplanar(tRock, 0.21, N, nr, 2.6); r2 = triplanar(tRock, 0.83, N, nr, 1.5); }
   float strata = 0.5 + 0.5 * sin(vWorld.y * 5.0 + r.w * 7.0 + vWorld.x * 0.3);
   vec3 rockColor = mix(vec3(0.125, 0.105, 0.095), vec3(0.27, 0.215, 0.175), r.w * 0.75 + r2.w * 0.25) * (0.82 + 0.25 * strata) * (0.45 + 0.75 * r.z);
   // Flecks of richium in the rock catch the light.
   float fleck = smoothstep(0.93, 0.97, r2.w * r.w * 1.35);
 
-  vec3 built;
-  float metal, rough, cavity;
-  if (surface < 0.5) {
-    vec4 p = triplanar(tPlate, 0.5, N, nb, 1.0);
+  vec3 built = vec3(0.0);
+  float metal = 0.0, rough = 1.0, cavity = 1.0;
+  if (rock >= 1.0) {
+    // Bare rock, with nothing built on it.
+  } else if (surface < 0.5) {
+    vec4 p = triplanar(tPlate, 0.5, N, nb, 1.6);
     built = mix(vec3(0.12, 0.125, 0.135), vec3(0.21, 0.21, 0.215), p.w) * (0.35 + 0.75 * p.z);
     metal = 0.55; rough = 0.42 + 0.35 * p.w; cavity = p.z;
   } else {
-    vec4 p = triplanar(tPanel, 0.4, N, nb, 1.0);
+    vec4 p = triplanar(tPanel, 0.4, N, nb, 1.6);
     vec3 paint = mix(vec3(0.20, 0.205, 0.21), vec3(0.31, 0.31, 0.30), p.w);
     if (surface < 1.5) {
       // A band in the sector's colour at hand height, for finding your way by headlamp.
@@ -361,9 +378,9 @@ void main() {
   float corner = surface > 0.5 && surface < 1.5
     ? mix(0.42, 1.0, smoothstep(0.0, 0.7, vWorld.y))
     : mix(0.4, 1.0, smoothstep(0.0, 1.0, vInfo.z));
-  s.ao = corner * mix(cavity, 1.0, 0.55);
+  s.ao = corner * mix(mix(cavity, r.z, rock), 1.0, 0.55);
   if (surface < 0.5) s.ao *= floorContact();
-  outColor = finish(s, vWorld * 0.17, N);
+  outColor = finish(s);
 }`;
 
 // ---- Props, people, fixtures and the hive ----
@@ -647,7 +664,7 @@ float falling(vec3 at, vec3 n) {
 }
 #endif
 uniform vec3 uTint;
-uniform float uGlow;
+uniform float uGlow, uWarm;
 uniform float uFlash;
 #if defined(LIVING) || defined(SHELL)
 uniform vec4 uImpact;
@@ -655,6 +672,13 @@ uniform vec4 uImpact;
 uniform float uCutaway;
 uniform mat4 viewMatrix;
 uniform int uTintIndex;
+
+// Raise the wear in the surface's own frame, so that it turns with whatever it is on.
+vec3 emboss(vec3 N, vec2 dx, vec2 dy, vec2 d) {
+  vec3 x = dFdx(vWorld), y = dFdy(vWorld), a = cross(y, N), b = cross(N, x);
+  vec3 along = a * dx.x + b * dy.x, up = a * dx.y + b * dy.y;
+  return normalize(N + (along * d.x + up * d.y) * inversesqrt(max(max(dot(along, along), dot(up, up)), 1e-20)));
+}
 
 const vec3 TINTS[4] = vec3[4](${TINTS.map(c => `vec3(${c.join(', ')})`).join(', ')});
 
@@ -690,8 +714,14 @@ void main() {
   s.albedo = vColor * tint * (0.62 + 0.55 * wear.w);
   float bare = smoothstep(0.62, 0.80, wear.w * wear.z) * vMat.x;
   s.albedo = mix(s.albedo, vec3(0.42, 0.40, 0.38), bare * 0.55);
-  vec3 bump = vec3(wear.xy * 2.0 - 1.0, 0.0) * 0.35;
-  s.normal = normalize(N + (abs(N.y) > 0.6 ? bump.xzy : (abs(N.x) > abs(N.z) ? bump.zyx : bump.xyz)));
+  s.normal = N;
+#ifndef LIVING
+  vec2 dx = dFdx(uv), dy = dFdy(uv), dent = (wear.xy * 2.0 - 1.0) * 1.5;
+  // The grain of the metal, for whoever is close enough to see it.
+  float close = 1.0 - smoothstep(4.0, 7.0, distance(uEye, vWorld));
+  if (close > 0.0) dent += (textureGrad(tWear, uv * 3.7 + 0.31, dx * 3.7, dy * 3.7).xy * 2.0 - 1.0) * 1.1 * close;
+  s.normal = emboss(N, dx, dy, dent);
+#endif
   s.metal = vMat.x;
   s.rough = clamp(vMat.y + (wear.w - 0.5) * 0.35, 0.08, 1.0);
   s.ao = mix(0.45, 1.0, smoothstep(0.0, 0.35, vObject.y + 0.05)) * mix(1.0, wear.z, 0.35);
@@ -816,8 +846,8 @@ void main() {
   float rim = pow(1.0 - max(dot(N, normalize(uEye - vWorld)), 0.0), 2.0);
   s.glow += vec3(0.55, 0.75, 0.9) * max(0.0, vState.z) * (0.05 + 0.6 * rim) * (0.75 + 0.25 * sin(uTime * 5.0));
 #endif
-  // In its own space, so the threads move with whatever they grow on.
-  outColor = finish(s, vObject * 0.31 + 0.13, normalize(vObjectNormal));
+  warm = uWarm;
+  outColor = finish(s);
 }`;
 
 // RG records whole silhouettes. BA records just the parts visible
@@ -851,7 +881,7 @@ export function outlineMaterial(depth) {
 
 const own = () => ({
   uTint: { value: new THREE.Color(1, 1, 1) },
-  uGlow: { value: 1 },
+  uGlow: { value: 1 }, uWarm: { value: 0 },
   uFlash: { value: 0 },
   uMolt: { value: 0 }, uSear: { value: 0 },
   uCutaway: { value: 0 },
@@ -931,10 +961,16 @@ float height(vec2 uv) {
   }
   return h;
 }
+// Only for the light to catch: dents a hand wide in the sheet metal, and the grain it was cast with.
+float raised(vec2 uv) {
+  float h = height(uv);
+  if (uKind == 1 || uKind == 2) h += (fbm(uv + 0.21, 6.0) - 0.5) * 0.30 + (noise(uv * 128.0, 128.0) - 0.5) * 0.012;
+  return h;
+}
 void main() {
   vec2 e = vec2(1.0 / 1024.0, 0.0);
-  float h = height(vUv), strength = uKind == 0 ? 7.0 : (uKind == 3 ? 3.0 : 5.0);
-  vec2 n = vec2(h - height(vUv + e.xy), h - height(vUv + e.yx)) * strength;
+  float h = height(vUv), top = raised(vUv), strength = uKind == 0 ? 10.5 : (uKind == 3 ? 6.6 : 11.0);
+  vec2 n = vec2(top - raised(vUv + e.xy), top - raised(vUv + e.yx)) * strength;
   float wear = fbm(vUv + 0.37, 5.0) * 0.75 + fbm(vUv + 0.11, 32.0) * 0.35;
   outColor = vec4(clamp(n * 0.5 + 0.5, 0.0, 1.0), clamp(h, 0.0, 1.0), clamp((wear - 0.2) * 1.45, 0.0, 1.0));
 }`;
@@ -976,10 +1012,11 @@ export function bakeTextures(renderer, [panel, plate, sinew, veins]) {
   shared.tSinew.value = sinew;
   shared.tVeins.value = veins;
   const pass = new Pass(BAKE, { uKind: { value: 0 }, tRelief: { value: null } });
+  // Eight bits would round the shallow slopes of sheet metal down to nothing.
   ['tRock', 'tPanel', 'tPlate', 'tWear'].forEach((name, kind) => {
     const target = new THREE.WebGLRenderTarget(1024, 1024, {
       wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter,
-      generateMipmaps: true, anisotropy: 8, depthBuffer: false,
+      generateMipmaps: true, anisotropy: 8, depthBuffer: false, type: THREE.HalfFloatType,
     });
     pass.material.uniforms.uKind.value = kind;
     pass.material.uniforms.tRelief.value = surfaces[kind - 1] ?? null;
