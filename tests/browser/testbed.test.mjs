@@ -32,7 +32,7 @@ test('every scene can be set in any mine, on open ground and in plain sight', as
   });
   for (const { id, seed, light, stuck } of seen) {
     // By sound alone there is little to see before the first pulse, and by one lamp only what it points at.
-    assert.ok(light > ({ sonar: 0.001, blackout: 0.06, lamp: 0.06 }[id] ?? 0.15), `${id} in mine ${seed} shows something: ${light}`);
+    assert.ok(light > ({ sonar: 0.001, gleam: 0.001, blackout: 0.06, lamp: 0.06 }[id] ?? 0.15), `${id} in mine ${seed} shows something: ${light}`);
     assert.deepEqual(stuck, [], `nothing in ${id} in mine ${seed} is inside the rock`);
   }
 });
@@ -131,12 +131,16 @@ test('Space drags what is under the pointer, held or tapped, and presses the pan
   await page.keyboard.up('Space');
   assert.ok((await state(page)).orbit.yaw < -0.3);
 
-  const box = await page.locator('[data-dial="lamps"]').boundingBox();
+  const slider = page.locator('[data-dial="lamps"]');
+  await slider.scrollIntoViewIfNeeded();
+  const box = await slider.boundingBox();
   await page.mouse.move(box.x + box.width * 0.25, box.y + box.height / 2);
   await page.keyboard.press('Space');
   const lamps = await page.evaluate(() => tb.bench.values.lamps);
   assert.ok(lamps > 0.15 && lamps < 0.35, `a slider goes to the pointer: ${lamps}`);
-  const next = await page.locator('#scenes button', { hasText: 'Sonar' }).boundingBox();
+  const button = page.locator('#scenes button', { hasText: 'Sonar' });
+  await button.scrollIntoViewIfNeeded();
+  const next = await button.boundingBox();
   await page.mouse.move(next.x + 10, next.y + 10);
   await page.keyboard.press('Space');
   assert.equal(await page.evaluate(() => tb.bench.scene.id), 'sonar');
@@ -155,11 +159,13 @@ test('a link brings back the same view, and dials left behind go back to the gam
   near(now.eye.yaw, was.eye.yaw, 'yaw');
   now.things.forEach((t, i) => { near(t.x, was.things[i].x, t.name); near(t.z, was.things[i].z, t.name); });
 
-  const turned = () => page.evaluate(() => { tb.draw(0.016); const { shared, renderer } = tb.bench; return [shared.uTry.value.x, shared.uTry.value.y, renderer.mood]; });
+  const turned = () => page.evaluate(() => { tb.draw(0.016); const { shared, renderer } = tb.bench; return [...shared.uTry.value.toArray(), renderer.mood]; });
   await start(page, 'shadows', { values: { shadows: 0.4, gloom: 0.2 } });
-  assert.deepEqual(await turned(), [0.4, 1, 0.2]);
+  assert.deepEqual(await turned(), [0.4, 1, 1, 0.2]);
+  await start(page, 'gleam', { values: { gleam: 0.3 } });
+  assert.deepEqual(await turned(), [1, 1, 0.3, 1]);
   await start(page, 'bodies');
-  assert.deepEqual(await turned(), [1, 1, 1]);
+  assert.deepEqual(await turned(), [1, 1, 1, 1]);
 });
 
 test('whoever moves throws a shadow like the prop they wear, which goes out with the lamp and which no hunter sees', async () => {

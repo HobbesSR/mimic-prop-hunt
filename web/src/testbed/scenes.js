@@ -21,6 +21,7 @@ export const DIALS = {
   power: { label: 'Lamp brightness', game: 0.71, max: 2, turn: (v, { shared }) => { shared.uBeam.value.z = v; } },
   fuel: { label: 'Fuel in the lamps', max: 100, step: 1, turn: (v, { stage }) => { for (const t of stage.things) if (t.what === 'miner') t.fuel = v; } },
   paint: { label: 'Paling of harmless orange', game: 1, max: 1.15, turn: (v, { shared }) => { shared.uTry.value.y = v; } },
+  gleam: { label: 'A hunter’s own glow', game: 1, max: 1.5, turn: (v, { shared }) => { shared.uTry.value.z = v; } },
   told: { label: 'Light map from the rules' },
   bare: { label: 'Without a shell', turn: (v, { stage }) => { stage.me.native = v; } },
   fold: { label: 'Folded', max: 1, turn: (v, { stage }) => { for (const t of stage.things) if (t.folds) t.set = v; } },
@@ -84,6 +85,15 @@ export const SCENES = [
     set(s, region) {
       const at = s.find(region, (p) => Math.min(s.room(p.x, p.z), 1.2) * 4 + s.crowd(p.x, p.z, 7)), t = s.longest(at), friend = s.beside(at, 4.5, t + 0.55);
       return { things: [s.miner(at, { yaw: t + Math.PI }), s.miner(friend, { yaw: t + Math.PI + 0.5 }), s.mimic(s.beside(at, 7, t - 0.15), { kind: 0, yaw: t })], pitch: -0.12 };
+    },
+  },
+  {
+    id: 'gleam', title: 'A light of its own',
+    ask: 'Your lamp is out. One bare mimic and one in a locker stand ahead of you. Can you see them, and should you? Turn their glow down until they are as hard to find as you want, then try it with your lamp on.',
+    view: 'eyes', region: 3, dials: { gleam: 1, headlamps: false, lamps: 0, emergency: 0.4 },
+    set(s, region) {
+      const at = s.find(region, (p) => Math.min(s.room(p.x, p.z), 1.2) * 4 + s.crowd(p.x, p.z, 7)), t = s.longest(at);
+      return { things: [s.miner(at, { yaw: t + Math.PI, lamp: false }), s.mimic(s.beside(at, 5, t - 0.3), { native: true, yaw: t + 0.5 }), s.mimic(s.beside(at, 8, t + 0.25), { kind: 2, yaw: t - 0.4 })], pitch: -0.1 };
     },
   },
   {

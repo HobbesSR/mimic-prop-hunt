@@ -44,7 +44,7 @@ export const shared = {
   uBlobFloor: { value: new Float32Array(MAX_BLOBS) }, uBlobs: { value: 0 },
   uEcho: { value: 0 }, uNight: { value: 0 }, uMood: { value: 1 },
   tHarm: { value: null }, uHarm: { value: new THREE.Vector3() },
-  uTry: { value: new THREE.Vector2(1, 1) },
+  uTry: { value: new THREE.Vector3(1, 1, 1) },
   uBeam: { value: new THREE.Vector3(0.59, 1, 0.71) },
   uPing: { value: vec(MAX_PINGS, () => new THREE.Vector4()) }, uPingColor: { value: vec(MAX_PINGS, () => new THREE.Vector4()) }, uPings: { value: 0 },
   uSelf: { value: new THREE.Vector3() },
@@ -188,8 +188,8 @@ uniform int uSpotMaps, uGlows;
 uniform sampler2D tHarm;
 uniform vec3 uHarm;
 // Looks still being settled, turned by the test bed and 1 in a match: how deep a prop's lamp shadow
-// is, and how far a hunter sees harmless orange go pale.
-uniform vec2 uTry;
+// is, how far a hunter sees harmless orange go pale, and how brightly a hunter's own skin glows.
+uniform vec3 uTry;
 uniform vec4 uPing[${MAX_PINGS}];
 uniform vec4 uPingColor[${MAX_PINGS}];
 uniform int uPings;
@@ -789,11 +789,11 @@ void cuticle(inout Surface s, vec3 n, float grain) {
   vec3 glow = vec3(0.018, 0.067, 0.091) * rim * rim + flow * (0.013 + vein * (0.1 + 0.37 * light));
   glow += vec3(0.09, 0.31, 0.39) * dye.g * (0.34 + 0.66 * light);
   glow += mix(vec3(0.36, 0.058, 0.025), vec3(0.07, 0.18, 0.29), cuff) * beat * (0.33 + 0.68 * light);
-  s.glow = mix(s.glow, glow, wet);
+  s.glow = mix(s.glow, uTry.z * glow, wet);
   if (uTransfer > 0.0) stain(s, local, 0.4 * join);
   // The wet rim casts a little of its colour back into the enamel.
   vec3 bounce = mix(vec3(0.16, 0.078, 0.061), vec3(0.045, 0.115, 0.158), 0.5 + 0.5 * bed.y);
-  s.glow += uExposure * (1.0 - wet) * s.albedo * bounce * (0.54 + 0.41 * rim + 0.21 * cord);
+  s.glow += uTry.z * uExposure * (1.0 - wet) * s.albedo * bounce * (0.54 + 0.41 * rim + 0.21 * cord);
 }
 #endif
 #ifdef LIVING
@@ -941,7 +941,7 @@ void main() {
   // its far side. The light dies at the bend beyond the feeding folds.
   float crest = throat * smoothstep(0.6, 0.79, vMat.w) * uSeal;
   s.glow += vec3(0.026, 0.27, 0.31) * crest * (dye.b + 0.48 * film) * glow;
-  s.glow *= 1.0 - 0.95 * deep;
+  s.glow *= (1.0 - 0.95 * deep) * uTry.z;
   // Where light falls the skin blisters to ash, and the veins under it burn through.
   // The deep siphon and the roots of the gills are dark in the painted
   // skin. Preserve that depth even with a helmet lamp against the rim.
