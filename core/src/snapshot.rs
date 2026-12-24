@@ -9,9 +9,12 @@ use crate::map::*;
 use crate::math::V2;
 use crate::sim::*;
 use crate::tuning::*;
+use crate::workshop::TOOLS;
 
 /// Header and viewer, up to the optional close-up of a task.
-pub const FIXED_FIELDS: usize = 120;
+/// Header and viewer apart: web/src/core.js calls them HEAD and SELF.
+pub const HEAD: usize = 91;
+pub const FIXED_FIELDS: usize = HEAD + 54;
 
 pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     out.clear();
@@ -91,29 +94,44 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         sim.event_seq as f32,
         work.map_or(0.0, |_| (me.work.last + 1) as f32),
         sim.mists.len() as f32,
-        sim.stock.floor(),
+        sim.stock().floor(),
     ]);
+    // By region: its cell and machine, then its length of the spray line.
+    let works = |s: Option<usize>| s.map_or(Default::default(), |s| sim.works[s]);
     out.extend((0..SECTORS).map(|s| {
         let pipe = &sim.gas.pipes[s];
-        flag(!sim.dark[s]) + 2.0 * flag(sim.keys[s]) + 4.0 * flag(sim.ran[s]) + 8.0 * flag(sim.grounded[s])
-            + 16.0 * flag(pipe.leaking) + 32.0 * flag(pipe.sealed) + 64.0 * flag(sim.gas.seized(s))
+        let flags = [
+            !sim.dark[s], sim.needed[s], sim.begun[s], sim.ran[s], works(sim.map.machine(s)).broken,
+            pipe.leaking, sim.works[pipe.station].broken, pipe.collar,
+        ];
+        flags.iter().enumerate().map(|(k, &b)| (b as u32) << k).sum::<u32>() as f32
     }));
+    out.extend((0..SECTORS).map(|s| 1.0 - sim.left[s] / JOB_SECONDS));
+    out.extend((0..SECTORS).map(|s| works(sim.map.machine(s)).wear));
+    out.extend((0..SECTORS).map(|s| works(Some(sim.gas.pipes[s].station)).wear));
+    out.extend((0..SECTORS).map(|s| sim.gas.pipes[s].tap));
     out.extend(sim.shop.rack.map(|n| n as f32));
+    out.extend((0..TOOLS).map(|peg| sim.shop.next_wear(peg)));
+    let clouds = sim.gas.pipes.iter().filter(|p| p.cloud.level > 0.0).count() + sim.gas.spores.len();
+    let (vise, press) = (works(Some(sim.map.station(Station::Bench))), works(Some(sim.map.station(Station::KitBench))));
     out.extend_from_slice(&[
         sim.shop.broken.first().map_or(0.0, |&k| k as u8 as f32),
         sim.shop.broken.len() as f32,
-        sim.shop.unfound as f32,
-        sim.fault.map_or(-1.0, |s| s as f32),
+        sim.drills_hidden() as f32,
+        sim.shop.kits as f32,
+        sim.shop.collars as f32,
+        flag(vise.broken) + 2.0 * flag(press.broken),
+        sim.parts.len() as f32,
         calls.len() as f32,
+        sim.clock / CLOCK_CAP,
+        sim.gas.drain.total(),
+        sim.gas.descent.unwrap_or(-1.0),
+        clouds as f32,
+        CLOUD_REACH,
+        vise.wear,
+        press.wear,
     ]);
-    let plume_count = sim.gas.pipes.iter().filter(|p| p.gas.level > 0.0).count()
-        + sim.gas.seams.iter().filter(|c| c.level > 0.0).count() + sim.gas.spores.len();
-    out.extend_from_slice(&[
-        sim.clock / CLOCK_CAP, sim.gas.drain.total(), sim.gas.descent.unwrap_or(-1.0), plume_count as f32, CLOUD_REACH,
-    ]);
-    out.extend(sim.gas.rust);
-    out.extend((0..3).map(|peg| sim.shop.next_wear(peg)));
-    debug_assert_eq!(out.len(), 66);
+    debug_assert_eq!(out.len(), HEAD);
 
     // The viewer.
     let site = sim.plant_site(slot);
@@ -126,6 +144,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         Focus::Vein(v) => (2.0, v as f32),
         Focus::Station(s) => (3.0, s as f32),
         Focus::Core(c) => (4.0, c as f32),
+        Focus::Kit(c) => (5.0, c as f32),
     };
     let miner = !hive && me.alive;
     let offer = if me.alive { sim.offer(slot, me.focus).map_or(0.0, Job::code) } else { 0.0 };
@@ -151,7 +170,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         me.flares as f32,
         me.fear,
         me.ore as f32,
-        flag(me.core),
+        flag(me.core) + 2.0 * flag(me.parts),
         me.job.code(),
         progress(me),
         focus,
@@ -209,8 +228,10 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
 
     for &j in &shown {
         let a = &sim.actors[j];
-        // Rotate the three hatchling bodies between matches without drawing from the gameplay RNG.
-        let variant = if a.team == Team::Mimic { (sim.seed % 3 + a.name as u32) % 3 } else { a.kit as u32 };
+        // A miner's tool and whatever is in both hands, in the bits a hunter uses for its body and
+        // for a new skin. Rotate the three hatchling bodies between matches without drawing from
+        // the gameplay RNG.
+        let variant = if a.team == Team::Mimic { (sim.seed % 3 + a.name as u32) % 3 } else { a.kit as u32 | (a.parts as u32) << 3 };
         // Only the surface actually growing on a visible actor. Never send
         // a target handle or the prop the hunter is looking at before a copy.
         let growing = if let Job::Morph(h) = a.job {
@@ -271,7 +292,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         let a = &sim.actors[j];
         out.extend_from_slice(&[(DISGUISED + j) as f32, a.kind as f32, a.tint as f32, flag(a.used), a.pos.x, a.pos.z, a.body, a.tag]);
     }
-    for c in &sim.cores {
+    for c in sim.cores.iter().chain(&sim.parts) {
         out.extend_from_slice(&[c.x, c.z]);
     }
     for f in &sim.flares {
@@ -286,19 +307,16 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     for p in calls {
         out.extend_from_slice(&[p.pos.x, KINDS[p.kind as usize].h, p.pos.z, sim.map.sector_at(p.pos) as f32]);
     }
-    for p in sim.gas.pipes.iter().filter(|p| p.gas.level > 0.0) {
-        let c = &p.gas;
+    for p in sim.gas.pipes.iter().filter(|p| p.cloud.level > 0.0) {
+        let c = &p.cloud;
         out.extend_from_slice(&[0.0, c.pos.x, c.pos.z, c.level, p.station as f32, flag(p.leaking)]);
-    }
-    for c in sim.gas.seams.iter().filter(|c| c.level > 0.0) {
-        out.extend_from_slice(&[1.0, c.pos.x, c.pos.z, c.level, 0.0, 0.0]);
     }
     for s in &sim.gas.spores {
         // Only the hunter who planted it can tell which is theirs.
         let lined_up = miner && sim.spore_in_reach(me, s);
         let buds = s.stage as f32 + 4.0 * flag(s.owner == slot) + 8.0 * flag(lined_up);
         let growth = if s.stage + 1 == SPORE_LEVEL.len() { 1.0 } else { (s.age / SPORE_GROW).max(0.0) };
-        out.extend_from_slice(&[2.0, s.gas.pos.x, s.gas.pos.z, s.gas.level, buds, growth]);
+        out.extend_from_slice(&[1.0, s.gas.pos.x, s.gas.pos.z, s.gas.level, buds, growth]);
     }
     for e in events {
         out.extend_from_slice(&[e.seq as f32, e.what as u8 as f32, e.a, e.b, e.pos.x, e.pos.z]);
@@ -320,8 +338,8 @@ fn progress(a: &Actor) -> f32 {
         Job::None => 0.0,
         Job::Spring { .. } => 1.0 - a.set,
         Job::Search(_) | Job::Seat(_) => a.work.stop as f32 / a.work.last as f32,
-        Job::Seal(_) => a.work.latch_progress(),
-        Job::Mine(_) | Job::Repair(_) | Job::Rebuild(_, _) => (a.work.stop as f32 + a.work.bite / PICK_BITE) / a.work.last as f32,
+        job if job.turning() => a.work.latch_progress(),
+        job if job.splicing() || matches!(job, Job::Mine(_)) => (a.work.stop as f32 + a.work.bite / PICK_BITE) / a.work.last as f32,
         job if matches!(job.mechanism(), Focus::Station(_)) => (a.work.stop as f32 + a.work.hand.z) / a.work.last as f32,
         _ => (a.job_t / a.job_len.max(0.01)).min(1.0),
     }

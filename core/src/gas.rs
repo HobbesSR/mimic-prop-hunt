@@ -1,5 +1,8 @@
-//! Gas follows distance through connected floor. A source pays for its
+//! Two clouds that work the same way: caustic gas from the hive's spores, and spray pouring out
+//! of a burst pipe. Each follows distance through connected floor. A source pays for its
 //! distance map once. Growth and dissipation move a front over that map.
+//!
+//! The spray line is here too: the pump, a tap in each region and the tank by the lift.
 use crate::map::*;
 use crate::math::*;
 use crate::sim::*;
@@ -79,12 +82,18 @@ impl Cloud {
     }
 }
 
+/// One region's length of the spray line, with a valve and a tap on it. `Sim::works` knows
+/// whether it is whole. Once burst it leaks until somebody shuts the valve.
 pub struct Pipe {
     pub station: usize,
-    pub burst_at: f32,
     pub leaking: bool,
-    pub sealed: bool,
-    pub gas: Cloud,
+    /// A fitted collar. Gas cannot wear this pipe again.
+    pub collar: bool,
+    /// Sprays waiting in the tap here, or in the Shaft's tank.
+    pub tap: f32,
+    pub holds: f32,
+    /// The crew's spray, hanging where the pipe let go.
+    pub cloud: Cloud,
 }
 
 pub struct Spore {
@@ -98,59 +107,57 @@ pub struct Spore {
 /// The balance tool samples the same rates that drive the grid.
 #[derive(Default)]
 pub struct Drain {
-    pub pipes: f32,
-    pub ore: f32,
     pub spores: f32,
-    pub fault: f32,
+    pub faults: f32,
 }
 
 impl Drain {
     pub fn total(&self) -> f32 {
-        1.0 + self.pipes + self.ore + self.spores + self.fault
+        1.0 + self.spores + self.faults
     }
 }
 
 pub struct Gas {
+    /// By region.
     pub pipes: Vec<Pipe>,
-    pub seams: Vec<Cloud>,
+    /// The regions in the order the pump fills them, ending at the Shaft.
+    pub line: [usize; SECTORS],
     pub spores: Vec<Spore>,
-    pub rust: [f32; SECTORS],
     pub drain: Drain,
     /// Once the grid fails, the car drops on the emergency brake.
     pub descent: Option<f32>,
 }
 
 impl Gas {
-    pub fn new(seed: u32, map: &Map) -> Self {
-        let mut rooms = [PROCESSING, REFINERY, MAINTENANCE, QUARTERS];
-        Rng::new(seed ^ 0x65a7_2ce1).shuffle(&mut rooms);
-        let mut burst = [0.0; SECTORS];
-        for (j, sector) in rooms.into_iter().chain([BASE]).enumerate() {
-            burst[sector] = (j + 1) as f32 * PIPE_INTERVAL;
-        }
-        let pipes = map.stations.iter().enumerate().filter(|(_, s)| s.what == Station::Valve).map(|(station, s)| {
+    pub fn new(map: &Map, crew: usize) -> Self {
+        let pipes = (0..SECTORS).map(|sector| {
+            let station = map.stations.iter().position(|s| s.what == Station::Valve && s.sector == sector).unwrap();
+            let s = &map.stations[station];
             let forward = v2(s.yaw.sin(), s.yaw.cos());
             let outlet = s.pos + forward * 0.23 - forward.perp() * 0.255;
-            Pipe { station, burst_at: burst[s.sector], leaking: false, sealed: false, gas: Cloud::new(outlet) }
-        }).collect::<Vec<_>>();
-        debug_assert_eq!(pipes.len(), SECTORS);
-        let seams = map.veins.iter().map(|v| Cloud::new(v.pos)).collect();
-        Self { pipes, seams, spores: vec![], rust: [0.0; SECTORS], drain: Drain::default(), descent: None }
+            let (tap, holds) = if sector == BASE { (crew as f32 * SPRAY_STOCK, crew as f32 * TANK_PER_MINER) } else { (0.0, TAP_HOLD) };
+            Pipe { station, leaking: false, collar: false, tap, holds, cloud: Cloud::new(outlet) }
+        }).collect();
+        Self { pipes, line: map.line(), spores: vec![], drain: Drain::default(), descent: None }
     }
 
-    pub fn seized(&self, s: usize) -> bool {
-        self.rust[s] >= SEIZED_AT
-    }
-
-    pub fn clouds(&self) -> impl Iterator<Item = &Cloud> {
-        self.pipes.iter().map(|p| &p.gas).chain(&self.seams).chain(self.spores.iter().map(|s| &s.gas))
+    /// Set a full-grown root down with its gas already out, for scenes and tests.
+    pub fn sprout(&mut self, map: &Map, owner: usize, pos: V2) {
+        let stage = SPORE_LEVEL.len() - 1;
+        self.spores.push(Spore { owner, stage, age: 0.0, gas: Cloud { pos, level: SPORE_LEVEL[stage], field: distances(map, pos) } });
     }
 
     /// Adjacent hunters can cover more ground but cannot multiply the
     /// damage to one tool by planting on top of each other.
     pub fn at(&self, pos: V2) -> f32 {
         let tile = Map::tile(pos);
-        self.clouds().map(|c| c.at(tile)).fold(0.0, f32::max)
+        self.spores.iter().map(|s| s.gas.at(tile)).fold(0.0, f32::max)
+    }
+
+    /// How thick the spray from a burst pipe hangs here.
+    pub fn spray_at(&self, pos: V2) -> f32 {
+        let tile = Map::tile(pos);
+        self.pipes.iter().map(|p| p.cloud.at(tile)).fold(0.0, f32::max)
     }
 
     /// A coarse optical path at eye height. The thinner low-lying gas
@@ -166,12 +173,6 @@ impl Gas {
             density += amount * smoothstep(0.4, 0.8, amount);
         }
         density * distance < GAS_SIGHT * 8.0
-    }
-
-    pub fn mine(&mut self, map: &Map, vein: usize, pieces: i32) {
-        let cloud = &mut self.seams[vein];
-        if cloud.field.is_empty() { cloud.field = distances(map, cloud.pos); }
-        cloud.level = (cloud.level + ORE_PUFF * pieces as f32).min(1.0);
     }
 }
 
@@ -231,42 +232,60 @@ impl Sim {
 
     pub(crate) fn seal(&mut self, i: usize, station: usize) {
         let valve = &self.map.stations[station];
-        let pipe = &mut self.gas.pipes[valve.sector];
-        pipe.sealed = true;
-        pipe.leaking = false;
-        // Bleeding a live line into the can buys the same overfill as a
-        // spare from a crate. Enough to clear even a mature root alone.
-        if self.clock > 0.0 {
-            self.actors[i].charges = (self.actors[i].charges + 1).min(self.tune().charges + 1);
-        }
+        self.gas.pipes[valve.sector].leaking = false;
         self.emit(What::Sealed, To::All, i as f32, valve.sector as f32, valve.pos);
     }
 
-    /// First the survey breach, then the return lines. The backing
-    /// circuit keeps failing even when nobody goes to the working face.
-    pub(crate) fn step_gas(&mut self) {
+    /// Sprays in the tank by the lift, for whoever stands at the cabinet.
+    pub fn stock(&self) -> f32 {
+        self.gas.pipes[BASE].tap
+    }
+
+    /// Everything the pump makes goes down the line, filling each tap on the way to the tank. It
+    /// stops at the first burst. A leak also drains whatever stands in the line beyond it, back
+    /// from the tank, as far as the next burst.
+    fn step_line(&mut self) {
         let live = self.clock > 0.0 && self.lift == Lift::Waiting;
-        let mut drain = Drain::default();
-        for s in 0..SECTORS {
-            let pipe = &mut self.gas.pipes[s];
-            if live && !pipe.sealed && !pipe.leaking && self.time >= pipe.burst_at {
-                pipe.leaking = true;
-                let at = pipe.gas.pos;
-                self.emit(What::Rupture, To::All, s as f32, 0.0, at);
+        let mut flow = if live && self.running(EXCAVATION) { PUMP_RATE * DT } else { 0.0 };
+        let line = self.gas.line;
+        for (k, &s) in line.iter().enumerate() {
+            let broken = self.works[self.gas.pipes[s].station].broken;
+            let mut poured = 0.0;
+            if self.gas.pipes[s].leaking {
+                poured = std::mem::take(&mut flow);
+                let mut want = LEAK_RATE * DT;
+                for (j, &beyond) in line[k..].iter().enumerate() {
+                    if j > 0 && self.works[self.gas.pipes[beyond].station].broken { break; }
+                    let took = want.min(self.gas.pipes[beyond].tap);
+                    self.gas.pipes[beyond].tap -= took;
+                    want -= took;
+                    poured += took;
+                }
+            } else if broken {
+                flow = 0.0;
             }
             let pipe = &mut self.gas.pipes[s];
-            pipe.gas.spread(&self.map, if pipe.leaking { 1.0 } else { 0.0 }, PIPE_FILL);
-            drain.pipes += PIPE_DRAIN * pipe.gas.level;
+            pipe.cloud.spread(&self.map, if poured > 0.0 { 1.0 } else { 0.0 }, BURST_FILL);
+            if !broken {
+                let took = flow.min((pipe.holds - pipe.tap).max(0.0));
+                pipe.tap += took;
+                flow -= took;
+            }
         }
-        for cloud in &mut self.gas.seams {
-            cloud.level = (cloud.level - DT / ORE_CLEAR).max(0.0);
-            drain.ore += ORE_DRAIN * cloud.level;
-        }
+    }
+
+    pub(crate) fn step_gas(&mut self) {
+        self.step_line();
+        let mut drain = Drain::default();
         let mut bloom = [0.0_f32; SECTORS];
         for j in 0..self.gas.spores.len() {
+            // Spray from a pipe does to a root what a can does, short of killing it.
+            let doused = self.gas.spray_at(self.gas.spores[j].gas.pos) > BURST_BITE;
             let s = &mut self.gas.spores[j];
             let was = s.stage;
-            if s.stage > 0 && s.stage + 1 < SPORE_LEVEL.len() {
+            if s.stage > 0 && doused {
+                (s.stage, s.age) = (1, 0.0);
+            } else if s.stage > 0 && s.stage + 1 < SPORE_LEVEL.len() {
                 s.age += DT;
                 if s.age >= SPORE_GROW {
                     s.age = 0.0;
@@ -283,29 +302,34 @@ impl Sim {
         }
         self.gas.spores.retain(|s| s.stage > 0 || s.gas.level > 0.0);
         drain.spores = SPORE_DRAIN * bloom.iter().sum::<f32>();
-        if self.fault.is_some() { drain.fault = FAULT_DRAIN; }
+        let faults = self.map.stations.iter().zip(&self.works).filter(|(s, w)| s.what == Station::Machine && w.broken).count();
+        drain.faults = FAULT_DRAIN * faults as f32;
         self.gas.drain = drain;
 
-        // Contacts, lamp circuits and exposed tools share the exact
+        // Machines, pipes, benches and the tools on people's suits all stand in the exact
         // footprint rendered on the floor. Suits keep the crew safe.
-        if self.tick.is_multiple_of(6) {
-            let mut dose = [0.0_f32; SECTORS];
-            for st in &self.map.stations {
-                dose[st.sector] = dose[st.sector].max(self.gas.at(st.pos));
-            }
-            for (s, rust) in self.gas.rust.iter_mut().enumerate() {
-                let delta = if dose[s] > 0.0 { dose[s] / CORRODE } else { -1.0 / VENTILATE };
-                *rust = clamp(*rust + delta * DT * 6.0, 0.0, 1.0);
+        if self.tick.is_multiple_of(6) && self.lift == Lift::Waiting && self.clock > 0.0 {
+            let strain = 1.0 + STRAIN * (1.0 - self.clock / CLOCK).max(0.0);
+            for s in 0..self.map.stations.len() {
+                let at = &self.map.stations[s];
+                if !at.what.breaks() || self.works[s].broken || at.what == Station::Valve && self.gas.pipes[at.sector].collar {
+                    continue;
+                }
+                let dose = self.gas.at(at.pos);
+                self.works[s].wear += dose * strain * DT * 6.0 / CORRODE;
+                if self.works[s].wear >= 1.0 {
+                    self.wreck(s, None);
+                }
             }
             for i in 0..self.actors.len() {
                 let a = &mut self.actors[i];
-                if a.team != Team::Miner || !a.alive || a.escaped || a.kit == Kit::None { continue; }
-                a.wear += self.gas.at(a.pos) * (DT * 6.0 / KIT_LIFE);
+                if a.team != Team::Miner || !a.alive || a.escaped || matches!(a.kit, Kit::None | Kit::Wrench) { continue; }
+                a.wear += self.gas.at(a.pos) * strain * (DT * 6.0 / KIT_LIFE);
                 if a.wear >= 1.0 {
                     let kit = std::mem::take(&mut a.kit);
                     a.wear = 0.0;
                     let at = a.pos;
-                    self.shop.recover(kit);
+                    self.shop.snap(kit);
                     self.emit(What::KitLost, To::All, i as f32, kit as u8 as f32, at);
                 }
             }

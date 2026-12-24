@@ -8,11 +8,18 @@ pub(super) struct Lid {
     // Sound can place the box through rock. Only sight puts a face on it.
     face: Option<(u8, V2)>,
     pub ringing: bool,
+    /// Nothing left in it. Only an empty cradle is still worth remembering.
+    open: bool,
 }
 
 impl Lid {
     pub fn cradle(self) -> bool {
         self.face.is_some_and(|(kind, _)| kind == CRADLE)
+    }
+
+    /// Somewhere to put a cell.
+    pub fn socket(self) -> bool {
+        self.open
     }
 
     pub fn approach(self) -> (V2, f32, f32) {
@@ -23,7 +30,7 @@ impl Lid {
     }
 
     pub fn wanted(self, sim: &Sim) -> bool {
-        sim.lid_wanted(self.at, self.cradle())
+        !self.open && sim.lid_wanted(self.at, self.cradle())
     }
 }
 
@@ -60,8 +67,8 @@ impl Sim {
             lid.ringing || lid.face.is_some()
         });
         let mut see = |p: &Prop| {
-            if p.tempting() && self.in_view(me, p.pos) {
-                b.lids.push(Lid { at: p.pos, face: Some((p.kind, p.front(0.6))), ringing: false });
+            if (p.tempting() || p.kind == CRADLE) && self.in_view(me, p.pos) {
+                b.lids.push(Lid { at: p.pos, face: Some((p.kind, p.front(0.6))), ringing: false, open: p.used });
             }
         };
         self.map.near(me.pos, LOOK_RANGE, |_, p| see(p));
@@ -73,7 +80,7 @@ impl Sim {
             if let Some(lid) = b.lids.iter_mut().find(|l| l.at == p.pos) {
                 lid.ringing = true;
             } else {
-                b.lids.push(Lid { at: p.pos, face: None, ringing: true });
+                b.lids.push(Lid { at: p.pos, face: None, ringing: true, open: false });
             }
         }
         // An exposed hunter is outlined through walls. A real box and a
@@ -128,12 +135,12 @@ impl Sim {
     /// A partner's visor is full of lockwork. Stay within a spray until
     /// they finish. Only one guard should abandon a route for this.
     pub(super) fn cover(&self, i: usize, b: &mut Brain, me: &Actor, input: &mut Input) -> bool {
-        if me.core || me.charges == 0 || !matches!(me.job, Job::None | Job::Draw)
+        if me.laden() || me.charges == 0 || !matches!(me.job, Job::None | Job::Draw)
             || matches!(b.goal, Goal::Rescue(_) | Goal::Flee(_) | Goal::Board) {
             b.guard = None;
             return false;
         }
-        let exposed = |a: &Actor| a.free_miner() && matches!(a.job, Job::Search(_) | Job::Repair(_) | Job::Mine(_) | Job::Seal(_))
+        let exposed = |a: &Actor| a.free_miner() && (a.job.turning() || a.job.splicing() || matches!(a.job, Job::Search(_) | Job::Mine(_)))
             && a.pos.dist(me.pos) < COVER_RANGE;
         if self.tick % 12 == i as u32 % 12 {
             b.guard = self.actors.iter().enumerate()
@@ -161,8 +168,7 @@ impl Sim {
         true
     }
 
-    /// Last resort when a lead turns out to be stale or another miner
-    /// got the key elsewhere. Continue the sweep without a long job pause.
+    /// Look round a room for lids, or for the cell or socket they came for. Continue the sweep without a long job pause.
     pub(super) fn survey(&self, b: &mut Brain, v: usize, input: &mut Input) {
         b.sweep += DT;
         input.yaw = wrap_angle(input.yaw + 2.0 * PI * DT / LOOK_AROUND);

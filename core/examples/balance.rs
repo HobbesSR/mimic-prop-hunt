@@ -1,6 +1,6 @@
 //! Plays bot-only matches, several at a time, and reports how they went.
 //!
-//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--crew]
+//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--works] [--crew]
 
 #[path = "balance/crew.rs"]
 mod crew;
@@ -8,10 +8,12 @@ mod crew;
 mod gas;
 #[path = "balance/hive.rs"]
 mod hive;
+#[path = "balance/works.rs"]
+mod works;
 #[path = "balance/workshop.rs"]
 mod workshop;
 
-use mimic_core::map::{LIFT, Loot};
+use mimic_core::map::LIFT;
 use mimic_core::math::V2;
 use mimic_core::sim::*;
 use mimic_core::tuning::*;
@@ -33,6 +35,7 @@ struct Reports {
     hive: bool,
     workshop: bool,
     gas: bool,
+    works: bool,
     crew: bool,
 }
 
@@ -53,6 +56,7 @@ struct Match {
     hive: hive::Hive,
     workshop: workshop::Workshop,
     gas: gas::Gas,
+    works: works::Works,
     crew: crew::Crew,
     setup: f64,
     steps: f64,
@@ -417,7 +421,7 @@ impl Finale {
 }
 
 fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
-    let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, crew } = reports;
+    let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, works, crew } = reports;
     let t = Instant::now();
     let mut sim = Sim::new(seed * SEED_STRIDE + FIRST_SEED, miners, mimics);
     let setup = t.elapsed().as_secs_f64();
@@ -434,6 +438,8 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
     let mut crew_sample = crew.then(|| crew::Sample::new(&sim, miners));
     let mut gas_stats = gas::Gas::default();
     let mut gas_sample = if gas { Some(gas::Sample::new(miners)) } else { None };
+    let mut works_stats = works::Works::default();
+    let mut works_sample = works.then(|| works::Sample::new(&sim, &mut works_stats));
     let mut workshop_stats = workshop::Workshop::default();
     let mut workshop_sample = if workshop { Some(workshop::Sample::new(miners, mimics)) } else { None };
     let mut pairs = if pressure { vec![Pair::default(); miners * mimics] } else { vec![] };
@@ -462,6 +468,7 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
         sim.step();
         if let Some(sample) = &mut crew_sample { sample.after(&sim); }
         if let Some(sample) = &mut gas_sample { sample.after(&sim, &mut gas_stats); }
+        if let Some(sample) = &mut works_sample { sample.after(&sim, &mut works_stats); }
         if let Some(sample) = &mut workshop_sample {
             sample.after(&sim, &mut workshop_stats);
         }
@@ -504,6 +511,7 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
         }
         for e in sim.events.iter().filter(|e| e.seq > last) {
             if let Some(sample) = &mut gas_sample { sample.observe(&sim, e, &mut gas_stats); }
+            if let Some(sample) = &mut works_sample { sample.observe(&sim, e, &mut works_stats); }
             *counts.entry(format!("{:?}", e.what)).or_default() += 1;
             if let Some(sample) = &mut workshop_sample {
                 sample.observe(&sim, e, &mut workshop_stats);
@@ -541,11 +549,6 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
         }
         last = sim.event_seq;
     }
-    // An otherwise empty field case gives salvage in lieu of a Loot event.
-    if encounters {
-        let solo = sim.shop.cases.iter().filter(|&&h| sim.map.props[h].used && sim.map.props[h].loot == Loot::Empty).count();
-        counts.insert("Salvage only".into(), solo);
-    }
     if exposure {
         for hunter in hunters.iter().skip(miners) {
             if let Some((start, _)) = hunter.sprayed {
@@ -560,13 +563,12 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
     for pair in pairs {
         pressure_stats.finish(pair.facing);
     }
-    if let Some(sample) = &mut workshop_sample {
-        sample.finish(sim.tick, &mut workshop_stats);
-    }
     if let Some(sample) = &mut gas_sample { sample.finish(&sim, &mut gas_stats); }
+    if let Some(sample) = &mut works_sample { sample.finish(&sim, &mut works_stats); }
     Match {
         crew: crew_sample.map_or_else(crew::Crew::default, |sample| sample.finish()),
         gas: gas_stats,
+        works: works_stats,
         workshop: workshop_stats,
         hive: hive_stats,
         pressure: pressure_stats,
@@ -601,6 +603,7 @@ fn main() {
             "--hive" => reports.hive = true,
             "--workshop" => reports.workshop = true,
             "--gas" => reports.gas = true,
+            "--works" => reports.works = true,
             "--crew" => reports.crew = true,
             _ => values.push(arg.parse::<usize>().unwrap_or_else(|_| {
                 eprintln!("invalid argument: {arg}");
@@ -609,9 +612,9 @@ fn main() {
         }
     }
     reports.encounters |= reports.hive;
-    let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, crew } = reports;
+    let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, works, crew } = reports;
     if values.len() > 4 {
-        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--crew]");
+        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--works] [--crew]");
         std::process::exit(2);
     }
     let mut params = [40, 4, 2, 0];
@@ -693,7 +696,7 @@ fn main() {
         println!("disguise drift: {moved} moved over 1 mm, furthest {:.1} mm", worst * 1000.0);
         println!(
             "ambushes {ambushes} of {} opens, bluffs {bluffs} of {} completed disguise scans, teammate saves {}",
-            ambushes + count("Loot") + count("Salvage only"),
+            ambushes + count("Loot"),
             bluffs + count("ScanMimic"),
             count("Teammate saves"),
         );
@@ -706,6 +709,9 @@ fn main() {
     }
     if gas {
         gas::report(&all);
+    }
+    if works {
+        works::report(&all);
     }
     if crew {
         crew::report(&all);

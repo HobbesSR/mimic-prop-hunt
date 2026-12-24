@@ -59,6 +59,7 @@ impl Sim {
             self.power[sector] = 0.0;
         }
         self.ore = self.quota;
+        self.ran = self.needed;
         self.lift_cores = LIFT_CORES - 1;
         miner.tool = Tool::Hands;
         miner.core = true;

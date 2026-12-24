@@ -51,7 +51,8 @@ fn work_at(sim: &mut Sim, i: usize, target: Focus) {
         begun |= a.job != Job::None;
         let notch = a.work.track.get(a.work.stop + 1).copied().unwrap_or_default();
         let motion = match a.job {
-            Job::Search(_) | Job::Seat(_) | Job::Mine(_) | Job::Repair(_) | Job::Rebuild(_, _) | Job::Seal(_) => (notch - a.work.hand).norm(),
+            Job::Search(_) | Job::Seat(_) | Job::Mine(_) => (notch - a.work.hand).norm(),
+            job if job.splicing() || job.turning() => (notch - a.work.hand).norm(),
             Job::None => V2::default(),
             _ => v2(if (a.work.hand.x - notch.x).abs() > notch.z { (notch.x - a.work.hand.x).signum() } else { 0.0 }, 0.0),
         };
@@ -62,6 +63,28 @@ fn work_at(sim: &mut Sim, i: usize, target: Focus) {
     assert_eq!(sim.actors[i].job, Job::None, "job did not finish at {target:?}");
     sim.steer(i, aim);
     sim.step();
+}
+
+/// Wear something out on the spot, as gas would.
+fn eat_through(sim: &mut Sim, s: usize) {
+    sim.works[s].wear = 0.9999;
+    let pos = sim.map.stations[s].pos;
+    let front = pos + V2::facing(sim.map.stations[s].yaw) * 1.6;
+    bloom(sim, front);
+    for _ in 0..12 { sim.step(); }
+    sim.gas.spores.clear();
+}
+
+/// A full root, with its gas already spread.
+fn bloom(sim: &mut Sim, at: V2) {
+    let hunter = sim.actors.len() - 1;
+    let (keep, spot) = (sim.actors[hunter].pos, sim.nav.nearest(at));
+    sim.gas.sprout(&sim.map, hunter, spot);
+    sim.actors[hunter].pos = keep;
+}
+
+fn machine(sim: &Sim, sector: usize) -> usize {
+    sim.map.machine(sector).unwrap()
 }
 
 fn equip(sim: &mut Sim, i: usize, what: Station) {
@@ -80,19 +103,43 @@ fn stock_scales_and_equipment_can_be_swapped_and_returned() {
     for crew in 1..=8 {
         let sim = stage(crew);
         let copies = crew.div_ceil(CREW_PER_SET) as u8;
-        assert_eq!(sim.shop.rack, [copies, copies, 0]);
-        assert_eq!(sim.shop.unfound, copies);
+        assert_eq!(sim.shop.rack, [copies, copies, 0, copies], "drills are out in the mine");
+        assert_eq!(sim.drills_hidden(), copies as usize);
+        assert_eq!(sim.shop.kits, KIT_START);
     }
     let mut sim = stage(3);
     equip(&mut sim, 0, Station::Wrench);
     assert_eq!(sim.actors[0].kit, Kit::Wrench);
-    assert_eq!(sim.shop.rack, [0, 1, 0]);
-    equip(&mut sim, 0, Station::Harness);
-    assert_eq!(sim.actors[0].kit, Kit::Harness);
-    assert_eq!(sim.shop.rack, [1, 0, 0]);
-    equip(&mut sim, 0, Station::Harness);
+    assert_eq!(sim.shop.rack, [0, 1, 0, 1]);
+    equip(&mut sim, 0, Station::Crimper);
+    assert_eq!(sim.actors[0].kit, Kit::Crimper);
+    assert_eq!(sim.shop.rack, [1, 1, 0, 0]);
+    equip(&mut sim, 0, Station::Crimper);
     assert_eq!(sim.actors[0].kit, Kit::None);
-    assert_eq!(sim.shop.rack, [1, 1, 0]);
+    assert_eq!(sim.shop.rack, [1, 1, 0, 1]);
+}
+
+#[test]
+fn every_shift_deals_the_same_finds_and_no_lid_is_empty() {
+    for crew in [1, 4, 8] {
+        let mut dealt = vec![];
+        for seed in 0..12 {
+            let sim = Sim::new(seed, crew, 1);
+            let lids: Vec<_> = sim.map.props.iter().enumerate().filter(|(_, p)| p.can_be_case()).collect();
+            assert_eq!(lids.len(), LIDS * (SECTORS - 1));
+            let mut finds: Vec<_> = lids.iter().map(|(_, p)| p.loot as u8).collect();
+            finds.sort_unstable();
+            assert!(!finds.contains(&(Loot::Empty as u8)));
+            assert_eq!(finds.iter().filter(|&&f| f == Loot::Core as u8).count(), SPARE_CELLS);
+            // A cell and a drill call for help. Anything else is a surprise.
+            for (h, p) in lids {
+                assert_eq!(sim.shop.cases.contains(&h), matches!(p.loot, Loot::Core | Loot::Drill));
+            }
+            dealt.push(finds);
+        }
+        dealt.dedup();
+        assert_eq!(dealt.len(), 1, "{crew} miners");
+    }
 }
 
 #[test]
@@ -112,85 +159,223 @@ fn two_miners_competing_for_last_copy_cannot_duplicate_it() {
 #[test]
 fn putting_a_worn_tool_back_does_not_clean_it() {
     let mut sim = stage(3);
-    equip(&mut sim, 0, Station::Wrench);
+    equip(&mut sim, 0, Station::Crimper);
     sim.actors[0].wear = 0.7;
     equip(&mut sim, 0, Station::Harness);
     assert_eq!(sim.actors[0].wear, 0.0);
-    assert_eq!(sim.shop.next_wear(0), 0.7);
-    equip(&mut sim, 1, Station::Wrench);
+    let peg = Kit::Crimper as usize - 1;
+    assert_eq!(sim.shop.next_wear(peg), 0.7);
+    equip(&mut sim, 1, Station::Crimper);
     assert_eq!(sim.actors[1].wear, 0.7);
-    assert_eq!(sim.shop.next_wear(0), 0.0);
+    assert_eq!(sim.shop.next_wear(peg), 0.0);
 }
 
 #[test]
-fn even_the_last_broken_wrench_can_be_rebuilt_by_hand_in_the_dark() {
-    let mut sim = stage(3);
-    let bench = Focus::Station(station(&sim, Station::Bench));
-    let first = sim.shop.cases[0];
-    work_at(&mut sim, 0, Focus::Prop(first));
-    work_at(&mut sim, 0, bench);
-    let tools = [Station::Wrench, Station::Harness, Station::Drill];
-    for (i, what) in tools.into_iter().enumerate() {
-        equip(&mut sim, i, what);
-    }
-    let valve = sim.gas.pipes[EXCAVATION].station;
-    let mouth = &sim.map.stations[valve];
-    let pos = mouth.pos - V2::facing(mouth.yaw) * 1.25;
-    for a in &mut sim.actors[..3] {
+fn gas_eats_every_tool_but_the_wrench_and_any_hands_mend_them() {
+    let mut sim = stage(4);
+    let tools = [Station::Wrench, Station::Harness, Station::Drill, Station::Crimper];
+    sim.shop.rack = [1; 4];
+    for (i, what) in tools.into_iter().enumerate() { equip(&mut sim, i, what); }
+    let pos = sim.nav.nearest(LIFT + v2(0.0, 9.0));
+    bloom(&mut sim, pos);
+    for a in &mut sim.actors[..4] {
         a.pos = pos;
         a.wear = 0.9999;
     }
-    sim.clock = DT;
     for _ in 0..12 { sim.step(); }
-    assert_eq!(sim.clock, 0.0);
-    assert_eq!(sim.shop.rack, [0; 3]);
-    assert_eq!(sim.shop.broken, [Kit::Wrench, Kit::Harness, Kit::Drill]);
-    assert!(sim.actors[..3].iter().all(|a| a.alive && a.kit == Kit::None && a.wear == 0.0));
-    for _ in tools { work_at(&mut sim, 0, bench); }
-    assert_eq!(sim.shop.rack, [1; 3]);
+    assert_eq!(sim.shop.broken, [Kit::Harness, Kit::Drill, Kit::Crimper]);
+    assert!(sim.actors[..4].iter().all(|a| a.alive));
+    assert_eq!(sim.actors[0].kit, Kit::Wrench, "whatever else is broken, the wrench starts the way back");
+    sim.gas.spores.clear();
+    // Bare hands, at a bench that works.
+    let bench = station(&sim, Station::Bench);
+    assert_eq!(sim.actors[1].kit, Kit::None);
+    for _ in 0..3 { work_at(&mut sim, 1, Focus::Station(bench)); }
+    assert_eq!(sim.shop.rack, [0, 1, 1, 1]);
     assert!(sim.shop.broken.is_empty());
-    equip(&mut sim, 0, Station::Wrench);
-    assert_eq!(sim.actors[0].kit, Kit::Wrench);
-    assert_eq!(sim.actors[0].wear, 0.0);
 }
 
 #[test]
-fn valves_use_real_quarter_turns_and_stop_the_pressure() {
+fn a_burst_dries_the_line_shelters_the_crew_and_takes_two_visits() {
     for wrench in [false, true] {
         let mut sim = stage(3);
-        if wrench { equip(&mut sim, 0, Station::Wrench); }
-        for _ in 0..(PIPE_FILL / DT) as usize + 2 { sim.step(); }
-        let sector = EXCAVATION;
-        let valve = sim.gas.pipes[sector].station;
+        sim.dark[EXCAVATION] = false;
+        let line = sim.gas.line;
+        for _ in 0..(SECTORS as f32 * TAP_HOLD / PUMP_RATE / DT) as usize { sim.step(); }
+        assert!(line[..SECTORS - 1].iter().all(|&s| sim.gas.pipes[s].tap >= TAP_HOLD - 0.001), "every tap on the way is full");
+        assert!(sim.stock() > 0.0);
+        // Halfway along. The pump end keeps its spray, the lift end loses it.
+        let (s, up, down) = (line[2], line[1], line[3]);
+        let valve = sim.gas.pipes[s].station;
+        eat_through(&mut sim, valve);
+        assert!(sim.works[valve].broken && sim.gas.pipes[s].leaking);
+        sim.actors[0].pos = LIFT;
+        for _ in 0..(TAP_HOLD * 3.0 / LEAK_RATE / DT) as usize { sim.step(); }
+        assert_eq!(sim.gas.pipes[up].tap, TAP_HOLD);
+        assert!(sim.gas.pipes[down].tap < TAP_HOLD, "the leak drains the tap below it");
+        assert!(sim.gas.spray_at(sim.gas.pipes[s].cloud.pos) > 0.9 && sim.gas.at(sim.gas.pipes[s].cloud.pos) == 0.0, "spray, not gas");
+
+        // Anybody can shut it, and a wrench does so in half the turns.
+        if wrench { sim.actors[0].kit = Kit::Wrench; }
         let target = Focus::Station(valve);
         assert_eq!(sim.offer(0, target), Some(Job::Seal(valve)));
         let aim = aim_at(&mut sim, 0, target);
         sim.steer(0, Input { buttons: btn::USE, ..aim });
         for _ in 0..60 { sim.step(); }
-        assert_eq!(sim.actors[0].job, Job::Seal(valve));
         assert_eq!(sim.actors[0].work.last, if wrench { 2 } else { 4 });
-        assert_eq!(sim.actors[0].work.stop, 0);
         work_at(&mut sim, 0, target);
-        assert!(sim.gas.pipes[sector].sealed);
-        assert_eq!(sim.actors[0].charges, sim.tune().charges + 1);
-        assert_eq!(sim.offer(1, target), None);
-        assert!(sim.gas.pipes[sector].gas.level > 0.0);
+        assert!(!sim.gas.pipes[s].leaking && sim.works[valve].broken);
         for _ in 0..(CLOUD_CLEAR / DT) as usize + 2 { sim.step(); }
-        assert_eq!(sim.gas.pipes[sector].gas.level, 0.0);
-        assert_eq!(sim.gas.drain.pipes, 0.0);
+        assert_eq!(sim.gas.spray_at(sim.gas.pipes[s].cloud.pos), 0.0);
+        let left = sim.gas.pipes[down].tap;
+        for _ in 0..600 { sim.step(); }
+        assert_eq!(sim.gas.pipes[down].tap, left, "shut, but still in two pieces");
+
+        // The line runs again after the wrench and a kit.
+        assert_eq!(sim.offer(1, target), None);
+        sim.actors[1].kit = Kit::Wrench;
+        assert_eq!(sim.offer(1, target), None);
+        sim.actors[1].parts = true;
+        work_at(&mut sim, 1, target);
+        assert!(!sim.works[valve].broken && !sim.actors[1].parts);
+        for _ in 0..600 { sim.step(); }
+        assert!(sim.gas.pipes[down].tap > left);
     }
 }
 
 #[test]
-fn a_dead_line_can_be_sealed_by_hand_but_has_no_pressure_to_spare() {
+fn spray_from_a_burst_drives_hunters_off_and_knocks_a_root_back() {
     let mut sim = stage(3);
-    sim.clock = DT;
-    sim.step();
+    let (hunter, s) = (3, EXCAVATION);
+    sim.dark[s] = false;
+    sim.gas.pipes[s].tap = TAP_HOLD;
+    let valve = sim.gas.pipes[s].station;
+    let at = sim.nav.nearest(sim.gas.pipes[s].cloud.pos);
+    bloom(&mut sim, at);
+    sim.works[valve].wear = 0.9999;
+    for _ in 0..(BURST_FILL / DT) as usize { sim.step(); }
+    assert!(sim.gas.pipes[s].leaking);
+    assert_eq!(sim.gas.spores[0].stage, 1, "knocked back, and no further");
+    let repelled = sim.actors[hunter].repelled;
+    sim.actors[hunter].pos = at;
+    for _ in 0..30 { sim.step(); }
+    assert!(repelled == 0.0 && sim.actors[hunter].repelled > 0.0);
+    // Cut off from the pump it runs dry, and the shelter is gone.
+    sim.dark[s] = true;
+    for _ in 0..((SECTORS as f32 + 8.0) / LEAK_RATE / DT) as usize + (CLOUD_CLEAR / DT) as usize { sim.step(); }
+    assert_eq!(sim.gas.spray_at(at), 0.0);
+}
+
+#[test]
+fn a_collar_goes_on_a_whole_pipe_and_gas_never_wears_it_again() {
+    let mut sim = stage(3);
+    let (s, valve) = (EXCAVATION, sim.gas.pipes[EXCAVATION].station);
+    let target = Focus::Station(valve);
+    assert_eq!(sim.offer(0, target), None);
+    sim.shop.collars = 1;
+    assert_eq!(sim.offer(0, target), Some(Job::Fit(valve)));
+    work_at(&mut sim, 0, target);
+    assert!(sim.gas.pipes[s].collar && sim.shop.collars == 0);
+    eat_through(&mut sim, valve);
+    assert!(!sim.works[valve].broken);
+}
+
+#[test]
+fn a_tap_along_the_line_fills_a_can() {
+    let mut sim = stage(3);
     let valve = sim.gas.pipes[EXCAVATION].station;
-    let charges = sim.actors[0].charges;
+    sim.actors[0].charges = 0;
+    assert_eq!(sim.offer(0, Focus::Station(valve)), None, "nothing in it yet");
+    sim.gas.pipes[EXCAVATION].tap = TAP_HOLD;
     work_at(&mut sim, 0, Focus::Station(valve));
-    assert!(sim.gas.pipes[EXCAVATION].sealed);
-    assert_eq!(sim.actors[0].charges, charges);
+    assert_eq!((sim.actors[0].charges, sim.gas.pipes[EXCAVATION].tap), (1, 0.0));
+}
+
+#[test]
+fn only_the_crimper_makes_a_kit_and_only_the_wrench_uses_one() {
+    let mut sim = stage(3);
+    let bench = station(&sim, Station::KitBench);
+    let at = Focus::Station(bench);
+    sim.shop.kits = 0;
+    for kit in [Kit::None, Kit::Wrench, Kit::Harness, Kit::Drill] {
+        sim.actors[0].kit = kit;
+        assert_eq!(sim.offer(0, at), None);
+    }
+    sim.actors[0].kit = Kit::Crimper;
+    for made in 1..=KIT_RACK {
+        assert_eq!(sim.offer(0, at), Some(Job::Assemble(bench)));
+        work_at(&mut sim, 0, at);
+        assert_eq!(sim.shop.kits, made, "it goes on the rack");
+    }
+    assert!(matches!(sim.offer(0, at), Some(Job::Kit(_))), "a full rack has no room for another");
+
+    // Anybody can carry one, in both hands.
+    equip(&mut sim, 1, Station::KitBench);
+    assert!(sim.actors[1].parts && sim.shop.kits == KIT_RACK - 1);
+    let machine = machine(&sim, (1..SECTORS).find(|&s| !sim.dark[s]).unwrap());
+    eat_through(&mut sim, machine);
+    let target = Focus::Station(machine);
+    assert_eq!(sim.offer(1, target), None, "a kit without the wrench");
+    sim.actors[2].kit = Kit::Wrench;
+    assert_eq!(sim.offer(2, target), None, "the wrench without a kit");
+    // Reaching for the can lets go of the kit, and the next hands can pick it up.
+    let yaw = sim.actors[1].yaw;
+    sim.actors[1].pos = LIFT + v2(0.0, 6.0);
+    sim.steer(1, Input { yaw, buttons: btn::DRAW, ..Input::default() });
+    for _ in 0..30 { sim.step(); }
+    assert!(!sim.actors[1].parts);
+    assert_eq!(sim.parts.len(), 1);
+    sim.parts.clear();
+    sim.actors[2].parts = true;
+    work_at(&mut sim, 2, target);
+    assert!(!sim.actors[2].parts && !sim.works[machine].broken);
+}
+
+#[test]
+fn no_way_back_from_a_broken_bench_needs_a_kit_or_anything_but_the_wrench() {
+    let mut sim = stage(3);
+    let (vise, bench) = (station(&sim, Station::Bench), station(&sim, Station::KitBench));
+    for s in [vise, bench] { eat_through(&mut sim, s); }
+    assert!(sim.works[vise].broken && sim.works[bench].broken);
+    sim.shop.snap(Kit::Crimper);
+    (sim.shop.rack, sim.shop.kits) = ([1, 0, 0, 0], 0);
+    assert_eq!(sim.offer(0, Focus::Station(vise)), None);
+    equip(&mut sim, 0, Station::Wrench);
+    for s in [vise, bench] {
+        assert_eq!(sim.offer(0, Focus::Station(s)), Some(Job::Repair(s)));
+        work_at(&mut sim, 0, Focus::Station(s));
+        assert!(!sim.works[s].broken);
+    }
+    work_at(&mut sim, 1, Focus::Station(vise));
+    equip(&mut sim, 1, Station::Crimper);
+    work_at(&mut sim, 1, Focus::Station(bench));
+    assert_eq!(sim.shop.kits, 1);
+}
+
+#[test]
+fn a_job_pauses_with_its_machine_and_picks_up_where_it_stopped() {
+    let mut sim = stage(3);
+    let s = EXCAVATION;
+    sim.dark[s] = false;
+    let m = machine(&sim, s);
+    work_at(&mut sim, 0, Focus::Station(m));
+    for _ in 0..(20.0 / DT) as usize { sim.step(); }
+    let left = sim.left[s];
+    assert!((left - (JOB_SECONDS - 20.0)).abs() < 0.5, "{left}");
+    eat_through(&mut sim, m);
+    let left = sim.left[s];
+    for _ in 0..600 { sim.step(); }
+    assert_eq!(sim.left[s], left);
+    (sim.actors[0].kit, sim.actors[0].parts) = (Kit::Wrench, true);
+    work_at(&mut sim, 0, Focus::Station(m));
+    // Its cell can go as well, and the work is still there when one comes back.
+    sim.dark[s] = true;
+    let left = sim.left[s];
+    for _ in 0..600 { sim.step(); }
+    assert_eq!(sim.left[s], left);
+    sim.dark[s] = false;
+    for _ in 0..(left / DT) as usize + 2 { sim.step(); }
+    assert!(sim.ran[s]);
 }
 
 #[test]
@@ -227,27 +412,21 @@ fn servicing_the_winch_never_shortens_the_chance_to_catch_the_car() {
 }
 
 #[test]
-fn cases_salvage_drill_then_stock_and_ground_their_sector() {
+fn a_found_tool_fits_empty_hands_or_goes_up_on_the_wall() {
     let mut sim = stage(3);
-    let cases = sim.shop.cases.clone();
-    assert!(cases.len() >= 2);
-    let first = cases[0];
-    let sector = sim.map.sector_at(sim.map.props[first].pos);
-    sim.fault = Some(sector);
-    let stock = sim.stock;
-    work_at(&mut sim, 0, Focus::Prop(first));
-    assert!(sim.grounded[sector]);
-    assert_eq!(sim.fault, None);
-    assert!(!sim.live_line(sector));
-    assert_eq!(sim.shop.unfound, 0);
-    assert_eq!(sim.shop.broken, vec![Kit::Drill]);
-    assert_eq!(sim.stock, stock);
-    let bench = station(&sim, Station::Bench);
-    work_at(&mut sim, 0, Focus::Station(bench));
-    assert!(sim.shop.broken.is_empty());
-    assert_eq!(sim.shop.available(Kit::Drill), 1);
-    work_at(&mut sim, 0, Focus::Prop(cases[1]));
-    assert_eq!(sim.stock, stock + CASE_STOCK);
+    let find = |sim: &Sim, loot: Loot| sim.map.props.iter().position(|p| p.loot == loot && !p.used).unwrap();
+    let drill = find(&sim, Loot::Drill);
+    work_at(&mut sim, 0, Focus::Prop(drill));
+    assert_eq!((sim.actors[0].kit, sim.shop.rack[Kit::Drill as usize - 1]), (Kit::Drill, 0));
+    let wrench = find(&sim, Loot::Wrench);
+    work_at(&mut sim, 0, Focus::Prop(wrench));
+    assert_eq!((sim.actors[0].kit, sim.shop.rack[Kit::Wrench as usize - 1]), (Kit::Drill, 2));
+    let collar = find(&sim, Loot::Collar);
+    work_at(&mut sim, 0, Focus::Prop(collar));
+    assert_eq!(sim.shop.collars, 1);
+    let cell = find(&sim, Loot::Core);
+    work_at(&mut sim, 0, Focus::Prop(cell));
+    assert!(sim.actors[0].core);
 }
 
 #[test]
@@ -277,63 +456,60 @@ fn harness_negates_load_and_drill_respects_capacity() {
 }
 
 #[test]
-fn eaten_tools_enter_repair_queue_and_can_be_rebuilt() {
+fn a_dead_miners_tool_is_back_on_its_peg_as_worn_as_it_was() {
     let mut sim = stage(3);
-    equip(&mut sim, 0, Station::Wrench);
+    equip(&mut sim, 0, Station::Crimper);
+    sim.actors[0].wear = 0.6;
+    sim.actors[0].parts = true;
     let mimic = 3;
+    sim.grapple(mimic, 0, false);
     sim.actors[mimic].grip = Grip::Grapple { victim: 0, t: 1.0, len: 1.0 };
-    sim.actors[0].held = Held::Grappled(mimic);
     sim.step();
     assert!(!sim.actors[0].alive);
     assert_eq!(sim.actors[0].kit, Kit::None);
-    assert_eq!(sim.shop.available(Kit::Wrench), 0);
-    assert_eq!(sim.shop.broken, vec![Kit::Wrench]);
-    let bench = station(&sim, Station::Bench);
-    work_at(&mut sim, 1, Focus::Station(bench));
     assert!(sim.shop.broken.is_empty());
-    assert_eq!(sim.shop.available(Kit::Wrench), 1);
+    assert_eq!(sim.shop.available(Kit::Crimper), 1);
+    assert_eq!(sim.shop.next_wear(Kit::Crimper as usize - 1), 0.6);
+    assert_eq!(sim.parts.len(), 1, "what was in its hands lies where it fell");
 }
 
 #[test]
-fn fault_interlocks_real_and_disguised_cradles_and_repairs_permanently() {
+fn claws_stop_a_machine_or_a_bench_and_then_need_time() {
     let mut sim = stage(3);
     let mimic = 3;
-    let sector = 1;
-    let cradle = sim.map.cradles[sector];
-    let machine = sim.map.stations.iter().position(|s| s.what == Station::Machine && s.sector == sector).unwrap();
-    sim.keys[sector] = true;
-    let p = sim.map.props[cradle].pos;
-    let hunter = &mut sim.actors[mimic];
-    (hunter.pos, hunter.kind, hunter.native, hunter.setting, hunter.set, hunter.used) = (p, CRADLE, false, true, 1.0, false);
-    let fake = Focus::Prop(DISGUISED + mimic);
-    let real = Focus::Prop(cradle);
-    assert!(matches!(sim.offer(0, real), Some(Job::Search(_))));
-    assert!(matches!(sim.offer(0, fake), Some(Job::Search(_))));
+    let s = (1..SECTORS).find(|&s| !sim.dark[s]).unwrap();
+    let (m, bench) = (machine(&sim, s), station(&sim, Station::KitBench));
+    let cut = |sim: &mut Sim, target: usize| {
+        let aim = aim_at(sim, mimic, Focus::Station(target));
+        sim.steer(mimic, Input { buttons: btn::USE, ..aim });
+        for _ in 0..((SABOTAGE_HOLD / DT) as usize + 3) { sim.step(); }
+        sim.steer(mimic, Input::default());
+        sim.step();
+    };
+    assert!(!sim.can_cut(mimic, m), "not in the first moments");
     sim.sabotage = 0.0;
-    let aim = aim_at(&mut sim, mimic, Focus::Station(machine));
-    sim.actors[mimic].setting = false;
-    sim.actors[mimic].set = 0.0;
-    sim.steer(mimic, Input { buttons: btn::USE, ..aim });
-    for _ in 0..((SABOTAGE_HOLD / DT) as usize + 3) { sim.step(); }
-    assert_eq!(sim.fault, Some(sector));
-    sim.actors[mimic].pos = p;
-    sim.actors[mimic].setting = true;
-    sim.actors[mimic].set = 1.0;
-    sim.steer(mimic, Input::default());
-    assert_eq!(sim.offer(0, real), None);
-    assert_eq!(sim.offer(0, fake), None);
+    cut(&mut sim, m);
+    assert!(sim.works[m].broken && !sim.running(s));
     let clock = sim.clock;
     sim.step();
-    assert_eq!(sim.gas.drain.fault, FAULT_DRAIN);
-    assert!((clock - sim.clock - DT * (1.0 + FAULT_DRAIN + sim.gas.drain.pipes)).abs() < 0.0001);
-    sim.actors[mimic].pos = LIFT;
-    work_at(&mut sim, 0, Focus::Station(machine));
-    assert_eq!(sim.fault, None);
-    assert!(sim.grounded[sector]);
+    assert_eq!(sim.gas.drain.faults, FAULT_DRAIN);
+    assert!((clock - sim.clock - DT * (1.0 + FAULT_DRAIN)).abs() < 0.0001);
+    assert_eq!(sim.offer(mimic, Focus::Station(bench)), None);
+    assert!(sim.sabotage > SABOTAGE_COOLDOWN - 1.0);
     sim.sabotage = 0.0;
-    sim.actors[mimic].pos = sim.map.stations[machine].pos;
-    assert!(!sim.can_cut(mimic, machine));
-    assert!(matches!(sim.offer(0, real), Some(Job::Search(_))));
+    cut(&mut sim, bench);
+    assert!(sim.works[bench].broken);
+    // A second machine can go down while the first waits.
+    let other = (1..SECTORS).find(|&o| o != s && !sim.dark[o]).unwrap();
+    sim.sabotage = 0.0;
+    let second = machine(&sim, other);
+    cut(&mut sim, second);
+    assert_eq!(sim.gas.drain.faults, 2.0 * FAULT_DRAIN);
+    // Pipes are for the roots.
+    let valve = sim.gas.pipes[s].station;
+    sim.sabotage = 0.0;
+    sim.actors[mimic].pos = sim.map.stations[valve].pos;
+    assert!(!sim.can_cut(mimic, valve));
 }
 
 #[test]
@@ -342,7 +518,7 @@ fn wrench_reduces_splice_and_dial_work() {
     let mut equipped = stage(3);
     equipped.actors[0].kit = Kit::Wrench;
     for sim in [&mut plain, &mut equipped] {
-        sim.shop.recover(Kit::Drill);
+        sim.shop.snap(Kit::Drill);
         let bench = station(sim, Station::Bench);
         let aim = aim_at(sim, 0, Focus::Station(bench));
         sim.steer(0, Input { buttons: btn::USE, ..aim });
@@ -370,8 +546,8 @@ fn wrench_reduces_splice_and_dial_work() {
 fn a_bot_releases_the_bench_between_identical_repairs() {
     let mut sim = stage(3);
     let bench = station(&sim, Station::Bench);
-    sim.shop.recover(Kit::Drill);
-    sim.shop.recover(Kit::Drill);
+    sim.shop.snap(Kit::Drill);
+    sim.shop.snap(Kit::Drill);
     sim.actors[0].pos = sim.map.stations[bench].pos - v2(4.0, 0.0);
     sim.actors[0].human = false;
     for _ in 0..1200 {
@@ -385,8 +561,8 @@ fn a_bot_releases_the_bench_between_identical_repairs() {
 #[test]
 fn simultaneous_bench_workers_only_rebuild_the_item_in_the_vise() {
     let mut sim = stage(3);
-    sim.shop.recover(Kit::Drill);
-    sim.shop.recover(Kit::Drill);
+    sim.shop.snap(Kit::Drill);
+    sim.shop.snap(Kit::Drill);
     let target = Focus::Station(station(&sim, Station::Bench));
     let a = aim_at(&mut sim, 0, target);
     let b = aim_at(&mut sim, 1, target);
@@ -436,7 +612,7 @@ fn exchanging_transmitters_cannot_change_a_miners_snapshot() {
     assert!(sim.can_signal(3));
     let mut genuine = vec![];
     mimic_core::snapshot::write(&sim, 0, 0, &mut genuine);
-    assert!(genuine[51] > 0.0);
+    assert!(genuine[83] > 0.0);
     sim.shop.cases.remove(0);
     sim.actors[3].calling = true;
     let mut fake = vec![];

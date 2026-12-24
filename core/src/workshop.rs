@@ -1,8 +1,8 @@
+//! Tools, repair kits, and everything in the mine that breaks and is mended with them.
 //! A tool occupies one peg, one suit or one place in the repair queue.
-//! The case transmitter is independent of what's inside a lid.
-use crate::map::{BASE, Map, SECTORS, Station};
+use crate::map::{BASE, Loot, Map, SECTORS, Station};
 use crate::math::{Rng, V2};
-use crate::sim::{DISGUISED, Lift, Sim, To, What};
+use crate::sim::{DISGUISED, Job, Lift, Sim, To, What};
 use crate::tuning::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -10,10 +10,15 @@ use crate::tuning::*;
 pub enum Kit {
     #[default]
     None,
+    /// Mends whatever else breaks, and never breaks itself.
     Wrench,
     Harness,
     Drill,
+    /// The only tool that makes repair kits.
+    Crimper,
 }
+
+pub const TOOLS: usize = 4;
 
 impl Station {
     pub fn kit(self) -> Kit {
@@ -21,42 +26,73 @@ impl Station {
             Self::Wrench => Kit::Wrench,
             Self::Harness => Kit::Harness,
             Self::Drill => Kit::Drill,
+            Self::Crimper => Kit::Crimper,
             _ => Kit::None,
         }
     }
 }
 
+impl Loot {
+    pub fn kit(self) -> Kit {
+        match self {
+            Self::Wrench => Kit::Wrench,
+            Self::Harness => Kit::Harness,
+            Self::Drill => Kit::Drill,
+            Self::Crimper => Kit::Crimper,
+            _ => Kit::None,
+        }
+    }
+}
+
+/// How close one fixture is to breaking, from 0 to 1, and whether it has.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Works {
+    pub wear: f32,
+    pub broken: bool,
+}
+
 pub struct Workshop {
-    pub rack: [u8; 3],
-    /// Only damaged copies need a record. Hand out the freshest first.
-    returned: [Vec<f32>; 3],
+    pub rack: [u8; TOOLS],
+    /// Only worn copies need a record. Hand out the freshest first.
+    returned: [Vec<f32>; TOOLS],
     pub broken: Vec<Kit>,
-    pub unfound: u8,
+    /// Repair kits on the rack, and collars that nobody has fitted yet.
+    pub kits: u8,
+    pub collars: u8,
+    /// Lids with a transmitter in them: the ones that hold a cell or a drill.
     pub cases: Vec<usize>,
 }
 
 impl Workshop {
-    pub fn new(map: &Map, seed: u32, crew: usize) -> Self {
-        // Keep the lottery out of the match random stream. A marked lid
-        // can have the key, and finding one doesn't rule out a second.
+    /// Deal the finds out among the shut lids. Every shift deals the same set, so luck decides
+    /// where things are and never whether they exist.
+    pub fn deal(map: &mut Map, seed: u32, crew: usize) -> Self {
+        // Keep the lottery out of the match random stream.
         let mut rolls = Rng::new(seed ^ 0x7483_2b0d);
-        let mut cases = Vec::new();
-        for s in 1..SECTORS {
-            let mut boxes: Vec<usize> = map.props.iter().enumerate()
-                .filter(|(_, p)| p.can_be_case() && map.sector_at(p.pos) == s)
-                .map(|(h, _)| h).collect();
-            rolls.shuffle(&mut boxes);
-            cases.extend(boxes.into_iter().take(1 + rolls.chance(SECOND_CASE) as usize));
+        let copies = crew.div_ceil(CREW_PER_SET);
+        let mut lids: Vec<usize> = (0..map.props.len()).filter(|&h| map.props[h].can_be_case()).collect();
+        rolls.shuffle(&mut lids);
+        let mut finds = vec![Loot::Core; SPARE_CELLS];
+        finds.extend(std::iter::repeat_n(Loot::Drill, copies));
+        finds.extend([Loot::Wrench, Loot::Crimper, Loot::Harness]);
+        finds.resize(lids.len().max(finds.len()), Loot::Collar);
+        let mut cases = vec![];
+        for (h, find) in lids.into_iter().zip(finds) {
+            map.props[h].loot = find;
+            if matches!(find, Loot::Core | Loot::Drill) {
+                cases.push(h);
+            }
         }
-        let copies = crew.div_ceil(CREW_PER_SET) as u8;
-        Self { rack: [copies, copies, 0], returned: Default::default(), broken: vec![], unfound: copies, cases }
+        cases.sort_unstable();
+        let n = copies as u8;
+        Self { rack: [n, n, 0, n], returned: Default::default(), broken: vec![], kits: KIT_START, collars: 0, cases }
     }
 
     pub fn available(&self, kit: Kit) -> u8 {
         if kit == Kit::None { 0 } else { self.rack[kit as usize - 1] }
     }
 
-    fn hang(&mut self, kit: Kit, wear: f32) {
+    pub(crate) fn hang(&mut self, kit: Kit, wear: f32) {
         if kit != Kit::None {
             let peg = kit as usize - 1;
             self.rack[peg] += 1;
@@ -84,7 +120,8 @@ impl Workshop {
         (bay, next)
     }
 
-    pub fn recover(&mut self, kit: Kit) {
+    /// A tool that gas has eaten through goes to the bench.
+    pub fn snap(&mut self, kit: Kit) {
         if kit != Kit::None {
             self.broken.push(kit);
         }
@@ -124,38 +161,123 @@ impl Sim {
             .filter(move |&h| self.hears_call(pos, h))
     }
 
-    pub fn live_line(&self, sector: usize) -> bool {
-        self.lift == Lift::Waiting && self.fault.is_none() && self.sabotage <= 0.0
-            && !self.grounded[sector] && !self.dark[sector] && self.power[sector] > 0.05
+    // ---- What breaks ----
+
+    pub fn is_broken(&self, what: Station) -> bool {
+        self.works[self.map.station(what)].broken
     }
 
-    pub fn can_cut(&self, i: usize, station: usize) -> bool {
-        let s = &self.map.stations[station];
-        let pos = self.actors[i].pos;
-        s.what == Station::Machine && self.live_line(s.sector)
-            && s.pos.dist(pos) < SABOTAGE_REACH && self.map.sees(pos, s.pos)
+    /// Whether a region's machine has a cell in it, nothing wrong with it and a grid to run on.
+    /// The Shaft has no machine, and stays lit until the lift takes its cell.
+    pub fn running(&self, sector: usize) -> bool {
+        self.clock > 0.0 && !self.dark[sector] && self.map.machine(sector).is_none_or(|s| !self.works[s].broken)
     }
 
-    pub(crate) fn ground(&mut self, i: usize, sector: usize, at: V2) {
-        self.grounded[sector] = true;
-        if self.fault == Some(sector) {
-            self.fault = None;
-            self.sabotage = SABOTAGE_COOLDOWN;
-            self.emit(What::Repaired, To::All, i as f32, sector as f32, at);
+    /// Whether claws would do anything here: a machine that runs, or a bench that works.
+    pub fn live(&self, station: usize) -> bool {
+        let at = &self.map.stations[station];
+        self.lift == Lift::Waiting && self.clock > 0.0 && self.sabotage <= 0.0 && match at.what {
+            Station::Machine => self.running(at.sector),
+            Station::Bench | Station::KitBench => !self.works[station].broken,
+            _ => false,
         }
     }
 
-    pub(crate) fn salvage(&mut self, i: usize, h: usize) {
-        let at = self.map.props[h].pos;
-        self.ground(i, self.map.sector_at(at), at);
-        let found = if self.shop.unfound > 0 {
-            self.shop.unfound -= 1;
-            self.shop.recover(Kit::Drill);
-            Kit::Drill
-        } else {
-            self.stock += CASE_STOCK;
-            Kit::None
+    pub fn can_cut(&self, i: usize, station: usize) -> bool {
+        let at = self.map.stations[station].pos;
+        let pos = self.actors[i].pos;
+        self.live(station) && at.dist(pos) < SABOTAGE_REACH && self.map.sees(pos, at)
+    }
+
+    /// `by` is the hunter who tore it open, or `None` when gas got there first.
+    pub(crate) fn wreck(&mut self, station: usize, by: Option<usize>) {
+        if std::mem::replace(&mut self.works[station], Works { wear: 1.0, broken: true }).broken {
+            return;
+        }
+        let (what, pos, sector) = {
+            let s = &self.map.stations[station];
+            (s.what, s.pos, s.sector)
         };
-        self.emit(What::Salvaged, To::All, i as f32, found as u8 as f32, at);
+        if what == Station::Valve {
+            self.gas.pipes[sector].leaking = true;
+            self.emit(What::Rupture, To::All, sector as f32, 0.0, pos);
+        } else {
+            self.emit(What::Sabotage, To::All, station as f32, by.map_or(-1.0, |i| i as f32), pos);
+        }
+        if by.is_some() {
+            self.sabotage = SABOTAGE_COOLDOWN;
+        }
+    }
+
+    /// Everything but the two benches also uses up the kit in the miner's hands.
+    pub(crate) fn mend(&mut self, i: usize, station: usize) {
+        self.works[station] = Works::default();
+        let (pos, sector) = (self.map.stations[station].pos, self.map.stations[station].sector);
+        match self.map.stations[station].what {
+            Station::Bench | Station::KitBench => {}
+            what => {
+                self.actors[i].parts = false;
+                if what == Station::Valve {
+                    self.gas.pipes[sector].leaking = false;
+                }
+            }
+        }
+        self.emit(What::Repaired, To::All, i as f32, station as f32, pos);
+    }
+
+    /// What a miner could do at a fixture that breaks. Only a wrench mends one, and only the two
+    /// benches can be mended without a kit, or nobody could ever make the next.
+    pub(crate) fn offer_works(&self, i: usize, s: usize) -> Option<Job> {
+        let (a, at) = (&self.actors[i], &self.map.stations[s]);
+        let bench = matches!(at.what, Station::Bench | Station::KitBench);
+        if bench && self.dark[BASE] || self.lift != Lift::Waiting && !bench {
+            return None;
+        }
+        if self.works[s].broken {
+            if at.what == Station::Valve && self.gas.pipes[at.sector].leaking {
+                return (!a.core).then_some(Job::Seal(s));
+            }
+            let ready = a.kit == Kit::Wrench && if bench { !a.laden() } else { a.parts };
+            return ready.then_some(Job::Repair(s));
+        }
+        match at.what {
+            Station::Machine => (self.running(at.sector) && !self.begun[at.sector]).then_some(Job::Operate(s)),
+            Station::Bench if !a.laden() => self.shop.broken.first().map(|&kit| Job::Rebuild(s, kit)),
+            // Hang a kit back up, make another while there is a hook for it, or take one away.
+            Station::KitBench if a.parts => (self.shop.kits < KIT_RACK).then_some(Job::Kit(s)),
+            Station::KitBench if a.core => None,
+            Station::KitBench if a.kit == Kit::Crimper && self.shop.kits < KIT_RACK => Some(Job::Assemble(s)),
+            Station::KitBench => (self.shop.kits > 0).then_some(Job::Kit(s)),
+            Station::Valve if a.laden() => None,
+            Station::Valve if self.shop.collars > 0 && !self.gas.pipes[at.sector].collar => Some(Job::Fit(s)),
+            Station::Valve => (a.charges < self.tune().charges && self.gas.pipes[at.sector].tap >= 1.0).then_some(Job::Resupply(s)),
+            _ => None,
+        }
+    }
+
+    /// Whatever was in a lid: into empty hands if it fits them, or up on the wall for the crew.
+    pub(crate) fn salvage(&mut self, i: usize, loot: Loot, at: V2) {
+        match loot {
+            Loot::Empty | Loot::Core => {}
+            Loot::Collar => self.shop.collars += 1,
+            _ if self.actors[i].kit == Kit::None => {
+                (self.actors[i].kit, self.actors[i].wear) = (loot.kit(), 0.0);
+            }
+            _ => self.shop.hang(loot.kit(), 0.0),
+        }
+        self.emit(What::Salvaged, To::All, i as f32, loot as u8 as f32, at);
+    }
+
+    /// How many drills are still out there under a lid. Every shift hides the same number.
+    pub fn drills_hidden(&self) -> usize {
+        self.map.props.iter().filter(|p| p.loot == Loot::Drill && !p.used).count()
+    }
+
+    pub fn jobs_done(&self) -> usize {
+        (0..SECTORS).filter(|&s| self.needed[s] && self.ran[s]).count()
+    }
+
+    pub fn jobs_left(&self) -> usize {
+        (0..SECTORS).filter(|&s| self.needed[s] && !self.ran[s]).count()
     }
 }

@@ -149,15 +149,19 @@ const PALETTE: [&[u8]; SECTORS] = [
 ];
 const CLUSTERS: [usize; SECTORS] = [5, 15, 13, 17, 17, 20];
 
+/// Nothing here runs out, and nobody needs any of it to escape. See `Workshop::deal`.
 #[derive(Clone, Copy, PartialEq, Debug)]
+#[repr(u8)]
 pub enum Loot {
     Empty,
+    /// A power cell.
     Core,
-    Repellent,
-    Fuel,
-    Flare,
-    /// Unlocks the cell of the region it was hidden in, for the whole crew.
-    Key,
+    /// Fits round one pipe, which then never bursts.
+    Collar,
+    Wrench,
+    Harness,
+    Drill,
+    Crimper,
 }
 
 /// Anything a mimic can pass for. For a cradle, `used` means its core has been taken.
@@ -273,13 +277,25 @@ impl Obb {
 pub enum Station {
     Lift = 0,
     Resupply = 1,
-    /// What a region has to offer while its cell is still in place. See `Sim::run_machine`.
+    /// It lights its region while it runs, and has one job to finish. See `Sim::finish_job`.
     Machine = 2,
     Wrench = 3,
     Harness = 4,
     Drill = 5,
+    /// Where broken tools are mended.
     Bench = 6,
+    /// One length of the spray line, with a tap on it.
     Valve = 7,
+    Crimper = 8,
+    /// Where the crimper makes repair kits.
+    KitBench = 9,
+}
+
+impl Station {
+    /// What gas and claws can break.
+    pub fn breaks(self) -> bool {
+        matches!(self, Self::Machine | Self::Bench | Self::KitBench | Self::Valve)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -291,10 +307,10 @@ pub struct Fixture {
 }
 
 impl Fixture {
-    /// The four wall bays meet edge to edge. Aim at the actual face of each one.
+    /// The wall bays meet edge to edge. Aim at the actual face of each one.
     pub fn bay(&self) -> Option<Obb> {
         match self.what {
-            Station::Wrench | Station::Harness | Station::Drill | Station::Bench => Some(Obb::new(self.pos, 0.54, 0.35, self.yaw, 2.54)),
+            Station::Wrench | Station::Harness | Station::Drill | Station::Bench | Station::Crimper | Station::KitBench => Some(Obb::new(self.pos, 0.54, 0.35, self.yaw, 2.54)),
             Station::Valve => Some(Obb::new(self.pos, 0.44, 0.36, self.yaw, 3.1)),
             _ => None,
         }
@@ -429,11 +445,8 @@ impl Map {
     /// Hang valves after stocking so their placement consumes no match randomness.
     fn place_valves(&mut self, nav: &Nav) -> bool {
         for sector in 0..SECTORS {
-            let target = if sector == EXCAVATION {
-                None
-            } else {
-                self.stations.iter().find(|s| s.sector == sector && s.what == if sector == BASE { Station::Resupply } else { Station::Machine }).map(|s| s.pos)
-            };
+            let end = if sector == BASE { Station::Resupply } else { Station::Machine };
+            let target = self.stations.iter().find(|s| s.sector == sector && s.what == end).unwrap().pos;
             let mut best: Option<(f32, Fixture)> = None;
             for z in 2..TZ - 2 {
                 for x in 2..TX - 2 {
@@ -455,8 +468,7 @@ impl Map {
                     { continue; }
                     let stand = nav.nearest(front);
                     if !nav.is_free(stand) || stand.dist(front) > 0.55 || !self.sees(stand, pos) { continue; }
-                    let distance = target.map_or_else(|| self.veins.iter().map(|v| v.pos.dist(pos)).fold(f32::INFINITY, f32::min), |t| t.dist(pos));
-                    let score = (distance - if sector == BASE { 4.0 } else if sector == EXCAVATION { 3.0 } else { 6.0 }).abs();
+                    let score = (target.dist(pos) - if sector == BASE { 4.0 } else { 6.0 }).abs();
                     if best.as_ref().is_none_or(|(old, _)| score < *old) {
                         best = Some((score, Fixture { what: Station::Valve, pos, yaw, sector }));
                     }
@@ -484,14 +496,30 @@ impl Map {
         };
         self.veins.len() == VEINS
             && self.cross.iter().all(linked)
-            && (1..SECTORS).all(|s| self.cradles[s] != usize::MAX && self.keys_in(s) == 1)
+            && (1..SECTORS).all(|s| self.cradles[s] != usize::MAX && self.lids_in(s) == LIDS)
             && self.stations.iter().all(|s| in_reach(s.pos, s.pos, 1.3))
             && self.veins.iter().all(|v| in_reach(v.pos, v.pos, 1.3))
             && self.props.iter().filter(|p| p.tempting()).all(|p| in_reach(p.front(0.6), p.pos, 0.8))
     }
 
-    fn keys_in(&self, sector: usize) -> usize {
-        self.props.iter().filter(|p| p.loot == Loot::Key && self.sector_at(p.pos) == sector).count()
+    pub fn lids_in(&self, sector: usize) -> usize {
+        self.props.iter().filter(|p| p.can_be_case() && self.sector_at(p.pos) == sector).count()
+    }
+
+    /// Every region from the deepest to the Shaft: the way the spray line runs.
+    pub fn line(&self) -> [usize; SECTORS] {
+        let mut line = [1, 2, 3, 4, 5, BASE];
+        line[..SECTORS - 1].sort_by(|&a, &b| self.mouths[b].z.total_cmp(&self.mouths[a].z));
+        line
+    }
+
+    /// The station that lights a region and does its job. The Shaft has none.
+    pub fn machine(&self, sector: usize) -> Option<usize> {
+        self.stations.iter().position(|s| s.what == Station::Machine && s.sector == sector)
+    }
+
+    pub fn station(&self, what: Station) -> usize {
+        self.stations.iter().position(|s| s.what == what).unwrap()
     }
 
     /// About how far it is on foot. Rooms that share a wall can be a long way round by the trunk.
@@ -779,14 +807,17 @@ impl Map {
 
     fn place_fixtures(&mut self, machines: &[V2; SECTORS]) {
         self.stations.push(Fixture { what: Station::Lift, pos: LIFT + v2(3.3, 3.2), yaw: 0.45, sector: BASE });
-        let machines = (PROCESSING..=QUARTERS).map(|s| (Station::Machine, machines[s].x, machines[s].z, s));
-        for (what, x, z, sector) in plan::STATIONS.iter().copied().chain(machines) {
+        let rooms = (PROCESSING..=QUARTERS).map(|s| (Station::Machine, machines[s].x, machines[s].z, s));
+        for (what, x, z, sector) in plan::STATIONS.iter().copied().chain(rooms) {
             let (pos, yaw) = self.against_wall(v2(x, z), 0.34);
             self.stations.push(Fixture { what, pos, yaw, sector });
         }
+        let (pos, yaw) = self.pump_site(machines[EXCAVATION]);
+        self.stations.push(Fixture { what: Station::Machine, pos, yaw, sector: EXCAVATION });
         // East wall of the Shaft, between the two fixed pipe runs.
-        for (i, what) in [Station::Wrench, Station::Harness, Station::Drill, Station::Bench].into_iter().enumerate() {
-            let pos = v2(57.64, 12.1 + 1.08 * i as f32);
+        let wall = [Station::KitBench, Station::Crimper, Station::Wrench, Station::Harness, Station::Drill, Station::Bench];
+        for (i, what) in wall.into_iter().enumerate() {
+            let pos = v2(57.64, 11.02 + 1.08 * i as f32);
             self.stations.push(Fixture { what, pos, yaw: -std::f32::consts::FRAC_PI_2, sector: BASE });
         }
         let h = LIFT_HALF;
@@ -796,6 +827,26 @@ impl Map {
             Obb::new(LIFT + v2(h, 0.0), 0.12, h, 0.0, 3.0),
             Obb::new(LIFT + v2(0.0, h), h, 0.12, 0.0, 3.0),
         ];
+    }
+
+    /// A flat stretch of the big cavern's wall, as near its far end as there is one.
+    fn pump_site(&self, end: V2) -> (V2, f32) {
+        let mut best = (f32::MAX, (end, std::f32::consts::PI));
+        for i in 0..TX * TZ {
+            let p = v2((i % TX) as f32 + 0.5, (i / TX) as f32 + 0.5) * TILE;
+            if self.sector_at(p) != EXCAVATION || p.dist(end) > 9.0 || !(0.25..0.9).contains(&self.sd(p)) {
+                continue;
+            }
+            let (pos, yaw) = self.against_wall(p, 0.34);
+            let n = v2(yaw.sin(), yaw.cos());
+            let side = n.perp() * 0.75;
+            // Room to stand, and rock behind it from one edge to the other.
+            let flat = [side, side * -1.0].iter().all(|&e| (0.1..0.62).contains(&self.sd(pos + e)));
+            if flat && self.sd(pos + n * 1.4) > 0.9 && self.sees(pos + n * 1.4, pos) && pos.dist(end) < best.0 {
+                best = (pos.dist(end), (pos, yaw));
+            }
+        }
+        best.1
     }
 
     fn place_lamps(&mut self, rooms: &[Room]) {
@@ -947,18 +998,19 @@ impl Map {
         let mut lanes = vec![];
         let new = |kind: u8, pos: V2, yaw: f32, rng: &mut Rng| Prop { kind, tint: rng.below(4) as u8, pos, yaw, loot: Loot::Empty, used: false };
 
-        // Cradles first, one for each region's cell, so that nothing else takes the floor they need.
+        // Cradles first, one beside each region's machine to hold the cell that feeds it, so that
+        // nothing else takes the floor they need. A hunter that copies one can stand here too.
         for s in 1..SECTORS {
-            for tries in 0..6000 {
-                let p = v2(rng.range(4.0, 92.0), rng.range(4.0, 78.0));
-                // At the end of the branch, if that has any floor to spare.
-                let end = self.deep[Self::tile(p)] == 3 || tries > 4000;
-                if self.sd(p) < 0.9 || self.sector_at(p) != s || !end || self.walk(LIFT, p) < CELL_FAR {
+            let machine = self.stations[self.machine(s).unwrap()].pos;
+            for tries in 0..4000 {
+                let near = 3.4 + tries as f32 * 0.0008;
+                let p = machine + v2(rng.range(-near, near), rng.range(-near, near));
+                if self.sd(p) < 0.6 || self.sector_at(p) != s || !self.sees(p, machine) {
                     continue;
                 }
                 let (pos, yaw) = self.against_wall(p, 0.55);
                 let prop = new(CRADLE, pos, yaw, rng);
-                if self.sector_at(pos) == s && self.fits(&prop, &lanes) {
+                if self.sector_at(pos) == s && pos.dist(machine) < near && self.fits(&prop, &lanes) {
                     self.cradles[s] = self.props.len();
                     self.add_prop(prop, &mut lanes);
                     break;
@@ -1020,27 +1072,12 @@ impl Map {
         let mut shut = [0; SECTORS];
         for &i in &boxes {
             let s = self.sector_at(self.props[i].pos);
-            self.props[i].used = shut[s] >= LIDS;
+            // The Shaft was stripped long ago. `Workshop::deal` fills the rest.
+            self.props[i].used = s == BASE || shut[s] >= LIDS;
             shut[s] += 1;
         }
-        boxes.retain(|&i| !self.props[i].used);
-        // One key in every region, for the cell in that region's cradle.
-        for s in 1..SECTORS {
-            if let Some(&i) = boxes.iter().find(|&&i| self.sector_at(self.props[i].pos) == s) {
-                self.props[i].loot = Loot::Key;
-            }
-        }
-        for p in self.props.iter_mut() {
-            if p.kind == CRADLE {
-                p.loot = Loot::Core;
-            } else if KINDS[p.kind as usize].container && p.loot == Loot::Empty {
-                p.loot = match rng.unit() {
-                    x if x < 0.36 => Loot::Repellent,
-                    x if x < 0.58 => Loot::Fuel,
-                    x if x < 0.76 => Loot::Flare,
-                    _ => Loot::Empty,
-                };
-            }
+        for p in self.props.iter_mut().filter(|p| p.kind == CRADLE) {
+            p.loot = Loot::Core;
         }
     }
 }

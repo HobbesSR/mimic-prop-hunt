@@ -171,7 +171,7 @@ fn main() -> std::process::ExitCode {
                 map.props
                     .iter()
                     .enumerate()
-                    .filter(|(_, p)| p.loot == Loot::Key || p.kind == CRADLE)
+                    .filter(|(_, p)| p.tempting() || p.kind == CRADLE)
                     .map(|(i, p)| (2, "core", p.pos, Focus::Prop(i), p.solid().h * 0.5)),
             )
             .collect();

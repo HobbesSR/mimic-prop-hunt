@@ -186,13 +186,12 @@ fn planting_and_prospective_aim_never_identify_a_prop_to_the_crew() {
 }
 
 #[test]
-fn ignoring_the_breach_loses_the_grid_even_if_no_one_mines() {
+fn a_crew_that_does_nothing_loses_the_grid_and_then_the_car() {
     let mut sim = shift();
-    let initial = sim.map.veins.iter().map(|v| v.left).sum::<i32>();
+    plant(&mut sim);
     while sim.clock > 0.0 && sim.time <= CLOCK { sim.step(); }
-    assert!(sim.time < CLOCK);
-    assert!(sim.gas.pipes.iter().all(|p| p.leaking));
-    assert_eq!(sim.map.veins.iter().map(|v| v.left).sum::<i32>(), initial);
+    assert!(sim.time < CLOCK, "one root left to grow costs them");
+    assert!((0..SECTORS).all(|s| !sim.running(s)));
     assert_eq!(sim.gas.descent, Some(sim.eta()));
     assert_eq!(sim.outcome, Outcome::Playing);
     assert!(sim.actors.iter().all(|a| a.alive));

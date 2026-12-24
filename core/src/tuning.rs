@@ -27,11 +27,9 @@ pub const ACTS: [Act; 3] = [
     Act { miner_speed: 0.96, charges: 2, tag: 8.0, scan: 1.1, scan_fuel: 10.0, snare: 1.3, eat: 8.0, mimic_speed: 3.0, set_time: 0.38, sonar_cooldown: 2.0, bot_bluff: 0.32 },
 ];
 
-// The clock. The lights are the clock: these also pace the dimming.
+// The clock is the charge left in the grid.
 pub const CLOCK: f32 = 450.0;
 pub const CLOCK_CAP: f32 = 510.0;
-/// Lamp power left as the clock runs out. It falls steadily to this from full.
-pub const DUSK: f32 = 0.05;
 /// The emergency lamps hold until the last act, then weaken to this.
 pub const EMERGENCY_LOW: f32 = 0.4;
 pub const ACT2_AT: f32 = 310.0;
@@ -39,32 +37,39 @@ pub const ACT3_AT: f32 = 140.0;
 /// An exposed hunter must stay by the live machine through the cut.
 pub const SABOTAGE_HOLD: f32 = 1.6;
 pub const SABOTAGE_REACH: f32 = 2.2;
+/// Before the hive's first chance to break something by hand, and between one break and the next.
 pub const FIRST_CUT: f32 = 25.0;
-pub const SABOTAGE_COOLDOWN: f32 = 55.0;
-/// Extra seconds of reserve spent each second while a line is shorted.
-pub const FAULT_DRAIN: f32 = 0.4;
+pub const SABOTAGE_COOLDOWN: f32 = 45.0;
+/// Extra seconds of reserve spent each second by every broken machine.
+pub const FAULT_DRAIN: f32 = 0.2;
 
-// A survey hole opened the seam before the lift arrived. The pipes fail
-// in turn, even if the miners never take a swing.
-pub const PIPE_INTERVAL: f32 = 33.0;
-pub const PIPE_FILL: f32 = 16.0;
-pub const PIPE_DRAIN: f32 = 0.11;
+// Everything that breaks: machines, benches and pipes. Only spore gas wears them.
+/// Seconds in the thickest gas until something breaks, with the grid full.
+pub const CORRODE: f32 = 44.0;
+/// How much faster all of it wears once the grid is empty: 1 is twice as fast.
+pub const STRAIN: f32 = 1.0;
+/// The share of a region's light lost by the time its machine is about to break.
+pub const FLICKER: f32 = 0.55;
+
+// The spray line, from the pump in Excavation to the tank by the lift.
+/// Sprays the pump makes each second it runs.
+pub const PUMP_RATE: f32 = 0.12;
+/// Sprays each region's tap holds, and the tank for each miner.
+pub const TAP_HOLD: f32 = 1.0;
+pub const TANK_PER_MINER: f32 = 2.0;
+/// Sprays a burst pours away each second, for as long as there are any.
+pub const LEAK_RATE: f32 = 0.06;
+/// How fast that cloud fills, and how thick it must be before a hunter reels.
+pub const BURST_FILL: f32 = 7.0;
+pub const BURST_BITE: f32 = 0.35;
 pub const SEAL: f32 = 2.8;
-/// Each extraction releases a short, smaller puff at the working face.
-pub const ORE_PUFF: f32 = 0.37;
-pub const ORE_CLEAR: f32 = 24.0;
-pub const ORE_DRAIN: f32 = 0.12;
 /// Longest trip through connected air, including the bends.
 pub const CLOUD_REACH: f32 = 13.0;
 pub const CLOUD_CLEAR: f32 = 5.0;
 /// How many metres of dense gas block recognition for miners.
 pub const GAS_SIGHT: f32 = 7.5;
-/// Sustained exposure seizes the contacts and takes down the lights.
-pub const CORRODE: f32 = 44.0;
-pub const VENTILATE: f32 = 16.0;
-pub const SEIZED_AT: f32 = 0.65;
-/// A suit seals out the gas. Its exposed class tool wears at this rate
-/// in the centre of a fully grown cloud.
+/// A suit seals out the gas. The tool on it wears out in this many seconds
+/// in the centre of a fully grown cloud. The wrench never does.
 pub const KIT_LIFE: f32 = 31.0;
 /// One uninterrupted stretch fully settled per seed, then time per stage in the ground.
 pub const INCUBATE: f32 = 15.0;
@@ -77,13 +82,16 @@ pub const SPORE_DRAIN: f32 = 0.16;
 /// The extra dark pace only after the last circuit dies.
 pub const BLACKOUT_PACE: f32 = 0.23;
 
-// The tool wall, recovery bench and field cases.
+// The tool wall, the two benches and field cases.
 pub const CREW_PER_SET: usize = 3;
 pub const DRILL_YIELD: i32 = 2;
-pub const SECOND_CASE: f32 = 0.3;
 pub const CASE_RANGE: f32 = 18.0;
-pub const CASE_STOCK: f32 = 1.0;
 pub const SPLICE: f32 = 3.6;
+/// Repair kits the rack holds, and how many the last shift left on it.
+pub const KIT_RACK: u8 = 3;
+pub const KIT_START: u8 = 1;
+/// Time a practised bot budgets to make one.
+pub const ASSEMBLE: f32 = 4.4;
 
 // The mine: a trunk from the lift to the diggings, and rooms hung off either side of it.
 /// The most rough cuts between rooms that happen to lie close. A mine has any number up to this, or none.
@@ -103,19 +111,21 @@ pub const VEINS: usize = 9;
 // The way out.
 /// One cell from every region outside the Shaft.
 pub const LIFT_CORES: i32 = 5;
-/// Cells a crew has to fetch, by its size. The last shift had already loaded the rest.
-pub const CELLS_BY_CREW: [usize; 9] = [3, 3, 3, 3, 4, 4, 5, 5, 5];
-/// No cradle stands closer to the lift than this, on foot.
-pub const CELL_FAR: f32 = 22.0;
-/// Containers still shut in each region. The last shift emptied the rest. One hides the region's key.
-pub const LIDS: usize = 3;
+/// Jobs the lift is waiting on, by the size of the crew, and the cells the crew has to do them with.
+/// The jobs are in the regions furthest from the lift and the cells in the nearest. The lift then
+/// needs those same cells. The last shift had already loaded the rest.
+pub const JOBS_BY_CREW: [usize; 9] = [2, 2, 2, 2, 3, 3, 4, 4, 4];
+/// Seconds a machine has to run to finish its job.
+pub const JOB_SECONDS: f32 = 60.0;
+/// Containers still shut in each region outside the Shaft. Each holds something that lasts.
+pub const LIDS: usize = 2;
+/// Cells among those finds. Nobody needs one to escape.
+pub const SPARE_CELLS: usize = 2;
 pub const QUOTA_PER_MINER: i32 = 3;
-/// Richium left in the rock beyond the quota, for each miner. Digging it is how a crew buys more spray.
-pub const SPARE_PER_MINER: i32 = 4;
-/// Sprays the resupply cabinet gains for each richium banked. The whole crew draws on them.
-pub const SPRAYS_PER_ORE: f32 = 0.5;
-/// Sprays in the cabinet for each miner before anyone has banked anything.
-pub const SPRAY_STOCK: f32 = 1.0;
+/// Richium left in the rock beyond the quota, for each miner.
+pub const SPARE_PER_MINER: i32 = 2;
+/// Sprays in the tank for each miner as the shift starts.
+pub const SPRAY_STOCK: f32 = 2.0;
 pub const LIFT_ETA: f32 = 75.0;
 /// By then every region has given up its cell. Seconds from the call until the winch has drained the Shaft's too.
 pub const LIFT_DRAIN: f32 = 12.0;
@@ -125,10 +135,10 @@ pub const LAST_CHARGE: f32 = 0.08;
 /// The light the lift brings down with it.
 pub const LIFT_LIGHT: f32 = 0.55;
 pub const LIFT_HOLD: f32 = 24.0;
-// What each region's machine does, once, while its lamps still burn.
+// What each region's machine gives the crew when its job is done. The pump has its own numbers above.
 /// Processing: richium pressed from the last shift's hopper and sent to the lift.
 pub const PRESS_ORE: i32 = 5;
-/// Refinery: sprays added to the shared cabinet.
+/// Refinery: sprays added to the tank.
 pub const STILL_SPRAYS: f32 = 5.0;
 /// Maintenance: seconds off the wait for the lift.
 pub const WINCH_SECONDS: f32 = 15.0;

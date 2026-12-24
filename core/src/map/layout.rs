@@ -160,6 +160,7 @@ impl Layout {
             self.solids.push(Disc(middle.x + x, middle.z + z, r));
         }
         self.rooms.push((Disc(middle.x, middle.z, big), CAVES, CEILING[EXCAVATION], 1.0, 3));
+        self.machines[EXCAVATION] = v2(middle.x, middle.z + big);
         self.chambers.push(Chamber { plot: Plot::around(middle, big), sector: EXCAVATION, dug: true, from: None });
         // One pocket is only reached round the outside, from both its neighbours.
         let apart = rng.below(4);

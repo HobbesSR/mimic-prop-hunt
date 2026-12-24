@@ -4,7 +4,7 @@ use super::*;
 
 impl Sim {
     pub(super) fn clear_spore(&self, i: usize, b: &Brain, me: &Actor, input: &mut Input) -> bool {
-        if me.core || me.charges == 0 || self.clock == 0.0 || self.lift != Lift::Waiting
+        if me.laden() || me.charges == 0 || self.clock == 0.0 || self.lift != Lift::Waiting
             || !matches!(me.job, Job::None | Job::Draw | Job::Spray)
             || matches!(b.goal, Goal::Flee(_) | Goal::Rescue(_) | Goal::Board) {
             return false;
@@ -19,7 +19,7 @@ impl Sim {
             // Keep one for a rescue unless another miner can cover us
             // or we're defending the cabinet with stock to spare.
             if me.charges <= s.stage as i32 {
-                let supplied = pos.dist(LIFT) < 12.0 && self.stock >= 2.0;
+                let supplied = pos.dist(LIFT) < 12.0 && self.stock() >= 2.0;
                 let covered = self.actors.iter().enumerate().any(|(j, a)| {
                     j != i && a.free_miner() && a.tool == Tool::Spray && !a.core
                         && a.pos.dist(pos) < COVER_RANGE && self.map.sees(me.pos, a.pos)
