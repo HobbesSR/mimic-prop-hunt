@@ -66,8 +66,8 @@ pub const SEIZED_AT: f32 = 0.65;
 /// A suit seals out the gas. Its exposed class tool wears at this rate
 /// in the centre of a fully grown cloud.
 pub const KIT_LIFE: f32 = 31.0;
-/// Time spent fully settled to earn a seed, then time per stage in the ground.
-pub const INCUBATE: f32 = 22.0;
+/// One uninterrupted stretch fully settled per seed, then time per stage in the ground.
+pub const INCUBATE: f32 = 15.0;
 pub const SPORE_GROW: f32 = 16.0;
 pub const SPORE_REST: f32 = 5.0;
 pub const SPORE_THROW: f32 = 4.8;

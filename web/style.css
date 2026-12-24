@@ -139,7 +139,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #reserve::after { display: block; content: ""; width: 100%; height: 100%; background: repeating-linear-gradient(90deg, transparent 0 8%, #0b0c0be0 8% 10%); }
 #power.low #reserve { --mist: var(--raw); }
 #leaks { color: #ffb663; font-weight: 600; }
-#leaks:empty, #fumes:empty, #bud:empty { display: none; }
+#leaks:empty, #fumes:empty, #bud:empty, #roots:empty { display: none; }
 #clock.late { color: var(--raw); }
 #clock.draining { color: #ff9260; }
 #clock.draining::before { content: "↯ "; }
@@ -209,6 +209,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #fumes { color: #ffb35f; font-weight: 600; }
 #incubate { --tone: #85eed8; }
 #bud { color: #a7ffe5; font-weight: 600; }
+#roots { color: #ddccff; }
 #specialist:empty { display: none; }
 #can { margin-left: 0.55rem; color: var(--amber); font-weight: 600; }
 #can.ready { color: var(--mist); }

@@ -38,12 +38,12 @@ impl Sim {
     }
 
     pub(super) fn sow(&self, i: usize, me: &Actor, input: &mut Input) -> bool {
-        if me.incubation < 1.0 || self.clock == 0.0 || self.gas.spores.iter().any(|s| s.owner == i && s.stage > 0) {
+        if me.incubation < 1.0 || self.clock == 0.0 {
             return false;
         }
         if let Some(site) = self.plant_site(i) {
             let sector = self.map.sector_at(site);
-            // Overlap in one branch has little value. Carry the bud on.
+            // Only the strongest root in this branch drains the grid.
             if self.gas.spores.iter().any(|s| s.stage > 0 && self.map.sector_at(s.gas.pos) == sector) {
                 return false;
             }

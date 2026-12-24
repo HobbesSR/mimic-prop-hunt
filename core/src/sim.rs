@@ -1748,6 +1748,7 @@ impl Sim {
     /// A scan, unlike a bolt, can follow a hunter onto its feet.
     fn uncover(&mut self, m: usize) {
         self.actors[m].calling = false;
+        self.actors[m].incubation = 0.0;
         let h = DISGUISED + m;
         self.cleared.retain(|c| c.0 != h);
         for a in &mut self.actors {

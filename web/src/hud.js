@@ -417,12 +417,19 @@ export class Hud {
       $('#dark').style.setProperty('--v', 1 - me.exposure);
       $('#blend').style.setProperty('--v', m.blend);
       $('#sonar').style.setProperty('--v', 1 - m.sonar);
-      $('#incubate').hidden = !live || !m.incubation && me.native;
+      $('#incubate').hidden = !live || me.native;
       $('#incubate').style.setProperty('--v', m.incubation);
-      const own = s.clouds.find(c => c.own && c.stage);
-      const bud = m.site ? (own ? 'G · Replace your spore' : 'G · Plant spore')
-        : m.incubation >= 1 ? 'Aim at clear ground' : m.set >= 1 ? 'Growing a spore' : '';
-      this.#say('#bud', live ? (own && !m.site ? `Your spore · Stage ${own.stage}` : bud) : '');
+      const roots = s.clouds.filter(c => c.own && c.stage);
+      const mature = roots.filter(c => c.stage === 3).length;
+      this.#say('#roots', roots.length > 1 ? `${roots.length} roots · ${mature} mature`
+        : roots.length ? `1 root · Stage ${roots[0].stage}` : '');
+      let bud = '';
+      if (live && m.set >= 1) {
+        if (m.site) bud = roots.length ? 'G · Plant another spore' : 'G · Plant spore';
+        else if (m.incubation >= 1) bud = 'Aim at clear ground';
+        else bud = 'Getting up loses this bud';
+      }
+      this.#say('#bud', bud);
       const ringing = m.ringing > 0 && !m.repelled && m.grip === GRIP.open;
       $('#ringing').hidden = !ringing;
       if (ringing) this.#say('#ringing', `False echoes · ${Math.ceil(m.ringing)}s`);

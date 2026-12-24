@@ -191,7 +191,7 @@ export class Renderer {
       st.wheel.layers.enable(1);
       st.mesh.add(st.wheel);
     }
-    this.spores = new Spores(add);
+    this.spores = new Spores(add, this.mineResources);
     this.#consoleSign(this.stations.find((s) => s.what === STATION.lift));
     this.#cabinetSign(this.stations.find((s) => s.what === STATION.resupply));
     this.#toolWall(plain);

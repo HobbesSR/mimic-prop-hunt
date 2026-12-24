@@ -180,7 +180,7 @@ impl Sim {
     /// parent, even when the parent stays set and keeps calling.
     pub fn plant_site(&self, i: usize) -> Option<V2> {
         let a = &self.actors[i];
-        if a.team != Team::Mimic || !a.alive || a.incubation < 1.0 || a.grip != Grip::Open
+        if !a.hidden() || a.incubation < 1.0 || a.grip != Grip::Open
             || a.seized() || a.job != Job::None || self.latch_progress(i).is_some()
             || self.lift != Lift::Waiting || self.clock <= 0.0 {
             return None;
@@ -207,9 +207,6 @@ impl Sim {
     pub(crate) fn plant(&mut self, i: usize) {
         let Some(pos) = self.plant_site(i) else { return };
         self.actors[i].incubation = 0.0;
-        for spore in &mut self.gas.spores {
-            if spore.owner == i { spore.stage = 0; }
-        }
         self.gas.spores.push(Spore { owner: i, stage: 1, age: 0.0, gas: Cloud::new(pos) });
         self.emit(What::Planted, To::All, 0.0, 0.0, pos);
     }

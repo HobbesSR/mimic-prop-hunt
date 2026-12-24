@@ -49,15 +49,21 @@ export class Air {
 // Bladders swell ahead of a new stage. The roots keep their purchase
 // through each breath and the sac folds down when a charge hits.
 export class Spores {
-  constructor(add) {
-    this.beds = Array.from({ length: 4 }, () => ({
-      root: add(model('spore.root'), 0, -9, 0, 0, objectMaterial()),
-      sac: add(model('spore.sac'), 0, -9, 0, 0, objectMaterial()),
-    }));
+  constructor(add, resources) {
+    // A hunter can leave several roots behind. Later plants need the
+    // same cleanup as the first one present during shader warmup.
+    const part = name => {
+      const skin = objectMaterial();
+      resources.add(skin);
+      return add(model(name), 0, -9, 0, 0, skin);
+    };
+    this.grow = () => ({ root: part('spore.root'), sac: part('spore.sac') });
+    this.beds = [this.grow()];
   }
 
   update(dt, s, particles, mimic) {
     const live = s.clouds.filter(c => c.kind === GAS.spore && c.stage);
+    while (this.beds.length < live.length) this.beds.push(this.grow());
     for (const [i, plant] of this.beds.entries()) {
       const { root, sac } = plant, bud = live[i];
       root.visible = sac.visible = !!bud;

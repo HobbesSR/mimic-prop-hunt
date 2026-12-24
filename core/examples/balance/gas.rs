@@ -22,6 +22,10 @@ pub(super) struct Gas {
     sprays: usize,
     hits: usize,
     kills: usize,
+    multi_root_slots: usize,
+    mimic_slots: usize,
+    owner_root_peak: usize,
+    hive_root_peak: usize,
     drain: [f64; 5],
 }
 
@@ -30,13 +34,15 @@ pub(super) struct Sample {
     kits: Vec<Kit>,
     open: [Option<u32>; SECTORS],
     spores: Vec<(V2, bool)>,
+    roots_by_owner: Vec<usize>,
+    multi_root_owners: Vec<bool>,
     waiting: bool,
     clock: f32,
 }
 
 impl Sample {
     pub(super) fn new(miners: usize) -> Self {
-        Self { miners, kits: vec![Kit::None; miners], open: [None; SECTORS], spores: vec![], waiting: false, clock: 0.0 }
+        Self { miners, kits: vec![Kit::None; miners], open: [None; SECTORS], spores: vec![], roots_by_owner: vec![], multi_root_owners: vec![], waiting: false, clock: 0.0 }
     }
 
     pub(super) fn before(&mut self, sim: &Sim, stats: &mut Gas) {
@@ -53,6 +59,21 @@ impl Sample {
     }
 
     pub(super) fn after(&mut self, sim: &Sim, stats: &mut Gas) {
+        self.roots_by_owner.resize(sim.actors.len(), 0);
+        self.roots_by_owner.fill(0);
+        self.multi_root_owners.resize(sim.actors.len(), false);
+        let mut live_roots = 0;
+        for spore in &sim.gas.spores {
+            if spore.stage > 0 {
+                self.roots_by_owner[spore.owner] += 1;
+                live_roots += 1;
+            }
+        }
+        stats.hive_root_peak = stats.hive_root_peak.max(live_roots);
+        for (owner, &roots) in self.roots_by_owner.iter().enumerate().skip(self.miners) {
+            stats.owner_root_peak = stats.owner_root_peak.max(roots);
+            self.multi_root_owners[owner] |= roots >= 2;
+        }
         if self.waiting {
             let load = &sim.gas.drain;
             let parts = [1.0, load.pipes, load.ore, load.spores, load.fault];
@@ -98,6 +119,8 @@ impl Sample {
     }
 
     pub(super) fn finish(&mut self, sim: &Sim, stats: &mut Gas) {
+        stats.mimic_slots = sim.actors.len() - self.miners;
+        stats.multi_root_slots = self.multi_root_owners.iter().skip(self.miners).filter(|&&achieved| achieved).count();
         for start in self.open.iter().flatten() {
             stats.open_at_end += 1;
             stats.open_seconds += (sim.tick - start) as f32 * DT;
@@ -120,6 +143,7 @@ pub(super) fn report(all: &[Match]) {
     println!("gas ruptures {}, seals {seals} (hand {}, wrench {}), mean sealed open time {:.1}s/{seals} seals; open at match end {}, total open {:.1}s", sum(|s| s.ruptures), sum(|s| s.seals[0]), sum(|s| s.seals[1]), if seals > 0 { sealed_time / seals as f32 } else { 0.0 }, sum(|s| s.open_at_end), open_time);
     println!("gas equipped miner exposure {:.1}s, dose-weighted {:.1}s (sampled every 6 ticks); breaks {} (each recovered to repair queue), all kit rebuilds {}", all.iter().map(|m| m.gas.exposure_seconds).sum::<f32>(), all.iter().map(|m| m.gas.dose_seconds).sum::<f32>(), sum(|s| s.breaks), sum(|s| s.rebuilds));
     println!("gas spores planted {}, reaching mature {}, spray uses {}, spore hits {}, kills {}", sum(|s| s.planted), sum(|s| s.mature), sum(|s| s.sprays), sum(|s| s.hits), sum(|s| s.kills));
+    println!("gas simultaneous live roots: multiple for one hunter in {}/{} matches and {}/{} mimic-match slots; peak for one owner {}, hive peak {}", all.iter().filter(|m| m.gas.owner_root_peak >= 2).count(), all.len(), sum(|s| s.multi_root_slots), sum(|s| s.mimic_slots), all.iter().map(|m| m.gas.owner_root_peak).max().unwrap_or(0), all.iter().map(|m| m.gas.hive_root_peak).max().unwrap_or(0));
     let parts: [f64; 5] = std::array::from_fn(|i| all.iter().map(|m| m.gas.drain[i]).sum());
     let total: f64 = parts.iter().sum();
     println!("gas pre-call grid drain {:.1}s total, base {:.1}, pipes {:.1}, ore {:.1}, spores {:.1}, fault {:.1} (seconds of grid charge)", total, parts[0], parts[1], parts[2], parts[3], parts[4]);

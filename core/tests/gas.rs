@@ -42,6 +42,11 @@ fn plant(sim: &mut Sim) -> V2 {
     run(sim, INCUBATE - 0.2);
     assert_eq!(sim.plant_site(3), None);
     run(sim, 0.3);
+    sow(sim)
+}
+
+fn sow(sim: &mut Sim) -> V2 {
+    let planted = sim.gas.spores.len();
     let (yaw, at) = (0..32).find_map(|k| {
         let yaw = k as f32 * 0.2;
         sim.actors[3].yaw = yaw;
@@ -49,10 +54,10 @@ fn plant(sim: &mut Sim) -> V2 {
     }).expect("a clear patch in the Shaft");
     sim.steer(3, Input { yaw, buttons: btn::FLARE, ..Input::default() });
     sim.step();
-    assert_eq!(sim.gas.spores.len(), 1);
+    assert_eq!(sim.gas.spores.len(), planted + 1);
     assert!(sim.actors[3].hidden());
     assert_eq!(sim.actors[3].incubation, 0.0);
-    assert_eq!(sim.gas.spores[0].gas.pos, at);
+    assert_eq!(sim.gas.spores[planted].gas.pos, at);
     sim.steer(3, Input { yaw, ..Input::default() });
     at
 }
@@ -65,6 +70,38 @@ fn spray(sim: &mut Sim, at: V2, slot: usize) {
     sim.step();
     sim.steer(slot, Input { yaw, ..Input::default() });
     run(sim, SPRAY_CAST);
+}
+
+#[test]
+fn each_bud_needs_one_unbroken_hide_but_roots_survive_it() {
+    let mut sim = shift();
+    let first = plant(&mut sim);
+    run(&mut sim, INCUBATE * 0.8);
+    assert!(sim.actors[3].incubation > 0.7);
+    sim.steer(3, Input { buttons: btn::SET, ..Input::default() });
+    sim.step();
+    assert_eq!(sim.actors[3].incubation, 0.0);
+    sim.steer(3, Input::default());
+    run(&mut sim, 2.0);
+    assert!(!sim.actors[3].hidden());
+    sim.steer(3, Input { buttons: btn::SET, ..Input::default() });
+    sim.step();
+    sim.steer(3, Input::default());
+    run(&mut sim, INCUBATE * 0.7);
+    assert!(sim.actors[3].hidden());
+    assert!(sim.actors[3].incubation < 0.71);
+    assert!(sim.plant_site(3).is_none());
+    run(&mut sim, INCUBATE * 0.5);
+    let second = sow(&mut sim);
+    assert!(second.dist(first) >= SPORE_GAP);
+    run(&mut sim, INCUBATE + 0.2);
+    assert_eq!(sim.actors[3].incubation, 1.0);
+    sim.repel(3, 0);
+    assert_eq!(sim.actors[3].incubation, 0.0, "spray spoils a ripe bud too");
+    assert!(sim.plant_site(3).is_none());
+    assert_eq!(sim.gas.spores.len(), 2);
+    assert!(sim.gas.spores.iter().all(|s| s.stage > 0 && s.owner == 3));
+    assert_eq!(sim.gas.spores[0].stage, 3);
 }
 
 #[test]

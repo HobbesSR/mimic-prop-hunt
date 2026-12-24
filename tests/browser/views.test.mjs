@@ -112,6 +112,34 @@ test('a tag on an open disguise disappears on expiry, including when a rescue st
   await page.close();
 });
 
+test('every living spore has a body even when one hunter grows a colony', async () => {
+  const page = await ready('&seed=7');
+  const views = await page.evaluate(() => {
+    mh.solo('mimic', 7);
+    const { game, input, tick, renderer } = mh;
+    const view = game.session.frame(1 / 60, input);
+    game.session.frame = () => view;
+    const patches = Array.from({ length: 6 }, (_, i) => ({
+      kind: 2, x: 48, z: 17 + i * 7, stage: i % 3 + 1, level: 0.3, growth: 0.2, own: i < 3,
+    }));
+    view.snap.clouds.push(...patches);
+    function frame() {
+      tick(1 / 60);
+      const live = renderer.spores.beds.filter(b => b.sac.visible && b.root.visible);
+      return [live.map(b => b.root.position.z), document.querySelector('#roots').textContent,
+        live.every(b => renderer.mineResources.has(b.root.material) && renderer.mineResources.has(b.sac.material))];
+    }
+    const before = frame();
+    patches[1].stage = 0;
+    return [before, frame()];
+  });
+  await page.close();
+  assert.deepEqual(views, [
+    [[17, 24, 31, 38, 45, 52], '3 roots · 1 mature', true],
+    [[17, 31, 38, 45, 52], '2 roots · 1 mature', true],
+  ]);
+});
+
 test('replaying the same mine releases the previous scene', async () => {
   const page = await ready('&seed=7');
   const { first, expected, before, after } = await page.evaluate(() => {
