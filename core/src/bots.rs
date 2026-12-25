@@ -377,7 +377,7 @@ impl Sim {
             }
             // If the pair both run, the hunter can turn them back down
             // the same passage forever. Let the minder clear the way.
-            if let Goal::Follow(j) = b.goal && !busy && !repelled && me.charges > 0 && !me.core
+            if let Goal::Follow(j) = b.goal && !busy && !repelled && me.charges > 0 && me.cells == 0
                 && d < 7.0 && self.actors[j].pos.dist(at) < 7.0 {
                 self.look(i, &mut input, at, 0.8, 8.0);
                 Self::walk(&mut input, (at - me.pos).norm());
@@ -386,7 +386,7 @@ impl Sim {
             }
             // Couriers and a crew racing the clock take the gap when
             // a hunter is visibly backing out of a cloud.
-            let committed = me.laden() || self.clock <= ACT3_AT;
+            let committed = me.carrying() || self.clock <= ACT3_AT;
             if d < 7.0 && !busy && !(committed && o.reeling()) && !matches!(b.goal, Goal::Flee(_) | Goal::Rescue(_) | Goal::Board) {
                 let away = (me.pos - at).norm();
                 let mut best = (f32::MIN, LIFT + v2(0.0, 4.5));
@@ -439,7 +439,7 @@ impl Sim {
             let wall = matches!(b.goal, Goal::Visit(s) if self.map.stations[s].bay().is_some());
             if !wall && b.pause == 0.0 && self.lift == Lift::Waiting && !matches!(b.goal, Goal::Survey(_) | Goal::Flee(_) | Goal::Rescue(_)) {
                 let hurry = self.clock <= ACT3_AT;
-                let lead = me.laden() || b.lids.iter().any(|l| l.wanted(self) && l.at.dist(me.pos) < 9.0);
+                let lead = me.carrying() || b.lids.iter().any(|l| l.wanted(self) && l.at.dist(me.pos) < 9.0);
                 b.pause = now + if hurry || lead { self.rng.range(0.45, 1.8) } else { self.rng.range(1.2, 3.5) };
             }
             if now < b.pause {
@@ -452,7 +452,7 @@ impl Sim {
                 Goal::Board if self.lift == Lift::Waiting => 5.0,
                 Goal::Drop => 1.0,
                 // A load does not go to the wrong place because the walk was a long one.
-                _ if me.laden() => 40.0,
+                _ if me.carrying() => 40.0,
                 Goal::Board => 200.0,
                 _ => 26.0,
             };
@@ -484,7 +484,7 @@ impl Sim {
             Goal::Visit(s) if self.map.stations[s].what == Station::Machine && !me.parts => self.map.stations[s].pos,
             _ => return None,
         };
-        if me.laden() { return None; }
+        if me.carrying() { return None; }
         let direct = self.map.walk(me.pos, final_stop);
         let limit = CALL_DETOUR * (1.0 - 0.7 * b.caution);
         b.lids.iter().filter(|p| p.ringing && p.at.dist(me.pos) <= CASE_RANGE).filter_map(|p| {
@@ -512,7 +512,7 @@ impl Sim {
             Goal::Survey(_) => LOOK_RANGE,
             _ => return,
         };
-        if me.core {
+        if me.cells > 0 {
             return;
         }
         let next = b.lids.iter()
@@ -558,18 +558,20 @@ impl Sim {
         let a = &self.actors[i];
         match b.goal {
             Goal::Survey(_) => !a.parts && a.ore == 0 && self.lift == Lift::Waiting,
-            Goal::Search(at) => b.lid(at).is_some_and(|p| if a.core { p.socket() && self.takes_cell(self.map.sector_at(at)) } else { !a.laden() && p.wanted(self) }),
+            Goal::Search(at) => b.lid(at).is_some_and(|p| a.cells > 0 && p.socket() && self.takes_cell(self.map.sector_at(at))
+                || (if p.cradle() { a.cell_room() } else { !a.laden() }) && p.wanted(self)),
             // Finish the armful, whatever somebody else has started on since.
             Goal::Mine(v) => !a.laden() && self.map.veins[v].left > 0 && self.to_haul(i) > self.lying() && (a.kit == Kit::Drill || self.cut_at(v) < ORE_CAP),
-            Goal::Take(p) => !a.laden() && self.cores.iter().chain(&self.parts).any(|c| c.dist(p) < 0.5)
-                || a.ore_room() > 0 && self.to_haul(i) > 0 && self.heaps.iter().any(|h| h.0.dist(p) < 0.5),
+            Goal::Take(p) => a.cell_room() && self.cores.iter().any(|c| c.dist(p) < 0.5)
+                || !a.carrying() && self.parts.iter().any(|c| c.dist(p) < 0.5)
+                || a.ore_room() > 0 && self.to_haul(i) > a.ore && self.heaps.iter().any(|h| h.0.dist(p) < 0.5),
             Goal::Reach(s) => {
                 let region = self.map.stations[s].sector;
-                a.core && self.takes_cell(region) && !b.lids.iter().any(|l| l.socket() && !b.shuns(l.at, 1.0) && self.map.sector_at(l.at) == region)
+                a.cells > 0 && self.takes_cell(region) && !b.lids.iter().any(|l| l.socket() && !b.shuns(l.at, 1.0) && self.map.sector_at(l.at) == region)
             }
-            Goal::Drop => a.laden(),
+            Goal::Drop => a.carrying(),
             Goal::Visit(s) => match self.offer(i, Focus::Station(s)) {
-                Some(Job::Equip(_)) => self.map.stations[s].what.kit() != a.kit,
+                Some(Job::Equip(_)) => self.map.stations[s].what.kit() != a.kit || a.torn(),
                 // Take one to use it, or hang it up because nothing needs it.
                 Some(Job::Kit(_)) => a.kit != Kit::Crimper && (self.duty(i, b, a) == Some(b.goal)),
                 Some(_) => true,
@@ -588,7 +590,7 @@ impl Sim {
 
     /// A crewmate bringing or gathering cargo the lift still needs.
     fn last_load(&self, a: &Actor) -> bool {
-        self.lift == Lift::Waiting && (self.takes_cell(BASE) && a.core
+        self.lift == Lift::Waiting && (self.takes_cell(BASE) && a.cells > 0
             || self.ore < self.quota && (a.ore > 0 || matches!(a.brain.goal, Goal::Mine(_)))
             || matches!(a.brain.goal, Goal::Take(p) if self.heaps.iter().any(|h| h.0 == p)))
     }
@@ -629,7 +631,13 @@ impl Sim {
             return if me.laden() { Goal::Drop } else { Goal::Board };
         }
         let (lift, cart) = (self.map.station(Station::Lift), self.map.station(Station::Cart));
-        if me.core {
+        if let Some(goal) = self.second_load(i, b) {
+            return goal;
+        }
+        if self.leave_it(i, b) {
+            return Goal::Drop;
+        }
+        if me.cells > 0 {
             return self.deliver(i, b);
         }
         if self.can_call() {
@@ -694,8 +702,9 @@ impl Sim {
         // Clear the far end first, and work back towards the lift.
         let order = |s: usize| (self.map.mouths[s].z - LIFT.z) / 50.0 * FAR_FIRST;
         let mut rng = self.rng.clone();
-        // Whoever can run with a load should be the one to fetch it.
-        let haul = if me.kit == Kit::Harness { HAULER } else { 0.0 };
+        // Whoever has a harness should be the one to fetch it. The rest leave it where it lies if they can.
+        let hauler = self.actors.iter().enumerate().any(|(j, a)| j != i && a.free_miner() && a.harnessed());
+        let haul = if me.harnessed() { HAULER } else if hauler { -LEAVE_IT } else { 0.0 };
         if need_cores > 0 {
             for &c in &self.cores {
                 consider(62.0 + haul - far(c), Goal::Take(c), claimed.contains(&Goal::Take(c)), &mut rng);
@@ -847,7 +856,9 @@ impl Sim {
             Self::walk(input, dir);
             let far = me.pos.dist(target) > 14.0;
             let urgent = matches!(b.goal, Goal::Rescue(_) | Goal::Flee(_)) || self.clock == 0.0 && me.fuel > 8.0;
-            if urgent || far && me.fuel > if me.laden() { 8.0 } else { 55.0 } {
+            // One more run would finish the harness, so walk the last loads home.
+            let nurse = me.hauling() && me.wear > NURSE;
+            if urgent || far && !nurse && me.fuel > if me.carrying() { 8.0 } else { 55.0 } {
                 input.buttons |= btn::SPRINT;
             }
             return;

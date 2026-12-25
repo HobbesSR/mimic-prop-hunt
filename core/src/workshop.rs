@@ -88,7 +88,7 @@ impl Workshop {
         }
         cases.sort_unstable();
         let n = copies as u8;
-        Self { rack: [n, n, 0, n], returned: Default::default(), broken: vec![], kits: KIT_START, collars: 0, cases }
+        Self { rack: [n, crew.div_ceil(CREW_PER_HARNESS) as u8, 0, n], returned: Default::default(), broken: vec![], kits: KIT_START, collars: 0, cases }
     }
 
     pub fn available(&self, kit: Kit) -> u8 {
@@ -180,11 +180,11 @@ impl Sim {
         self.clock > 0.0 && !self.dark[sector] && self.map.strings(sector).is_none_or(|s| !self.works[s].broken)
     }
 
-    /// Whether claws would do anything here. Only gas gets into a machine or a pipe.
+    /// Whether claws would do anything here. Only gas gets into a machine or a pipe, and the repair bench is a steel vise.
     pub fn live(&self, station: usize) -> bool {
         let at = &self.map.stations[station];
         self.sabotage <= 0.0 && match at.what {
-            Station::Bench | Station::KitBench => !self.works[station].broken,
+            Station::KitBench => !self.works[station].broken,
             // Nobody gains by cutting a cable with nothing in it.
             Station::Strings => self.lamps_fed(at.sector),
             _ => false,
@@ -244,16 +244,17 @@ impl Sim {
         let bench = matches!(at.what, Station::Bench | Station::KitBench);
         if self.works[s].broken {
             if at.what == Station::Valve && self.gas.pipes[at.sector].leaking {
-                return (!a.hauling()).then_some(Job::Seal(s));
+                return (!a.burdened()).then_some(Job::Seal(s));
             }
             let ready = a.kit == Kit::Wrench && if bench { !a.laden() } else { a.parts };
             return ready.then_some(Job::Repair(s));
         }
         match at.what {
+            Station::Bench if a.kit == Kit::Harness && a.wear >= HARNESS_SLACK && !a.laden() => Some(Job::Rebuild(s, Kit::Harness)),
             Station::Bench if !a.laden() => self.shop.broken.first().map(|&kit| Job::Rebuild(s, kit)),
             // Hang a kit back up, make another while there is a hook for it, or take one away.
             Station::KitBench if a.parts => (self.shop.kits < KIT_RACK).then_some(Job::Kit(s)),
-            Station::KitBench if a.hauling() => None,
+            Station::KitBench if a.burdened() => None,
             Station::KitBench if a.kit == Kit::Crimper && self.shop.kits < KIT_RACK => Some(Job::Assemble(s)),
             Station::KitBench => (self.shop.kits > 0).then_some(Job::Kit(s)),
             Station::Valve if a.laden() => None,
@@ -265,6 +266,8 @@ impl Sim {
 
     /// Whatever was in a lid: into empty hands if it fits them, or up on the wall for the crew.
     pub(crate) fn salvage(&mut self, i: usize, loot: Loot, at: V2) {
+        // The last shift packed its other harness away because it had come apart.
+        let wear = if loot == Loot::Harness { 1.0 } else { 0.0 };
         match loot {
             Loot::Empty | Loot::Core => {}
             Loot::Collar => self.shop.collars += 1,
@@ -273,9 +276,9 @@ impl Sim {
                 if self.actors[i].charges < full { self.actors[i].charges = full } else { self.gas.pipes[BASE].tap += 1.0 }
             }
             _ if self.actors[i].kit == Kit::None => {
-                (self.actors[i].kit, self.actors[i].wear) = (loot.kit(), 0.0);
+                (self.actors[i].kit, self.actors[i].wear) = (loot.kit(), wear);
             }
-            _ => self.shop.hang(loot.kit(), 0.0),
+            _ => self.shop.hang(loot.kit(), wear),
         }
         self.emit(What::Salvaged, To::All, i as f32, loot as u8 as f32, at);
     }

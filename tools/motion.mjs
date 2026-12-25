@@ -48,7 +48,7 @@ function record({ ahead = 0, right = 0, crouch = false, core = false, kit = KIT.
   if (core) mass.push([(b) => b.core, 15, [0, 0.2, 0]]);
   const total = mass.reduce((sum, [, kg]) => sum + kg, 0), marks = [];
   const pose = { slot: 1, name: 1, alive: true, vx: right, vz: -ahead, pitch: 0, yaw: 0, held: 0, job: 0, jobT: 0,
-    tool, kit, core, crouch, sprint: ahead > 4 };
+    tool, kit, cells: +core, crouch, sprint: ahead > 4 };
   for (let i = 0; i < 700; i++) {
     const t = i * DT;
     body.update(DT, t, { ...pose, x: right * t, z: -ahead * t }, {});

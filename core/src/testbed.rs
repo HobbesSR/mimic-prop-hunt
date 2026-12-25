@@ -66,7 +66,7 @@ impl Sim {
             self.map.props[h].used = k == last;
         }
         miner.tool = Tool::Hands;
-        miner.core = true;
+        miner.cells = 1;
     }
 
     /// Say whether there is a cell in a cradle, which may be one of the lift's.
@@ -87,8 +87,10 @@ impl Sim {
     pub fn testbed_gear(&mut self, slot: usize, kit: Kit, load: i32) {
         let Some(miner) = self.actors.get_mut(slot).filter(|a| a.free_miner()) else { return };
         miner.tool = Tool::Hands;
-        (miner.kit, miner.wear, miner.core, miner.parts) = (kit, 0.0, load == 1, load == 2);
-        miner.ore = (load - 2).clamp(0, ORE_CAP);
+        (miner.kit, miner.wear) = (kit, if load & 8 != 0 { 1.0 } else { 0.0 });
+        (miner.cells, miner.parts) = ((load & 3).min(miner.hooks()), load & 4 != 0);
+        miner.ore = 0;
+        miner.ore = (load >> 4).clamp(0, miner.ore_room());
     }
 
     /// Leave one heap of richium on the floor, and no other.

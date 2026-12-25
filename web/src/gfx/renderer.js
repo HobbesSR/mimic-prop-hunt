@@ -441,6 +441,7 @@ export class Renderer {
       else if (!online) status = 'OFFLINE';
       else if (kits) status = n ? `${n} OF ${KIT_RACK}` : 'EMPTY';
       else if (!kit) status = n ? `FIX · ${gear[shop.bench].short.toUpperCase()}` : 'READY';
+      else if (n && wear >= 1) status = 'TORN';
       else if (n) status = wear ? `${n} READY · ${Math.ceil((1 - wear) * 100)}%` : `${n} AVAILABLE`;
       else if (shop.bench === kit) status = 'AT BENCH';
       else status = kit === KIT.drill && shop.drills ? 'SALVAGE' : 'IN USE';
@@ -1136,12 +1137,15 @@ export class Renderer {
     }
     for (const a of actors.values()) {
       if (a.alive && a.core && !a.escaped) {
-        const cell = this.bodies.get(String(a.slot)).core;
-        const light = cell.localToWorld(new THREE.Vector3(0, cell.geometry.userData.handle.y, 0));
-        add(light.x, light.y, light.z, 6.5, blue, 1.1, true);
+        const { core: cell, hooks } = this.bodies.get(String(a.slot));
+        // Two on a harness are one light between them.
+        const hung = hooks.at(false), light = cell.visible || !hung.length ? cell.localToWorld(new THREE.Vector3(0, cell.geometry.userData.handle.y, 0))
+          : hung.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(hung.length);
+        add(light.x, light.y, light.z, 6.5, blue, a.cells > 1 ? 1.5 : 1.1, true);
       }
       if (a.alive && !a.mimic && a.ore && !a.escaped) {
-        const at = this.bodies.get(String(a.slot)).core.localToWorld(new THREE.Vector3(0, 0.3, 0));
+        const { core, hooks } = this.bodies.get(String(a.slot));
+        const at = hooks.at(true)[0] ?? core.localToWorld(new THREE.Vector3(0, 0.3, 0));
         add(at.x, at.y, at.z, 2.6, gold, 0.12 + 0.08 * a.ore);
       }
       if (a.alive && a.mimic && !a.escaped && a.set < 1) {

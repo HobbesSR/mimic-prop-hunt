@@ -179,7 +179,7 @@ fn a_cell_lights_its_region_and_its_machine_never_asks_for_one() {
     let machine = sim.map.machine(s).unwrap();
     sim.testbed_works(machine, false, 0.0);
     work_at(&mut sim, a, Focus::Prop(cradle));
-    assert!(sim.actors[a].core && sim.dark[s] && sim.running(s));
+    assert!(sim.actors[a].cells > 0 && sim.dark[s] && sim.running(s));
     let mut return_path = sim.actors[a].work.track;
     return_path.reverse();
     run(&mut sim, 3.0);
@@ -188,7 +188,7 @@ fn a_cell_lights_its_region_and_its_machine_never_asks_for_one() {
     // Any cell goes in any empty cradle.
     assert_eq!(sim.offer(a, Focus::Prop(cradle)), Some(Job::Seat(cradle)));
     work_at(&mut sim, a, Focus::Prop(cradle));
-    assert!(!sim.actors[a].core && !sim.dark[s]);
+    assert!(sim.actors[a].cells == 0 && !sim.dark[s]);
     assert_eq!(sim.actors[a].work.track, return_path);
     run(&mut sim, 3.0);
     assert!(sim.power[s] > 0.3);
@@ -202,13 +202,13 @@ fn a_cell_can_be_borrowed_back_from_the_lift_until_the_winch_has_hold_of_it() {
     assert!(sim.can_call());
     let first = sim.map.sockets[0];
     work_at(&mut sim, a, Focus::Prop(first));
-    assert!(sim.actors[a].core && !sim.can_call());
+    assert!(sim.actors[a].cells > 0 && !sim.can_call());
     assert_eq!(sim.cells_in(), sim.cells_wanted() - 1);
     // It will light any dark region.
     let s = (PROCESSING..=QUARTERS).find(|&s| sim.dark[s]).unwrap();
     let cradle = sim.map.cradles[s];
     work_at(&mut sim, a, Focus::Prop(cradle));
-    assert!(!sim.dark[s] && !sim.actors[a].core);
+    assert!(!sim.dark[s] && sim.actors[a].cells == 0);
     work_at(&mut sim, a, Focus::Prop(cradle));
     work_at(&mut sim, a, Focus::Prop(first));
     assert!(sim.dark[s] && sim.can_call());
@@ -588,13 +588,13 @@ fn taking_a_loose_core_holsters_and_drawing_drops_it() {
     sim.cores.push(at);
     sim.steer(miner, Input { buttons: btn::USE, yaw: 0.0, pitch: -0.9, ..Input::default() });
     sim.step();
-    assert!(sim.actors[miner].core);
+    assert!(sim.actors[miner].cells > 0);
     assert_eq!(sim.actors[miner].tool, Tool::Hands);
     aim_and(&mut sim, miner, 0);
     sim.step();
     aim_and(&mut sim, miner, btn::DRAW);
     sim.step();
-    assert!(!sim.actors[miner].core);
+    assert!(sim.actors[miner].cells == 0);
     assert_eq!(sim.cores.len(), 1);
     assert_eq!(sim.actors[miner].job, Job::Draw);
 }
@@ -608,14 +608,14 @@ fn two_miners_can_only_fill_the_last_socket_once() {
     for i in 0..2 {
         let from = at + v2(i as f32 * 0.7 - 0.35, 1.2);
         sim.actors[i].pos = from;
-        sim.actors[i].core = true;
+        sim.actors[i].cells = 1;
         sim.actors[i].tool = Tool::Hands;
         sim.steer(i, Input { buttons: btn::USE, yaw: (at - from).yaw(), pitch: -0.6, ..Input::default() });
     }
     run(&mut sim, 0.5);
     for i in 0..2 {
         assert_eq!(sim.actors[i].job, Job::Seat(last));
-        assert!(sim.actors[i].core);
+        assert!(sim.actors[i].cells > 0);
     }
     for _ in 0..240 {
         for i in 0..2 {
@@ -628,7 +628,7 @@ fn two_miners_can_only_fill_the_last_socket_once() {
         if sim.can_call() { break; }
     }
     assert!(sim.can_call());
-    assert_ne!(sim.actors[0].core, sim.actors[1].core);
+    assert_ne!(sim.actors[0].cells, sim.actors[1].cells);
     sim.step();
     assert!(sim.actors[..2].iter().all(|a| a.job == Job::None));
 }
@@ -692,7 +692,7 @@ fn an_armful_of_richium_fills_both_arms() {
 
     // No cell, lid, seam or tool with it.
     tap_on(&mut sim, miner, from + v2(1.1, 0.0), from);
-    assert!(!sim.actors[miner].core && sim.cores.len() == 1);
+    assert!(sim.actors[miner].cells == 0 && sim.cores.len() == 1);
     let shut = sim.map.props.iter().position(|p| !p.used && p.kind == CRATE).unwrap();
     assert_eq!(sim.offer(miner, Focus::Prop(shut)), None);
     assert_eq!(sim.offer(miner, Focus::Vein(0)), None);
@@ -799,7 +799,7 @@ fn a_false_lid_waits_for_the_last_pull_and_can_be_abandoned() {
         assert_eq!(sim.actors[miner].work.track, latch.track);
         finish_latch(&mut sim, miner);
         assert_eq!(sim.actors[miner].held, Held::Grappled(hunter));
-        assert!(!sim.actors[miner].core);
+        assert!(sim.actors[miner].cells == 0);
         run(&mut sim, tuning_eat() + 0.5);
         assert!(!sim.actors[miner].alive);
     }

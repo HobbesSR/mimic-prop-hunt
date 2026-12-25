@@ -27,6 +27,9 @@ export const DIALS = {
   lumps: { label: 'Load in the cart', max: 1, turn: (v, { stage, view }) => { stage.game.load(Math.round(v * (view?.snap.quota ?? 0))); } },
   carry: { label: 'A cell in your arms', turn: (v, { stage }) => { stage.me.core = v; } },
   armful: { label: 'Richium in your arms', max: ORE_CAP, step: 1, turn: (v, { stage }) => { stage.me.ore = v; } },
+  cells: { label: 'Cells on the harness', max: 2, step: 1, turn: (v, { stage }) => { stage.me.cells = v; } },
+  lumpsOn: { label: 'Richium on the harness', max: 2 * ORE_CAP, step: 1, turn: (v, { stage }) => { stage.me.ore = v; } },
+  torn: { label: 'Harness torn', turn: (v, { stage }) => { stage.me.torn = v; } },
   heap: { label: 'Richium on the floor', max: ORE_CAP, step: 1, turn: (v, { stage }) => { if (stage.pile) stage.game.heap(stage.pile.x, stage.pile.z, v); } },
   works: { label: 'Machine broken', turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.machine, region).station, v); } },
   leak: { label: 'Green mist from the pipe', max: 1, turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.valve, region).station, v > 0, v); } },
@@ -227,6 +230,16 @@ export const SCENES = [
       const at = s.find(region, (p) => -s.crowd(p.x, p.z, 3) + s.glare(p.x, p.z), 1.4), t = s.longest(at);
       s.pile = s.beside(at, 1.5, t + 0.5);
       return { things: [s.miner(at, { yaw: t + Math.PI }), s.miner(s.beside(at, 3.4, t - 0.5), { yaw: t - 0.5 })], pitch: -0.15, orbit: { ...at, y: 0.8, yaw: t + 0.4, pitch: -0.25, dist: 4 } };
+    },
+  },
+  {
+    id: 'harness', title: 'The haul harness',
+    ask: 'Whoever has the harness carries two loads on their back with both hands free. Can you tell from across the room that this is the one to follow, or to catch? Then tear it: is it plain that it’s broken and still on them? The other miner has one cell the hard way.',
+    view: 'round', dials: { cells: 1, lumpsOn: ORE_CAP, torn: false, lamps: 0.8, emergency: 0.4, headlamps: true },
+    set(s) {
+      const me = { x: LIFT.x - 0.9, z: LIFT.z + 6 };
+      return { things: [s.miner(me, { yaw: 0.5, kit: KIT.harness }), s.miner({ x: LIFT.x + 1.1, z: LIFT.z + 6.4 }, { yaw: -0.4, core: true })],
+        orbit: { x: LIFT.x, z: LIFT.z + 6.2, y: 1, yaw: 0.5, pitch: -0.12, dist: 4.4 } };
     },
   },
   {

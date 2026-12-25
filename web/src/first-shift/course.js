@@ -148,7 +148,7 @@ function crossSeam(r) {
 function budGuide(r) {
   const { incubation, prey } = r.now.me;
   const hint = prey >= 0 ? 'You could spring now, but it would cost the bud. Let them pass.'
-    : 'Stay folded. Follow the footsteps. Your gas will eat whatever stands in it: machines, pipes and the tools they wear.';
+    : 'Stay folded. Follow the footsteps. Your gas will eat whatever stands in it: machines, pipes and their benches.';
   return { title: 'Growing a bud · ' + Math.floor(incubation * 100) + '%', hint };
 }
 

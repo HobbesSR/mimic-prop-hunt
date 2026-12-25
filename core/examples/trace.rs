@@ -18,7 +18,7 @@ fn main() {
             if a.alive && goal != goals[i] && a.team == Team::Miner {
                 let sector = sim.map.sector_at(a.pos);
                 let to = match a.brain.goal_station() { Some(s) => format!(" {:?} in {}", sim.map.stations[s].what, sim.map.stations[s].sector), None => String::new() };
-                println!("{:6.1} m{i} in {sector} {:?}{}{} fuel {:.0} can {} ore {} -> {goal}{to}", sim.time, a.kit, if a.core { " +cell" } else { "" }, if a.parts { " +kit" } else { "" }, a.fuel, a.charges, a.ore);
+                println!("{:6.1} m{i} in {sector} {:?}{}{} fuel {:.0} can {} ore {} -> {goal}{to}", sim.time, a.kit, if a.cells > 0 { " +cell" } else { "" }, if a.parts { " +kit" } else { "" }, a.fuel, a.charges, a.ore);
                 goals[i] = goal;
             }
         }

@@ -3,11 +3,11 @@
 //
 // The two sides see the same field call. Everything about its presentation
 // comes from the snapshot position and time, never the identity of the source.
-import { KIT, KIT_RACK, LOOT, STATION } from './core.js';
+import { KIT, KIT_RACK, LOOT, ORE_CAP, STATION } from './core.js';
 
 export const gear = {
   [KIT.wrench]: { name: 'Line wrench', short: 'Wrench', perk: 'Mends whatever breaks', ink: '#ff9966' },
-  [KIT.harness]: { name: 'Haul harness', short: 'Harness', perk: 'Run with a power cell', ink: '#74f7cf' },
+  [KIT.harness]: { name: 'Haul harness', short: 'Harness', perk: 'Two loads, at a run', ink: '#74f7cf' },
   [KIT.drill]: { name: 'Rock drill', short: 'Drill', perk: 'Cuts richium while you hold', ink: '#ffd563' },
   [KIT.crimper]: { name: 'Crimper', short: 'Crimper', perk: 'Makes repair kits', ink: '#8fb8ff' },
 };
@@ -21,11 +21,25 @@ export function missing(kit, parts, bench = false) {
   return bench ? 'Broken · Empty your hands first' : 'Broken · Bring a repair kit';
 }
 
-export function bayPrompt(what, shop, { kit, parts }) {
+/** Room for more richium: `Actor::ore_room` in core/src/sim.rs. A harness has two hooks, and arms take one load. */
+export const oreRoom = (m) => (m.parts ? 0 : ((m.harnessed ? 2 : 1) - m.cells) * ORE_CAP - m.ore);
+
+/** What a miner is hauling, in words. */
+export function haul({ cells, ore }) {
+  return [cells === 1 ? 'a cell' : cells ? `${cells} cells` : '', ore ? `${ore} richium` : ''].filter(Boolean).join(' and ');
+}
+
+/** How a harness is holding up, from its wear. */
+export const condition = (wear) => (wear >= 1 ? 'Torn' : `${Math.ceil((1 - wear) * 100)}%`);
+
+/** `wear` is what running has done to this miner's own harness, and `ready` whether the bench would take it. */
+export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
   if (what === STATION.bench) {
     if (shop.vise.broken) return kit === KIT.wrench && !parts ? ['E', 'Hold to mend the repair bench', 0] : ['', missing(kit, parts, true), 0];
+    if (kit === KIT.harness && ready) return ['E', wear >= 1 ? 'Hold to put your harness back together' : `Hold to tighten your harness · ${condition(wear)}`, 0];
+    if (kit === KIT.harness && wear >= 1) return ['', 'Empty your hands to mend your harness', 0];
     if (shop.bench) return parts ? ['', 'Put down the repair kit first', 0] : ['E', `Mend the ${gear[shop.bench].name.toLowerCase()} · Returns to wall`, 0];
-    return ['', 'Repair bench · Every tool is sound', 0];
+    return ['', kit === KIT.harness ? 'Repair bench · Your harness is sound' : 'Repair bench · For whoever wears the harness', 0];
   }
   if (what === STATION.kitBench) {
     const rack = `${shop.kits} of ${KIT_RACK} on the rack`;
@@ -40,8 +54,9 @@ export function bayPrompt(what, shop, { kit, parts }) {
   if (kit === id) return ['E', `Return the ${item.name.toLowerCase()} to the wall`, 0];
   if (shop.rack[id - 1]) {
     const wear = shop.wear[id - 1];
-    const condition = wear ? ` · ${Math.ceil(100 * (1 - wear))}% left` : '';
-    return ['E', `${kit ? 'Swap for the' : 'Take the'} ${item.name.toLowerCase()}${condition} · ${item.perk}`, 0];
+    const take = `${kit ? 'Swap for the' : 'Take the'} ${item.name.toLowerCase()}`;
+    if (id === KIT.harness && wear >= 1) return ['E', `${take} · Torn. The repair bench mends it`, 0];
+    return ['E', `${take}${wear ? ` · ${Math.ceil(100 * (1 - wear))}% left` : ''} · ${item.perk}`, 0];
   }
   if (shop.bench === id) return ['', `${item.name} · Mend it at the bench`, 0];
   if (id === KIT.drill && shop.drills) return ['', 'Rock drill · Out there in an amber case', 0];

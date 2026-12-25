@@ -9,13 +9,14 @@ import { Footwork } from './footwork.js';
 import { MinerSteps, SOLE } from './miner-steps.js';
 import { Bellows, solve } from './limb.js';
 import { CellLift, heft } from './cell.js';
+import { Hooks } from './hooks.js';
 import { MinerWork, mount, present } from './miner-work.js';
 import { worksite } from './worksite.js';
 import { Colony } from './colony.js';
 import { Grasp } from './grasp.js';
 import { curl, foldKnee, glove, gripFrame, minerParts, tuck } from './crew.js';
 import { objectMaterial } from './shaders.js';
-import { inUse, kitGeometry } from './workshop.js';
+import { inUse, kitGeometry, tornHarness } from './workshop.js';
 
 const { smoothstep, lerp } = THREE.MathUtils;
 const bracePoint = new THREE.Vector3(), reach = new THREE.Vector3(), pole = new THREE.Vector3();
@@ -221,6 +222,7 @@ export class MinerBody {
     this.stowed = mesh(kitGeometry(KIT.harness), this.torso, 0, 0, 0);
     this.wrench = mesh(kitGeometry(KIT.wrench), this.chest, 0, 0, 0);
     this.stowed.visible = this.wrench.visible = false;
+    this.hooks = new Hooks(this.torso, mesh);
     this.scan = mesh(parts.scanner, this.arms[0].lower, 0, 0, 0);
     this.scan.material = objectMaterial({ hinged: true });
     this.scan.material.uniforms.uCutaway = this.material.uniforms.uCutaway;
@@ -295,6 +297,7 @@ export class MinerBody {
     this.job = pose.job;
     const { cell, work } = this;
     cell.prepare(dt, pose, position, hauling ? null : this.site, take);
+    this.hooks.sort(pose, take);
     const site = cell.socket ? null : this.site;
     work.prepare(dt, pose, position, scenery, site, hit, wheels);
     const lifting = cell.active && pose.held !== HELD.grappled;
@@ -361,6 +364,7 @@ export class MinerBody {
     belt.set(0, 0.16 * this.free, 0);
     this.chest.position.copy(belt).applyQuaternion(this.pelvis.quaternion).sub(belt.applyQuaternion(this.chest.quaternion));
     this.chest.position.y += (0.005 + 0.006 * this.wind) * breath + this.jolt.at * 0.65;
+    this.hooks.update(dt, this);
     // Whatever the ribs do, the visor points where the miner is looking.
     this.head.rotation.y = -this.chest.rotation.y * 0.8 + (cell.turn + work.turn) * 0.6 - 0.2 * ribs;
     this.head.rotation.z = -this.chest.rotation.z * 0.7 * up;
@@ -383,7 +387,9 @@ export class MinerBody {
     // cell out in front and the same counterbalance carries the shoulders back instead.
     const worn = this.stowed.visible ? 4 * this.stowed.position.z : 0;
     const carried = heft(pose) * 0.4 * this.cell.weight;
-    const offset = (22 * 0.21 + worn - carried) / 108 * Math.min(1, free + this.cell.weight);
+    // The straps carry most of what is on a harness down to the belt, so two cells bend the wearer less than they might.
+    const hung = this.hooks.weight * 0.17;
+    const offset = (22 * 0.21 + worn + hung - carried) / 108 * Math.min(1, free + this.cell.weight);
     const settle = ease(14, dt);
     this.balance = lerp(this.balance ?? offset, offset, settle);
     const surge = this.start.follow(speed * forward, dt);
@@ -453,6 +459,9 @@ export class MinerBody {
     }
   }
 
+  /** Whatever this miner has just let go of, where it was in the last frame. */
+  release(ore) { return this.core.visible ? this.core : this.hooks.release(ore); }
+
   makeRoom(space, bracing) {
     if (bracing && this.knees > 0.2) {
       // Reserve the width of both sleeves between the visor and the
@@ -492,7 +501,7 @@ export class MinerBody {
     if (this.wrench.visible) this.wrench.geometry = kitGeometry(patch);
     this.stowed.visible = !!pose.kit && !(drill && this.pick.visible) && !this.wrench.visible;
     if (this.stowed.visible) {
-      this.stowed.geometry = kitGeometry(pose.kit);
+      this.stowed.geometry = pose.torn ? tornHarness() : kitGeometry(pose.kit);
       const { at, turn, scale } = STOW[pose.kit];
       this.stowed.position.set(...at);
       this.stowed.rotation.z = turn;

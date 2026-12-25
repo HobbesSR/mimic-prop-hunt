@@ -294,7 +294,7 @@ const SCENES = {
   sweep: echoRange(true),
   menu: async (page) => { await settle(page, 2500); },
   start: async (page) => { await page.evaluate(() => mh.solo('miner')); await settle(page, 1200); },
-  crew: lineup([{ yaw: Math.PI, lamp: true }, { yaw: 2.55, core: true }, { yaw: -0.4 }, { yaw: 1.92, crouch: true, job: JOB.scan }]),
+  crew: lineup([{ yaw: Math.PI, lamp: true }, { yaw: 2.55, cells: 1 }, { yaw: -0.4 }, { yaw: 1.92, crouch: true, job: JOB.scan }]),
   gear: lineup([
     { yaw: 3.62, job: JOB.search, tool: TOOL.hands },
     { yaw: 4.26, job: JOB.mine, jobT: 0.15, tool: TOOL.pick },

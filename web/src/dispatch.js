@@ -1,5 +1,5 @@
 // The voice on the radio, and the one the hive hears. They only say what both sides are already told.
-import { STATION } from './core.js';
+import { KIT, STATION } from './core.js';
 import { MACHINES, SECTORS } from './regions.js';
 const NUMBER = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 const count = (n) => NUMBER[n] ?? String(n);
@@ -22,7 +22,7 @@ const tank = (snap) => (snap.stock ? `${cap(plural(snap.stock, 'spray'))} in the
 /** Something stopped. Say what it was for, and who can mend it. */
 function broken(st, snap, hive) {
   if (!st) return null;
-  if (st.what === STATION.bench) return hive ? 'Their repair bench is down. Broken tools stay broken.' : 'We’ve lost the repair bench. The wrench alone will mend it.';
+  if (st.what === STATION.bench) return hive ? 'Their repair bench is down. A torn harness stays torn.' : 'We’ve lost the repair bench. The wrench alone will mend it.';
   if (st.what === STATION.kitBench) return hive ? 'No more repair kits until they mend that bench.' : 'We’ve lost the kit bench. The wrench alone will mend it.';
   if (st.what === STATION.strings) return hive ? `The diggings are dark. Hunt in ${SECTORS[st.sector]}.` : `They’ve cut the string lights in ${SECTORS[st.sector]}. The wrench and a kit will bring them back.`;
   if (hive) return st.sector === 5 ? 'Their pump’s down. They’ll come for it. Be there first.' : null;
@@ -53,6 +53,12 @@ export function dispatchLine(e, { snap, actors, stations }, name) {
     case 'oreBanked':
       if (hive || ore || e.b <= 0 || snap.ore - e.b >= snap.quota) return null;
       return cores ? `Quota’s met. Still short ${plural(cores, 'cell')}.` : 'That’s everything. Call the lift.';
+    case 'kitLost': {
+      // Only worth the airtime if nobody else has one that holds.
+      if (hive || e.b !== KIT.harness || [...actors.values()].some((a) => a.alive && a.harnessed)) return null;
+      return e.a === snap.slot ? 'Your harness has torn. It’s all by hand until the repair bench has seen it.'
+        : `${name(e.a)}’s harness has torn. It’s all by hand until that’s mended.`;
+    }
     case 'eaten':
       if (e.a === snap.slot) return null;
       if (hive) return left > 1 ? `${count(left)} left.` : left ? 'Only one left. Listen for the heart.' : null;

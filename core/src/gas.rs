@@ -326,9 +326,12 @@ impl Sim {
             }
             for i in 0..self.actors.len() {
                 let a = &mut self.actors[i];
-                if !self.awake.has(Awake::TOOL_WEAR) || a.team != Team::Miner || !a.alive || a.escaped || matches!(a.kit, Kit::None | Kit::Wrench) { continue; }
+                if !self.awake.has(Awake::TOOL_WEAR) || a.team != Team::Miner || !a.alive || a.escaped || matches!(a.kit, Kit::None | Kit::Wrench) || a.torn() { continue; }
                 a.wear += self.gas.at(a.pos) * strain * (DT * 6.0 / KIT_LIFE);
-                if a.wear >= 1.0 {
+                if a.wear < 1.0 { continue; }
+                if a.kit == Kit::Harness {
+                    self.tear(i);
+                } else {
                     let kit = std::mem::take(&mut a.kit);
                     a.wear = 0.0;
                     let at = a.pos;

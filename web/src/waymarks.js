@@ -2,12 +2,14 @@
 //
 // Everything here is a fixture, a seam, or something the crew put down, and all of it is on the Tab
 // plan already. Nothing that can be a disguise gets a mark. Nor does a cradle, which has a red ring of its own.
-import { KIT, KIT_RACK, LIFT, STATION } from './core.js';
+import { KIT, KIT_RACK, LIFT, ORE_CAP, STATION } from './core.js';
 import { SECTOR_PAINT } from './gfx/renderer.js';
 import { MACHINES, SECTORS, banks, sectorAt } from './regions.js';
-import { gear } from './workshop.js';
+import { gear, haul, oreRoom } from './workshop.js';
 
 const FAULT = '#ff8a5c';
+/** How worn a harness is before the bench is worth a walk. */
+const LOOSE = 0.5;
 /** Metres. Small things are only worth a mark from nearby, unless your tool is for them. A tap is only worth one to somebody short of spray. */
 const NEARBY = 28, TAPS = 16;
 
@@ -54,10 +56,13 @@ export function toolWork(s, scenery, me) {
     idle = s.ore >= s.quota ? 'The lift has all its richium' : allCut(s) ? 'Enough is cut. It needs carrying' : 'Every seam is cut out';
     for (const v of seams(s, scenery)) add(0, v, 'Drill the seam');
   } else if (me.kit === KIT.harness) {
-    if (s.me.core || s.me.ore) return { spots, line: 'You can run with this load' };
-    idle = 'For cells and richium';
-    for (const c of s.loose) add(0, c, 'Carry the cell');
-    for (const h of heaps(s)) add(0, h, 'Carry the richium');
+    const { wear } = s.me, load = haul(s.me), bench = scenery.stations.find((st) => st.what === STATION.bench);
+    idle = wear >= 1 ? 'Torn, and the repair bench is broken' : !load ? 'Two hooks, for cells and richium' : oreRoom(s.me) >= ORE_CAP ? 'One hook free' : 'Both hooks full';
+    if (bench && !s.shop.vise.broken && wear >= LOOSE) add(wear >= 1 ? 0 : 2, bench, wear >= 1 ? 'Mend your harness' : 'Tighten your harness');
+    if (wear < 1) {
+      if (oreRoom(s.me) >= ORE_CAP) for (const c of s.loose) add(1, c, 'Carry the cell');
+      if (oreRoom(s.me)) for (const h of heaps(s)) add(1, h, 'Carry the richium');
+    }
   }
   spots.sort((a, b) => a.rank - b.rank || away(a.at, me) - away(b.at, me));
   const [first] = spots;

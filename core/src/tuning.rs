@@ -99,6 +99,8 @@ pub const NIGHT_LONG: f32 = 4.0;
 
 // The tool wall, the two benches and field cases.
 pub const CREW_PER_SET: usize = 3;
+/// There are fewer harnesses, so that everybody knows whose back theirs is on.
+pub const CREW_PER_HARNESS: usize = 4;
 /// Seconds the drill takes over a lump. There is nothing to aim.
 pub const DRILL: f32 = 0.6;
 pub const CASE_RANGE: f32 = 18.0;
@@ -209,10 +211,17 @@ pub const ORE_CAP: i32 = 4;
 pub const SEAM_FOOT: f32 = 0.6;
 pub const HEAP_GAP: f32 = 0.6;
 /// The share of their pace that a cell, each lump of an armful as heavy as one, or a repair kit takes from a miner
-/// without a harness. Nobody can run with richium or a cell without one either.
-pub const CORE_WEIGHT: f32 = 0.25;
+/// without a harness. Nobody can run with richium or a cell without one either, so a full load moves at a creep.
+pub const CORE_WEIGHT: f32 = 0.5;
 pub const ORE_WEIGHT: f32 = CORE_WEIGHT / ORE_CAP as f32;
 pub const PARTS_WEIGHT: f32 = 0.10;
+/// Loads that a harness has hooks for. Each takes a cell or an armful of richium.
+pub const HOOKS: i32 = 2;
+/// Seconds of running with a load that a harness is good for, and half as many with two. It is made for walking, which
+/// costs it nothing.
+pub const HARNESS_RUN: f32 = 30.0;
+/// How strained it has to be before there is anything to do for it at the repair bench. Short of tearing, one lead will do.
+pub const HARNESS_SLACK: f32 = 0.2;
 /// Time a practised bot budgets to slide a lock through its stops.
 pub const SEARCH: f32 = 2.2;
 /// Maximum travel across a mechanism in board units per second.
@@ -280,6 +289,19 @@ pub const TRACK_FOR: f32 = 3.0;
 pub const ESCORT: f32 = 58.0;
 /// How much readier a miner in a harness is to go for a cell or a heap of richium.
 pub const HAULER: f32 = 12.0;
+/// How much readier one without is to leave it for them.
+pub const LEAVE_IT: f32 = 15.0;
+/// How far from home a bot has to be before it leaves its load for whoever has the harness, and how near they have to
+/// be, as a share of that.
+pub const LEAVE_FAR: f32 = 30.0;
+pub const LEAVE_NEAR: f32 = 0.5;
+/// How many seconds the bots leave the only harness for a person who has yet to take a tool.
+pub const AFTER_YOU: f32 = 45.0;
+/// How far out of its way a bot goes to fill the other hook.
+pub const SECOND_LOAD: f32 = 25.0;
+/// The furthest a bot will walk to put a torn harness back together, and how strained one is before it stops running.
+pub const MEND_WALK: f32 = 60.0;
+pub const NURSE: f32 = 0.8;
 /// How badly a bot wants to pick up richium that is cut already.
 pub const HEAP_WORTH: f32 = 52.0;
 /// How many seconds ahead a bot counts on the press.

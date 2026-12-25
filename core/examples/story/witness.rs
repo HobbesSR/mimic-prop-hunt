@@ -20,14 +20,14 @@ pub struct Witness {
     scared: bool,
     grid: i32,
     last: u32,
-    hands: (bool, bool, i32, i32, Kit),
+    hands: (i32, bool, i32, i32, Kit),
     alone_since: f32,
 }
 
 impl Witness {
     pub fn new(sim: &Sim, i: usize, miners: usize) -> Self {
         Self { i, miners, place: 99, near: vec![None; sim.actors.len()], company: Some(0), goal: String::new(), job: String::new(), dark: false, scared: false,
-            grid: 10, last: 0, hands: (false, false, 0, 2, Kit::None), alone_since: 0.0 }
+            grid: 10, last: 0, hands: (0, false, 0, 2, Kit::None), alone_since: 0.0 }
     }
 
     fn who(&self, i: usize) -> String { if i < self.miners { format!("M{}", i + 1) } else { format!("H{}", i + 1 - self.miners) } }
@@ -73,7 +73,7 @@ impl Witness {
                     *slot = Some((now, d));
                     let what = SHAPES[q.kind as usize];
                     if i < self.miners { say(format!("      (H{} is that {what}, {d:.0} m off{})", h + 1 - self.miners, if q.calling { ", clicking" } else { "" })); }
-                    else { say(format!("  M{} comes within {d:.0} m{}", m + 1, if p.core { ", arms round a cell" } else if p.job != Job::None { ", busy" } else { "" })); }
+                    else { say(format!("  M{} comes within {d:.0} m{}", m + 1, if p.cells > 0 { ", arms round a cell" } else if p.job != Job::None { ", busy" } else { "" })); }
                 }
                 (Some((_, least)), true) => *least = least.min(d),
                 (slot @ Some(_), false) => {
@@ -94,9 +94,9 @@ impl Witness {
         let job = format!("{:?}", a.job).split(['(', ' ']).next().unwrap().to_string();
         if job != self.job && job != "None" && !matches!(job.as_str(), "Draw" | "Mine") { say(format!("  starts to {}", job.to_lowercase())); }
         self.job = job;
-        let hands = (a.core, a.parts, a.ore, a.charges, a.kit);
+        let hands = (a.cells, a.parts, a.ore, a.charges, a.kit);
         if i < self.miners && (hands.0, hands.1, hands.3, hands.4) != (self.hands.0, self.hands.1, self.hands.3, self.hands.4) {
-            say(format!("  has {}{}{} sprays, {:?}, {} richium", if a.core { "a CELL in its arms, " } else { "" }, if a.parts { "a repair kit in its arms, " } else { "" }, a.charges, a.kit, a.ore));
+            say(format!("  has {}{}{} sprays, {:?}, {} richium", if a.cells > 0 { "a CELL in its arms, " } else { "" }, if a.parts { "a repair kit in its arms, " } else { "" }, a.charges, a.kit, a.ore));
         }
         self.hands = hands;
     }

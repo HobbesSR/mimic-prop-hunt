@@ -337,9 +337,9 @@ pub struct Actor {
     pub(crate) wait_release: bool,
     pub flares: i32,
     pub fear: f32,
-    /// Lumps of richium in their arms. That, a power cell or a repair kit takes both hands, so nobody has more than one of them.
+    /// Lumps of richium and power cells, in their arms or on the hooks of a harness: see `hooks`. A repair kit is always in the hands.
     pub ore: i32,
-    pub core: bool,
+    pub cells: i32,
     pub parts: bool,
     pub held: Held,
     breakaway_until: u32,
@@ -393,20 +393,46 @@ impl Actor {
     pub fn free(&self) -> bool {
         self.held == Held::No
     }
+    /// With something the lift wants: a cell, or a heap of richium. A harness has it on their back, and otherwise it
+    /// takes both arms.
+    pub fn hauling(&self) -> bool {
+        self.cells > 0 || self.ore > 0
+    }
+    /// What they are hauling, counted in armfuls. A cell is one.
+    pub fn loads(&self) -> i32 {
+        self.cells + (self.ore + ORE_CAP - 1) / ORE_CAP
+    }
+    /// How many loads they could haul: one in the arms, or one on each hook of a harness.
+    pub fn hooks(&self) -> i32 {
+        if self.harnessed() { HOOKS } else { 1 }
+    }
+    /// Whether there is anywhere to put another cell. It takes free hands to lift one, even onto a hook.
+    pub fn cell_room(&self) -> bool {
+        !self.laden() && self.loads() < self.hooks()
+    }
+    /// Wearing a harness that works.
+    pub fn harnessed(&self) -> bool {
+        self.kit == Kit::Harness && self.wear < 1.0
+    }
+    /// Wearing one that has come apart. It does nothing until it has been to the repair bench.
+    pub fn torn(&self) -> bool {
+        self.kit == Kit::Harness && self.wear >= 1.0
+    }
+    /// Hauling in their arms, which is slow, and too heavy to run with.
+    pub fn burdened(&self) -> bool {
+        self.hauling() && !self.harnessed()
+    }
+    /// With both hands full.
     pub fn laden(&self) -> bool {
+        self.burdened() || self.parts
+    }
+    /// With anything at all, in the hands or on the back.
+    pub fn carrying(&self) -> bool {
         self.hauling() || self.parts
     }
-    /// With something in both arms that the lift wants: a cell, or a heap of richium.
-    pub fn hauling(&self) -> bool {
-        self.core || self.ore > 0
-    }
-    /// Either is too heavy to run with, unless a harness takes the weight.
-    pub fn burdened(&self) -> bool {
-        self.hauling() && self.kit != Kit::Harness
-    }
-    /// Room in their arms for more richium. It goes with nothing else.
+    /// Room for more richium, in lumps.
     pub fn ore_room(&self) -> i32 {
-        if self.core || self.parts { 0 } else { ORE_CAP - self.ore }
+        if self.parts { 0 } else { (self.hooks() - self.cells) * ORE_CAP - self.ore }
     }
     pub fn breakaway(&self, tick: u32) -> f32 {
         if tick >= self.breakaway_until {
@@ -675,7 +701,7 @@ impl Sim {
             flares: if self.awake.has(Awake::FLARES) { 2 } else { 0 },
             fear: 0.0,
             ore: 0,
-            core: false,
+            cells: 0,
             parts: false,
             held: Held::No,
             breakaway_until: 0,
@@ -914,7 +940,7 @@ impl Sim {
     /// Cells the lift still needs that nobody has found yet. The rest are in cradles, on the floor or in somebody's hands.
     pub fn to_find(&self) -> i32 {
         let seated = (1..SECTORS).filter(|&s| !self.dark[s]).count();
-        let carried = self.actors.iter().filter(|a| a.alive && !a.escaped && a.core).count();
+        let carried = self.actors.iter().filter(|a| a.alive && !a.escaped).map(|a| a.cells as usize).sum::<usize>();
         (self.cells_wanted() - self.cells_in() - (seated + carried + self.cores.len()) as i32).max(0)
     }
 
@@ -999,8 +1025,8 @@ impl Sim {
             let v = if a.tag > 0.0 { v * 0.88 } else { v };
             return (v, v);
         }
-        let weight = ORE_WEIGHT * a.ore as f32 + if a.core { CORE_WEIGHT } else if a.parts { PARTS_WEIGHT } else { 0.0 };
-        let load = if a.kit == Kit::Harness { 1.0 } else { 1.0 - weight };
+        let weight = ORE_WEIGHT * a.ore as f32 + if a.cells > 0 { CORE_WEIGHT } else if a.parts { PARTS_WEIGHT } else { 0.0 };
+        let load = if a.harnessed() { 1.0 } else { 1.0 - weight };
         let k = act.miner_speed * load * if matches!(a.held, Held::Snared(_)) { SNARE_DRAG } else { 1.0 };
         (WALK * k, if a.winded || a.burdened() { WALK * k } else { SPRINT * k })
     }
@@ -1346,12 +1372,12 @@ impl Sim {
                 if p.kind != CRADLE {
                     (Self::tempting(&p) && !a.laden()).then_some(Job::Search(h))
                 } else if p.used {
-                    a.core.then_some(Job::Seat(h))
-                } else if self.lift != Lift::Waiting && self.map.sockets.contains(&h) {
-                    // The winch has hold of them.
+                    (a.cells > 0).then_some(Job::Seat(h))
+                } else if self.map.sockets.contains(&h) && (self.lift != Lift::Waiting || a.cells > 0) {
+                    // The winch has hold of them. And nobody with a cell to put in there means to take one out.
                     None
                 } else {
-                    (!a.laden()).then_some(Job::Search(h))
+                    a.cell_room().then_some(Job::Search(h))
                 }
             }),
             Focus::Vein(v) => (!a.laden() && self.map.veins[v].left > 0).then_some(Job::Mine(v)),
@@ -1363,7 +1389,7 @@ impl Sim {
                     Station::Lift => self.can_call().then_some(Job::CallLift(s)),
                     what if what.breaks() => self.offer_works(i, s),
                     Station::Resupply if a.fuel < FUEL_MAX - 2.0 || a.charges < self.tune().charges && self.stock() >= 1.0 || a.flares < 1 && self.awake.has(Awake::FLARES) => Some(Job::Resupply(s)),
-                    _ if at.what.kit() != Kit::None && !a.laden() => {
+                    _ if at.what.kit() != Kit::None && !a.carrying() => {
                         let kit = at.what.kit();
                         (a.kit == kit || self.shop.available(kit) > 0).then_some(Job::Equip(s))
                     }
@@ -1419,7 +1445,8 @@ impl Sim {
         }
 
         if hit(btn::DROP) {
-            self.put_down(i);
+            // What is in their hands first, and then what is on their back.
+            if self.actors[i].parts { self.drop_kit(i) } else { self.drop_load(i) }
         }
         if hit(btn::RALLY) {
             self.emit(What::Rally, To::All, i as f32, 0.0, self.actors[i].pos);
@@ -1435,7 +1462,7 @@ impl Sim {
         }
         let a = &self.actors[i];
         if hit(btn::DRAW) && a.tool != Tool::Spray && a.job != Job::Draw && a.charges > 0 {
-            self.put_down(i);
+            self.empty_hands(i);
             self.actors[i].wait_release = down(btn::USE);
             self.actors[i].tool = Tool::Hands;
             self.start(i, Job::Draw, DRAW_SPRAY);
@@ -1484,6 +1511,10 @@ impl Sim {
         let a = &mut self.actors[i];
         let rooted = down(btn::HAND) || a.job.mechanism() != Focus::None || a.job.pulling();
         a.sprint = down(btn::SPRINT) && !a.crouch && input.mz > 0.3 && !a.winded && !a.burdened() && !rooted && a.job == Job::None && held == Held::No;
+        // A harness is made to walk in. Running shakes it to pieces.
+        let shaken = a.sprint && a.vel.len() > 2.0 && a.hauling();
+        a.wear += if shaken { DT * a.loads() as f32 / HARNESS_RUN } else { 0.0 };
+        let gives = shaken && a.torn();
         if a.sprint && a.vel.len() > 2.0 {
             a.fuel -= SPRINT_FUEL * DT * if a.light < DARK { 1.1 } else { 1.0 };
             if a.fuel <= 0.0 {
@@ -1496,6 +1527,10 @@ impl Sim {
         if a.fuel > 8.0 {
             a.winded = false;
         }
+        if gives {
+            self.tear(i);
+        }
+        let a = &mut self.actors[i];
         let speed = if rooted { 0.0 } else if a.crouch { CROUCH } else if a.sprint { sprint } else { walk };
         let wish = wish(&input) * speed;
         let solids = self.solids(i);
@@ -1544,8 +1579,10 @@ impl Sim {
             Job::Repair(s) | Job::Rebuild(s, _) | Job::Assemble(s) => {
                 self.actors[i].tool = Tool::Hands;
                 let pattern = s + self.seed as usize % 6 + self.shop.broken.len() + self.shop.kits as usize;
-                // At the vise a wrench bridges all three leads. Out in the mine nothing does.
-                let quick = wrench && matches!(job, Job::Rebuild(_, _));
+                // At the vise a wrench bridges all three leads, and a harness that has only been shaken about needs no
+                // more than one. Out in the mine nothing does.
+                let a = &self.actors[i];
+                let quick = matches!(job, Job::Rebuild(_, _)) && (wrench || a.harnessed());
                 self.actors[i].work = Work::splice(pattern, quick);
                 if quick { SPLICE / 3.0 } else if matches!(job, Job::Assemble(_)) { ASSEMBLE } else { SPLICE }
             }
@@ -1734,6 +1771,10 @@ impl Sim {
                 self.shop.kits = (self.shop.kits + 1).min(KIT_RACK);
                 self.emit(What::KitMade, To::All, i as f32, self.shop.kits as f32, self.map.stations[s].pos);
             }
+            Job::Rebuild(s, Kit::Harness) => {
+                self.actors[i].wear = 0.0;
+                self.emit(What::Rebuilt, To::All, i as f32, Kit::Harness as u8 as f32, self.map.stations[s].pos);
+            }
             Job::Rebuild(s, _) => {
                 let kit = self.shop.rebuild();
                 // Everyone was working on the front item, even if the next
@@ -1806,15 +1847,22 @@ impl Sim {
         prop.used = true;
         let (loot, at, kind) = (prop.loot, prop.pos, prop.kind);
         let a = &mut self.actors[i];
-        a.core |= loot == Loot::Core;
+        // With no hook left for it, it goes on the floor beside the box.
+        let taken = loot == Loot::Core && a.cell_room();
+        let beside = a.pos;
+        a.cells += taken as i32;
         a.fear = (a.fear - 5.0).max(0.0);
         self.emit(What::Loot, To::One(i), loot as u8 as f32, h as f32, at);
         let sector = self.map.sector_at(at);
         if kind != CRADLE {
             self.salvage(i, loot, at);
         }
-        if loot == Loot::Core {
+        if taken {
             self.emit(What::CoreTaken, To::All, i as f32, 0.0, at);
+        } else if loot == Loot::Core {
+            let floor = self.map.resolve(beside, 0.25, &[]);
+            self.cores.push(floor);
+            self.emit(What::CoreDropped, To::All, i as f32, 1.0, floor);
         }
         if h == self.map.cradles[sector] {
             self.dark[sector] = true;
@@ -1826,7 +1874,7 @@ impl Sim {
     fn seat(&mut self, i: usize, h: usize) {
         let at = self.map.props[h].pos;
         let sector = self.map.sector_at(at);
-        self.actors[i].core = false;
+        self.actors[i].cells -= 1;
         self.map.props[h].used = false;
         if sector == BASE {
             self.actors[i].stats[0] += 1.0;
@@ -1846,11 +1894,11 @@ impl Sim {
 
     /// Take whatever is in front of them off the floor, if there is room in their arms.
     fn pick_up(&mut self, i: usize) {
-        let (focus, pos, laden, room) = { let a = &self.actors[i]; (a.focus, a.pos, a.laden(), a.ore_room()) };
+        let (focus, pos, laden, space, room) = { let a = &self.actors[i]; (a.focus, a.pos, a.laden(), a.cell_room(), a.ore_room()) };
         let (what, count) = match focus {
-            Focus::Core(c) if !laden => {
+            Focus::Core(c) if space => {
                 self.cores.swap_remove(c);
-                self.actors[i].core = true;
+                self.actors[i].cells += 1;
                 (What::CoreTaken, 0)
             }
             Focus::Kit(c) if !laden => {
@@ -1871,21 +1919,42 @@ impl Sim {
         self.emit(what, To::All, i as f32, count as f32, pos);
     }
 
-    /// Set whatever is in their arms on the floor.
-    fn put_down(&mut self, i: usize) {
+    /// Set whatever is in their hands on the floor. A load on a harness stays where it is.
+    fn empty_hands(&mut self, i: usize) {
+        self.drop_kit(i);
+        if self.actors[i].burdened() { self.drop_load(i); }
+    }
+
+    fn drop_kit(&mut self, i: usize) {
         let a = &mut self.actors[i];
-        let (core, parts, ore) = (std::mem::take(&mut a.core), std::mem::take(&mut a.parts), std::mem::take(&mut a.ore));
-        if !core && !parts && ore == 0 {
-            return;
+        if std::mem::take(&mut a.parts) {
+            let at = self.map.resolve(a.pos + V2::facing(a.yaw + 0.7) * 0.5, 0.25, &[]);
+            self.parts.push(at);
+            self.emit(What::KitDropped, To::All, i as f32, 0.0, at);
         }
-        let ahead = a.pos + V2::facing(a.yaw) * 0.5;
-        if ore > 0 {
-            let at = self.heap(ahead, ore);
-            return self.emit(What::OreDropped, To::All, i as f32, ore as f32, at);
+    }
+
+    fn drop_all(&mut self, i: usize) {
+        while self.actors[i].hauling() { self.drop_load(i); }
+    }
+
+    /// Set down one load, a cell or an armful, from the arms or off the harness.
+    fn drop_load(&mut self, i: usize) {
+        let a = &mut self.actors[i];
+        // Two of them land side by side.
+        let ahead = a.pos + V2::facing(a.yaw + (a.loads() - 1).max(0) as f32) * 0.5;
+        if a.ore > 0 {
+            // The last armful can be a small one.
+            let lumps = (a.ore - 1) % ORE_CAP + 1;
+            a.ore -= lumps;
+            let at = self.heap(ahead, lumps);
+            self.emit(What::OreDropped, To::All, i as f32, lumps as f32, at);
+        } else if a.cells > 0 {
+            a.cells -= 1;
+            let at = self.map.resolve(ahead, 0.25, &[]);
+            self.cores.push(at);
+            self.emit(What::CoreDropped, To::All, i as f32, 0.0, at);
         }
-        let at = self.map.resolve(ahead, 0.25, &[]);
-        if core { self.cores.push(at) } else { self.parts.push(at) }
-        self.emit(if core { What::CoreDropped } else { What::KitDropped }, To::All, i as f32, 0.0, at);
     }
 
     /// Put richium on the floor. It fills up a heap that is there already before it starts another beside it.
@@ -2511,7 +2580,12 @@ impl Sim {
     }
 
     pub fn grapple(&mut self, m: usize, v: usize, ambush: bool) {
-        self.put_down(v);
+        self.drop_kit(v);
+        // Four arms pull at whatever they can get hold of, and a harness is all straps.
+        if self.actors[v].harnessed() {
+            self.tear(v);
+        }
+        self.drop_all(v);
         let len = self.tune().eat;
         let pos = self.actors[m].pos;
         let a = &mut self.actors[m];
@@ -2523,6 +2597,13 @@ impl Sim {
         self.actors[v].fear = 100.0;
         self.uncover(m);
         self.emit(What::Grapple, To::All, v as f32, m as f32 + if ambush { 100.0 } else { 0.0 }, pos);
+    }
+
+    /// A harness comes apart, and whatever was on it falls. It is only so much webbing until it has been to the repair bench.
+    pub(crate) fn tear(&mut self, i: usize) {
+        self.drop_all(i);
+        self.actors[i].wear = 1.0;
+        self.emit(What::KitLost, To::All, i as f32, Kit::Harness as u8 as f32, self.actors[i].pos);
     }
 
     fn step_grip(&mut self, m: usize) {

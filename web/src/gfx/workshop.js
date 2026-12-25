@@ -31,6 +31,28 @@ export function kitGeometry(kind) {
   return fitted.get(kind);
 }
 
+let torn;
+/** The harness once it has given: one side has let go at the shoulder and hangs off the back by its belt. */
+export function tornHarness() {
+  if (torn) return torn;
+  const source = kitGeometry(KIT.harness);
+  torn = source.clone();
+  torn.userData = { ...source.userData };
+  const { position, normal } = torn.attributes;
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+    // Nothing at the belt, all of it at the top of the loose side.
+    const give = Math.max(0, Math.min(1, (x + 0.04) / 0.12)) * Math.max(0, Math.min(1, (y + 0.22) / 0.34));
+    const lean = -1.25 * give, c = Math.cos(lean), s = Math.sin(lean);
+    const px = 0.1, py = -0.2;
+    position.setXYZ(i, px + (x - px) * c - (y - py) * s, py + (x - px) * s + (y - py) * c, z + 0.11 * give);
+    const nx = normal.getX(i), ny = normal.getY(i);
+    normal.setXY(i, nx * c - ny * s, nx * s + ny * c);
+  }
+  torn.computeBoundingSphere();
+  return torn;
+}
+
 export function toolInHand(geometry, material) {
   const tool = cellInHand(material);
   tool.geometry = geometry;

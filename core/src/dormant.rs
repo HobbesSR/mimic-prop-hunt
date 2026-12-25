@@ -8,7 +8,7 @@ use crate::map::Station;
 pub struct Awake(pub u32);
 
 impl Awake {
-    /// Gas eats the tools on people's suits, and the repair bench rebuilds them.
+    /// Gas eats the tools on people's suits, and they go to the repair bench. Only a hunter tears a harness otherwise.
     pub const TOOL_WEAR: Self = Self(1);
     /// Excavation's bulbs hang from a board of their own, which gas and claws can break.
     pub const LIGHT_BOARD: Self = Self(2);
@@ -39,7 +39,6 @@ impl Awake {
     /// Whether a fixture has any business in the mine.
     pub fn hangs(self, what: Station) -> bool {
         match what {
-            Station::Bench => self.has(Self::TOOL_WEAR),
             Station::Strings => self.has(Self::LIGHT_BOARD),
             _ => true,
         }

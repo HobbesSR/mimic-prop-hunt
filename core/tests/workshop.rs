@@ -116,7 +116,7 @@ fn stock_scales_and_equipment_can_be_swapped_and_returned() {
     for crew in 1..=8 {
         let sim = stage(crew);
         let copies = crew.div_ceil(CREW_PER_SET) as u8;
-        assert_eq!(sim.shop.rack, [copies, copies, 0, copies], "drills are out in the mine");
+        assert_eq!(sim.shop.rack, [copies, crew.div_ceil(CREW_PER_HARNESS) as u8, 0, copies], "drills are out in the mine");
         assert_eq!(sim.drills_hidden(), copies as usize);
         assert_eq!(sim.shop.kits, KIT_START);
     }
@@ -196,16 +196,157 @@ fn gas_eats_every_tool_but_the_wrench_and_any_hands_mend_them() {
         a.wear = 0.9999;
     }
     for _ in 0..12 { sim.step(); }
-    assert_eq!(sim.shop.broken, [Kit::Harness, Kit::Drill, Kit::Crimper]);
+    assert_eq!(sim.shop.broken, [Kit::Drill, Kit::Crimper]);
+    assert!(sim.actors[1].torn(), "a harness stays on their back");
     assert!(sim.actors[..4].iter().all(|a| a.alive));
     assert_eq!(sim.actors[0].kit, Kit::Wrench, "whatever else is broken, the wrench starts the way back");
     sim.gas.spores.clear();
     // Bare hands, at a bench that works.
     let bench = station(&sim, Station::Bench);
-    assert_eq!(sim.actors[1].kit, Kit::None);
-    for _ in 0..3 { work_at(&mut sim, 1, Focus::Station(bench)); }
-    assert_eq!(sim.shop.rack, [0, 1, 1, 1]);
+    assert_eq!(sim.actors[2].kit, Kit::None);
+    for _ in 0..2 { work_at(&mut sim, 2, Focus::Station(bench)); }
+    assert_eq!(sim.shop.rack, [0, 0, 1, 1]);
     assert!(sim.shop.broken.is_empty());
+    work_at(&mut sim, 1, Focus::Station(bench));
+    assert!(sim.actors[1].harnessed());
+}
+
+/// Down the trunk and back to the start each second, with whatever they have on.
+fn pace_about(sim: &mut Sim, i: usize, buttons: u32, seconds: f32) {
+    for t in 0..(seconds / DT) as usize {
+        if t % 60 == 0 { sim.actors[i].pos = LIFT + v2(0.0, 7.0); }
+        sim.actors[i].fuel = 90.0;
+        sim.steer(i, Input { buttons, mz: 1.0, yaw: std::f32::consts::PI, ..Input::default() });
+        sim.step();
+    }
+}
+
+#[test]
+fn a_harness_takes_two_loads_and_leaves_the_hands_free() {
+    let mut sim = stage(3);
+    equip(&mut sim, 0, Station::Harness);
+    let (walk, sprint) = sim.speeds(0);
+    // A cell from its cradle, and then another, with nothing in the hands.
+    let full: Vec<usize> = (1..SECTORS).map(|s| sim.map.cradles[s]).filter(|&h| !sim.map.props[h].used).take(3).collect();
+    for &h in &full[..2] { work_at(&mut sim, 0, Focus::Prop(h)); }
+    let a = &sim.actors[0];
+    assert!((a.cells, a.loads()) == (2, HOOKS) && a.hauling() && !a.laden() && !a.burdened());
+    assert_eq!(sim.speeds(0), (walk, sprint), "it takes the weight");
+    assert_eq!(sim.offer(0, Focus::Prop(full[2])), None, "both hooks are full");
+    // The hands still open a lid. What does not fit goes on the floor.
+    let lid = sim.map.props.iter().position(|p| p.loot == Loot::Core && !p.used && p.kind != CRADLE).unwrap();
+    work_at(&mut sim, 0, Focus::Prop(lid));
+    assert_eq!((sim.actors[0].cells, sim.cores.len()), (2, 1));
+    // Nor does drawing a spray cost them anything.
+    let aim = Input::default();
+    sim.steer(0, aim);
+    sim.step();
+    sim.steer(0, Input { buttons: btn::DRAW, ..aim });
+    sim.step();
+    sim.steer(0, aim);
+    for _ in 0..90 { sim.step(); }
+    assert_eq!((sim.actors[0].tool, sim.actors[0].cells), (Tool::Spray, 2));
+    // Q sets them down one at a time.
+    for left in [1, 0] {
+        sim.steer(0, Input { buttons: btn::DROP, ..aim });
+        sim.step();
+        sim.steer(0, aim);
+        sim.step();
+        assert_eq!(sim.actors[0].cells, left);
+    }
+    let cells = &sim.cores;
+    assert!(cells.len() == 3 && cells[1].dist(cells[2]) > 0.2, "side by side");
+    // An armful goes on a hook just as well, and into the cart from there without the cell getting in the way.
+    (sim.actors[0].cells, sim.actors[0].ore) = (1, 0);
+    assert_eq!(sim.actors[0].ore_room(), ORE_CAP);
+    sim.actors[0].ore = ORE_CAP;
+    let cart = station(&sim, Station::Cart);
+    assert_eq!(sim.offer(0, Focus::Station(cart)), Some(Job::Deposit(cart)));
+    work_at(&mut sim, 0, Focus::Station(cart));
+    assert_eq!((sim.ore, sim.actors[0].ore, sim.actors[0].cells), (ORE_CAP, 0, 1));
+    // A repair kit still takes both hands.
+    sim.actors[0].parts = true;
+    assert!(sim.actors[0].laden() && sim.actors[0].ore_room() == 0 && !sim.actors[0].cell_room());
+}
+
+#[test]
+fn running_with_a_load_shakes_a_harness_apart_and_walking_does_not() {
+    let mut sim = stage(3);
+    equip(&mut sim, 0, Station::Harness);
+    pace_about(&mut sim, 0, btn::SPRINT, 5.0);
+    assert_eq!(sim.actors[0].wear, 0.0, "there is nothing on it");
+    sim.actors[0].cells = 1;
+    pace_about(&mut sim, 0, 0, 5.0);
+    assert_eq!(sim.actors[0].wear, 0.0, "it is made for walking");
+    pace_about(&mut sim, 0, btn::SPRINT, 5.0);
+    let one = sim.actors[0].wear;
+    assert!(one > 0.1 && one < 5.5 / HARNESS_RUN, "{one}");
+    sim.actors[0].wear = 0.0;
+    sim.actors[0].ore = ORE_CAP;
+    pace_about(&mut sim, 0, btn::SPRINT, 5.0);
+    assert!((sim.actors[0].wear - 2.0 * one).abs() < 0.02, "two loads shake it twice as hard");
+    // It gives, and both of them fall.
+    pace_about(&mut sim, 0, btn::SPRINT, HARNESS_RUN * 0.5);
+    let a = &sim.actors[0];
+    assert!(a.torn() && !a.hauling() && a.kit == Kit::Harness);
+    assert_eq!((sim.cores.len(), sim.heaps.len()), (1, 1));
+    // From here on it is only something to wear.
+    sim.actors[0].cells = 1;
+    assert!(sim.actors[0].laden() && !sim.actors[0].cell_room() && sim.speeds(0).0 < WALK * 0.6);
+}
+
+#[test]
+fn whoever_is_caught_in_a_harness_has_it_torn_and_the_bench_puts_it_back() {
+    let mut sim = stage(3);
+    equip(&mut sim, 0, Station::Harness);
+    let bench = Focus::Station(station(&sim, Station::Bench));
+    assert_eq!(sim.offer(0, bench), None, "nothing wrong with it");
+    // Shaken about, it needs one lead. Anybody can do it.
+    sim.actors[0].wear = HARNESS_SLACK + 0.1;
+    let aim = aim_at(&mut sim, 0, bench);
+    sim.steer(0, Input { buttons: btn::USE, ..aim });
+    sim.step();
+    let quick = sim.actors[0].work.last;
+    sim.steer(0, aim);
+    sim.step();
+    (sim.actors[0].cells, sim.actors[0].ore) = (1, 3);
+    let hunter = (3..sim.actors.len()).next().unwrap();
+    sim.snare(hunter, 0);
+    assert!(sim.actors[0].harnessed() && sim.actors[0].hauling(), "a loose hold is not enough");
+    sim.grapple(hunter, 0, false);
+    let a = &sim.actors[0];
+    assert!(a.torn() && !a.hauling());
+    assert_eq!((sim.cores.len(), sim.heaps[0].1), (1, 3));
+    sim.actors[0].held = Held::No;
+    sim.actors[hunter].grip = Grip::Open;
+    sim.actors[hunter].pos = LIFT;
+    let aim = aim_at(&mut sim, 0, bench);
+    sim.steer(0, Input { buttons: btn::USE, ..aim });
+    sim.step();
+    assert!(sim.actors[0].work.last > quick, "in pieces it needs them all");
+    work_at(&mut sim, 0, bench);
+    assert!(sim.actors[0].harnessed() && sim.actors[0].wear == 0.0);
+    // Claws have nothing to get hold of on a steel vise.
+    sim.sabotage = 0.0;
+    assert!(!sim.live(station(&sim, Station::Bench)) && sim.live(station(&sim, Station::KitBench)));
+    // The one under a lid was packed away because it had come apart, and a dead miner's hangs as it was.
+    let lid = sim.map.props.iter().position(|p| p.loot == Loot::Harness).unwrap();
+    work_at(&mut sim, 1, Focus::Prop(lid));
+    assert!(sim.actors[1].torn());
+}
+
+#[test]
+fn a_full_socket_by_the_lift_gives_nothing_to_somebody_with_a_cell_to_put_in() {
+    let mut sim = stage(3);
+    equip(&mut sim, 0, Station::Harness);
+    let open: Vec<usize> = sim.map.sockets.iter().copied().filter(|&h| sim.map.props[h].used).take(2).collect();
+    sim.actors[0].cells = 2;
+    work_at(&mut sim, 0, Focus::Prop(open[0]));
+    assert_eq!((sim.actors[0].cells, sim.map.props[open[0]].used), (1, false));
+    assert_eq!(sim.offer(0, Focus::Prop(open[0])), None);
+    work_at(&mut sim, 0, Focus::Prop(open[1]));
+    assert_eq!(sim.actors[0].cells, 0);
+    assert_eq!(sim.offer(0, Focus::Prop(open[0])), Some(Job::Search(open[0])), "and then they can change their mind");
 }
 
 #[test]
@@ -413,16 +554,16 @@ fn a_found_tool_fits_empty_hands_or_goes_up_on_the_wall() {
     assert_eq!(sim.shop.collars, 1);
     let cell = find(&sim, Loot::Core);
     work_at(&mut sim, 0, Focus::Prop(cell));
-    assert!(sim.actors[0].core);
+    assert!(sim.actors[0].cells > 0);
 }
 
 #[test]
 fn an_armful_weighs_what_a_cell_does_and_a_drill_cuts_one_in_a_breath() {
     let mut sim = stage(3);
     let unloaded = sim.speeds(0);
-    sim.actors[0].core = true;
+    sim.actors[0].cells = 1;
     let with_cell = sim.speeds(0);
-    (sim.actors[0].core, sim.actors[0].ore) = (false, 2);
+    (sim.actors[0].cells, sim.actors[0].ore) = (0, 2);
     let halfway = sim.speeds(0);
     sim.actors[0].ore = ORE_CAP;
     assert!((sim.speeds(0).0 - with_cell.0).abs() < 1e-4 && with_cell.0 < halfway.0 && halfway.0 < unloaded.0);
@@ -677,11 +818,11 @@ fn nobody_runs_with_a_cell_or_richium_without_the_harness() {
     sim.actors[0].parts = true;
     assert!(sim.speeds(0).1 > walk && sim.speeds(0).1 < sprint);
     sim.actors[0].parts = false;
-    sim.actors[0].core = true;
+    sim.actors[0].cells = 1;
     let (slow, flat_out) = sim.speeds(0);
     assert!(slow < walk && flat_out == slow);
     assert_eq!(go(&mut sim), (false, false), "it costs them no fuel to try");
-    (sim.actors[0].core, sim.actors[0].ore) = (false, 1);
+    (sim.actors[0].cells, sim.actors[0].ore) = (0, 1);
     assert_eq!(go(&mut sim), (false, false), "one lump takes both hands as well");
     sim.actors[0].kit = Kit::Harness;
     assert_eq!(sim.speeds(0), (walk, sprint));
@@ -708,7 +849,7 @@ fn the_kit_maker_gives_back_the_kit_it_cost() {
 fn a_shift_deals_none_of_the_dormant_rules() {
     for seed in 0..12 {
         let sim = Sim::new(seed, 4, 3);
-        assert!(sim.map.stations.iter().all(|s| !matches!(s.what, Station::Bench | Station::Strings)));
+        assert!(sim.map.stations.iter().all(|s| s.what != Station::Strings));
         assert!(sim.map.props.iter().all(|p| p.loot != Loot::Can));
         assert!(sim.actors.iter().all(|a| a.flares == 0));
     }
@@ -736,7 +877,7 @@ fn waking_a_rule_changes_nothing_else_about_the_mine() {
         assert_eq!(at(&asleep), at(&awake));
         let hung = |sim: &Sim| sim.map.stations.iter().filter(|s| Awake::PLAYED.hangs(s.what)).map(|s| (s.what as u8, s.pos.x.to_bits())).collect::<Vec<_>>();
         assert_eq!(hung(&asleep), hung(&awake));
-        assert_eq!(awake.map.stations.len(), asleep.map.stations.len() + 2);
+        assert_eq!(awake.map.stations.len(), asleep.map.stations.len() + 1);
         assert!(awake.map.props.iter().any(|p| p.loot == Loot::Can) && awake.actors[0].flares == 2);
     }
     assert_eq!(Awake::named("flares,light-board"), Ok(Awake(Awake::FLARES.0 | Awake::LIGHT_BOARD.0)));

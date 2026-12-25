@@ -47,7 +47,7 @@ To host, use `npm run lan` in place of `npm start`. Choose **Host a game**, shar
 | The tool wall in the Shaft | A repair kit in the making |
 | :---: | :---: |
 | [![Four hooks: a white crimper, an orange line wrench, a green haul harness and an empty one for a drill.](media/wall.jpg)](media/wall.jpg) | [![A gloved hand carries the first of three numbered leads across the kit bench.](media/splice.jpg)](media/splice.jpg) |
-| Tap **E** to take a tool. The wrench mends, the crimper makes repair kits, the harness lets you run with a load and the drill digs. | Only the crimper can, at the bench in the first room off the trunk. Carry it with both hands full and a friend watching. |
+| Tap **E** to take a tool. The wrench mends, the crimper makes repair kits, the harness hauls two loads at a run and the drill digs. | Only the crimper can, at the bench in the first room off the trunk. Carry it with both hands full and a friend watching. |
 
 Every shut box holds something: a cell, a drill, another tool or a collar for a pipe. The lift needs some of those cells. A double click means a cell or a drill, or a mimic making the same call. [Tools and finds](docs/14.6-workshop.md)
 

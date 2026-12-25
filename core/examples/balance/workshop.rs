@@ -19,6 +19,11 @@ pub(super) struct Workshop {
     wearers: [usize; 5],
     use_ticks: [u64; 5],
     rebuilt: [usize; 5],
+    /// Metres that cells and richium travelled on a harness, and in somebody's arms.
+    hauled: [f32; 2],
+    torn: usize,
+    /// Seconds that the crew had no harness that worked, on a suit or on the wall.
+    without: f32,
     replay: Option<(u32, usize, usize)>,
 }
 
@@ -72,12 +77,15 @@ impl Sample {
             let used = match miner.kit {
                 Kit::Wrench => miner.parts || miner.job.turning() || miner.job.splicing() || matches!(miner.job, Job::Resupply(_) | Job::CallLift(_)),
                 Kit::Crimper => matches!(miner.job, Job::Assemble(_)),
-                Kit::Harness => miner.laden() || miner.ore > 0,
+                Kit::Harness => miner.hauling() && miner.harnessed(),
                 Kit::Drill => matches!(miner.job, Job::Mine(_)),
                 Kit::None => false,
             };
             if used { stats.use_ticks[kit] += 1; }
+            if miner.hauling() { stats.hauled[miner.burdened() as usize] += miner.vel.len() * DT; }
         }
+        let hung = sim.shop.available(Kit::Harness) > 0 && sim.shop.next_wear(Kit::Harness as usize - 1) < 1.0;
+        if !hung && !sim.actors[..self.miners].iter().any(|a| a.alive && a.harnessed()) { stats.without += DT; }
         for (j, hunter) in sim.actors[self.miners..].iter().enumerate() {
             if self.hidden[j] && !hunter.hidden() {
                 let h = DISGUISED + self.miners + j;
@@ -147,6 +155,7 @@ impl Sample {
                 stats.switches += (b != 0 && self.kits[a] != Kit::None) as usize;
             }
             What::Rebuilt if b < 5 => stats.rebuilt[b] += 1,
+            What::KitLost if b == Kit::Harness as usize => stats.torn += 1,
             What::Freed if a < self.miners && b != a => {
                 if let Some((cover, start)) = self.grapple_cover[a].take() {
                     stats.lid_rescues[cover as usize].push(sim.tick - start);
@@ -199,6 +208,9 @@ pub(super) fn report(all: &[Match], miners: usize, mimics: usize) {
         let ticks = all.iter().map(|m| m.workshop.use_ticks[kit]).sum::<u64>();
         println!("{name}: {equipped} equips, {wearers} miner-matches wearing, {rebuilt} rebuilds, {:.1} relevant worker-seconds", ticks as f64 * DT as f64);
     }
+    let mean = |f: fn(&Workshop) -> f32| all.iter().map(|m| f(&m.workshop)).sum::<f32>() / all.len() as f32;
+    println!("a shift hauls {:.0} m on a harness and {:.0} m by hand. {:.1} torn, {:.1} rebuilt, {:.0} s with none that works",
+        mean(|s| s.hauled[0]), mean(|s| s.hauled[1]), mean(|s| s.torn as f32), mean(|s| s.rebuilt[Kit::Harness as usize] as f32), mean(|s| s.without));
     println!("tool swaps {}", sum(|s| s.switches));
     if let Some((seed, (tick, miner, hunter))) = all.iter().find_map(|m| m.workshop.replay.map(|r| (m.seed, r))) {
         println!("heard decoy lid: node tools/replay.mjs {seed} {miners} {mimics} {tick} {miner} {hunter}");

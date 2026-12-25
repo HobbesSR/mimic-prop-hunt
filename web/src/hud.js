@@ -7,7 +7,7 @@ import { MACHINES, SECTORS, banks, list, sectorAt } from './regions.js';
 import { drawMap } from './map.js';
 import { Mechanism } from './mechanism.js';
 import { Waymarks, arrange, toolWork, waymarks } from './waymarks.js';
-import { CALL_PERIOD, atCall, bayPrompt, callAge, foundTool, gear, missing, peg } from './workshop.js';
+import { CALL_PERIOD, atCall, bayPrompt, callAge, condition, foundTool, gear, haul, missing, oreRoom, peg } from './workshop.js';
 
 const CRADLE = KINDS.findIndex((k) => k.name === 'cell cradle');
 const $ = (s) => document.querySelector(s);
@@ -20,7 +20,8 @@ const filling = (s) => s.regions[5].running && !s.regions.some((r) => r.burst ||
 const shelf = (n) => (n ? `The tank holds ${sprays(n)}` : 'The tank is dry');
 const away = (p, me) => Math.hypot(p.x - me.x, p.z - me.z);
 /** What is in this miner's arms, in a word. */
-const cargo = (m) => (m.core ? 'cell' : m.parts ? 'kit' : 'richium');
+const cargo = (m) => (m.parts ? 'kit' : m.core ? 'cell' : 'richium');
+const HAULING = 'Running wears the harness. Walking doesn’t.';
 const percent = (v) => `${Math.floor(v * 100)}%`;
 /** Light on a hunter, from 0 to 1, that is enough to mention. Past `SEAR` it is enough to shout about. */
 const DIM = 0.25;
@@ -126,7 +127,7 @@ export class Hud {
       case 'salvaged':
         if (e.b === LOOT.empty || e.b === LOOT.core) break;
         if (e.b === LOOT.can) { if (you || !hive) this.feed(`${you ? 'You' : who} found a full can of spray`, 'good'); break; }
-        this.feed(`${you ? 'You' : who} found ${e.b === LOOT.collar ? 'a pipe collar. It fits any whole pipe' : `a ${gear[foundTool[e.b]].name.toLowerCase()}`}`, hive ? 'bad' : 'good');
+        this.feed(`${you ? 'You' : who} found ${e.b === LOOT.collar ? 'a pipe collar. It fits any whole pipe' : e.b === LOOT.harness ? 'a torn haul harness. The repair bench will mend it' : `a ${gear[foundTool[e.b]].name.toLowerCase()}`}`, hive ? 'bad' : 'good');
         break;
       case 'collared': this.feed(`${you ? 'You' : who} collared the ${SECTORS[e.b]} line. Gas can’t burst it`, hive ? 'bad' : 'good'); break;
       case 'kitMade': if (!hive) this.feed(you ? 'Repair kit on the rack' : `${who} made a repair kit`, 'good'); break;
@@ -134,16 +135,22 @@ export class Hud {
       case 'kitDropped': if (you) this.feed('You put the repair kit down'); break;
       case 'oreTaken': if (!hive) this.feed(`${you ? 'You have' : `${who} is carrying`} ${e.b} richium`, you ? 'good' : undefined); break;
       case 'oreDropped': if (!hive) this.feed(`${you ? 'You' : who} put down ${e.b} richium`); break;
-      case 'rebuilt': this.feed(`${gear[e.b].name} ready at the tool wall`, 'good'); break;
+      case 'rebuilt':
+        if (e.b !== KIT.harness) this.feed(`${gear[e.b].name} ready at the tool wall`, 'good');
+        else if (!hive) this.feed(`${you ? 'Your' : who + '’s'} harness is as good as new`, 'good');
+        break;
       case 'equipped':
-        if (you) this.feed(e.b ? `${gear[e.b].name} · ${gear[e.b].perk}` : 'Tool returned', 'good');
+        if (you && e.b === KIT.harness && snap.me.wear >= 1) this.feed('Haul harness · Torn. Take it to the repair bench', 'bad');
+        else if (you) this.feed(e.b ? `${gear[e.b].name} · ${gear[e.b].perk}` : 'Tool returned', 'good');
         break;
       case 'rupture':
         this.feed(`Spray line burst in ${SECTORS[e.a]} · Valve on Tab`, hive ? 'good' : 'bad');
         break;
       case 'sealed': this.feed(`${you ? 'You' : who} shut the valve in ${SECTORS[e.b]}`, hive ? 'bad' : 'good'); break;
       case 'kitLost':
-        if (!hive) this.feed(`${you ? 'Your' : who + '’s'} ${gear[e.b].name.toLowerCase()} corroded · At the bench`, 'bad');
+        if (hive) break;
+        if (e.b === KIT.harness) this.feed(`${you ? 'Your' : who + '’s'} harness tore${you ? ' · Mend it at the repair bench' : ''}`, 'bad');
+        else this.feed(`${you ? 'Your' : who + '’s'} ${gear[e.b].name.toLowerCase()} corroded · At the bench`, 'bad');
         break;
       case 'sporeHit':
         if (you) this.feed(e.b ? `Root still alive · ${sprays(e.b)} to kill it` : 'Root destroyed · Gas clearing', e.b ? '' : 'good');
@@ -231,11 +238,12 @@ export class Hud {
     if (m.core) return this.#deliver(s, me);
     if (m.parts) return this.#fit(s, me);
     const nearShaft = Math.hypot(me.x - LIFT.x, me.z - LIFT.z) < 13;
-    if (m.ore) return ['Take the richium to the cart', `${me.kit === KIT.harness ? '' : 'You can’t run with it. '}Drawing spray drops it. The cart is in front of the gate.`, this.cart];
+    if (m.ore) return ['Take the richium to the cart', `${m.harnessed ? HAULING : 'You can’t run with it. Drawing spray drops it.'} The cart is in front of the gate.`, this.cart];
     const caught = rescue || s.actors.find(a => a.held === HELD.grappled && Math.hypot(me.x - a.x, me.z - a.z) < 10);
     if (m.job === JOB.pull) return ['Pull!', 'Light on the hunter widens the gold. Use your lamp. Walk away to let go.'];
     if (caught) return [`Help ${this.name(caught)}`, m.charges ? 'Get close. Aim at the hunter and spray it off.' : 'Nothing to spray, so use your hands. Take hold and pull. The more light on the hunter, the better.'];
     if (!this.litOnce && m.light < 0.2 && m.fuel > 0) return ['Press F for your headlamp', 'It burns the fuel you run on. Switch off in the light to save it.'];
+    if (me.torn && !s.shop.vise.broken) return ['Mend your harness', 'It carries nothing until you do. The repair bench is just off the trunk. Hold E there.', this.bench];
     const leak = this.valves.find((st) => s.regions[st.sector].leaking && away(st, me) < 14);
     if (leak) return ['Shut the valve', 'The tank is draining through this pipe. The cloud keeps mimics off while it lasts.', leak];
     if (m.charges === 0) {
@@ -249,6 +257,9 @@ export class Hud {
     if (m.lowFuel) return m.lamp ? ['Your lamp is dying', 'Refill at the green cabinet in the Shaft, or switch off to get a little back.', this.refill] : ['Low fuel', 'Walk with the lamp off to recover a little, or fill up at the green cabinet.', this.refill];
     const chore = this.#chore(s, me, nearShaft);
     if (chore) return chore;
+    if (nearShaft && s.shop.rack[KIT.harness - 1] && s.shop.wear[KIT.harness - 1] < 1 && !s.actors.some((a) => a.alive && a.harnessed) && (!me.kit || s.time > 60)) {
+      return ['Nobody has the harness', 'It takes two loads home at a run, with your hands free. By hand it’s one, at half the pace.', this.wall];
+    }
     if (nearShaft && !me.kit && s.time < 18) return ['Take a tool from the wall', 'The crimper makes repair kits. The wrench uses them. Somebody should have each.', this.wall];
     if (nearShaft && s.shop.rack[KIT.drill - 1] && s.ore < s.quota && me.kit !== KIT.drill) {
       return ['A rock drill is ready', 'Take it at the wall. It cuts richium for as long as you hold E.', this.wall];
@@ -258,9 +269,9 @@ export class Hud {
     if (seam && (!heap || away(heap, me) > 3 || heap.lumps < ORE_CAP)) {
       return ['Cut the richium', heap && away(heap, me) < 3 ? `${heap.lumps} on the floor. ${ORE_CAP} make a full armful, or take what you have.` : `The lumps fall at your feet. ${ORE_CAP} make a full armful.`];
     }
-    if (heap && away(heap, me) < 9) return ['Pick up the richium', 'Tap E. It takes both arms, so ask for company on the way back.', heap];
+    if (heap && away(heap, me) < 9) return ['Pick up the richium', m.harnessed ? 'Tap E. It hangs on your harness, and your hands stay free.' : 'Tap E. It takes both arms, so ask for company on the way back.', heap];
     if (s.cores < s.coresNeeded && !(me.kit === KIT.drill && short)) return s.toFind ? this.#find(s) : this.#region(s, me);
-    if (heap) return ['Fetch the richium', 'Somebody left it on the floor. It takes both arms.', heap];
+    if (heap) return ['Fetch the richium', m.harnessed ? 'Somebody left it on the floor. You have the harness for it.' : 'Somebody left it on the floor. It takes both arms.', heap];
     return ['Mine richium', 'Gold veins in the rock, mostly in Excavation and the small diggings off the back rooms.'];
   }
 
@@ -316,8 +327,8 @@ export class Hud {
 
   /** Where the cell in this miner's hands belongs. */
   #deliver(s, me) {
-    const dark = SECTORS.findIndex((_, i) => i && !s.regions[i].cell && i === sectorAt(this.scenery, me.x, me.z));
-    if (s.cores < s.coresNeeded) return ['Take the cell to the lift', `${dark > 0 && s.grid ? `Or light ${SECTORS[dark]} with it. ` : ''}Its sockets are on the wall behind the cage. ${me.kit === KIT.harness ? 'Drawing spray drops it.' : 'It’s too heavy to run with. Drawing spray drops it.'}`, this.banks.toSorted((a, b) => away(a, me) - away(b, me))[0]];
+    const m = s.me, dark = SECTORS.findIndex((_, i) => i && !s.regions[i].cell && i === sectorAt(this.scenery, me.x, me.z));
+    if (s.cores < s.coresNeeded) return [`Take the cell${m.cells > 1 ? 's' : ''} to the lift`, `${dark > 0 && s.grid ? `Or light ${SECTORS[dark]} with it. ` : ''}Its sockets are on the wall behind the cage. ${m.harnessed ? HAULING : 'It’s too heavy to run with. Drawing spray drops it.'}`, this.banks.toSorted((a, b) => away(a, me) - away(b, me))[0]];
     return ['The lift has all its cells', 'Light a dark region with this one, or put it down.'];
   }
 
@@ -396,11 +407,11 @@ export class Hud {
       if (me.tool !== TOOL.spray) return ['R', m.laden ? `Drop the ${cargo(m)} & draw spray` : 'Draw spray · Keep facing it', 0];
       return ['Left mouse', 'Spray or keep facing it', 0];
     }
-    if (m.focus === FOCUS.core) return m.laden ? null : ['E', 'Pick up the cell', 0];
+    if (m.focus === FOCUS.core) return m.laden ? null : oreRoom(m) < ORE_CAP ? ['', 'Both hooks are full', 0] : ['E', 'Pick up the cell', 0];
     if (m.focus === FOCUS.kit) return m.laden ? null : ['E', 'Pick up the repair kit', 0];
     if (m.focus === FOCUS.heap) {
-      const lumps = s.heaps[m.focusId]?.lumps ?? 0, room = ORE_CAP - m.ore;
-      if (m.core || m.parts || !room) return ['', 'Your arms are full', 0];
+      const lumps = s.heaps[m.focusId]?.lumps ?? 0, room = oreRoom(m);
+      if (room <= 0) return ['', m.harnessed && !m.parts ? 'Both hooks are full' : 'Your arms are full', 0];
       return ['E', `Pick up ${Math.min(lumps, room)} ${m.ore ? 'more ' : ''}richium`, 0];
     }
     if (bud && !m.laden && (!m.offer || me.pitch < -0.42)) {
@@ -419,7 +430,8 @@ export class Hud {
         const home = sectorAt(this.scenery, p.x, p.z) === 0;
         if (m.offer === JOB.seat) return ['E', home ? 'Seat the cell for the lift' : s.grid ? 'Seat the cell and light this region' : 'Seat the cell. No grid, no lights', 0];
         if (m.offer) return ['E', home ? 'Take the cell back out' : 'Pull the cell. The lights here go with it', 0];
-        return ['', used ? 'Empty cradle · Takes a cell' : s.lift && home ? 'The lift has hold of it' : 'Your hands are full', 0];
+        return ['', used ? 'Empty cradle · Takes a cell' : home && s.lift ? 'The lift has hold of it' : home && m.core ? 'This one’s full. Find an empty socket'
+          : m.laden ? 'Your hands are full' : 'Both hooks are full', 0];
       }
       if (m.offer) {
         const hint = canScan ? ' · Right mouse to scan' : '';
@@ -449,8 +461,8 @@ export class Hud {
         return ['', cut ? missing(me.kit, m.parts) : lit ? 'The string lights run from here' : 'No power in the string lights', 0];
       }
       if (peg[st.what] || st.what === STATION.bench || st.what === STATION.kitBench) {
-        if (m.core || m.ore) return ['', `Put down the ${cargo(m)} first`, 0];
-        return bayPrompt(st.what, s.shop, me);
+        if (peg[st.what] ? m.core || m.ore : m.laden && !m.parts) return ['', `Put down the ${cargo(m)} first`, 0];
+        return bayPrompt(st.what, s.shop, { kit: me.kit, parts: m.parts, wear: m.wear, ready: m.offer === JOB.rebuild });
       }
       if (m.offer === JOB.repair) return ['E', `Hold to mend the ${MACHINES[st.sector].name.toLowerCase()} · Uses the kit`, 0];
       if (m.offer === JOB.callLift && !s.grid) return ['E', 'Hold to call the lift', 0];
@@ -593,12 +605,13 @@ export class Hud {
       this.#say('#stock', `${s.stock ? sprays(s.stock) : 'Dry'}${filling(s) ? '' : ' · Not filling'}`);
       this.#say('#flares', String(m.flares));
       const wears = this.scenery.awake & AWAKE.toolWear && me.kit && me.kit !== KIT.wrench;
-      this.#say('#specialist', me.kit ? `${gear[me.kit].name}${wears ? ` · ${Math.ceil((1 - m.wear) * 100)}%` : ''}` : '');
-      $('#specialist').style.color = gear[me.kit]?.ink ?? '';
+      this.#say('#specialist', me.kit ? `${gear[me.kit].name}${wears || me.kit === KIT.harness && m.wear > 0.01 ? ` · ${condition(m.wear)}` : ''}` : '');
+
+      $('#specialist').style.color = me.torn ? '#ff8a5c' : gear[me.kit]?.ink ?? '';
       this.#say('#tool-use', me.kit ? toolWork(s, this.scenery, me).line : '');
       this.#say('#fumes', m.gas > 0.02 ? (wears ? 'Gas corroding your tool' : 'Gas · Suit sealed') : '');
-      this.#say('#carry', m.core ? (me.kit === KIT.harness ? 'Carrying a power cell' : 'Power cell · Too heavy to run') : m.parts ? 'Carrying a repair kit'
-        : m.ore ? (me.kit === KIT.harness ? `Carrying ${m.ore} richium` : `${m.ore} richium · Too heavy to run`) : '');
+      this.#say('#carry', m.parts ? 'Carrying a repair kit' : m.harnessed ? (m.core || m.ore ? `On your harness: ${haul(m)}` : '')
+        : m.core ? 'Power cell · Too heavy to run' : m.ore ? `${m.ore} richium · Too heavy to run` : '');
       this.#class('#breath', 'on', false);
     }
     this.#alarm(s, me, alive);

@@ -13,18 +13,21 @@ const turn = new Euler(0, 0, 0, 'YXZ');
 const socket = new Vector3(), wrist = new Vector3(), rotation = new Quaternion(), frame = new Quaternion();
 const up = new Vector3(0, 1, 0);
 
-/** What fills both of a miner's arms. A repair kit goes down on the floor while it is used up. */
-export function burden({ core, parts, ore, job }) {
-  if (core) return model('core');
-  if (ore > 0) return sling(ore);
-  return parts && job !== JOB.repair ? model('repair.kit') : null;
+/**
+ * What fills both of a miner's arms. A repair kit goes down on the floor while it is used up. A harness has the
+ * rest on its hooks, except a cell on its way into a socket: see `hooks.js`.
+ */
+export function burden({ cells, parts, ore, job, harnessed }) {
+  if (parts) return job !== JOB.repair ? model('repair.kit') : null;
+  if (cells && (!harnessed || job === JOB.seat)) return model('core');
+  return ore > 0 && !harnessed ? sling(ore) : null;
 }
 
 /** Richium in the canvas it is carried in, the same on the floor as in somebody's arms. */
 export const sling = (lumps) => model(`ore.sling.${lumps}`);
 
 /** Kilograms of it, near enough for the body to lean against. */
-export const heft = ({ core, ore }) => (core ? 15 : ore > 0 ? 3 + 3 * ore : 10);
+export const heft = ({ parts, cells, ore = 0 }) => (parts ? 10 : cells ? 15 : 3 + 3 * ore);
 
 function dock(site, facing) {
   // The rails are symmetric. Keep the chosen pair through the lift,
@@ -57,8 +60,8 @@ export class Transfers {
       if (e.what === this.dropped) {
         // Richium tipped onto a heap that was there already has nothing of its own to fall.
         const item = this.ground.find(c => c.x === e.x && c.z === e.z && !c.start && (c.fresh || !c.lumps));
-        const last = e.a === snap.slot && held?.visible ? held : bodies.get(String(e.a))?.core;
-        if (!item || !last?.visible) continue;
+        const last = e.a === snap.slot && held?.visible ? held : item && bodies.get(String(e.a))?.release(!!item.lumps);
+        if (!item || !last) continue;
         item.start = last.getWorldPosition(new Vector3());
         item.release = last.getWorldQuaternion(new Quaternion());
         item.yaw = turn.setFromQuaternion(item.release, 'YXZ').y;

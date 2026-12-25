@@ -211,7 +211,7 @@ impl Chronicle {
                 if a.repelled > 0.0 { 3.0 } else if a.victim().is_some() { 2.0 } else { a.hidden() as u8 as f32 }
             } else if !a.free() {
                 3.0
-            } else if a.core {
+            } else if a.cells > 0 {
                 2.0
             } else {
                 (a.job.mechanism() != Focus::None) as u8 as f32

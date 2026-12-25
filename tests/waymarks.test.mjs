@@ -114,11 +114,32 @@ test('a tool with nothing to do says so, and lights nothing', () => {
   idle(KIT.crimper, { shop: { ...s.shop, press: { broken: true } } }, 'The kit bench is broken');
   idle(KIT.drill, { ore: s.quota }, 'The lift has all its richium');
   idle(KIT.drill, { veins: s.veins.map(() => 0) }, 'Every seam is cut out');
-  idle(KIT.harness, { me: { ...s.me, core: true } }, 'You can run with this load');
+  const worn = { ...s.me, harnessed: true };
+  idle(KIT.harness, { me: worn }, 'Two hooks, for cells and richium');
+  idle(KIT.harness, { me: { ...worn, cells: 1 } }, 'One hook free');
+  idle(KIT.harness, { me: { ...worn, cells: 1, ore: 3 } }, 'Both hooks full');
+  idle(KIT.harness, { me: { ...worn, wear: 1 }, shop: { ...s.shop, vise: { broken: true } } }, 'Torn, and the repair bench is broken');
   idle(KIT.wrench, { regions: s.regions.map((r) => ({ ...r, broken: false })) }, 'Nothing needs the wrench');
   // Every machine starts broken, and the pump is the one that everybody's spray comes from.
   const [first] = toolWork(s, scenery, { ...me, kit: KIT.wrench }).spots;
   assert.equal(first.at, scenery.stations[find(STATION.machine, 5)]);
+  game.free();
+});
+
+test('a torn harness wants the repair bench and nothing else', () => {
+  const { game, scenery, at, find } = bench();
+  const vise = scenery.stations[find(STATION.bench)], floor = scenery.stations[find(STATION.cart)];
+  game.heap(floor.x + 6, floor.z + 6, 3);
+  const sound = at(vise, KIT.harness), torn = at(vise, KIT.harness, { torn: true });
+  assert.ok(sound.me.harnessed && !mine(sound).torn && sound.me.offer === JOB.none);
+  assert.ok(!torn.me.harnessed && mine(torn).torn && torn.me.offer === JOB.rebuild);
+  assert.deepEqual(toolWork(torn, scenery, mine(torn)).spots.map((p) => p.at), [vise]);
+  assert.ok(waymarks(torn, scenery, mine(torn)).find((m) => m.at === vise).lead);
+  // One that holds has two hooks. Each takes a cell or an armful, and neither fills the hands.
+  const cell = at(vise, KIT.harness, { cells: 1, ore: ORE_CAP }), arms = at(vise, KIT.harness, { cells: 1, ore: ORE_CAP, torn: true });
+  assert.deepEqual([cell.me.cells, cell.me.ore, cell.me.laden, mine(cell).cells], [1, ORE_CAP, false, 1]);
+  assert.deepEqual([arms.me.cells, arms.me.ore, arms.me.laden], [1, 0, true]);
+  assert.equal(mine(at(vise, KIT.harness, { cells: 2 })).cells, 2);
   game.free();
 });
 

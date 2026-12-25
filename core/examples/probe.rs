@@ -22,7 +22,7 @@ impl Hide {
         let mut eligible = [false; 3];
         for (slot, miner) in sim.actors[..miners].iter().enumerate() {
             let d = miner.pos.dist(hunter.pos);
-            if miner.alive && !miner.escaped && miner.free() && !miner.core && d <= 10.0 {
+            if miner.alive && !miner.escaped && miner.free() && miner.cells == 0 && d <= 10.0 {
                 self.moment.get_or_insert((sim.tick, slot));
                 eligible[0] = true;
                 if sim.map.sees(miner.pos, hunter.pos) {

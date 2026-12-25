@@ -34,7 +34,7 @@ pub struct Tension {
 
 fn chore(sim: &Sim, i: usize) -> &'static str {
     let a = &sim.actors[i];
-    if a.core { return "carry a cell"; }
+    if a.cells > 0 { return "carry a cell"; }
     let offered = |s: usize| sim.offer(i, Focus::Station(s));
     match a.brain.goal {
         Goal::Survey(_) => "look round for lids",

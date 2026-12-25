@@ -173,7 +173,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         me.flares as f32,
         me.fear,
         me.ore as f32,
-        flag(me.core) + 2.0 * flag(me.parts),
+        // How many cells, a repair kit, whether the hands are full of any of it, and whether a harness is taking the weight.
+        (me.cells as u32 | (me.parts as u32) << 2 | (me.laden() as u32) << 3 | (me.harnessed() as u32) << 4) as f32,
         me.job.code(),
         progress(me),
         focus,
@@ -233,10 +234,10 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
 
     for &j in &shown {
         let a = &sim.actors[j];
-        // A miner's tool and whatever is in both hands, in the bits a hunter uses for its body and
+        // A miner's tool, a repair kit, a torn harness and a second cell, in the bits a hunter uses for its body and
         // for a new skin. Rotate the three hatchling bodies between matches without drawing from
         // the gameplay RNG.
-        let variant = if a.team == Team::Mimic { (sim.seed % 3 + a.name as u32) % 3 } else { a.kit as u32 | (a.parts as u32) << 3 };
+        let variant = if a.team == Team::Mimic { (sim.seed % 3 + a.name as u32) % 3 } else { a.kit as u32 | (a.parts as u32) << 3 | (a.torn() as u32) << 4 | ((a.cells > 1) as u32) << 5 };
         // Only the surface actually growing on a visible actor. Never send
         // a target handle or the prop the hunter is looking at before a copy.
         let growing = if let Job::Morph(h) = a.job {
@@ -251,7 +252,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
             Held::No => false,
         };
         // A lamp that has stuttered is out for everyone who looks at it, its wearer too.
-        let bits = [a.crouch, a.sprint, sim.shining(a), a.core, a.seen, a.repelled > 0.0, a.reeling(), a.setting, a.escaped, a.seared];
+        let bits = [a.crouch, a.sprint, sim.shining(a), a.cells > 0, a.seen, a.repelled > 0.0, a.reeling(), a.setting, a.escaped, a.seared];
         let flags = bits.iter().enumerate().map(|(k, &b)| (b as u32) << k).sum::<u32>()
             | ((a.tool as u32) << 10)
             | ((a.native as u32) << 12)

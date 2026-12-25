@@ -153,9 +153,9 @@ fn a_hunter_eats_slowly_while_it_is_pulled_at_and_the_hold_comes_back() {
 #[test]
 fn it_takes_both_hands_and_somebody_who_is_pinned() {
     let (mut sim, _, v) = stage();
-    sim.actors[0].core = true;
+    sim.actors[0].cells = 1;
     assert_eq!(sim.can_pull(0), None);
-    sim.actors[0].core = false;
+    sim.actors[0].cells = 0;
     sim.actors[0].pos = AT + v2(0.0, HAUL_GAP + PULL_REACH + 0.3);
     assert_eq!(sim.can_pull(0), None);
     assert_eq!(sim.can_pull(1), Some(v));

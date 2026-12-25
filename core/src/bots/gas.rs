@@ -21,7 +21,7 @@ impl Sim {
             if me.charges <= s.stage as i32 {
                 let supplied = pos.dist(LIFT) < 12.0 && self.stock() >= 2.0;
                 let covered = self.actors.iter().enumerate().any(|(j, a)| {
-                    j != i && a.free_miner() && a.tool == Tool::Spray && !a.core
+                    j != i && a.free_miner() && a.tool == Tool::Spray && !a.hauling()
                         && a.pos.dist(pos) < COVER_RANGE && self.map.sees(me.pos, a.pos)
                 });
                 if !supplied && !covered { continue; }

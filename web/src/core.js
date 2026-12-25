@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 37;
+export const VERSION = 38;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
@@ -135,8 +135,10 @@ export class Game {
   cell(handle, full) { this.wasm.testbed_cell(this.ptr, handle, full ? 1 : 0); }
   /** Say how many lumps are in the lift's cart. */
   load(lumps) { this.wasm.testbed_ore(this.ptr, lumps); }
-  /** Hand a miner a tool, with a cell, a repair kit or some lumps of richium in their arms. */
-  gear(slot, kit, { core = false, parts = false, ore = 0 } = {}) { this.wasm.testbed_gear(this.ptr, slot, kit, core ? 1 : parts ? 2 : ore ? 2 + ore : 0); }
+  /** Hand a miner a tool, with cells, a repair kit or some lumps of richium. A harness can be `torn`. */
+  gear(slot, kit, { core = false, cells = +core, parts = false, ore = 0, torn = false } = {}) {
+    this.wasm.testbed_gear(this.ptr, slot, kit, cells | parts << 2 | torn << 3 | ore << 4);
+  }
   /** Leave one heap of richium on the floor, and no other. */
   heap(x, z, lumps) { this.wasm.testbed_heap(this.ptr, x, z, lumps); }
   /** Empty a miner's can. */
@@ -224,7 +226,9 @@ export function decode(f) {
   const [wear, gas, incubation, siteX, siteZ] = f.subarray(HEAD, HEAD + 5);
   s.me = {
     wear, gas, incubation, site: siteX < 0 ? null : { x: siteX, z: siteZ },
-    fuel: m[0], charges: m[1], flares: m[2], fear: m[3], ore: m[4], core: !!(m[5] & 1), parts: !!(m[5] & 2), job: m[6], jobT: m[7],
+    fuel: m[0], charges: m[1], flares: m[2], fear: m[3], ore: m[4], job: m[6], jobT: m[7],
+    // `laden` is hands too full for anything else. A harness that holds takes cells and richium off them.
+    cells: m[5] & 3, core: !!(m[5] & 3), parts: !!(m[5] & 4), laden: !!(m[5] & 8), harnessed: !!(m[5] & 16),
     focus: m[8], focusId: m[9], offer: m[10], light: m[11], seen: m[12] === 1, set: m[13], setting: m[14] === 1,
     blend: m[15], sonar: m[16], cooldown: m[17], repelled: m[18], tag: m[19], needle: m[20], scanned: m[21] > 0, scanT: m[21],
     walk: m[22], sprint: m[23], held: m[24], heldBy: m[25], squeeze: m[26], grip: m[27], gripT: m[28],
@@ -236,8 +240,7 @@ export function decode(f) {
     latch: m[36], ringing: m[37], breakaway: m[38], daze: m[39], fate: readFate(m.subarray(40, 49)),
   };
   const [needle, rate, rest, from, to, hold, struck, hands] = m.subarray(49, 57);
-  // Any of the three takes both hands.
-  s.me.laden = s.me.core || s.me.parts || s.me.ore > 0;
+
   // Every other swing comes back the way it went. `needle` runs 0 to 1 whichever way that is.
   s.me.contest = needle < 0 ? null : { needle, rate: Math.abs(rate), back: rate < 0, rest, from, to, hold, struck: struck === 1, hands };
   let o = HEAD + SELF;
@@ -257,8 +260,10 @@ export function decode(f) {
     crouch: !!(a[11] & 1), sprint: !!(a[11] & 2), lamp: !!(a[11] & 4), core: !!(a[11] & 8), seen: !!(a[11] & 16),
     repelled: !!(a[11] & 32), reeling: !!(a[11] & 64), setting: !!(a[11] & 128), escaped: !!(a[11] & 256), seared: !!(a[11] & 512),
     tool: (a[11] >> 10) & 3, native: !!(a[11] & 4096), job: a[12], jobT: a[13],
-    // A miner's tool and the repair kit in its hands share these bits with a hunter's body and new skin.
+    // What a miner has on and carries shares these bits with a hunter's body and new skin.
     strain: a[1] ? (a[11] >> 13) & 3 : 0, kit: a[1] ? KIT.none : (a[11] >> 13) & 7, parts: !a[1] && !!(a[11] & (1 << 16)),
+    torn: !a[1] && !!(a[11] & (1 << 17)), harnessed: !a[1] && ((a[11] >> 13) & 7) === KIT.harness && !(a[11] & (1 << 17)),
+    cells: a[1] ? 0 : (a[11] >> 3 & 1) + (a[11] >> 18 & 1),
     sprayRescue: !!(a[11] & (1 << 23)),
     morph: a[1] && (a[11] >> 15) & 31 ? {
       kind: ((a[11] >> 15) & 31) - 1, tint: (a[11] >> 20) & 3, used: !!(a[11] & (1 << 22)),

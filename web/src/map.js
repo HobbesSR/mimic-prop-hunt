@@ -176,10 +176,12 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
     g.beginPath(); g.moveTo(...at(st.x, st.z)); g.lineTo(...at(x, z + 1.8)); g.stroke();
     dot(st.x, st.z, 7, color);
     const name = cabinet && !me.mimic ? `${text} · ${s.stock}` : text;
-    const tempting = me.mimic && bench && !broken && s.sabotage <= 0;
+    // Claws do nothing to a steel vise.
+    const tempting = me.mimic && st.what === STATION.kitBench && !broken && s.sabotage <= 0;
     label(broken ? `${text} · Broken` : tempting ? `Tear up the ${text.toLowerCase()}` : st.what === STATION.cart ? `${text} · ${s.ore}/${s.quota}` : name, x, z, tempting ? '#d8b8ff' : color);
     if (broken || me.mimic) continue;
-    if (st.what === STATION.bench && s.shop.bench) label(`Mend the ${gear[s.shop.bench].short.toLowerCase()}`, x, z - 2.2, '#ffc372', 15);
+    if (st.what === STATION.bench && s.me.wear >= 1) label('Mend your harness', x, z - 2.2, '#ffc372', 15);
+    else if (st.what === STATION.bench && s.shop.bench) label(`Mend the ${gear[s.shop.bench].short.toLowerCase()}`, x, z - 2.2, '#ffc372', 15);
     if (st.what === STATION.kitBench) label(`${s.shop.kits} kit${s.shop.kits === 1 ? '' : 's'} on the rack`, x, z - 2.2, '#b9d0ff', 15);
   }
   sectorLabels(scenery).forEach(([x, z], i) => {

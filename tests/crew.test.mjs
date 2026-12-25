@@ -16,7 +16,7 @@ import { Wrap } from '../web/src/gfx/wrap.js';
 
 const miner = {
   slot: 1, name: 1, alive: true, x: 0, z: 0, vx: 0, vz: 0, pitch: 0, yaw: 0,
-  held: 0, job: JOB.none, jobT: 0, tool: TOOL.hands, core: false,
+  held: 0, job: JOB.none, jobT: 0, tool: TOOL.hands, cells: 0,
 };
 
 test('two miners can work from the same spot and a catch stays at its real position', () => {
@@ -68,7 +68,7 @@ test('the cell fits the cradle and both gloves on the way out and back in', () =
   }
   for (let i = 0; i < 60; i++) frame();
   assert.equal(cell.visible, false);
-  pose.core = true;
+  pose.cells = 1;
   pose.job = JOB.none;
   for (let i = 0; i < 45; i++) {
     frame();
@@ -140,7 +140,7 @@ test('a tool on the back and a cell out front tip the ribs in opposite direction
   };
   const empty = stand({});
   assert.ok(stand({ kit: KIT.drill }) < empty && empty < 0);
-  assert.ok(stand({ core: true }) > empty);
+  assert.ok(stand({ cells: 1 }) > empty);
 });
 
 test('the waist follows the belt even on a pure shift, while the capture band stays rigid', () => {
@@ -376,5 +376,40 @@ test('an arm takes hold of the very triangles a ray through the whole suit would
       assert.ok(first && part.worldToLocal(first.point).distanceTo(mark.local) < 1e-6, `${points.count / 3} triangles`);
     }
   }
+  suit.dispose();
+});
+
+test('a harness hangs each load on its own side of the pack, and lets go of the right one', () => {
+  const suit = new MinerBody(1), pose = { ...miner, kit: KIT.harness, harnessed: true, cells: 1, ore: 0 };
+  const walk = (frames) => { for (let i = 0; i < frames; i++) suit.update(TICK, i * TICK, pose, { scenery: { props: [] }, snap: { disguised: [] } }); };
+  const shown = () => suit.hooks.slots.filter((s) => s.pivot.visible).map((s) => s.lumps);
+  const place = (slot) => suit.torso.worldToLocal(slot.load.getWorldPosition(new Vector3()));
+  walk(60);
+  assert.deepEqual(shown(), [0]);
+  assert.ok(!suit.core.visible, 'nothing in the arms');
+  const [cell] = suit.hooks.slots.filter((s) => s.lumps === 0), side = cell.side;
+  // An armful takes the other hook, and the cell keeps its own.
+  Object.assign(pose, { ore: 4 });
+  walk(60);
+  assert.deepEqual(shown().sort(), [0, 4]);
+  assert.equal(cell.side, side);
+  const [left, right] = suit.hooks.slots.map(place);
+  assert.ok(left.x < -0.15 && right.x > 0.15 && left.z > 0.25 && right.z > 0.25, 'one each side, and behind');
+  // The cell goes into a socket from the hands, and the richium stays where it was.
+  pose.job = JOB.seat;
+  walk(2);
+  assert.ok(suit.core.visible);
+  assert.deepEqual(shown(), [4]);
+  // What falls starts from where it hung.
+  Object.assign(pose, { job: JOB.none, cells: 1 });
+  walk(60);
+  assert.equal(suit.release(true), suit.hooks.slots.find((s) => s.lumps === 4).load);
+  assert.deepEqual(shown(), [0]);
+  assert.equal(suit.release(true), null);
+  // Torn, it holds nothing, and what they pick up is in their arms like anybody else's.
+  Object.assign(pose, { harnessed: false, torn: true, ore: 0 });
+  walk(60);
+  assert.deepEqual(shown(), []);
+  assert.ok(suit.core.visible);
   suit.dispose();
 });
