@@ -83,7 +83,7 @@ export class Audio {
   }
   #beds() {
     this.air = this.#loop(this.brown, 'lowpass', 190, 0.4, 0.13, 'air');
-    this.vent = this.#loop(this.white, 'bandpass', 480, 0.6, 0.006, 'vent', 6);
+    this.vent = this.#loop(this.brown, 'bandpass', 340, 0.6, 0.006, 'vent', 4);
     this.hum = [this.#tone(50, 'sawtooth', 0), this.#tone(100.4, 'triangle', 0)];
     this.dread = [this.#tone(41, 'sine', 0), this.#tone(43.6, 'sine', 0), this.#tone(61.5, 'triangle', 0)];
     this.breath = this.#loop(this.white, 'bandpass', 900, 1.2, 0);
@@ -218,11 +218,10 @@ export class Audio {
         const phantom = e.what === 'phantom';
         const o = phantom ? near(2.6, 1) : mine ? flat(0.5, 0.3) : near(3.2, 0.6);
         if (this.#sample('skitter', o, 0.95 + r() * 0.12, 3)) break;
-        if (phantom) {
-          for (let i = 0; i < 6; i++) this.#noise(o, { t: i * 0.05 + r() * 0.03, dur: 0.025, from: 2300 + r() * 2000, q: 7, gain: 0.7 });
-          break;
+        for (const t of [0, 0.065, 0.17]) {
+          this.#noise(o, { t, dur: 0.055, from: 1950 + r() * 650, to: 540, q: 2, gain: 0.44 });
+          this.#voice(o, { t, dur: 0.048, from: 310 + r() * 70, to: 115, gain: 0.04 });
         }
-        for (let i = 0; i < 5; i++) this.#noise(o, { t: i * 0.035 + r() * 0.02, dur: 0.022, from: 2600 + r() * 2600, q: 7, gain: 0.8 });
         break;
       }
       case 'setDown': { const o = near(1.5, 0.4); this.#noise(o, { dur: 0.13, type: 'lowpass', from: 300, to: 70, gain: 1, brown: true }); this.#noise(o, { t: 0.03, dur: 0.02, from: 1800, q: 5, gain: 0.5 }); break; }
