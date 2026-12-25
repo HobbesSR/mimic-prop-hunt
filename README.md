@@ -47,13 +47,13 @@ To host, use `npm run lan` in place of `npm start`. Choose **Host a game**, shar
 | The tool wall in the Shaft | A repair kit in the making |
 | :---: | :---: |
 | [![Four hooks: a white crimper, an orange line wrench, a green haul harness and an empty one for a drill.](media/wall.jpg)](media/wall.jpg) | [![A gloved hand carries the first of three numbered leads across the kit bench.](media/splice.jpg)](media/splice.jpg) |
-| Tap **E** to take a tool. The wrench mends, the crimper makes repair kits, the harness hauls and the drill digs. | Only the crimper can, at the bench in the first room off the trunk. Carry it with both hands full and a friend watching. |
+| Tap **E** to take a tool. The wrench mends, the crimper makes repair kits, the harness lets you run with a cell and the drill digs. | Only the crimper can, at the bench in the first room off the trunk. Carry it with both hands full and a friend watching. |
 
-Every shut box holds something: a cell, a drill, another tool, a collar for a pipe or a full spray can. The lift needs some of those cells. A double click means a cell or a drill, or a mimic making the same call. [Tools and finds](docs/14.6-workshop.md)
+Every shut box holds something: a cell, a drill, another tool or a collar for a pipe. The lift needs some of those cells. A double click means a cell or a drill, or a mimic making the same call. [Tools and finds](docs/14.6-workshop.md)
 
 ### Lose the grid
 
-A folded mimic grows a spore. Aim at the floor and press **G**. Its amber fog eats machines, pipes and tools. Each spray kills one stage.
+A folded mimic grows a spore. Aim at the floor and press **G**. Its amber fog eats machines and pipes. Each spray kills one stage.
 
 The spray comes up a pipe from the pump in the deep. A burst pours it out in a green cloud that drives mimics off.
 
@@ -69,7 +69,7 @@ An amber case calls from a dark room. This one is listening.
 | The mimic steers with **A** or **D** and lets go in the green. | Lindqvist holds **right mouse** to scan. The display reads **Clear**. |
 | **3 · The lock** | **4 · The rescue** |
 | [![The lock fills the screen. One rightward pull will slide the bolt open.](media/bolt.jpg)](media/bolt.jpg) | [![By the light of a flare, a second miner sprays the unfolded mimic and frees Lindqvist.](media/save.jpg)](media/save.jpg) |
-| Hold **E** and slide the bolt with the mouse or arrow keys. Release **E** now to back out. | The last pull traps Lindqvist. A teammate throws a flare with **G**, draws spray with **R** and **left-clicks** to free them. |
+| Hold **E** and slide the bolt with the mouse or arrow keys. Release **E** now to back out. | The last pull traps Lindqvist. A teammate draws spray with **R** and **left-clicks** to free them. |
 
 Searching and mining put your spray away. Drawing it again takes a moment and drops any cell you’re carrying. Keep a partner close.
 

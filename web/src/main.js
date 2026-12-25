@@ -1,5 +1,5 @@
 // Menus, the frame loop, and the socket.
-import { HELD, LIFT_STATE, OUTCOME, KINDS, RIDE, STRAINS, isReport, loadCore, readReport } from './core.js';
+import { HELD, LIFT_STATE, OUTCOME, KINDS, RIDE, STRAINS, isReport, loadCore, readReport, waking } from './core.js';
 import { isHarm } from './harm.js';
 import { LocalSession, NetSession, clamp, ease, wrap } from './session.js';
 import { Renderer } from './gfx/renderer.js';
@@ -105,11 +105,11 @@ function aimAsActor(session) {
   input.yaw = a.yaw;
   input.pitch = a.native ? -0.16 : 0;
 }
-function attract(as = seed()) { enter(new LocalSession(core, { seed: as, miners: 5, mimics: 3, team: 'spectate' }), 'menu'); }
+function attract(as = seed()) { enter(new LocalSession(core, { seed: as, miners: 5, mimics: 3, team: 'spectate', awake: waking(query.get('wake')) }), 'menu'); }
 function solo(team, as = seed()) {
   game.team = team;
   audio.start();
-  enter(new LocalSession(core, { seed: as, miners: settings.crew, mimics: settings.hive, team }), 'solo', settings.ride ? { skip: true } : null);
+  enter(new LocalSession(core, { seed: as, miners: settings.crew, mimics: settings.hive, team, awake: waking(query.get('wake')) }), 'solo', settings.ride ? { skip: true } : null);
   show(null);
   input.lock();
 }

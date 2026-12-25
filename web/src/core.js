@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 35;
+export const VERSION = 36;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
@@ -12,6 +12,10 @@ export const LIFT = { x: 48, z: 8.5, half: 2.3 };
 export const CART_ROLL = -4.65;
 
 /** Input bits: `btn` in core/src/sim.rs. */
+/** Rules that are built but asleep: `Awake` in core/src/dormant.rs. */
+export const AWAKE = { toolWear: 1, lightBoard: 2, flares: 4, spareCans: 8 };
+/** The bits for a list such as "flares,light-board", or "all". */
+export const waking = (list) => (list === 'all' ? 15 : (list ?? '').split(',').reduce((sum, name) => sum | (AWAKE[name.replace(/-(.)/g, (_, c) => c.toUpperCase())] ?? 0), 0));
 export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, lamp: 64, drop: 128, set: 256, rally: 512, hand: 1024, draw: 2048 };
 /** Events: `What` in core/src/sim.rs, in order. */
 export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanStart', 'scanClear', 'scanMimic', 'spray', 'repelled',
@@ -66,14 +70,16 @@ export async function loadCore(bytes) {
   const { instance } = await WebAssembly.instantiate(bytes, {});
   const wasm = instance.exports;
   if (wasm.version() !== VERSION) throw new Error(`The core is version ${wasm.version()} and this client speaks ${VERSION}. Rebuild with npm run build.`);
-  return { newGame: (seed, miners, mimics) => new Game(wasm, seed, miners, mimics) };
+  return { newGame: (seed, miners, mimics, awake) => new Game(wasm, seed, miners, mimics, awake) };
 }
 
 /** One match in WASM memory. The browser's copy in multiplayer only supplies the map and prediction. */
 export class Game {
-  constructor(wasm, seed, miners, mimics) {
+  /** `awake` is any dormant rules to play by after all, in bits of `AWAKE`. */
+  constructor(wasm, seed, miners, mimics, awake = 0) {
     Object.assign(this, { wasm, seed, miners, mimics });
-    this.ptr = wasm.game_new(seed >>> 0, miners, mimics);
+    this.ptr = wasm.game_new(seed >>> 0, miners, mimics, awake);
+    this.awake = wasm.game_awake(this.ptr);
   }
   free() {
     if (this.ptr) this.wasm.game_free(this.ptr);
@@ -162,6 +168,7 @@ export class Game {
     };
     const props = rows(2, ['kind', 'tint', 'x', 'z', 'yaw']);
     return {
+      awake: this.awake,
       mesh: this.table(0),
       sdf: this.table(1),
       props,

@@ -77,9 +77,8 @@ test('friends share a match, each on the side they chose', async (t) => {
   const to = a.body();
   assert.ok(Math.hypot(to.x - from.x, to.z - from.z) > 1, 'the player moved');
   await c.until(() => { const o = c.snaps.at(-1).actors.find((p) => p.slot === a.start.slot); return Math.hypot(o.x - to.x, o.z - to.z) < 0.5; }, 'the other player to see it');
-  c.send({ t: 'input', i: [[1, BTN.flare, 0, 0, 0, -1], [2, 0, 0, 0, 0, -1]] });
-  const lit = await b.until(() => b.snaps.find((s) => s.events.some((e) => e.what === 'flareThrown' && e.a === c.start.slot)), 'a flare at the hunter');
-  assert.ok(lit.flares.some((f) => f.strength === 1), 'a fresh flare reaches the other side at full strength');
+  c.send({ t: 'input', i: [[1, BTN.lamp, 0, 0, 0, -1], [2, 0, 0, 0, 0, -1]] });
+  await b.until(() => b.snaps.at(-1).actors.find((p) => p.slot === c.start.slot).lamp, 'the hunter to see a headlamp come on');
 });
 
 test('a hunter is told about the light, all of it once and then what changes, and a miner never is', async (t) => {

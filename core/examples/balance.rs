@@ -1,6 +1,6 @@
 //! Plays bot-only matches, several at a time, and reports how they went.
 //!
-//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--works] [--crew] [--pace] [--tension]
+//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--wake rule,rule] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--works] [--crew] [--pace] [--tension]
 
 #[path = "balance/crew.rs"]
 mod crew;
@@ -17,6 +17,7 @@ mod works;
 #[path = "balance/workshop.rs"]
 mod workshop;
 
+use mimic_core::dormant::Awake;
 use mimic_core::map::LIFT;
 use mimic_core::math::V2;
 use mimic_core::sim::*;
@@ -43,6 +44,8 @@ struct Reports {
     crew: bool,
     pace: bool,
     tension: bool,
+    /// Dormant rules to play by after all.
+    awake: Awake,
 }
 
 struct Match {
@@ -429,9 +432,9 @@ impl Finale {
 }
 
 fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
-    let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, works, crew, pace, tension } = reports;
+    let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, works, crew, pace, tension, .. } = reports;
     let t = Instant::now();
-    let mut sim = Sim::new(seed * SEED_STRIDE + FIRST_SEED, miners, mimics);
+    let mut sim = Sim::waking(seed * SEED_STRIDE + FIRST_SEED, miners, mimics, reports.awake);
     let setup = t.elapsed().as_secs_f64();
     let t = Instant::now();
     let mut counts = BTreeMap::<String, usize>::new();
@@ -611,9 +614,14 @@ fn main() {
     let mut reports = Reports::default();
     let mut verbose = false;
     let mut values = Vec::new();
-    for arg in std::env::args().skip(1) {
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
         match arg.as_str() {
             "-v" => verbose = true,
+            "--wake" => reports.awake = Awake::named(&args.next().unwrap_or_default()).unwrap_or_else(|e| {
+                eprintln!("{e}");
+                std::process::exit(2)
+            }),
             "--pressure" => reports.pressure = true,
             "--exposure" => reports.exposure = true,
             "--finale" => reports.finale = true,
@@ -632,9 +640,9 @@ fn main() {
         }
     }
     reports.encounters |= reports.hive;
-    let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, works, crew, pace, tension } = reports;
+    let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, works, crew, pace, tension, .. } = reports;
     if values.len() > 4 {
-        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--works] [--crew] [--pace] [--tension]");
+        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--wake rule,rule] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--works] [--crew] [--pace] [--tension]");
         std::process::exit(2);
     }
     let mut params = [40, 4, 2, 0];

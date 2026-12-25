@@ -1,5 +1,5 @@
 // What the player reads: needs, prompts, warnings, the scanner's trace and the map.
-import { DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LIFT_STATE, LOOT, ORE_CAP, SEAR, STATION, STRAINS, TOOL, changingShape } from './core.js';
+import { AWAKE, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LIFT_STATE, LOOT, ORE_CAP, SEAR, STATION, STRAINS, TOOL, changingShape } from './core.js';
 import { HIVE, SUITS } from './gfx/models.js';
 import { fateLine } from './honours.js';
 import { dispatchLine, unfound, welcome } from './dispatch.js';
@@ -44,6 +44,7 @@ export class Hud {
     this.scenery = scenery;
     this.mechanism.key = null;
     this.names = names;
+    $('#flares').parentElement.hidden = !(scenery.awake & AWAKE.flares);
     this.lampWas = this.litOnce = false;
     this.box = scenery.stations.find((st) => st.what === STATION.lift);
     this.cart = scenery.stations.find((st) => st.what === STATION.cart);
@@ -98,7 +99,7 @@ export class Hud {
     if (line) this.radio.lines.push(line);
     switch (e.what) {
       case 'coreTaken': this.feed(you ? 'You have a power cell' : `${who} is carrying a power cell`, 'cell'); break;
-      case 'made': if (!hive) this.feed(e.b === 1 ? 'The press sent a richium to the cart' : 'The winder hung up a repair kit', 'good'); break;
+      case 'made': if (!hive) this.feed(e.b === 1 ? 'The press sent a richium to the cart' : 'The kit maker hung up a repair kit', 'good'); break;
       case 'oreBanked': this.feed(`${you ? 'You' : who} loaded ${e.b} richium`); break;
       case 'grapple': if (!you) this.feed(hive ? `${this.name(actors.get(e.b % 100))} has ${who}` : `${who} is caught. Spray it off them`, hive ? 'good' : 'bad'); break;
       case 'eaten': if (hive || !line) this.feed(`${you ? 'You were' : `${who} was`} eaten`, hive ? 'good' : 'bad'); break;
@@ -196,7 +197,7 @@ export class Hud {
       }
       if (s.lift !== LIFT_STATE.waiting) return ['The lift is coming. Don’t let them board', s.grid ? 'They have to wait for it in the light. Take whoever strays.' : 'They have to wait for it in the dark, and the dark is yours.'];
       if (!s.grid) return ['The dark is yours', 'You run faster, feed faster and get over spray sooner, and more so every minute. Keep out of their lamps.'];
-      if (s.me.site && !s.clouds.some(c => c.own && c.stage)) return ['Plant your spore', 'Look down to bring the green marker closer. Press G to plant. Gas eats their tools.'];
+      if (s.me.site && !s.clouds.some(c => c.own && c.stage)) return ['Plant your spore', 'Look down to bring the green marker closer. Press G to plant. Gas eats their machines and pipes.'];
       if (s.me.calling) return ['Imitating a field case', 'Each click lights up nearby shapes. Stay shut for the last pull. Sonar stops the call.'];
       if (s.me.canSignal) return ['Make the lid worth opening', 'Press E to imitate a field case. The real ones hold a cell or a drill, and the lift needs those cells.'];
       if (s.me.job === JOB.sabotage || s.me.offer === JOB.sabotage) {
@@ -221,14 +222,14 @@ export class Hud {
       if (aboard(me)) return ['You’re aboard', 'Cover the gate. Keep your crew free.'];
       return ['Get in the lift', 'It leaves with whoever is aboard.', this.gate];
     }
-    if (s.lift === LIFT_STATE.called) return ['Hold out by the shaft', !s.grid ? 'Cover the gate with flares until the lift lands.' : m.charges < m.fullCharges && s.stock ? 'Refill at the cabinet, then watch the way in.' : 'There is one way in. Watch it while the lights hold.', this.gate];
+    if (s.lift === LIFT_STATE.called) return ['Hold out by the shaft', !s.grid ? 'Cover the gate with your lamps until the lift lands.' : m.charges < m.fullCharges && s.stock ? 'Refill at the cabinet, then watch the way in.' : 'There is one way in. Watch it while the lights hold.', this.gate];
     if (s.canCall) return ['Call the lift', !s.grid ? 'Hold E at the call box by the gate. Steady the needle on each contact.' : 'Hold E at the call box by the gate. You have to hold out until it lands, so go in with full cans.', this.box];
     if (m.core) return this.#deliver(s, me);
     if (m.parts) return this.#fit(s, me);
     const nearShaft = Math.hypot(me.x - LIFT.x, me.z - LIFT.z) < 13;
     if (m.ore && (m.ore >= ORE_CAP || s.ore + m.ore >= s.quota || nearShaft)) return ['Load your richium into the cart', 'It’s on the rails in front of the gate, and rides up with you. Hold E.', this.cart];
     const caught = rescue || s.actors.find(a => a.held === HELD.grappled && Math.hypot(me.x - a.x, me.z - a.z) < 10);
-    if (m.job === JOB.pull) return ['Pull!', 'Light on the hunter widens the gold. Use your lamp or a flare. Walk away to let go.'];
+    if (m.job === JOB.pull) return ['Pull!', 'Light on the hunter widens the gold. Use your lamp. Walk away to let go.'];
     if (caught) return [`Help ${this.name(caught)}`, m.charges ? 'Get close. Aim at the hunter and spray it off.' : 'Nothing to spray, so use your hands. Take hold and pull. The more light on the hunter, the better.'];
     if (!this.litOnce && m.light < 0.2 && m.fuel > 0) return ['Press F for your headlamp', 'It burns the fuel you run on. Switch off in the light to save it.'];
     const leak = this.valves.find((st) => s.regions[st.sector].leaking && away(st, me) < 14);
@@ -305,7 +306,7 @@ export class Hud {
   /** Where the cell in this miner's hands belongs. */
   #deliver(s, me) {
     const dark = SECTORS.findIndex((_, i) => i && !s.regions[i].cell && i === sectorAt(this.scenery, me.x, me.z));
-    if (s.cores < s.coresNeeded) return ['Take the cell to the lift', `${dark > 0 && s.grid ? `Or light ${SECTORS[dark]} with it. ` : ''}Its sockets are on the wall behind the cage. Drawing spray drops it.`, this.banks.toSorted((a, b) => away(a, me) - away(b, me))[0]];
+    if (s.cores < s.coresNeeded) return ['Take the cell to the lift', `${dark > 0 && s.grid ? `Or light ${SECTORS[dark]} with it. ` : ''}Its sockets are on the wall behind the cage. ${me.kit === KIT.harness ? 'Drawing spray drops it.' : 'It’s too heavy to run with. Drawing spray drops it.'}`, this.banks.toSorted((a, b) => away(a, me) - away(b, me))[0]];
     return ['The lift has all its cells', 'Light a dark region with this one, or put it down.'];
   }
 
@@ -450,8 +451,8 @@ export class Hud {
       if (st.what === STATION.cart) return ['', `Ore cart · ${s.ore} of ${s.quota} richium`, 0];
       if (st.what === STATION.resupply) return ['', m.charges < m.fullCharges ? (s.regions[5].running ? 'The tank is dry. The pump is filling the line' : 'The tank is dry, and the pump has stopped') : 'You’re fully stocked', 0];
       const at = s.regions[st.sector];
-      const { name, gives } = MACHINES[st.sector];
-      if (at.broken) return ['', `${name} · ${missing(me.kit, m.parts)}`, 0];
+      const { name, does, gives } = MACHINES[st.sector];
+      if (at.broken) return ['', `${name} · ${does} · ${missing(me.kit, m.parts)}`, 0];
       if (st.sector === 1) return ['', at.done < 1 ? `Press · ${percent(1 - at.done)} of its hopper left` : 'Press · Its hopper is empty', 0];
       return ['', `${name} · ${gives}`, 0];
     }
@@ -574,11 +575,12 @@ export class Hud {
       this.#spray(m, me);
       this.#say('#stock', `${s.stock ? sprays(s.stock) : 'Dry'}${filling(s) ? '' : ' · Not filling'}`);
       this.#say('#flares', String(m.flares));
-      this.#say('#specialist', me.kit === KIT.wrench ? gear[me.kit].name : me.kit ? `${gear[me.kit].name} · ${Math.ceil((1 - m.wear) * 100)}%` : '');
+      const wears = this.scenery.awake & AWAKE.toolWear && me.kit && me.kit !== KIT.wrench;
+      this.#say('#specialist', me.kit ? `${gear[me.kit].name}${wears ? ` · ${Math.ceil((1 - m.wear) * 100)}%` : ''}` : '');
       $('#specialist').style.color = gear[me.kit]?.ink ?? '';
       this.#say('#tool-use', me.kit ? toolWork(s, this.scenery, me).line : '');
-      this.#say('#fumes', m.gas > 0.02 ? (me.kit && me.kit !== KIT.wrench ? 'Gas corroding your tool' : 'Gas · Suit sealed') : '');
-      this.#say('#carry', m.core ? 'Carrying a power cell' : m.parts ? 'Carrying a repair kit' : m.ore ? `Carrying ${m.ore} richium` : '');
+      this.#say('#fumes', m.gas > 0.02 ? (wears ? 'Gas corroding your tool' : 'Gas · Suit sealed') : '');
+      this.#say('#carry', m.core ? (me.kit === KIT.harness ? 'Carrying a power cell' : 'Power cell · Too heavy to run') : m.parts ? 'Carrying a repair kit' : m.ore ? `Carrying ${m.ore} richium` : '');
       this.#class('#breath', 'on', false);
     }
     this.#alarm(s, me, alive);

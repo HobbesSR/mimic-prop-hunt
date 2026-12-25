@@ -667,9 +667,11 @@ impl Sim {
         // Clear the far end first, and work back towards the lift.
         let order = |s: usize| (self.map.mouths[s].z - LIFT.z) / 50.0 * FAR_FIRST;
         let mut rng = self.rng.clone();
+        // Whoever can run with a cell should be the one to fetch it.
+        let haul = if me.kit == Kit::Harness { HAULER } else { 0.0 };
         if need_cores > 0 {
             for &c in &self.cores {
-                consider(62.0 - far(c), Goal::Take(c), claimed.contains(&Goal::Take(c)), &mut rng);
+                consider(62.0 + haul - far(c), Goal::Take(c), claimed.contains(&Goal::Take(c)), &mut rng);
             }
         }
         let mut known = [false; SECTORS];
@@ -681,7 +683,7 @@ impl Sim {
             if !p.wanted(self) { continue; }
             let s = self.map.sector_at(p.at);
             let base = if p.cradle() {
-                64.0 + order(s)
+                64.0 + haul + order(s)
             } else {
                 (if hunt { 60.0 } else { 36.0 + early }) + if p.ringing { 8.0 } else { 0.0 } - if self.dark[s] { 8.0 } else { 0.0 }
             };

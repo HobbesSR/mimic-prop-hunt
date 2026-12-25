@@ -2,6 +2,7 @@
 
 use crate::bots::Brain;
 use crate::chronicle::Chronicle;
+use crate::dormant::Awake;
 use crate::gas::{Gas, spray_reaches};
 use crate::light::{CHANNELS, EMERGENCY, Light, SHAFT, look};
 use crate::map::*;
@@ -390,6 +391,10 @@ impl Actor {
     pub fn laden(&self) -> bool {
         self.core || self.parts
     }
+    /// A cell is too heavy to run with, unless a harness takes the weight.
+    pub fn burdened(&self) -> bool {
+        self.core && self.kit != Kit::Harness
+    }
     pub fn breakaway(&self, tick: u32) -> f32 {
         if tick >= self.breakaway_until {
             return 0.0;
@@ -497,6 +502,8 @@ pub enum Outcome {
 
 pub struct Sim {
     pub seed: u32,
+    /// The dormant rules this match plays by. None, in a real shift.
+    pub awake: Awake,
     pub map: Map,
     pub light: Light,
     pub nav: Nav,
@@ -541,10 +548,18 @@ pub struct Sim {
 
 impl Sim {
     pub fn new(seed: u32, miners: usize, mimics: usize) -> Sim {
+        Self::waking(seed, miners, mimics, Awake::PLAYED)
+    }
+
+    /// A shift that also plays by some of the dormant rules, in the same mine.
+    pub fn waking(seed: u32, miners: usize, mimics: usize, awake: Awake) -> Sim {
         let crew = miners.min(LIFT_CELLS.len() - 1);
         let (sockets, lit, found) = (LIFT_CELLS[crew], LIT_BY_CREW[crew], FOUND_BY_CREW[crew]);
         let mut rng = Rng::new(seed);
-        let (mut map, nav) = Map::with_nav(&mut rng, sockets);
+        let (mut map, _) = Map::with_nav(&mut rng, sockets);
+        // The mine is dug round every fixture, so waking a rule moves nothing else.
+        map.stations.retain(|s| awake.hangs(s.what));
+        let nav = Nav::new(&map);
         // A bigger crew owes more, and finds more to dig.
         let quota = (miners as i32 * QUOTA_PER_MINER).clamp(8, 40);
         let veins = map.veins.len() as i32;
@@ -554,7 +569,8 @@ impl Sim {
         let light = Light::bake(&map);
         let mut sim = Sim {
             seed,
-            shop: Workshop::deal(&mut map, seed, miners, found + SPARE_CELLS),
+            awake,
+            shop: Workshop::deal(&mut map, seed, miners, found + SPARE_CELLS, awake),
             gas: Gas::new(&map, miners),
             works: vec![Works::default(); map.stations.len()],
             map,
@@ -646,7 +662,7 @@ impl Sim {
             kit: Kit::None,
             wear: 0.0,
             wait_release: false,
-            flares: 2,
+            flares: if self.awake.has(Awake::FLARES) { 2 } else { 0 },
             fear: 0.0,
             ore: 0,
             core: false,
@@ -973,10 +989,10 @@ impl Sim {
             let v = if a.tag > 0.0 { v * 0.88 } else { v };
             return (v, v);
         }
-        let weight = ORE_WEIGHT * a.ore as f32 + if a.laden() { CORE_WEIGHT } else { 0.0 };
+        let weight = ORE_WEIGHT * a.ore as f32 + if a.core { CORE_WEIGHT } else if a.parts { PARTS_WEIGHT } else { 0.0 };
         let load = if a.kit == Kit::Harness { 1.0 } else { 1.0 - weight };
         let k = act.miner_speed * load * if matches!(a.held, Held::Snared(_)) { SNARE_DRAG } else { 1.0 };
-        (WALK * k, if a.winded { WALK * k } else { SPRINT * k })
+        (WALK * k, if a.winded || a.burdened() { WALK * k } else { SPRINT * k })
     }
 
     // ---- The step ----
@@ -1329,7 +1345,7 @@ impl Sim {
                     Station::Cart => (a.ore > 0 && self.lift == Lift::Waiting).then_some(Job::Deposit(s)),
                     Station::Lift => self.can_call().then_some(Job::CallLift(s)),
                     what if what.breaks() => self.offer_works(i, s),
-                    Station::Resupply if a.fuel < FUEL_MAX - 2.0 || a.charges < self.tune().charges && self.stock() >= 1.0 || a.flares < 1 => Some(Job::Resupply(s)),
+                    Station::Resupply if a.fuel < FUEL_MAX - 2.0 || a.charges < self.tune().charges && self.stock() >= 1.0 || a.flares < 1 && self.awake.has(Awake::FLARES) => Some(Job::Resupply(s)),
                     _ if at.what.kit() != Kit::None && !a.laden() => {
                         let kit = at.what.kit();
                         (a.kit == kit || self.shop.available(kit) > 0).then_some(Job::Equip(s))
@@ -1463,7 +1479,7 @@ impl Sim {
         let (walk, sprint) = self.speeds(i);
         let a = &mut self.actors[i];
         let rooted = down(btn::HAND) || a.job.mechanism() != Focus::None || a.job.pulling();
-        a.sprint = down(btn::SPRINT) && !a.crouch && input.mz > 0.3 && !a.winded && !rooted && a.job == Job::None && held == Held::No;
+        a.sprint = down(btn::SPRINT) && !a.crouch && input.mz > 0.3 && !a.winded && !a.burdened() && !rooted && a.job == Job::None && held == Held::No;
         if a.sprint && a.vel.len() > 2.0 {
             a.fuel -= SPRINT_FUEL * DT * if a.light < DARK { 1.1 } else { 1.0 };
             if a.fuel <= 0.0 {
@@ -1742,13 +1758,14 @@ impl Sim {
                 let tap = &mut self.gas.pipes[at.sector].tap;
                 let a = &mut self.actors[i];
                 let limit = if self.clock == 0.0 { 1 } else { full };
+                let flares = self.awake.has(Awake::FLARES) as i32;
                 let cans = (full - a.charges).clamp(0, *tap as i32).min(limit);
                 a.charges += cans;
                 *tap -= cans as f32;
                 // The rest is free, and only the cabinet has it.
                 if cabinet {
                     a.fuel = FUEL_MAX;
-                    a.flares = a.flares.max(1);
+                    a.flares = a.flares.max(flares);
                     a.fear = (a.fear - 30.0).max(0.0);
                 }
                 self.emit(What::Resupplied, To::All, i as f32, cans as f32, pos);

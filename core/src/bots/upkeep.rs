@@ -25,6 +25,10 @@ impl Sim {
         if s == BASE { !full } else { self.dim(s) || full && self.dark[s] }
     }
 
+    fn crew(&self) -> usize {
+        self.actors.iter().filter(|a| a.team == Team::Miner && a.alive).count()
+    }
+
     /// Sprays it would take to fill every can.
     fn thirst(&self) -> f32 {
         self.actors.iter().filter(|a| a.free_miner()).map(|a| (self.tune().charges - a.charges).max(0)).sum::<i32>() as f32
@@ -92,7 +96,8 @@ impl Sim {
                 REFINERY => if self.stock() < self.thirst() + 4.0 { 84.0 } else { 62.0 },
                 PROCESSING if self.quota - self.ore > 3 => 68.0,
                 QUARTERS if self.clock < ACT2_AT && self.clock > ACT3_AT * 0.5 => 56.0,
-                MAINTENANCE if self.clock > ACT2_AT => 44.0,
+                // It gives back the kit it costs. A small crew has nobody to spare for making them by hand.
+                MAINTENANCE if self.clock > ACT3_AT => if self.crew() <= CREW_PER_SET { 75.0 } else { 60.0 },
                 _ => 0.0,
             },
             // Nothing passes a broken pipe. With a full tank it can wait for something worse.
@@ -143,7 +148,9 @@ impl Sim {
             }
             Kit::Crimper => {
                 let far = self.map.walk(me.pos, self.map.stations[bench].pos);
-                let low = self.shop.kits < KIT_RACK && (far < 24.0 || self.shop.kits == 0 && (kits.is_some() || far < 45.0));
+                // One from the machine will do, unless the rack is bare.
+                let enough = if self.running(MAINTENANCE) { 1 } else { KIT_RACK };
+                let low = self.shop.kits < enough && (far < 24.0 || self.shop.kits == 0 && (kits.is_some() || far < 45.0));
                 if works && low && !taken(Goal::Visit(bench)) { return Some(Goal::Visit(bench)); }
                 if (hands.is_some() || kits.is_some() && self.shop.kits > 0) && !self.worn(i, Kit::Wrench) {
                     return swap(Kit::Wrench, Station::Wrench);
@@ -165,7 +172,7 @@ impl Sim {
 
     /// Put a broken tool back together when the bench is on the way.
     pub(super) fn tinker(&self, i: usize, me: &Actor, b: &Brain) -> Option<Goal> {
-        let vise = self.map.station(Station::Bench);
+        let vise = self.map.find(Station::Bench)?;
         let (at, goal) = (self.map.stations[vise].pos, Goal::Visit(vise));
         let busy = self.actors.iter().enumerate().any(|(j, a)| j != i && a.free_miner() && a.brain.goal == goal);
         (!self.works[vise].broken && !self.shop.broken.is_empty() && !busy && !b.shuns(at, 2.0) && self.map.walk(me.pos, at) < 10.0).then_some(goal)
@@ -180,7 +187,7 @@ impl Sim {
         let mut choices = vec![];
         if me.kit == Kit::None {
             if !self.worn(i, Kit::Wrench) { choices.push(Station::Wrench); }
-            if !self.worn(i, Kit::Crimper) { choices.push(Station::Crimper); }
+            if !self.worn(i, Kit::Crimper) && !self.running(MAINTENANCE) { choices.push(Station::Crimper); }
             choices.push(if digging { Station::Drill } else { Station::Harness });
             choices.push(Station::Harness);
         } else if me.kit == Kit::Drill && !digging {

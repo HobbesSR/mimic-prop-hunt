@@ -7,7 +7,7 @@ import { KIT, KIT_RACK, LOOT, STATION } from './core.js';
 
 export const gear = {
   [KIT.wrench]: { name: 'Line wrench', short: 'Wrench', perk: 'Mends whatever breaks', ink: '#ff9966' },
-  [KIT.harness]: { name: 'Haul harness', short: 'Harness', perk: 'Full speed with a load', ink: '#74f7cf' },
+  [KIT.harness]: { name: 'Haul harness', short: 'Harness', perk: 'Run with a power cell', ink: '#74f7cf' },
   [KIT.drill]: { name: 'Rock drill', short: 'Drill', perk: 'Cuts richium while you hold', ink: '#ffd563' },
   [KIT.crimper]: { name: 'Crimper', short: 'Crimper', perk: 'Makes repair kits', ink: '#8fb8ff' },
 };

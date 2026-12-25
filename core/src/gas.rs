@@ -3,6 +3,7 @@
 //! distance map once. Growth and dissipation move a front over that map.
 //!
 //! The spray line is here too: the pump, a tap in each region and the tank by the lift.
+use crate::dormant::Awake;
 use crate::map::*;
 use crate::math::*;
 use crate::sim::*;
@@ -325,7 +326,7 @@ impl Sim {
             }
             for i in 0..self.actors.len() {
                 let a = &mut self.actors[i];
-                if a.team != Team::Miner || !a.alive || a.escaped || matches!(a.kit, Kit::None | Kit::Wrench) { continue; }
+                if !self.awake.has(Awake::TOOL_WEAR) || a.team != Team::Miner || !a.alive || a.escaped || matches!(a.kit, Kit::None | Kit::Wrench) { continue; }
                 a.wear += self.gas.at(a.pos) * strain * (DT * 6.0 / KIT_LIFE);
                 if a.wear >= 1.0 {
                     let kit = std::mem::take(&mut a.kit);

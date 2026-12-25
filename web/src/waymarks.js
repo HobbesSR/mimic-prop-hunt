@@ -48,7 +48,7 @@ export function toolWork(s, scenery, me) {
     idle = s.ore >= s.quota ? 'The lift has all its richium' : 'Every seam is cut out';
     for (const v of seams(s, scenery)) add(0, v, 'Drill the seam');
   } else if (me.kit === KIT.harness) {
-    if (s.me.core || s.me.ore) return { spots, line: 'Full speed with this load' };
+    if (s.me.core || s.me.ore) return { spots, line: 'You can run with this load' };
     idle = 'For cells and richium';
     for (const c of s.loose) add(0, c, 'Carry the cell');
     for (const v of seams(s, scenery)) add(1, v, 'Carry richium');

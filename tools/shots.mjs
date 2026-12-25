@@ -1,4 +1,5 @@
-// Screenshots of set scenes: node tools/shots.mjs [--seed=7] [scene ...]
+// Screenshots of set scenes: node tools/shots.mjs [--seed=7] [--wake=flares,light-board] [scene ...]
+// A scene of a dormant rule wakes it: see docs/14.9-dormant.md.
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -271,6 +272,7 @@ const SCENES = {
   burst: fixture(STATION.valve, 1, { act: 'break', seconds: 7, dist: 5.5, side: 0.4 }),
   leak: fixture(STATION.valve, 5, { act: 'break', seconds: 7, dist: 5.5, side: 0.4, lamp: true }),
   collar: fixture(STATION.valve, 1, { act: 'collar', dist: 2.2 }),
+  maker: equipped(STATION.machine, 3, KIT.wrench),
   kit: equipped(STATION.machine, 1, KIT.wrench, { parts: true }, 'break'),
   mend: equipped(STATION.machine, 1, KIT.wrench, { parts: true }, 'break', 4),
   crimp: equipped(STATION.kitBench, -1, KIT.crimper, {}, '', 4),
@@ -398,7 +400,7 @@ const SCENES = {
 };
 
 const { values, positionals } = parseArgs({
-  options: { seed: { type: 'string', multiple: true } },
+  options: { seed: { type: 'string', multiple: true }, wake: { type: 'string' } },
   allowPositionals: true,
 });
 if (values.seed?.length > 1) throw new Error('Specify only one seed per run');
@@ -409,7 +411,8 @@ const names = positionals.length ? [...new Set(positionals)] : Object.keys(SCENE
 const { open, problems, close } = await launch();
 async function capture(name) {
   if (!Object.hasOwn(SCENES, name)) throw new Error('Unknown scene');
-  const page = await open(`&seed=${seed}`);
+  const wake = values.wake ?? { lightboard: 'light-board', cut: 'light-board', flare: 'flares' }[name];
+  const page = await open(`&seed=${seed}${wake ? `&wake=${wake}` : ''}`);
   try {
     await page.waitForFunction(() => globalThis.mh?.game.view, null, { timeout: 20000 });
     await SCENES[name](page);

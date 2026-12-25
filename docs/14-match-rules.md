@@ -4,7 +4,7 @@ A guide. Each child owns one topic. **Numbers are not repeated here**: rules nam
 
 | Child | Open it for |
 | --- | --- |
-| [14.1](14.1-miners.md) | Searching, scanning, spraying, fuel, flares, fear |
+| [14.1](14.1-miners.md) | Searching, scanning, spraying, fuel, the headlamp, fear |
 | [14.2](14.2-mimics.md) | Roaming and setting, disguises, grabbing, sonar, breaking things, tells |
 | [14.3](14.3-light-and-acts.md) | The clock, the three acts, blackouts, bright and dark |
 | [14.4](14.4-lift-and-objectives.md) | The way through the mine, cells, machines, richium, the lift, and how a match ends |
@@ -12,6 +12,7 @@ A guide. Each child owns one topic. **Numbers are not repeated here**: rules nam
 | [14.6](14.6-workshop.md) | Tools, repair kits, what breaks and how to mend it, what is under the lids |
 | [14.7](14.7-gas.md) | Spores, what they wear out, the spray line and the dead grid |
 | [14.8](14.8-pulling-free.md) | Pulling a pinned teammate out by hand |
+| [14.9](14.9-dormant.md) | Rules that are asleep: flares, tool wear, the light board, spare cans. How to wake one |
 
 ## The match in five lines
 

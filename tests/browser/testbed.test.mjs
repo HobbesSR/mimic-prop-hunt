@@ -149,7 +149,7 @@ test('Space drags what is under the pointer, held or tapped, and presses the pan
 test('a link brings back the same view, and dials left behind go back to the game’s own', async () => {
   const page = await open();
   await start(page, 'hurt', { region: 2, seed: 21 });
-  await page.evaluate(() => { const { bench } = tb; bench.values.lamps = 0.3; bench.eye.turn(200, 40); bench.stage.place(bench.stage.things[2], bench.stage.me.x, bench.stage.me.z); tb.draw(0.016); });
+  await page.evaluate(() => { const { bench } = tb; bench.values.lamps = 0.3; bench.eye.turn(200, 40); bench.stage.place(bench.stage.things[1], bench.stage.me.x, bench.stage.me.z); tb.draw(0.016); });
   const was = await state(page), url = await page.evaluate(() => tb.link());
   await page.goto(url);
   await page.reload();

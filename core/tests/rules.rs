@@ -1,6 +1,7 @@
 //! The rules a playtest would notice breaking.
 
 use mimic_core::chronicle::{End, FOOTPRINT};
+use mimic_core::dormant::Awake;
 use mimic_core::map::*;
 use mimic_core::math::*;
 use mimic_core::nav::Nav;
@@ -285,12 +286,13 @@ fn every_machine_starts_broken_and_helps_for_as_long_as_it_is_whole() {
     let kits = sim.shop.kits;
     for _ in 0..(LATHE_EVERY / DT) as usize + 5 { sim.step(); idle.step(); }
     assert_eq!(sim.shop.kits, kits + 1);
-    assert_eq!((sim.ore, idle.ore), ((LATHE_EVERY / PRESS_EVERY) as i32, 0));
+    for _ in 0..(PRESS_EVERY / DT) as usize { sim.step(); idle.step(); }
+    assert_eq!((sim.ore, idle.ore), (1, 0));
     assert!(sim.stock() > 1.0 && idle.stock() == 0.0);
     assert!((sim.clock - idle.clock - DYNAMO * sim.time).abs() < 0.1, "the grid lasts longer");
     assert!(sim.gas.pipes[EXCAVATION].tap > 0.9, "and the pump has filled the line");
     // The hopper runs out, and the rack fills up.
-    run(&mut sim, LATHE_EVERY * 4.0);
+    run(&mut sim, PRESS_EVERY * PRESS_ORE as f32);
     assert_eq!((sim.ore, sim.shop.kits), (PRESS_ORE, KIT_RACK));
 }
 
@@ -1668,7 +1670,8 @@ fn light_weakens_a_hold_without_forbidding_one() {
 
 #[test]
 fn lamps_hold_until_their_cell_goes_or_gas_gets_into_their_light_board() {
-    let (mut sim, _, _) = stage();
+    let mut sim = Sim::waking(42, 3, 1, Awake::LIGHT_BOARD);
+    for a in &mut sim.actors { a.human = true; }
     let s = (1..SECTORS).find(|&s| !sim.dark[s]).unwrap();
     let (machine, board) = (sim.map.machine(s).unwrap(), sim.map.strings(EXCAVATION).unwrap());
     sim.dark[EXCAVATION] = false;

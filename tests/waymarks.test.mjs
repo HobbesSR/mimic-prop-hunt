@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { JOB, KIT, KIT_RACK, STATION, decode, loadCore } from '../web/src/core.js';
+import { AWAKE, JOB, KIT, KIT_RACK, STATION, decode, loadCore } from '../web/src/core.js';
 import { banks } from '../web/src/regions.js';
 import { arrange, toolWork, waymarks } from '../web/src/waymarks.js';
 
@@ -10,8 +10,8 @@ const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', imp
 const mine = (s) => ({ ...s.actors.find((a) => a.slot === s.slot) });
 
 /** One miner alone in a lit mine, with every way to put them somewhere holding something. */
-function bench(seed = 7) {
-  const game = core.newGame(seed, 2, 1), scenery = game.scenery(), slot = game.join(0);
+function bench(awake = 0, seed = 7) {
+  const game = core.newGame(seed, 2, 1, awake), scenery = game.scenery(), slot = game.join(0);
   const at = (place, kit, hands) => {
     game.pose({ power: Array(8).fill(1), actors: [{ slot, x: place.x + Math.sin(place.yaw) * 1.1, z: place.z + Math.cos(place.yaw) * 1.1, yaw: place.yaw, pitch: -0.3 }] });
     game.gear(slot, kit, hands);
@@ -45,7 +45,7 @@ test('a mark never depends on a prop, a disguise or a hunter', () => {
 });
 
 test('a tool lights up a place exactly when the rules let it work there', () => {
-  const { game, scenery, at, find } = bench();
+  const { game, scenery, at, find } = bench(AWAKE.toolWear);
   const press = find(STATION.kitBench), vise = find(STATION.bench), machine = find(STATION.machine, 1), pipe = find(STATION.valve, 2);
   const lit = (s, kit, place) => toolWork(s, scenery, { ...mine(s), kit }).spots.some((p) => p.at === place);
   const work = [JOB.repair, JOB.assemble, JOB.mine];
@@ -85,7 +85,7 @@ test('a tool with nothing to do says so, and lights nothing', () => {
   idle(KIT.crimper, { shop: { ...s.shop, press: { broken: true } } }, 'The kit bench is broken');
   idle(KIT.drill, { ore: s.quota }, 'The lift has all its richium');
   idle(KIT.drill, { veins: s.veins.map(() => 0) }, 'Every seam is cut out');
-  idle(KIT.harness, { me: { ...s.me, core: true } }, 'Full speed with this load');
+  idle(KIT.harness, { me: { ...s.me, core: true } }, 'You can run with this load');
   idle(KIT.wrench, { regions: s.regions.map((r) => ({ ...r, broken: false })) }, 'Nothing needs the wrench');
   // Every machine starts broken, and the pump is the one that everybody's spray comes from.
   const [first] = toolWork(s, scenery, { ...me, kit: KIT.wrench }).spots;

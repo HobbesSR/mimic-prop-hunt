@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { BTN, DISGUISED, GAS, GRIP, HELD, JOB, KINDS, KIT_RACK, LIFT, ORE_CAP, SEAR, SIZE, STATION, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
+import { AWAKE, BTN, DISGUISED, GAS, GRIP, HELD, JOB, KINDS, KIT_RACK, LIFT, ORE_CAP, SEAR, SIZE, STATION, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
 import { shared } from '../web/src/gfx/shaders.js';
 import { Harm, isHarm } from '../web/src/harm.js';
 import { LocalSession, NetSession } from '../web/src/session.js';
@@ -261,7 +261,7 @@ test('a hunter is told how much light is on it, and a miner how bright the room 
 });
 
 test('a hunter is told the light around it as the rules have it, through headlamps, flares and power cuts', () => {
-  const miners = 4, game = core.newGame(1, miners, 3), sdf = game.table(1), told = new Map(), seen = { maps: 0, spots: 0, off: 0, cuts: 0, flares: 0 };
+  const miners = 4, game = core.newGame(1, miners, 3, AWAKE.flares), sdf = game.table(1), told = new Map(), seen = { maps: 0, spots: 0, off: 0, cuts: 0, flares: 0 };
   // Well clear of the walls, where a tile is read at its own middle.
   const open = (x, z) => sdf[Math.floor(z * 4) * SIZE.gx + Math.floor(x * 4)] > 0.6;
   const lengths = { whole: [], change: [] };
@@ -382,7 +382,7 @@ test('remote miners show cell ownership from the newest snapshot on take and rel
   try {
     const taken = new Set();
     let released = false;
-    for (let i = 0; i < 9000 && !released; i++) {
+    for (let i = 0; i < 18000 && !released; i++) {
       game.step();
       if (i % 2) continue;
       const previous = net.now;

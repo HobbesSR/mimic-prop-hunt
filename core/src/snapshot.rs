@@ -117,7 +117,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     out.extend(sim.shop.rack.map(|n| n as f32));
     out.extend((0..TOOLS).map(|peg| sim.shop.next_wear(peg)));
     let clouds = sim.gas.pipes.iter().filter(|p| p.cloud.level > 0.0).count() + sim.gas.spores.len();
-    let (vise, press) = (works(Some(sim.map.station(Station::Bench))), works(Some(sim.map.station(Station::KitBench))));
+    let (vise, press) = (works(sim.map.find(Station::Bench)), works(sim.map.find(Station::KitBench)));
     out.extend_from_slice(&[
         sim.shop.broken.first().map_or(0.0, |&k| k as u8 as f32),
         sim.shop.broken.len() as f32,

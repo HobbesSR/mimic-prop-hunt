@@ -1,3 +1,4 @@
+use mimic_core::dormant::Awake;
 use mimic_core::map::*;
 use mimic_core::math::*;
 use mimic_core::sim::*;
@@ -5,7 +6,12 @@ use mimic_core::tuning::*;
 use mimic_core::workshop::Kit;
 
 fn stage(crew: usize) -> Sim {
-    let mut sim = Sim::new(42, crew, 1);
+    waking(crew, Awake::PLAYED)
+}
+
+/// Dormant rules keep their tests, so that they still work on the day somebody wants them back.
+fn waking(crew: usize, awake: Awake) -> Sim {
+    let mut sim = Sim::waking(42, crew, 1, awake);
     for actor in &mut sim.actors { actor.human = true; }
     sim
 }
@@ -179,7 +185,7 @@ fn putting_a_worn_tool_back_does_not_clean_it() {
 
 #[test]
 fn gas_eats_every_tool_but_the_wrench_and_any_hands_mend_them() {
-    let mut sim = stage(4);
+    let mut sim = waking(4, Awake::TOOL_WEAR);
     let tools = [Station::Wrench, Station::Harness, Station::Drill, Station::Crimper];
     sim.shop.rack = [1; 4];
     for (i, what) in tools.into_iter().enumerate() { equip(&mut sim, i, what); }
@@ -341,7 +347,7 @@ fn only_the_crimper_makes_a_kit_and_only_the_wrench_uses_one() {
 
 #[test]
 fn no_way_back_from_a_broken_bench_needs_a_kit_or_anything_but_the_wrench() {
-    let mut sim = stage(3);
+    let mut sim = waking(3, Awake::TOOL_WEAR);
     let (vise, bench) = (station(&sim, Station::Bench), station(&sim, Station::KitBench));
     for s in [vise, bench] { eat_through(&mut sim, s); }
     assert!(sim.works[vise].broken && sim.works[bench].broken);
@@ -455,7 +461,7 @@ fn a_dead_miners_tool_is_back_on_its_peg_as_worn_as_it_was() {
 
 #[test]
 fn claws_wreck_a_bench_and_then_need_time_and_only_gas_gets_into_a_machine() {
-    let mut sim = stage(3);
+    let mut sim = waking(3, Awake::TOOL_WEAR);
     let mimic = 3;
     let s = REFINERY;
     let m = mended(&mut sim, s);
@@ -487,8 +493,8 @@ fn claws_wreck_a_bench_and_then_need_time_and_only_gas_gets_into_a_machine() {
 
 #[test]
 fn wrench_reduces_splice_and_dial_work() {
-    let mut plain = stage(3);
-    let mut equipped = stage(3);
+    let mut plain = waking(3, Awake::TOOL_WEAR);
+    let mut equipped = waking(3, Awake::TOOL_WEAR);
     equipped.actors[0].kit = Kit::Wrench;
     for sim in [&mut plain, &mut equipped] {
         sim.shop.snap(Kit::Drill);
@@ -518,7 +524,7 @@ fn wrench_reduces_splice_and_dial_work() {
 
 #[test]
 fn a_bot_releases_the_bench_between_identical_repairs() {
-    let mut sim = stage(3);
+    let mut sim = waking(3, Awake::TOOL_WEAR);
     let bench = station(&sim, Station::Bench);
     sim.shop.snap(Kit::Drill);
     sim.shop.snap(Kit::Drill);
@@ -535,7 +541,7 @@ fn a_bot_releases_the_bench_between_identical_repairs() {
 
 #[test]
 fn simultaneous_bench_workers_only_rebuild_the_item_in_the_vise() {
-    let mut sim = stage(3);
+    let mut sim = waking(3, Awake::TOOL_WEAR);
     sim.shop.snap(Kit::Drill);
     sim.shop.snap(Kit::Drill);
     let target = Focus::Station(station(&sim, Station::Bench));
@@ -629,7 +635,7 @@ fn only_a_shut_loot_container_calls_and_sonar_or_standing_silences_it() {
 
 #[test]
 fn cutting_the_string_lights_darkens_the_diggings_and_leaves_the_pump_alone() {
-    let mut sim = stage(3);
+    let mut sim = waking(3, Awake::LIGHT_BOARD);
     let s = EXCAVATION;
     let board = station(&sim, Station::Strings);
     assert!(sim.map.stations[board].sector == s && sim.map.stations[board].pos.dist(sim.map.stations[machine(&sim, s)].pos) > 0.5 * CLOUD_REACH);
@@ -653,4 +659,83 @@ fn cutting_the_string_lights_darkens_the_diggings_and_leaves_the_pump_alone() {
     assert!(!sim.works[board].broken && !sim.actors[0].parts);
     for _ in 0..180 { sim.step(); }
     assert!(sim.power[s] > 0.8);
+}
+
+#[test]
+fn nobody_runs_with_a_cell_without_the_harness() {
+    let mut sim = stage(3);
+    let (walk, sprint) = sim.speeds(0);
+    let go = |sim: &mut Sim| {
+        // Down the trunk, with nothing in the way.
+        (sim.actors[0].pos, sim.actors[0].fuel) = (LIFT + v2(0.0, 7.0), 50.0);
+        sim.steer(0, Input { buttons: btn::SPRINT, mz: 1.0, ..Input::default() });
+        for _ in 0..90 { sim.step(); }
+        (sim.actors[0].sprint, sim.actors[0].fuel < 50.0)
+    };
+    // A repair kit slows a runner, and no more than that.
+    sim.actors[0].parts = true;
+    assert!(sim.speeds(0).1 > walk && sim.speeds(0).1 < sprint);
+    sim.actors[0].parts = false;
+    sim.actors[0].core = true;
+    let (slow, flat_out) = sim.speeds(0);
+    assert!(slow < walk && flat_out == slow);
+    assert_eq!(go(&mut sim), (false, false), "it costs them no fuel to try");
+    sim.actors[0].kit = Kit::Harness;
+    assert_eq!(sim.speeds(0), (walk, sprint));
+    assert_eq!(go(&mut sim), (true, true));
+}
+
+#[test]
+fn the_kit_maker_gives_back_the_kit_it_cost() {
+    let mut sim = stage(3);
+    let maker = machine(&sim, MAINTENANCE);
+    sim.shop.kits = 0;
+    (sim.actors[0].kit, sim.actors[0].parts) = (Kit::Wrench, true);
+    work_at(&mut sim, 0, Focus::Station(maker));
+    sim.step();
+    assert!(!sim.actors[0].parts && sim.running(MAINTENANCE));
+    assert_eq!(sim.shop.kits, 1);
+    for _ in 0..(LATHE_EVERY / DT) as usize - 5 { sim.step(); }
+    assert_eq!(sim.shop.kits, 1);
+    for _ in 0..(LATHE_EVERY / DT) as usize * 3 { sim.step(); }
+    assert_eq!(sim.shop.kits, KIT_RACK);
+}
+
+#[test]
+fn a_shift_deals_none_of_the_dormant_rules() {
+    for seed in 0..12 {
+        let sim = Sim::new(seed, 4, 3);
+        assert!(sim.map.stations.iter().all(|s| !matches!(s.what, Station::Bench | Station::Strings)));
+        assert!(sim.map.props.iter().all(|p| p.loot != Loot::Can));
+        assert!(sim.actors.iter().all(|a| a.flares == 0));
+    }
+    let mut sim = stage(3);
+    let cabinet = station(&sim, Station::Resupply);
+    for i in 0..3 { equip(&mut sim, i, [Station::Crimper, Station::Harness, Station::Wrench][i]); }
+    sim.gas.pipes[BASE].tap = 0.0;
+    sim.actors[0].fuel = FUEL_MAX;
+    assert_eq!(sim.offer(0, Focus::Station(cabinet)), None, "nothing in it that they need");
+    sim.actors[0].fuel = 20.0;
+    work_at(&mut sim, 0, Focus::Station(cabinet));
+    assert!(sim.actors[0].fuel > 90.0 && sim.actors[0].flares == 0);
+    let pos = sim.nav.nearest(LIFT + v2(0.0, 9.0));
+    bloom(&mut sim, pos);
+    for a in &mut sim.actors[..3] { a.pos = pos; }
+    for _ in 0..600 { sim.step(); }
+    assert!(sim.actors[..3].iter().all(|a| a.wear == 0.0 && a.kit != Kit::None) && sim.shop.broken.is_empty());
+}
+
+#[test]
+fn waking_a_rule_changes_nothing_else_about_the_mine() {
+    for seed in 0..6 {
+        let (asleep, awake) = (Sim::new(seed, 4, 3), Sim::waking(seed, 4, 3, Awake::ALL));
+        let at = |sim: &Sim| sim.map.props.iter().map(|p| (p.kind, p.pos.x.to_bits(), p.pos.z.to_bits())).collect::<Vec<_>>();
+        assert_eq!(at(&asleep), at(&awake));
+        let hung = |sim: &Sim| sim.map.stations.iter().filter(|s| Awake::PLAYED.hangs(s.what)).map(|s| (s.what as u8, s.pos.x.to_bits())).collect::<Vec<_>>();
+        assert_eq!(hung(&asleep), hung(&awake));
+        assert_eq!(awake.map.stations.len(), asleep.map.stations.len() + 2);
+        assert!(awake.map.props.iter().any(|p| p.loot == Loot::Can) && awake.actors[0].flares == 2);
+    }
+    assert_eq!(Awake::named("flares,light-board"), Ok(Awake(Awake::FLARES.0 | Awake::LIGHT_BOARD.0)));
+    assert!(Awake::named("flare").is_err());
 }

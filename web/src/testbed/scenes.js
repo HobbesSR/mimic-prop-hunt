@@ -104,12 +104,12 @@ export const SCENES = [
   },
   {
     id: 'hurt', title: 'Where light hurts',
-    ask: 'As a mimic, can you tell at a glance which ground will hurt? Walk from dark to light and check yourself against the number. Drag the flare and the miner about.',
+    ask: 'As a mimic, can you tell at a glance which ground will hurt? Walk from dark to light and check yourself against the number. Drag the miner about.',
     view: 'eyes', region: 1, dials: { lamps: 0.8, emergency: 0.4, headlamps: true, told: true, bare: true },
     set(s, region) {
       const at = s.find(region, edge(s, 0.06), 1), t = toward(s, at, 1);
       const crew = s.beside(at, 6.5, t + 0.6);
-      return { things: [s.mimic(at, { yaw: t + Math.PI }), s.miner(crew, { yaw: s.facing(crew, s.beside(at, 4, t)) }), s.flare(s.beside(at, 5.5, t + 0.35))], pitch: -0.2 };
+      return { things: [s.mimic(at, { yaw: t + Math.PI }), s.miner(crew, { yaw: s.facing(crew, s.beside(at, 4, t)) })], pitch: -0.2 };
     },
   },
   {
@@ -178,11 +178,11 @@ export const SCENES = [
   },
   {
     id: 'strings', title: 'String lights',
-    ask: 'The diggings hang their own bulbs on a cable. Do they feel rougher than the built rooms, with enough light to mine by? A hunter can cut them at the yellow board: slide the lamps to 0 to see what is left.',
+    ask: 'The diggings hang their own bulbs on a cable. Do they feel rougher than the built rooms, with enough light to mine by? Slide the lamps to 0 to see what is left when the cell goes.',
     view: 'eyes', region: 5, dials: { lamps: 1, emergency: 0.4, headlamps: false },
     set(s, region) {
-      const board = s.fixture(STATION.strings, region), me = s.beside(board, 4.5, board.yaw, 0.9);
-      return { things: [s.miner(me, { yaw: s.facing(me, board), lamp: false }), s.miner(s.beside(board, 2, board.yaw + 0.8, 0.35), { yaw: board.yaw, kit: KIT.wrench, lamp: false })], pitch: 0.02 };
+      const pump = s.fixture(STATION.machine, region), me = s.beside(pump, 6, pump.yaw, 0.9);
+      return { things: [s.miner(me, { yaw: s.facing(me, pump), lamp: false }), s.miner(s.beside(pump, 2.4, pump.yaw + 0.8, 0.35), { yaw: pump.yaw, kit: KIT.wrench, lamp: false })], pitch: 0.02 };
     },
   },
   {
@@ -197,7 +197,7 @@ export const SCENES = [
   },
   {
     id: 'burst', title: 'Two kinds of fog',
-    ask: 'Green mist from a burst pipe is spray, and on the crew’s side. Amber fog from a spore eats everything they own. Can you tell which is which in the dark, and with your lamp on? Slide one down to see the other alone.',
+    ask: 'Green mist from a burst pipe is spray, and on the crew’s side. Amber fog from a spore eats their machines and pipes. Can you tell which is which in the dark, and with your lamp on? Slide one down to see the other alone.',
     view: 'eyes', region: 2, dials: { leak: 1, fog: 1, lamps: 0.3, emergency: 0.6, headlamps: true },
     set(s, region) {
       const at = s.fixture(STATION.valve, region), me = s.beside(at, 5.5, at.yaw, 0.35), root = s.beside(me, 5, s.longest(me), 0.5);

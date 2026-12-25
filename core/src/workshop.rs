@@ -1,5 +1,6 @@
 //! Tools, repair kits, and everything in the mine that breaks and is mended with them.
 //! A tool occupies one peg, one suit or one place in the repair queue.
+use crate::dormant::Awake;
 use crate::map::{BASE, Loot, MAINTENANCE, Map, PROCESSING, QUARTERS, REFINERY, Station};
 use crate::math::{Rng, V2};
 use crate::sim::{DISGUISED, DT, Job, Lift, Sim, To, What};
@@ -66,7 +67,7 @@ pub struct Workshop {
 impl Workshop {
     /// Deal the finds out among the shut lids. Every shift deals the same set, so luck decides
     /// where things are and never whether they exist.
-    pub fn deal(map: &mut Map, seed: u32, crew: usize, cells: usize) -> Self {
+    pub fn deal(map: &mut Map, seed: u32, crew: usize, cells: usize, awake: Awake) -> Self {
         // Keep the lottery out of the match random stream.
         let mut rolls = Rng::new(seed ^ 0x7483_2b0d);
         let copies = crew.div_ceil(CREW_PER_SET);
@@ -76,7 +77,7 @@ impl Workshop {
         finds.extend(std::iter::repeat_n(Loot::Drill, copies));
         finds.extend([Loot::Wrench, Loot::Crimper, Loot::Harness]);
         while finds.len() < lids.len() {
-            finds.push(if finds.len().is_multiple_of(2) { Loot::Can } else { Loot::Collar });
+            finds.push(if awake.has(Awake::SPARE_CANS) && finds.len().is_multiple_of(2) { Loot::Can } else { Loot::Collar });
         }
         let mut cases = vec![];
         for (h, find) in lids.into_iter().zip(finds) {
@@ -226,6 +227,10 @@ impl Sim {
                 self.actors[i].parts = false;
                 if what == Station::Valve {
                     self.gas.pipes[sector].leaking = false;
+                }
+                // It stopped with a kit all but made.
+                if what == Station::Machine && sector == MAINTENANCE {
+                    self.made[sector] = 1.0;
                 }
             }
         }

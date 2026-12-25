@@ -23,10 +23,11 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Failing grid and a last chance to catch the lift | Built. Spores spend charge, and whole batteries save it | [14.7](14.7-gas.md) |
 | Mimics are faster the darker it is, and see the dark as cold and light and miners as hot | Built | [14.3](14.3-light-and-acts.md#bright-and-dark), [22.4.5](22.4.5-mimic-sight.md) |
 | The lift runs on the mine's power cells, so the crew waits in the dark | Built. Six sockets on the wall behind it, or eight for a big crew. A cell can go back to light a region | [14.4](14.4-lift-and-objectives.md#cells) |
-| A machine in each region that starts broken, helps while it is whole and never has to be mended | Built, not yet played by people. A pump, a press, a still, a winder and batteries. [The trial](42.3.33-cells-and-light.md) | [14.4](14.4-lift-and-objectives.md#the-machines) |
+| A machine in each region that starts broken, helps while it is whole and never has to be mended | Built, not yet played by people. A pump, a press, a still, a kit maker and batteries. [The trial](42.3.33-cells-and-light.md) | [14.4](14.4-lift-and-objectives.md#the-machines) |
 | One tree for everything that breaks: a tool gates each repair, and only the crimper makes the kits | Built, not yet played by people. [The design](42.3.30-wires-and-pipes.md) | [14.6](14.6-workshop.md#mending) |
 | Searching is worth the risk, and the lift needs some of what it finds | Built. Every shut lid holds something, and few boxes stand open | [14.6](14.6-workshop.md#finds) |
-| Dug rooms lit by string lights that a hunter can cut | Built | [14.7](14.7-gas.md#string-lights) |
+| Dug rooms lit by string lights | Built | [14.7](14.7-gas.md#string-lights) |
+| Flares, tools that wear out, a light board to cut and spare cans | Built and asleep. The simulator can wake them to be tuned | [14.9](14.9-dormant.md) |
 | A dead grid leaves the crew in the dark with the same work to do, and hunters stronger by the minute | Built, not yet played by people. [The trial](42.3.31-the-dark-and-the-lift.md) | [14.7](14.7-gas.md#when-the-grid-goes) |
 | Pull a friend out by hand, on a dial that light shares out | Built, not yet played by people. [The trial](42.3.32-pulling-free.md) | [14.8](14.8-pulling-free.md) |
 | One trunk from the lift, rooms hung off it, dim ends, optional cuts between them and small workings at the ends | Built | [14.4](14.4-lift-and-objectives.md#finding-a-route), [22.6](22.6-mine-and-light.md#the-mine) |

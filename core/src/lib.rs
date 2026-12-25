@@ -6,6 +6,7 @@
 
 pub mod bots;
 pub mod chronicle;
+pub mod dormant;
 pub mod gas;
 pub mod harm;
 pub mod light;
@@ -27,7 +28,7 @@ use sim::*;
 use workshop::Kit;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 35;
+pub const VERSION: u32 = 36;
 
 pub struct Game {
     sim: Sim,
@@ -44,9 +45,10 @@ pub extern "C" fn version() -> u32 {
     VERSION
 }
 
+/// `awake` is any more of the dormant rules this match should play by, as the bits of `dormant::Awake`.
 #[unsafe(no_mangle)]
-pub extern "C" fn game_new(seed: u32, miners: u32, mimics: u32) -> *mut Game {
-    let sim = Sim::new(seed, miners.clamp(1, 8) as usize, mimics.clamp(1, 4) as usize);
+pub extern "C" fn game_new(seed: u32, miners: u32, mimics: u32, awake: u32) -> *mut Game {
+    let sim = Sim::waking(seed, miners.clamp(1, 8) as usize, mimics.clamp(1, 4) as usize, dormant::Awake(awake | dormant::Awake::PLAYED.0));
     let solids = Solids { walls: sim.map.cage.clone(), players: vec![] };
     Box::into_raw(Box::new(Game { sim, out: vec![], harm: harm::Harm::default(), news: vec![], solids }))
 }
@@ -63,6 +65,15 @@ macro_rules! game {
     ($p:expr) => {
         unsafe { &mut *$p }
     };
+}
+
+/// The dormant rules that this match plays by.
+///
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn game_awake(game: *mut Game) -> u32 {
+    game!(game).sim.awake.0
 }
 
 /// # Safety

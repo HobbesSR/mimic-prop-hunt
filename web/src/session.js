@@ -33,8 +33,8 @@ const poses = (before, after, t) => {
 
 /** A match against bots, simulated on this page. */
 export class LocalSession {
-  constructor(core, { seed, miners, mimics, team }) {
-    this.game = core.newGame(seed, miners, mimics);
+  constructor(core, { seed, miners, mimics, team, awake }) {
+    this.game = core.newGame(seed, miners, mimics, awake);
     this.slot = team === 'spectate' ? 0 : this.game.join(team === 'mimic' ? 1 : 0);
     this.watching = team === 'spectate';
     this.seq = 0;

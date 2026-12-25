@@ -159,8 +159,9 @@ pub const PRESS_EVERY: f32 = 24.0;
 pub const PRESS_ORE: i32 = 5;
 /// Refinery: sprays it adds to the tank each second.
 pub const STILL_RATE: f32 = 0.05;
-/// Maintenance: seconds to turn out a repair kit, while there is a hook for it.
-pub const LATHE_EVERY: f32 = 45.0;
+/// Maintenance: seconds to turn out a repair kit, while there is a hook for it. The first is waiting in the machine
+/// when somebody mends it, so it gives back the kit it cost.
+pub const LATHE_EVERY: f32 = 15.0;
 /// Quarters: the share of the grid's own draw that it carries.
 pub const DYNAMO: f32 = 0.3;
 // The hive's response to the lift call.
@@ -204,8 +205,11 @@ pub const LAMP_POWER: f32 = 0.71;
 pub const FUEL_BACK: f32 = 0.9;
 pub const FUEL_SPARE: f32 = 20.0;
 pub const ORE_CAP: i32 = 4;
+/// The share of their pace that each lump, a repair kit or a cell takes from a miner without a harness. Nobody can
+/// run with a cell without one either.
 pub const ORE_WEIGHT: f32 = 0.035;
-pub const CORE_WEIGHT: f32 = 0.10;
+pub const PARTS_WEIGHT: f32 = 0.10;
+pub const CORE_WEIGHT: f32 = 0.25;
 /// Time a practised bot budgets to slide a lock through its stops.
 pub const SEARCH: f32 = 2.2;
 /// Maximum travel across a mechanism in board units per second.
@@ -271,6 +275,8 @@ pub const COVER_RANGE: f32 = 5.5;
 pub const TRACK_FOR: f32 = 3.0;
 /// How badly a bot wants to walk a cell home beside whoever carries it.
 pub const ESCORT: f32 = 58.0;
+/// How much readier a miner in a harness is to go for a cell.
+pub const HAULER: f32 = 12.0;
 /// How far off a bot will answer a scream.
 pub const RESCUE_RANGE: f32 = 34.0;
 /// Tipping a whole pack into the cart.

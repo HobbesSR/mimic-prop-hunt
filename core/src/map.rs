@@ -564,7 +564,12 @@ impl Map {
     }
 
     pub fn station(&self, what: Station) -> usize {
-        self.stations.iter().position(|s| s.what == what).unwrap()
+        self.find(what).unwrap()
+    }
+
+    /// A station that may be missing, because its rule is dormant.
+    pub fn find(&self, what: Station) -> Option<usize> {
+        self.stations.iter().position(|s| s.what == what)
     }
 
     /// About how far it is on foot. Rooms that share a wall can be a long way round by the trunk.

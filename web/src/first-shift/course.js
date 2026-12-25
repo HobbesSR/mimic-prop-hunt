@@ -251,7 +251,7 @@ const crew = [
         demo: BTN.lamp, passed: r => r.now.me.lamp && r.now.me.core },
     ],
     failed: r => r.index === 2 && !r.now.me.core ? 'The cell left your hands. Keep it with you and switch on your headlamp.' : '',
-    end: 'The machines run on without it. Carry it to a socket by the lift, or to a cradle whose region is dark. Drawing spray drops it. A teammate with a full can makes a good escort.',
+    end: 'The machines run on without it. Carry it to a socket by the lift, or to a cradle whose region is dark. Drawing spray drops it. You can’t run with a cell unless you wear the harness, so a teammate with a full can makes a good escort.',
   },
   {
     id: 'relight', title: 'Let there be light', skill: 'Find an empty cradle and seat a cell',
@@ -309,7 +309,7 @@ const crew = [
       pull('Bridge the leads', 'Pull the wrench across to the far side and hold it there until it catches.', event('repaired')),
     ],
     failed: r => r.index && !r.now.me.parts && !event('repaired')(r) ? 'You dropped the kit. Keep your spray holstered until the machine is mended.' : '',
-    end: 'Spray is on its way up the line, and the tank by the lift is filling. Get this done early. The two benches are the only things a wrench can mend without a kit.',
+    end: 'Spray is on its way up the line, and the tank by the lift is filling. Get this done early. The kit bench is the only thing a wrench can mend without a kit.',
   },
   {
     id: 'valve', title: 'Under pressure', skill: 'Shut a burst pipe',
@@ -326,7 +326,7 @@ const crew = [
   },
   {
     id: 'prune', title: 'Cut it back', skill: 'Kill a growing spore', opposite: 'root',
-    intro: 'This growth is two stages deep. Its gas eats tools, machines and pipes, and drains the grid. Two direct shots can kill it.',
+    intro: 'This growth is two stages deep. Its gas eats machines and pipes, and drains the grid. Two direct shots can kill it.',
     cast: [spare, { ...planter, set: 0.999 }], shot: [33.43, 1.25, 63.47, 31.5, 0.65, 64.84],
     ending: [34.71, 1.57, 65.31, 31.53, 0.64, 64.46], endingSpeed: 3,
     prepare(r) {
