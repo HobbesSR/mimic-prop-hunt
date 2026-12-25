@@ -374,7 +374,9 @@ pub struct Actor {
     pub tug: Option<Tug>,
     pub cooldown: f32,
     pub sonar: f32,
+    /// Seconds until the shell shivers, and how long it has sat here without getting up.
     pub tell: f32,
+    pub sat: f32,
     pub blend: f32,
     /// Holding its breath under a scan: the needle must finish inside -1..1.
     pub needle: f32,
@@ -421,6 +423,10 @@ impl Actor {
     /// Passing for a prop: legs in, eyes shut.
     pub fn hidden(&self) -> bool {
         self.team == Team::Mimic && self.alive && !self.native && self.set >= 1.0
+    }
+    /// Folded for so long that nothing but its own sonar will shake it.
+    pub fn still(&self) -> bool {
+        self.hidden() && self.sat >= STILL_AFTER
     }
     pub fn disguise(&self) -> Prop {
         Prop { kind: self.kind, tint: self.tint, pos: self.pos, yaw: self.body, loot: Loot::Empty, used: self.used }
@@ -675,7 +681,8 @@ impl Sim {
             tug: None,
             cooldown: 0.0,
             sonar: 0.0,
-            tell: 5.0,
+            tell: 0.0,
+            sat: 0.0,
             blend: 0.0,
             needle: 0.0,
             stats: [0.0; 4],
@@ -2184,13 +2191,7 @@ impl Sim {
         } else if before < 1.0 && after >= 1.0 {
             self.false_steps(i, 1);
         }
-        if self.actors[i].set >= 1.0 {
-            self.actors[i].tell -= DT;
-            if self.actors[i].tell <= 0.0 {
-                self.actors[i].tell = self.rng.range(5.0, 10.0);
-                self.show_tell(i, 7.5);
-            }
-        }
+        self.fidget(i);
 
         // A tap commits the feet to this spot. The eyes can still follow a passer-by.
         let a = &self.actors[i];
@@ -2270,6 +2271,28 @@ impl Sim {
         a.job = Job::None;
         let (pos, shed) = (a.pos, a.native);
         self.emit(What::Morph, To::All, i as f32, if shed { 1.0 } else { 0.0 }, pos);
+    }
+
+    /// A new shell takes a while to sit right. Each shiver is longer in coming than the last,
+    /// and whoever has the patience to wait them out is furniture until they get up.
+    fn fidget(&mut self, i: usize) {
+        let a = &mut self.actors[i];
+        if a.set < 1.0 {
+            a.sat = 0.0;
+            return;
+        }
+        let fresh = a.sat == 0.0;
+        a.sat += DT;
+        a.tell -= DT;
+        if a.still() || !fresh && a.tell > 0.0 {
+            return;
+        }
+        if fresh {
+            a.tell = self.rng.range(SHIVER_SOONEST, SHIVER_MOST);
+        } else {
+            a.tell = self.rng.range(SHIVER_LEAST, SHIVER_MOST) * (1.0 + SHIVER_EASE * a.sat / STILL_AFTER);
+            self.show_tell(i, SHIVER_SIGHT);
+        }
     }
 
     /// Every miner near enough might notice a shiver. They are told which prop, not why.

@@ -722,3 +722,17 @@ test('machines run on their own cells in a dead grid, and the string lights do n
   decode(f).regions.forEach((r, i) => assert.deepEqual([r.running, r.strung], [lit[i][0], false]));
   game.free();
 });
+
+test('a hunter is told when its shell has gone still, and nobody else is', () => {
+  const game = core.newGame(7, 1, 1), miner = game.join(0), hunter = game.join(1);
+  const { veins: [spot] } = game.scenery(), x = spot.x + Math.sin(spot.yaw) * 2, z = spot.z + Math.cos(spot.yaw) * 2;
+  game.pose({ power: Array(8).fill(0), actors: [{ slot: hunter, mimic: true, x, z, yaw: 0, set: 0.9, kind: 2 }, { slot: miner, x: 48, z: 14, yaw: 0 }] });
+  const still = (slot) => decode(game.snapshot(slot)).me.still;
+  // Nearly shut, it finishes folding by itself.
+  for (let i = 0; i < 1 / TICK; i++) game.step();
+  assert.equal(decode(game.snapshot(hunter)).me.set, 1);
+  assert.equal(still(hunter), false);
+  for (let i = 0; i < 26 / TICK; i++) game.step();
+  assert.deepEqual([still(hunter), still(miner)], [true, false]);
+  game.free();
+});

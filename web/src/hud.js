@@ -564,7 +564,7 @@ export class Hud {
       else if (m.seized) state = 'Can’t grab, copy or set';
       else if (m.grip !== GRIP.open) state = '';
       else if (m.job === JOB.spring) state = 'Committed to the spring';
-      else if (m.set >= 1) state = m.light > DIM ? 'Set. Your shell keeps the light out' : 'Set. Space to get up';
+      else if (m.set >= 1) state = !m.still ? 'Settling · Your shell may shiver' : m.light > DIM ? 'Still · Shell keeps the light out' : 'Still · Space to get up';
       else if (changingShape(m.job)) state = 'Rooted · Spray interrupts';
       else if (m.guarded) state = me.native ? 'Bare · Circle behind' : 'Too close to set';
       else if (m.noRoom) state = 'No room to set';

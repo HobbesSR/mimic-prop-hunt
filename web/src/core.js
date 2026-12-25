@@ -211,7 +211,7 @@ export function decode(f) {
     reeling: !!(m[35] & 1), guarded: !!(m[35] & 2), guarding: !!(m[35] & 4),
     seized: !!(m[35] & 8), inMist: !!(m[35] & 16), noRoom: !!(m[35] & 32),
     canSignal: !!(m[35] & 64), calling: !!(m[35] & 128),
-    lowFuel: !!(m[35] & 256), belowSpare: !!(m[35] & 512),
+    lowFuel: !!(m[35] & 256), belowSpare: !!(m[35] & 512), still: !!(m[35] & 1024),
     latch: m[36], ringing: m[37], breakaway: m[38], daze: m[39], fate: readFate(m.subarray(40, 49)),
   };
   const [needle, rate, rest, from, to, hold, struck, hands] = m.subarray(49, 57);

@@ -71,6 +71,16 @@ pub const GAS_SIGHT: f32 = 7.5;
 /// A suit seals out the gas. The tool on it wears out in this many seconds
 /// in the centre of a fully grown cloud. The wrench never does.
 pub const KIT_LIFE: f32 = 31.0;
+/// The earliest a freshly folded shell shivers. It has by `SHIVER_MOST` at the latest.
+pub const SHIVER_SOONEST: f32 = 1.0;
+/// Seconds between shivers to begin with.
+pub const SHIVER_LEAST: f32 = 5.0;
+pub const SHIVER_MOST: f32 = 10.0;
+/// How much longer the gaps have grown by the time they would stop, as a share of the first.
+pub const SHIVER_EASE: f32 = 1.5;
+pub const SHIVER_SIGHT: f32 = 7.5;
+/// Sit this long without getting up and the shell never shivers by itself again.
+pub const STILL_AFTER: f32 = 25.0;
 /// One uninterrupted stretch fully settled per seed, then time per stage in the ground.
 pub const INCUBATE: f32 = 15.0;
 pub const SPORE_GROW: f32 = 16.0;

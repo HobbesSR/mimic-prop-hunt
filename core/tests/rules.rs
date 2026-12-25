@@ -1970,6 +1970,47 @@ fn false_echoes_require_ringing_and_sonar_can_create_them() {
     assert!(!sim.events.iter().any(|e| e.seq > before && e.what == What::Mirage));
 }
 
+#[test]
+fn a_shell_shivers_less_and_less_and_then_never_until_it_gets_up() {
+    let (mut sim, miner, hunter) = stage();
+    face_off(&mut sim, miner, hunter, 4.0);
+    // When it shivers, in seconds since it folded.
+    let watch = |sim: &mut Sim, seconds: f32| {
+        let (mut last, mut seen) = (sim.event_seq, vec![]);
+        for tick in 0..(seconds / DT) as usize {
+            sim.step();
+            if sim.events.iter().any(|e| e.seq > last && e.what == What::Twitch && e.a == (DISGUISED + hunter) as f32) {
+                seen.push(tick as f32 * DT);
+            }
+            last = sim.event_seq;
+        }
+        seen
+    };
+    let (mut first, mut later) = (vec![], vec![]);
+    for _ in 0..12 {
+        // Up and down again starts it over, however long the last wait was.
+        (sim.actors[hunter].set, sim.actors[hunter].setting) = (0.0, false);
+        sim.step();
+        (sim.actors[hunter].set, sim.actors[hunter].setting) = (1.0, true);
+        let seen = watch(&mut sim, STILL_AFTER + 0.1);
+        assert!(seen[0] >= SHIVER_SOONEST - 0.1 && seen[0] <= SHIVER_MOST + 0.2, "not the moment it folds, and not never: {seen:?}");
+        assert!(seen.iter().all(|&t| t < STILL_AFTER));
+        for w in seen.windows(2) {
+            assert!(w[1] - w[0] >= SHIVER_LEAST - 0.1);
+            if w[0] < STILL_AFTER / 3.0 { first.push(w[1] - w[0]); } else { later.push(w[1] - w[0]); }
+        }
+        assert!(sim.actors[hunter].still());
+        assert!(watch(&mut sim, 20.0).is_empty(), "and then it sits like furniture");
+    }
+    let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
+    assert!(later.len() > 3 && mean(&later) > mean(&first) * 1.1, "{} then {}", mean(&first), mean(&later));
+
+    // Its own pulse still shakes it.
+    sim.actors[hunter].sonar = 0.0;
+    press(&mut sim, hunter, btn::ALT);
+    assert_eq!(watch(&mut sim, 1.0).len(), 1);
+}
+
 /// Send a miner off to the lift and back to where they stood.
 fn stroll_past(sim: &mut Sim, miner: usize) {
     let spot = sim.actors[miner].pos;
