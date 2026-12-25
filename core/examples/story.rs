@@ -67,7 +67,7 @@ impl Story {
         let mut s = format!("{} spray", a.charges);
         if a.core { s += ", carrying a cell"; }
         if a.parts { s += ", carrying a kit"; }
-        if a.ore > 0 { s += &format!(", {} richium", a.ore); }
+        if a.ore > 0 { s += &format!(", carrying {} richium", a.ore); }
         if a.kit != Kit::None { s += &format!(", {:?}", a.kit); }
         if a.fuel < LAMP_LOW { s += ", lamp failing"; }
         s
@@ -86,6 +86,7 @@ impl Story {
         }
         if a.core { tags.push("carrying a cell"); }
         if a.parts { tags.push("carrying a repair kit"); }
+        if a.ore > 0 { tags.push("carrying richium"); }
         if self.goals[v].starts_with("Rescue") { tags.push("on the way to a rescue"); }
         if mem.freed.iter().any(|f| f.2 == v && f.1 != v && now - f.0 < 6.0) { tags.push("had just saved somebody"); }
         if mem.freed.iter().any(|f| f.1 == v && f.3 != m && now - f.0 < 6.0) { tags.push("had just got loose from another hunter"); }
@@ -241,6 +242,7 @@ impl Story {
             }
             What::OreBanked | What::Sealed | What::Collared | What::KitMade | What::KitTaken | What::FlareThrown | What::Rebuilt | What::KitLost | What::Relight | What::Rally =>
                 self.say(sim, format!("   {} {:?} in {place}", self.who(a), e.what)),
+            What::OreTaken | What::OreDropped => self.say(sim, format!("   {} {} {b} richium in {place}", self.who(a), if e.what == What::OreTaken { "picks up" } else { "drops" })),
             What::Made => self.say(sim, format!("   the machine in {} turns something out. Richium {}/{}, {} kits up", REGIONS[b], sim.ore, sim.quota, sim.shop.kits)),
             What::SetDown if a >= self.miners && self.hid[a].is_some_and(|t| now - t > 0.1) => self.say(sim, format!("   {} works its own lid: {}", self.who(a), if sim.actors[a].used { "open" } else { "shut" })),
             What::GridLost | What::Act | What::LiftCalled | What::LiftHere | What::LiftGone => {

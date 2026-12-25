@@ -13,7 +13,7 @@ use crate::workshop::TOOLS;
 
 /// Header and viewer, up to the optional close-up of a task.
 /// Header and viewer apart: web/src/core.js calls them HEAD and SELF.
-pub const HEAD: usize = 91;
+pub const HEAD: usize = 92;
 /// A contest over somebody caught, the last of the fields that are always there.
 pub const CONTEST: usize = 8;
 pub const FIXED_FIELDS: usize = HEAD + 54 + CONTEST;
@@ -134,6 +134,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         CLOUD_REACH,
         vise.wear,
         press.wear,
+        sim.heaps.len() as f32,
     ]);
     debug_assert_eq!(out.len(), HEAD);
 
@@ -149,6 +150,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         Focus::Station(s) => (3.0, s as f32),
         Focus::Core(c) => (4.0, c as f32),
         Focus::Kit(c) => (5.0, c as f32),
+        Focus::Heap(c) => (6.0, c as f32),
     };
     let miner = !hive && me.alive;
     let offer = if let Some(v) = sim.can_pull(slot) { Job::Pull(v).code() } else if me.alive { sim.offer(slot, me.focus).map_or(0.0, Job::code) } else { 0.0 };
@@ -297,6 +299,9 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     }
     for c in sim.cores.iter().chain(&sim.parts) {
         out.extend_from_slice(&[c.x, c.z]);
+    }
+    for (c, lumps) in &sim.heaps {
+        out.extend_from_slice(&[c.x, c.z, *lumps as f32]);
     }
     for f in &sim.flares {
         out.extend_from_slice(&[f.pos.x, f.y, f.pos.z, f.left, f.strength()]);

@@ -28,7 +28,7 @@ use sim::*;
 use workshop::Kit;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 36;
+pub const VERSION: u32 = 37;
 
 pub struct Game {
     sim: Sim,
@@ -323,7 +323,14 @@ pub unsafe extern "C" fn testbed_ore(game: *mut Game, lumps: u32) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn testbed_gear(game: *mut Game, slot: u32, kit: u32, load: u32) {
     let kit = [Kit::None, Kit::Wrench, Kit::Harness, Kit::Drill, Kit::Crimper].get(kit as usize).copied().unwrap_or_default();
-    game!(game).sim.testbed_gear(slot as usize, kit, load == 1, load == 2);
+    game!(game).sim.testbed_gear(slot as usize, kit, load as i32);
+}
+
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn testbed_heap(game: *mut Game, x: f32, z: f32, lumps: u32) {
+    game!(game).sim.testbed_heap(v2(x, z), lumps as i32);
 }
 
 /// # Safety

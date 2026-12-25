@@ -189,6 +189,7 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
   scenery.veins.forEach((v, i) => { if (s.veins[i] > 0) dot(v.x, v.z, 6, '#ffae3d'); });
   for (const core of s.loose) dot(core.x, core.z, 7, '#4fb8ff');
   for (const kit of s.kits) dot(kit.x, kit.z, 7, '#ff9966');
+  if (!me.mimic) for (const h of s.heaps) { dot(h.x, h.z, 8, '#ffae3d'); dot(h.x, h.z, 4, '#fff3cf'); }
   for (const p of s.calls) beacon(p.x, p.z, Math.max(0, 1 - callAge(s, p)));
   if (me.mimic) {
     for (const c of s.clouds) {

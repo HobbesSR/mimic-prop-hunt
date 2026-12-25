@@ -311,7 +311,7 @@ impl Sim {
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         // A bot asks for one friend, out of whoever has their hands free.
         let bot = !self.actors[by].human;
-        if bot { near.retain(|&(d, j)| d < RALLY_BOTS && self.actors[j].free_miner() && !self.actors[j].laden() && self.actors[j].ore == 0); }
+        if bot { near.retain(|&(d, j)| d < RALLY_BOTS && self.actors[j].free_miner() && !self.actors[j].laden()); }
         for &(_, j) in near.iter().take(if bot { 1 } else { 2 }) {
             let until = self.time + 22.0;
             self.actors[j].brain.go(Goal::Follow(by), until);
@@ -386,7 +386,7 @@ impl Sim {
             }
             // Couriers and a crew racing the clock take the gap when
             // a hunter is visibly backing out of a cloud.
-            let committed = me.laden() || me.ore > 0 || self.clock <= ACT3_AT;
+            let committed = me.laden() || self.clock <= ACT3_AT;
             if d < 7.0 && !busy && !(committed && o.reeling()) && !matches!(b.goal, Goal::Flee(_) | Goal::Rescue(_) | Goal::Board) {
                 let away = (me.pos - at).norm();
                 let mut best = (f32::MIN, LIFT + v2(0.0, 4.5));
@@ -439,7 +439,7 @@ impl Sim {
             let wall = matches!(b.goal, Goal::Visit(s) if self.map.stations[s].bay().is_some());
             if !wall && b.pause == 0.0 && self.lift == Lift::Waiting && !matches!(b.goal, Goal::Survey(_) | Goal::Flee(_) | Goal::Rescue(_)) {
                 let hurry = self.clock <= ACT3_AT;
-                let lead = me.laden() || me.ore > 0 || b.lids.iter().any(|l| l.wanted(self) && l.at.dist(me.pos) < 9.0);
+                let lead = me.laden() || b.lids.iter().any(|l| l.wanted(self) && l.at.dist(me.pos) < 9.0);
                 b.pause = now + if hurry || lead { self.rng.range(0.45, 1.8) } else { self.rng.range(1.2, 3.5) };
             }
             if now < b.pause {
@@ -451,7 +451,7 @@ impl Sim {
             let limit = match goal {
                 Goal::Board if self.lift == Lift::Waiting => 5.0,
                 Goal::Drop => 1.0,
-                // A cell does not go into the wrong socket because the walk was a long one.
+                // A load does not go to the wrong place because the walk was a long one.
                 _ if me.laden() => 40.0,
                 Goal::Board => 200.0,
                 _ => 26.0,
@@ -480,7 +480,7 @@ impl Sim {
         let final_stop = match b.goal {
             Goal::Survey(v) => self.nav.survey[v],
             Goal::Search(at) if !b.lid(at)?.ringing => at,
-            Goal::Mine(v) if me.ore == 0 => self.map.veins[v].pos,
+            Goal::Mine(v) => self.map.veins[v].pos,
             Goal::Visit(s) if self.map.stations[s].what == Station::Machine && !me.parts => self.map.stations[s].pos,
             _ => return None,
         };
@@ -557,10 +557,12 @@ impl Sim {
     fn still_wants(&self, i: usize, b: &Brain) -> bool {
         let a = &self.actors[i];
         match b.goal {
-            Goal::Survey(_) => !a.parts && self.lift == Lift::Waiting,
-            Goal::Search(at) => b.lid(at).is_some_and(|p| if a.core { p.socket() && self.takes_cell(self.map.sector_at(at)) } else { !a.parts && p.wanted(self) }),
-            Goal::Mine(v) => self.map.veins[v].left > 0 && a.ore < ORE_CAP,
-            Goal::Take(p) => !a.laden() && self.cores.iter().chain(&self.parts).any(|c| c.dist(p) < 0.5),
+            Goal::Survey(_) => !a.parts && a.ore == 0 && self.lift == Lift::Waiting,
+            Goal::Search(at) => b.lid(at).is_some_and(|p| if a.core { p.socket() && self.takes_cell(self.map.sector_at(at)) } else { !a.laden() && p.wanted(self) }),
+            // Finish the armful, whatever somebody else has started on since.
+            Goal::Mine(v) => !a.laden() && self.map.veins[v].left > 0 && self.to_haul(i) > self.lying() && (a.kit == Kit::Drill || self.cut_at(v) < ORE_CAP),
+            Goal::Take(p) => !a.laden() && self.cores.iter().chain(&self.parts).any(|c| c.dist(p) < 0.5)
+                || a.ore_room() > 0 && self.to_haul(i) > 0 && self.heaps.iter().any(|h| h.0.dist(p) < 0.5),
             Goal::Reach(s) => {
                 let region = self.map.stations[s].sector;
                 a.core && self.takes_cell(region) && !b.lids.iter().any(|l| l.socket() && !b.shuns(l.at, 1.0) && self.map.sector_at(l.at) == region)
@@ -587,37 +589,62 @@ impl Sim {
     /// A crewmate bringing or gathering cargo the lift still needs.
     fn last_load(&self, a: &Actor) -> bool {
         self.lift == Lift::Waiting && (self.takes_cell(BASE) && a.core
-            || self.ore < self.quota && (a.ore > 0 || matches!(a.brain.goal, Goal::Mine(_))))
+            || self.ore < self.quota && (a.ore > 0 || matches!(a.brain.goal, Goal::Mine(_)))
+            || matches!(a.brain.goal, Goal::Take(p) if self.heaps.iter().any(|h| h.0 == p)))
+    }
+
+    /// Lumps lying at the foot of a seam.
+    fn cut_at(&self, v: usize) -> i32 {
+        let foot = self.map.veins[v].pos;
+        self.heaps.iter().filter(|h| h.0.dist(foot) < SEAM_FOOT + HEAP_GAP * 0.5).map(|h| h.1).sum()
+    }
+
+    /// Richium still to get to the cart, over and above what the others have in their arms.
+    fn to_haul(&self, i: usize) -> i32 {
+        let carried: i32 = self.actors.iter().enumerate().filter(|(j, a)| *j != i && a.alive && !a.escaped).map(|(_, a)| a.ore).sum();
+        self.quota - self.ore - carried
+    }
+
+    fn lying(&self) -> i32 {
+        self.heaps.iter().map(|h| h.1).sum()
+    }
+
+    /// Richium still to cut, over and above what lies on the floor, what the others are at work on and what the
+    /// press is about to send.
+    fn to_cut(&self, i: usize) -> i32 {
+        let coming: i32 = self.actors.iter().enumerate()
+            .filter(|(j, a)| *j != i && a.free_miner())
+            .filter_map(|(_, a)| match a.brain.goal {
+                Goal::Mine(v) => Some(self.map.veins[v].left.min(ORE_CAP)),
+                _ => None,
+            }).sum();
+        let press = if self.running(PROCESSING) { (PRESS_ORE - self.pressed).min((PRESS_WAIT / PRESS_EVERY) as i32) } else { 0 };
+        self.to_haul(i) - self.lying() - coming - press
     }
 
     /// Pick what to do next: a plain score for each thing worth doing, less how far away it is.
     fn choose(&mut self, i: usize, b: &mut Brain) -> Goal {
         let me = self.actors[i].clone();
         if self.lift != Lift::Waiting {
-            return Goal::Board;
+            return if me.laden() { Goal::Drop } else { Goal::Board };
         }
         let (lift, cart) = (self.map.station(Station::Lift), self.map.station(Station::Cart));
         if me.core {
             return self.deliver(i, b);
         }
         if self.can_call() {
-            return if me.parts { Goal::Drop } else { Goal::Visit(lift) };
+            return if me.laden() { Goal::Drop } else { Goal::Visit(lift) };
         }
-        let carried_ore: i32 = self.actors.iter().filter(|a| a.alive).map(|a| a.ore).sum();
         let full = self.tune().charges;
         let urgent = self.clock <= ACT3_AT;
-        // A nearly spent seam cannot fill a pack.
-        let coming: i32 = self.actors.iter().enumerate()
-            .filter(|(j, a)| *j != i && a.free_miner())
-            .filter_map(|(_, a)| match a.brain.goal {
-                Goal::Mine(v) => Some(self.map.veins[v].left.min(ORE_CAP - a.ore)),
-                _ => None,
-            }).sum();
-        let need_ore = self.quota - self.ore - carried_ore - coming;
+        let (to_cut, to_haul) = (self.to_cut(i), self.to_haul(i));
         let need_cores = self.cells_short();
         let here = self.map.sector_at(me.pos);
-        if me.ore >= ORE_CAP || me.ore > 0 && need_ore <= 0 || me.ore > 1 && me.pos.dist(LIFT) < 14.0 {
-            return Goal::Visit(cart);
+        if me.ore > 0 {
+            // Fill both arms if there is more a few steps away.
+            let more = self.heaps.iter().filter(|h| me.ore_room() > 0 && to_haul > me.ore && !b.shuns(h.0, 1.0))
+                .map(|h| (self.map.walk(me.pos, h.0), h.0)).filter(|h| h.0 < 6.0).min_by(|a, b| a.0.total_cmp(&b.0));
+            return if to_haul <= 0 { Goal::Drop } else { more.map_or(Goal::Visit(cart), |h| Goal::Take(h.1)) };
         }
         let home = self.map.station(Station::Resupply);
         let stocked = self.stock() >= 1.0;
@@ -642,7 +669,7 @@ impl Sim {
         if let Some(goal) = self.duty(i, b, &me) {
             return goal;
         }
-        if here == BASE && near < 20.0 && !urgent && let Some(goal) = self.outfit(i, &me, b, need_ore > 0) {
+        if here == BASE && near < 20.0 && !urgent && let Some(goal) = self.outfit(i, &me, b, to_cut > 0) {
             return goal;
         }
 
@@ -667,7 +694,7 @@ impl Sim {
         // Clear the far end first, and work back towards the lift.
         let order = |s: usize| (self.map.mouths[s].z - LIFT.z) / 50.0 * FAR_FIRST;
         let mut rng = self.rng.clone();
-        // Whoever can run with a cell should be the one to fetch it.
+        // Whoever can run with a load should be the one to fetch it.
         let haul = if me.kit == Kit::Harness { HAULER } else { 0.0 };
         if need_cores > 0 {
             for &c in &self.cores {
@@ -703,19 +730,25 @@ impl Sim {
             let base = if cell { 54.0 } else if hunt { 40.0 } else { 16.0 + early };
             consider(base - recent - far(p), goal, claimed.contains(&goal), &mut rng);
         }
-        // Nobody should carry a cell home alone, or a kit to where something was waiting last time.
+        if to_haul > 0 {
+            for &(p, lumps) in &self.heaps {
+                let worth = HEAP_WORTH + 2.0 * lumps as f32 + haul;
+                consider(worth - far(p) * 0.8, Goal::Take(p), claimed.contains(&Goal::Take(p)), &mut rng);
+            }
+        }
+        // Nobody should carry a load home alone, or a kit to where something was waiting last time.
         for (j, a) in self.actors.iter().enumerate().filter(|(j, a)| *j != i && a.laden() && a.free_miner()) {
             let escorted = self.actors.iter().enumerate().any(|(k, o)| k != i && k != j && o.free_miner() && o.pos.dist(a.pos) < 9.0);
-            let needed = if a.core { self.map.sector_at(a.pos) != BASE } else {
+            let needed = if a.hauling() { self.map.sector_at(a.pos) != BASE } else {
                 a.kit == Kit::Wrench && b.odds(self.errand(a), self.time, self.hive()) > BAD_ERRAND
             };
             if !escorted && me.charges > 0 && needed {
                 consider(ESCORT - me.pos.dist(a.pos) * 1.15, Goal::Follow(j), claimed.contains(&Goal::Follow(j)), &mut rng);
             }
         }
-        if need_ore > 0 {
+        if to_cut > 0 {
             for (v, vein) in self.map.veins.iter().enumerate().filter(|(_, v)| v.left > 0) {
-                let more = if me.kit == Kit::Drill { 29.0 } else if me.ore > 0 { 16.0 } else { 0.0 };
+                let more = if me.kit == Kit::Drill { 29.0 } else { 0.0 };
                 consider(41.0 + more - far(vein.pos) * 0.8, Goal::Mine(v), claimed.contains(&Goal::Mine(v)), &mut rng);
             }
         }
@@ -731,7 +764,7 @@ impl Sim {
             consider(base - far(self.map.stations[pipe.station].pos), goal, claimed.contains(&goal), &mut rng);
         }
         self.rng = rng;
-        if best.1 != Goal::Idle || need_cores > 0 || need_ore > 0 {
+        if best.1 != Goal::Idle || need_cores > 0 || to_cut > 0 {
             return best.1;
         }
 
@@ -814,7 +847,7 @@ impl Sim {
             Self::walk(input, dir);
             let far = me.pos.dist(target) > 14.0;
             let urgent = matches!(b.goal, Goal::Rescue(_) | Goal::Flee(_)) || self.clock == 0.0 && me.fuel > 8.0;
-            if urgent || far && me.fuel > if me.laden() || me.ore > 0 { 8.0 } else { 55.0 } {
+            if urgent || far && me.fuel > if me.laden() { 8.0 } else { 55.0 } {
                 input.buttons |= btn::SPRINT;
             }
             return;
@@ -847,7 +880,7 @@ impl Sim {
             Goal::Mine(_) => input.buttons |= btn::USE,
             Goal::Visit(s) if self.map.stations[s].bay().is_some() && me.focus != Focus::Station(s) => b.stuck += DT,
             Goal::Visit(_) => input.buttons |= btn::USE,
-            Goal::Take(_) if matches!(me.focus, Focus::Core(_) | Focus::Kit(_)) => {
+            Goal::Take(_) if matches!(me.focus, Focus::Core(_) | Focus::Kit(_) | Focus::Heap(_)) => {
                 if self.tick.is_multiple_of(2) {
                     input.buttons |= btn::USE;
                 }
@@ -1556,6 +1589,10 @@ impl Sim {
             score += if cells.iter().any(|c| c.dist(spot) < 3.5) { 6.0 } else { 0.0 };
             for v in self.map.veins.iter().filter(|v| v.left > 0) {
                 score += (3.5 - v.pos.dist(spot)).max(0.0) * 2.0;
+            }
+            // Somebody has to come back for these.
+            for h in &self.heaps {
+                score += (6.0 - h.0.dist(spot)).max(0.0) * 1.5;
             }
             for (j, o) in self.actors.iter().enumerate() {
                 if j != i && o.team == Team::Mimic {

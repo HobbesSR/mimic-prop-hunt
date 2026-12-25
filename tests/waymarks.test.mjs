@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { AWAKE, JOB, KIT, KIT_RACK, STATION, decode, loadCore } from '../web/src/core.js';
+import { AWAKE, JOB, KIT, KIT_RACK, ORE_CAP, STATION, decode, loadCore } from '../web/src/core.js';
 import { banks } from '../web/src/regions.js';
 import { arrange, toolWork, waymarks } from '../web/src/waymarks.js';
 
@@ -34,7 +34,7 @@ test('a mark never depends on a prop, a disguise or a hunter', () => {
       for (let t = 0; t < 120; t++) game.step();
       for (let slot = 0; slot < 4; slot++) {
         const s = decode(game.snapshot(slot));
-        const known = new Set([...whole.stations, ...whole.veins, ...banks(whole), ...s.loose, ...s.kits]);
+        const known = new Set([...whole.stations, ...whole.veins, ...banks(whole), ...s.loose, ...s.kits, ...s.heaps]);
         for (const kit of Object.values(KIT)) {
           for (const mark of waymarks(blind(s), scenery, { ...mine(s), kit })) assert.ok(known.has(mark.at), mark.text);
         }
@@ -69,6 +69,35 @@ test('a tool lights up a place exactly when the rules let it work there', () => 
   const seam = scenery.veins.find((v, i) => { const s = at(v, KIT.drill); return s.veins[i] > 0 && s.me.offer === JOB.mine; });
   assert.ok(seam && lit(at(seam, KIT.drill), KIT.drill, seam));
   assert.ok(!lit(at(seam, KIT.crimper), KIT.crimper, seam));
+  game.free();
+});
+
+test('richium on the floor is marked for whoever can carry it, until enough has been cut', () => {
+  const { game, scenery, at } = bench();
+  const spot = scenery.stations.find((st) => st.what === STATION.cart), heap = { x: spot.x + 6, z: spot.z + 6 };
+  game.heap(heap.x, heap.z, 3);
+  const s = at(spot, KIT.harness), me = mine(s);
+  assert.equal(s.heaps.length, 1);
+  assert.equal(s.heaps[0].lumps, 3);
+  assert.ok(toolWork(s, scenery, me).spots.some((p) => p.at === s.heaps[0]));
+  assert.match(waymarks(s, scenery, me).find((m) => m.at === s.heaps[0]).text, /3/);
+  // What is still in the rock is no use to anybody once the floor holds enough.
+  const plenty = { ...s, heaps: [{ ...s.heaps[0], lumps: s.quota }] };
+  const drill = toolWork(plenty, scenery, { ...me, kit: KIT.drill });
+  assert.equal(drill.line, 'Enough is cut. It needs carrying');
+  assert.equal(drill.spots.length, 0);
+  const full = { ...s, ore: s.quota };
+  assert.ok(!waymarks(full, scenery, me).some((m) => m.at === s.heaps[0]));
+  game.free();
+});
+
+test('an armful is as many lumps as one pair of arms will take', () => {
+  const { game, scenery, at } = bench();
+  const seam = scenery.veins[0];
+  const s = at(seam, KIT.drill, { ore: ORE_CAP });
+  assert.equal(s.me.ore, ORE_CAP);
+  assert.ok(s.me.laden);
+  assert.notEqual(s.me.offer, JOB.mine);
   game.free();
 });
 

@@ -1,6 +1,6 @@
 // One live cell changes owners at the instant the socket empties. Both
 // views follow the same extraction, from the contacts to the carrier.
-// A repair kit has the same handles, and is carried and dropped the same way.
+// A repair kit and a sling of richium have the same handles, and are carried and dropped the same way.
 import { Euler, MathUtils, Mesh, Quaternion, Vector3 } from 'three';
 import { JOB, KINDS } from '../core.js';
 import { clamp, ease, wrap } from '../session.js';
@@ -14,10 +14,17 @@ const socket = new Vector3(), wrist = new Vector3(), rotation = new Quaternion()
 const up = new Vector3(0, 1, 0);
 
 /** What fills both of a miner's arms. A repair kit goes down on the floor while it is used up. */
-export function burden({ core, parts, job }) {
+export function burden({ core, parts, ore, job }) {
   if (core) return model('core');
+  if (ore > 0) return sling(ore);
   return parts && job !== JOB.repair ? model('repair.kit') : null;
 }
+
+/** Richium in the canvas it is carried in, the same on the floor as in somebody's arms. */
+export const sling = (lumps) => model(`ore.sling.${lumps}`);
+
+/** Kilograms of it, near enough for the body to lean against. */
+export const heft = ({ core, ore }) => (core ? 15 : ore > 0 ? 3 + 3 * ore : 10);
 
 function dock(site, facing) {
   // The rails are symmetric. Keep the chosen pair through the lift,
@@ -28,10 +35,11 @@ function dock(site, facing) {
 
 // Loose cells can change array index when a miner takes one. Match their
 // resting places first and pass the last visible position to the new grip.
-// `rest` lists what lies on the floor, and `from` is the fixture it was lifted off.
+// `rest` lists what lies on the floor, and `from` is the fixture it was lifted off. `shape` is for
+// things that do not all look the same.
 export class Transfers {
-  constructor(meshes, { rest, took, dropped, from }) {
-    Object.assign(this, { meshes, rest, took, dropped, from });
+  constructor(meshes, { rest, took, dropped, from, shape }) {
+    Object.assign(this, { meshes, rest, took, dropped, from, shape });
     this.ground = [];
     this.taken = new Map();
   }
@@ -39,14 +47,16 @@ export class Transfers {
   update(dt, view, bodies, held) {
     const { snap, events } = view;
     const before = this.ground;
-    this.ground = this.rest(view).map(({ x, z }) => {
+    this.ground = this.rest(view).map(({ x, z, lumps }) => {
       const i = before.findIndex(c => c.x === x && c.z === z);
-      return i >= 0 ? before.splice(i, 1)[0] : { x, z, point: new Vector3(x, 0.02, z), rotation: new Quaternion() };
+      if (i < 0) return { x, z, lumps, fresh: true, point: new Vector3(x, 0.02, z), rotation: new Quaternion() };
+      return Object.assign(before.splice(i, 1)[0], { lumps, fresh: false });
     });
     this.taken.clear();
     for (const e of events) {
       if (e.what === this.dropped) {
-        const item = this.ground.find(c => c.x === e.x && c.z === e.z && !c.start);
+        // Richium tipped onto a heap that was there already has nothing of its own to fall.
+        const item = this.ground.find(c => c.x === e.x && c.z === e.z && !c.start && (c.fresh || !c.lumps));
         const last = e.a === snap.slot && held?.visible ? held : bodies.get(String(e.a))?.core;
         if (!item || !last?.visible) continue;
         item.start = last.getWorldPosition(new Vector3());
@@ -70,6 +80,7 @@ export class Transfers {
       const c = this.ground[i];
       mesh.visible = !!c;
       if (!c) return;
+      if (this.shape) mesh.geometry = this.shape(c);
       c.rotation.setFromAxisAngle(up, c.yaw ?? 0);
       c.point.set(c.x, 0.02, c.z);
       if (c.start) {

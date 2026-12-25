@@ -8,7 +8,7 @@ import { Molt } from './morph.js';
 import { Footwork } from './footwork.js';
 import { MinerSteps, SOLE } from './miner-steps.js';
 import { Bellows, solve } from './limb.js';
-import { CellLift } from './cell.js';
+import { CellLift, heft } from './cell.js';
 import { MinerWork, mount, present } from './miner-work.js';
 import { worksite } from './worksite.js';
 import { Colony } from './colony.js';
@@ -382,7 +382,7 @@ export class MinerBody {
     // Approximate rear moment in kg m, divided by the mass above the lower legs. Lift a
     // cell out in front and the same counterbalance carries the shoulders back instead.
     const worn = this.stowed.visible ? 4 * this.stowed.position.z : 0;
-    const carried = (pose.core ? 15 : 10) * 0.4 * this.cell.weight;
+    const carried = heft(pose) * 0.4 * this.cell.weight;
     const offset = (22 * 0.21 + worn - carried) / 108 * Math.min(1, free + this.cell.weight);
     const settle = ease(14, dt);
     this.balance = lerp(this.balance ?? offset, offset, settle);

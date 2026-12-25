@@ -46,6 +46,7 @@ export class Stage {
     // And every region has its cell.
     for (let region = 1; region < SECTORS.length; region++) this.game.cell(this.cradle(region).handle, true);
     this.fog(0);
+    this.game.heap(0, 0, 0);
     /** The first is whoever is looking. */
     this.things = [];
     this.events = [];

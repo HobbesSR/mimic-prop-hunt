@@ -410,8 +410,17 @@ fn the_dead_cannot_take_the_quota_with_them() {
     for miners in 1..=8 {
         let sim = Sim::new(5, miners, 1);
         let dug: i32 = sim.map.veins.iter().map(|v| v.left).sum();
-        assert!(dug >= sim.quota + (miners as i32 - 1) * ORE_CAP, "{miners} miners: {dug} in the rock for a quota of {}", sim.quota);
+        assert!(dug >= sim.quota * 2, "{miners} miners: {dug} in the rock for a quota of {}", sim.quota);
+        assert_eq!(sim.quota % ORE_CAP, 0, "the lift wants whole armfuls");
     }
+    // Whatever they had in their arms stays where they were caught.
+    let (mut sim, miner, mimic) = stage();
+    sim.actors[miner].ore = 3;
+    sim.actors[mimic].pos = sim.actors[miner].pos + v2(0.0, 1.0);
+    sim.grapple(mimic, miner, false);
+    assert_eq!(sim.actors[miner].ore, 0);
+    assert_eq!(sim.heaps.iter().map(|h| h.1).sum::<i32>(), 3);
+    assert!(sim.heaps[0].0.dist(sim.actors[miner].pos) < 1.0);
 }
 
 #[test]
@@ -634,25 +643,98 @@ fn mining_takes_real_strikes_and_stops_when_the_seam_runs_out() {
     sim.steer(miner, aim);
     run(&mut sim, MINE + 0.5);
     assert_eq!(sim.actors[miner].job, Job::Mine(0));
-    assert_eq!(sim.actors[miner].ore, 0);
+    assert!(sim.heaps.is_empty());
     let left = sim.map.veins[0].left;
     for _ in 0..240 {
         let work = &sim.actors[miner].work;
         let pull = (work.track[work.stop + 1] - work.hand).norm();
         sim.steer(miner, Input { mx: pull.x, mz: pull.z, ..aim });
         sim.step();
-        if sim.actors[miner].ore > 0 {
+        if !sim.heaps.is_empty() {
             break;
         }
     }
-    assert_eq!(sim.actors[miner].ore, 1);
+    // The pick is still in their hands, so the lump is on the floor.
+    assert_eq!((sim.actors[miner].ore, sim.heaps[0].1), (0, 1));
+    assert!(sim.heaps[0].0.dist(sim.map.veins[0].pos) < 1.2);
     assert_eq!(sim.map.veins[0].left, left - 1);
     assert_eq!(sim.actors[miner].job, Job::Mine(0));
     assert_eq!(sim.actors[miner].work.stop, 0);
     sim.map.veins[0].left = 0;
     sim.step();
     assert_eq!(sim.actors[miner].job, Job::None);
-    assert_eq!(sim.actors[miner].ore, 1);
+    assert_eq!(sim.heaps.len(), 1);
+}
+
+/// Face something on the floor from arm's length and tap use.
+fn tap_on(sim: &mut Sim, miner: usize, at: V2, from: V2) {
+    sim.actors[miner].pos = from;
+    let look = Input { yaw: (at - from).yaw(), pitch: (0.25 - EYE).atan2(at.dist(from)), ..Input::default() };
+    sim.steer(miner, look);
+    sim.step();
+    sim.steer(miner, Input { buttons: btn::USE, ..look });
+    sim.step();
+    sim.steer(miner, look);
+    sim.step();
+}
+
+#[test]
+fn an_armful_of_richium_fills_both_arms() {
+    let (mut sim, miner, _) = stage();
+    let from = sim.actors[miner].pos;
+    let at = from + v2(0.0, 1.1);
+    sim.heaps = vec![(at, 3)];
+    sim.cores = vec![from + v2(1.1, 0.0)];
+    tap_on(&mut sim, miner, at, from);
+    let a = &sim.actors[miner];
+    assert_eq!((a.ore, a.tool, sim.heaps.len()), (3, Tool::Hands, 0));
+    assert!(a.laden() && a.burdened());
+
+    // No cell, lid, seam or tool with it.
+    tap_on(&mut sim, miner, from + v2(1.1, 0.0), from);
+    assert!(!sim.actors[miner].core && sim.cores.len() == 1);
+    let shut = sim.map.props.iter().position(|p| !p.used && p.kind == CRATE).unwrap();
+    assert_eq!(sim.offer(miner, Focus::Prop(shut)), None);
+    assert_eq!(sim.offer(miner, Focus::Vein(0)), None);
+    let peg = sim.map.station(Station::Wrench);
+    assert_eq!(sim.offer(miner, Focus::Station(peg)), None);
+
+    // Room for one more, and the rest stays where it is.
+    sim.heaps = vec![(at, 2)];
+    tap_on(&mut sim, miner, at, from);
+    assert_eq!((sim.actors[miner].ore, sim.heaps[0].1), (ORE_CAP, 1));
+    tap_on(&mut sim, miner, at, from);
+    assert_eq!((sim.actors[miner].ore, sim.heaps[0].1), (ORE_CAP, 1));
+
+    // Drawing spray drops it. It tops up the heap that is there, and what is over goes beside it.
+    sim.actors[miner].charges = 1;
+    sim.steer(miner, Input { buttons: btn::DRAW, yaw: (at - from).yaw(), ..Input::default() });
+    sim.step();
+    assert_eq!((sim.actors[miner].ore, sim.actors[miner].job), (0, Job::Draw));
+    let mut lumps: Vec<i32> = sim.heaps.iter().map(|h| h.1).collect();
+    lumps.sort();
+    assert_eq!(lumps, [1, ORE_CAP], "no heap is more than one miner can lift");
+    assert!(sim.heaps[0].0.dist(sim.heaps[1].0) > HEAP_GAP * 0.8);
+}
+
+#[test]
+fn looking_down_at_the_lumps_means_the_lumps() {
+    let (mut sim, miner, _) = stage();
+    for (j, vein) in sim.map.veins.clone().into_iter().enumerate() {
+        let front = v2(vein.yaw.sin(), vein.yaw.cos());
+        let heap = vein.pos + front * SEAM_FOOT;
+        sim.heaps = vec![(heap, 2)];
+        // Straight on, and from either side.
+        for side in [-0.7, 0.0, 0.7] {
+            let from = vein.pos + front * 1.5 + front.perp() * side;
+            sim.actors[miner].pos = from;
+            for (at, y, want) in [(heap, 0.25, Focus::Heap(0)), (vein.pos, 1.0, Focus::Vein(j))] {
+                sim.actors[miner].yaw = (at - from).yaw();
+                sim.actors[miner].pitch = (y - EYE).atan2(at.dist(from));
+                assert_eq!(sim.aim(miner, REACH), want, "seam {j} from {side}");
+            }
+        }
+    }
 }
 
 fn pull_latch(sim: &mut Sim, miner: usize) {

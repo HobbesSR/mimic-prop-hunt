@@ -346,6 +346,13 @@ export class Audio {
       case 'coreTaken': { const o = mine ? flat(0.8, 0.5) : near(0.6, 0.5); this.#voice(o, { dur: 0.7, from: 110, to: 440, gain: 0.25, attack: 0.05 }); break; }
       case 'kitMade': { const o = near(1); for (const t of [0, 0.09, 0.2]) this.#noise(o, { t, dur: 0.05, from: 1900 - t * 3000, to: 500, gain: 0.7, q: 4 }); if (mine) chime([587, 880], 0.1, 0.07); break; }
       case 'kitTaken': { const o = near(0.7); this.#noise(o, { dur: 0.09, from: 1300, to: 420, gain: 0.6, q: 2 }); break; }
+      case 'oreTaken': case 'oreDropped': {
+        // Rock knocking on rock in a canvas sling.
+        const o = near(e.what === 'oreTaken' ? 0.6 : 1), down = e.what === 'oreDropped';
+        if (down) this.#noise(o, { dur: 0.18, type: 'lowpass', from: 600, to: 80, gain: 1, brown: true });
+        for (let i = 0; i <= e.b; i++) this.#noise(o, { t: i * 0.045 + r() * 0.03, dur: 0.05, from: 700 + r() * 900, q: 4, gain: down ? 0.55 : 0.35 });
+        break;
+      }
       case 'kitDropped': case 'coreDropped': { const o = near(1); this.#noise(o, { dur: 0.15, type: 'lowpass', from: 700, to: 90, gain: 1, brown: true }); break; }
       case 'coreFed': { const o = near(1.2, 0.8); this.#noise(o, { dur: 0.2, type: 'lowpass', from: 500, to: 80, gain: 1, brown: true }); this.#voice(o, { t: 0.1, dur: 1.4, type: 'triangle', from: 65, to: 196, gain: 0.4, attack: 0.2 }); break; }
       case 'oreBanked': { const o = near(1); for (let i = 0; i < 6; i++) this.#noise(o, { t: i * 0.05 + r() * 0.03, dur: 0.06, from: 900 + r() * 1600, q: 3, gain: 0.6 }); break; }

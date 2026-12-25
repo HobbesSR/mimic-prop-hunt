@@ -275,6 +275,20 @@ const SCENES = {
   maker: equipped(STATION.machine, 3, KIT.wrench),
   kit: equipped(STATION.machine, 1, KIT.wrench, { parts: true }, 'break'),
   mend: equipped(STATION.machine, 1, KIT.wrench, { parts: true }, 'break', 4),
+  armful: equipped(STATION.machine, 2, KIT.none, { ore: 4 }),
+  heap: async (page) => {
+    await page.evaluate(() => {
+      mh.solo('miner', 7);
+      const { game } = mh, s = game.session, x = 48, z = 15;
+      s.game.gear(s.slot, 0, { ore: 4 });
+      s.game.wasm.testbed_put(s.game.ptr, s.slot, x, z, 0, 0, Math.PI, -0.1, 0, 100 << 20);
+      s.game.heap(x + 1.1, z + 0.5, 3);
+      s.step({ ...mh.input.sample(), yaw: Math.PI, pitch: -0.1 }); s.events.length = 0;
+      game.shot = { x: x + 1.6, y: 1.35, z: z + 2.6, yaw: 0.45, pitch: -0.2, fov: 60 };
+      mh.show(null); document.querySelector('#hud').hidden = true;
+    });
+    await settle(page, 700);
+  },
   crimp: equipped(STATION.kitBench, -1, KIT.crimper, {}, '', 4),
   range: echoRange(false),
   sweep: echoRange(true),

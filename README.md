@@ -38,7 +38,7 @@ To host, use `npm run lan` in place of `npm start`. Choose **Host a game**, shar
 
 **WASD** moves, the mouse looks and **Tab** shows the map. The tunnels change every shift. Listen for footsteps.
 
-**Miners** · Fill the sockets behind the lift with power cells, and the cart beside it with richium. Every cell you take leaves a region dark. Hold **E** and aim at gold to mine. Mend the pump early or you’ll run out of spray. With everything loaded, call the lift at the yellow box and get aboard.
+**Miners** · Fill the sockets behind the lift with power cells, and the cart beside it with richium. Every cell you take leaves a region dark. Hold **E** and aim at gold to mine, then pick up what falls and carry it home. Mend the pump early or you’ll run out of spray. With everything loaded, call the lift at the yellow box and get aboard.
 
 **Mimics** · Tap **E** to copy a prop. **Space** folds you in or lets you stand. While set you see sound. Let them reach inside, or **left-click** to spring at a turned back. **F** opens or shuts your lid. Tap **R** standing to shed your shell and run bare.
 
@@ -47,7 +47,7 @@ To host, use `npm run lan` in place of `npm start`. Choose **Host a game**, shar
 | The tool wall in the Shaft | A repair kit in the making |
 | :---: | :---: |
 | [![Four hooks: a white crimper, an orange line wrench, a green haul harness and an empty one for a drill.](media/wall.jpg)](media/wall.jpg) | [![A gloved hand carries the first of three numbered leads across the kit bench.](media/splice.jpg)](media/splice.jpg) |
-| Tap **E** to take a tool. The wrench mends, the crimper makes repair kits, the harness lets you run with a cell and the drill digs. | Only the crimper can, at the bench in the first room off the trunk. Carry it with both hands full and a friend watching. |
+| Tap **E** to take a tool. The wrench mends, the crimper makes repair kits, the harness lets you run with a load and the drill digs. | Only the crimper can, at the bench in the first room off the trunk. Carry it with both hands full and a friend watching. |
 
 Every shut box holds something: a cell, a drill, another tool or a collar for a pipe. The lift needs some of those cells. A double click means a cell or a drill, or a mimic making the same call. [Tools and finds](docs/14.6-workshop.md)
 
@@ -71,7 +71,7 @@ An amber case calls from a dark room. This one is listening.
 | [![The lock fills the screen. One rightward pull will slide the bolt open.](media/bolt.jpg)](media/bolt.jpg) | [![By the light of a flare, a second miner sprays the unfolded mimic and frees Lindqvist.](media/save.jpg)](media/save.jpg) |
 | Hold **E** and slide the bolt with the mouse or arrow keys. Release **E** now to back out. | The last pull traps Lindqvist. A teammate draws spray with **R** and **left-clicks** to free them. |
 
-Searching and mining put your spray away. Drawing it again takes a moment and drops any cell you’re carrying. Keep a partner close.
+Searching and mining put your spray away. Drawing it again takes a moment and drops whatever you’re carrying. Keep a partner close.
 
 After the shift, scrub through the replay map to see every hiding place you walked past.
 

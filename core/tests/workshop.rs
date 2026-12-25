@@ -417,27 +417,28 @@ fn a_found_tool_fits_empty_hands_or_goes_up_on_the_wall() {
 }
 
 #[test]
-fn harness_negates_load_and_drill_respects_capacity() {
+fn an_armful_weighs_what_a_cell_does_and_a_drill_cuts_one_in_a_breath() {
     let mut sim = stage(3);
     let unloaded = sim.speeds(0);
-    sim.actors[0].ore = ORE_CAP;
     sim.actors[0].core = true;
-    assert!(sim.speeds(0).0 < unloaded.0);
+    let with_cell = sim.speeds(0);
+    (sim.actors[0].core, sim.actors[0].ore) = (false, 2);
+    let halfway = sim.speeds(0);
+    sim.actors[0].ore = ORE_CAP;
+    assert!((sim.speeds(0).0 - with_cell.0).abs() < 1e-4 && with_cell.0 < halfway.0 && halfway.0 < unloaded.0);
     sim.actors[0].kit = Kit::Harness;
     assert_eq!(sim.speeds(0), unloaded);
-    sim.actors[0].core = false;
+    sim.actors[0].ore = 0;
     sim.actors[0].kit = Kit::Drill;
-    // Nothing to aim. Hold on, and a lump comes out for every bite until the pack is full.
-    let vein = sim.map.veins.iter().position(|v| v.left > 1).unwrap();
-    let left = sim.map.veins[vein].left;
-    sim.actors[0].ore = ORE_CAP - 2;
+    // Nothing to aim. Hold on, and a lump comes out for every bite until the seam is dry.
+    let vein = 0;
     let aim = aim_at(&mut sim, 0, Focus::Vein(vein));
     sim.steer(0, aim);
     sim.step();
     sim.steer(0, Input { buttons: btn::USE, ..aim });
-    for _ in 0..(DRILL * 2.0 / DT) as usize + 4 { sim.step(); }
-    assert_eq!(sim.actors[0].ore, ORE_CAP);
-    assert_eq!(sim.map.veins[vein].left, left - 2);
+    for _ in 0..(DRILL * ORE_CAP as f32 / DT) as usize + 8 { sim.step(); }
+    assert_eq!(sim.map.veins[vein].left, 0);
+    assert_eq!(sim.heaps.iter().map(|h| h.1).collect::<Vec<_>>(), [ORE_CAP], "one seam, one armful");
     assert_eq!(sim.offer(0, Focus::Vein(vein)), None);
 }
 
@@ -662,7 +663,7 @@ fn cutting_the_string_lights_darkens_the_diggings_and_leaves_the_pump_alone() {
 }
 
 #[test]
-fn nobody_runs_with_a_cell_without_the_harness() {
+fn nobody_runs_with_a_cell_or_richium_without_the_harness() {
     let mut sim = stage(3);
     let (walk, sprint) = sim.speeds(0);
     let go = |sim: &mut Sim| {
@@ -680,6 +681,8 @@ fn nobody_runs_with_a_cell_without_the_harness() {
     let (slow, flat_out) = sim.speeds(0);
     assert!(slow < walk && flat_out == slow);
     assert_eq!(go(&mut sim), (false, false), "it costs them no fuel to try");
+    (sim.actors[0].core, sim.actors[0].ore) = (false, 1);
+    assert_eq!(go(&mut sim), (false, false), "one lump takes both hands as well");
     sim.actors[0].kit = Kit::Harness;
     assert_eq!(sim.speeds(0), (walk, sprint));
     assert_eq!(go(&mut sim), (true, true));

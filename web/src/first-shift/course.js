@@ -54,21 +54,26 @@ const draw = {
   key: 'R', title: 'Draw your spray', hint: 'Let go of E. Tap R and wait for the can to come up.',
   demo: BTN.draw, passed: r => r.body.tool === TOOL.spray && r.now.me.job !== JOB.draw,
 };
-const backToShaft = {
-  ...draw, key: 'Tab · R', title: 'Find the route home',
-  hint: 'Release E. Hold Tab to find the Shaft at the bottom of the map. Tap R to draw spray for the trip.',
-  delay: 210,
-  guide(r) {
-    if (!r.recording) return;
-    if (r.since >= 138) return draw;
-    return { map: true, key: 'Hold Tab', title: 'Find the Shaft', hint: 'The white arrow is you. Follow the main tunnel down the map to the lift.' };
+// Look down at what the pick has cut, and take hold of it.
+const liftHeap = {
+  key: 'E', title: 'Pick up the richium', hint: 'Let go of E, look down at the lumps and tap E. They take both arms.',
+  demo(r) {
+    const heap = r.now.heaps[0];
+    if (!heap) return {};
+    const turn = turnTo(r, heap), dip = Math.atan2(-1.37, Math.hypot(r.body.x - heap.x, r.body.z - heap.z)) - r.body.pitch;
+    const near = Math.abs(turn) < 0.05 && Math.abs(dip) < 0.05;
+    return { yaw: r.body.yaw + turn * 0.12, pitch: r.body.pitch + dip * 0.12, buttons: near && r.since % 2 ? BTN.use : 0 };
   },
-  cut: r => r.place([entrance]),
+  guide: r => r.now.me.focus === FOCUS.heap ? null : { key: 'Mouse', title: 'Pick up the richium', hint: 'Look down at the lumps in front of the seam.' },
+  passed: r => r.now.me.ore > 1,
 };
 const atCart = r => r.now.me.offer === JOB.deposit || r.now.me.job === JOB.deposit;
 const walkToCart = {
-  key: 'W', title: 'Back at the Shaft', hint: 'Walk to the ore cart on its rails, to the right of the gate. Stop when it offers to take your load.',
-  demo: { mz: 1, pitch: -0.42 }, guide: r => lookBack(r, cart), passed: atCart,
+  key: 'W', title: 'Bring it home', hint: 'You can’t run with it. Hold Tab for the map if you lose your way. Walk to the ore cart on its rails, to the right of the gate.',
+  demo: { mz: 1, pitch: -0.42 }, delay: 130,
+  guide: r => r.recording && r.since < 118
+    ? { map: true, key: 'Hold Tab', title: 'Find the Shaft', hint: 'The white arrow is you. Follow the main tunnel down the map to the lift.' } : lookBack(r, cart),
+  passed: atCart,
 };
 const fold = {
   key: 'Space', title: 'Fold into the shell', hint: 'Tap once. Let the legs tuck away until the room goes quiet.',
@@ -270,19 +275,21 @@ const crew = [
     end: 'Hunters are weaker in the light. The sockets by the lift are cradles too, so you can borrow a cell back whenever a region needs it.',
   },
   {
-    id: 'ore', title: 'Gold in the rock', skill: 'Mine, rearm and bank richium',
-    intro: 'One piece of richium in your pack. Take another from this seam and bring both to the lift.',
+    id: 'ore', title: 'Gold in the rock', skill: 'Cut, carry and load richium',
+    intro: 'One lump of richium cut. Take another from this seam and carry both to the lift.',
     cast: [seam], radius: 10, shot: [73.64, 1.5, 13.37, 72.53, 0.97, 11.51],
-    prepare(r) { r.perform(s => s.now.me.ore === 1, work); },
+    prepare(r) { r.perform(s => s.now.heaps[0]?.lumps === 1, work); },
     steps: [
-      pull('Break out a cluster', 'Guide the pick onto each gold crystal with the mouse or arrow keys.', r => r.now.me.ore > 1),
-      backToShaft,
+      pull('Break out a lump', 'Guide the pick onto each gold crystal with the mouse or arrow keys. The lump falls in front of the seam.', r => r.now.heaps[0]?.lumps > 1),
+      { ...liftHeap, cut: r => r.place([entrance]) },
       walkToCart,
-      { ...pull('Load the cart', 'Hold E and tip your pack out. Watch the quota.', event('oreBanked')),
+      { ...pull('Load the cart', 'Hold E and tip it in. Watch the quota.', event('oreBanked')),
         guide: r => atCart(r) ? null : lookBack(r, cart) ?? walkToCart },
+      { ...draw, hint: 'Your arms are free again. Let go of E, then tap R and wait for the can to come up.' },
     ],
-    failed: r => r.index < 2 && !r.now.me.charges ? 'The can is dry. Save a charge so you can draw it after mining.' : '',
-    end: 'The cart rides up with you. The lift won’t come until it’s full. Load it early, before something catches you with a full pack.',
+    failed: r => !r.now.me.charges ? 'The can is dry. Save a charge for when your arms are free.'
+      : (r.index === 2 || r.index === 3) && !r.now.me.ore && !event('oreBanked')(r) ? 'You put the richium down. Drawing spray drops it, so keep hold until it’s in the cart.' : '',
+    end: 'The cart rides up with you. The lift won’t come until it’s full. One seam is one armful, and anybody can pick up what you cut or drop.',
   },
   {
     id: 'kit', title: 'The kit maker', skill: 'Take a tool and make a repair kit',

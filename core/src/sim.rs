@@ -77,6 +77,8 @@ pub enum Focus {
     Core(usize),
     /// A repair kit on the floor.
     Kit(usize),
+    /// Richium on the floor.
+    Heap(usize),
 }
 
 /// The right hand stays as the last action left it until the miner draws or starts new work.
@@ -277,6 +279,9 @@ pub enum What {
     /// Hands on somebody pinned, and one side's strike in the contest that follows.
     TookHold,
     Strike,
+    /// Richium off the floor and back onto it, and how many lumps.
+    OreTaken,
+    OreDropped,
 }
 
 /// Who gets to know.
@@ -332,8 +337,8 @@ pub struct Actor {
     pub(crate) wait_release: bool,
     pub flares: i32,
     pub fear: f32,
+    /// Lumps of richium in their arms. That, a power cell or a repair kit takes both hands, so nobody has more than one of them.
     pub ore: i32,
-    /// A power cell or a repair kit takes both hands, so nobody has more than one of them.
     pub core: bool,
     pub parts: bool,
     pub held: Held,
@@ -389,11 +394,19 @@ impl Actor {
         self.held == Held::No
     }
     pub fn laden(&self) -> bool {
-        self.core || self.parts
+        self.hauling() || self.parts
     }
-    /// A cell is too heavy to run with, unless a harness takes the weight.
+    /// With something in both arms that the lift wants: a cell, or a heap of richium.
+    pub fn hauling(&self) -> bool {
+        self.core || self.ore > 0
+    }
+    /// Either is too heavy to run with, unless a harness takes the weight.
     pub fn burdened(&self) -> bool {
-        self.core && self.kit != Kit::Harness
+        self.hauling() && self.kit != Kit::Harness
+    }
+    /// Room in their arms for more richium. It goes with nothing else.
+    pub fn ore_room(&self) -> i32 {
+        if self.core || self.parts { 0 } else { ORE_CAP - self.ore }
     }
     pub fn breakaway(&self, tick: u32) -> f32 {
         if tick >= self.breakaway_until {
@@ -519,6 +532,8 @@ pub struct Sim {
     /// Cells and repair kits lying on the ground.
     pub cores: Vec<V2>,
     pub parts: Vec<V2>,
+    /// Richium that somebody has cut or put down, and how many lumps. None is more than one miner can lift.
+    pub heaps: Vec<(V2, i32)>,
     pub flares: Vec<Flare>,
     pub mists: Vec<Mist>,
     /// What a scanner has read as safe: a prop handle, when that is forgotten, and who scanned it. Nobody else is told.
@@ -560,12 +575,6 @@ impl Sim {
         // The mine is dug round every fixture, so waking a rule moves nothing else.
         map.stations.retain(|s| awake.hangs(s.what));
         let nav = Nav::new(&map);
-        // A bigger crew owes more, and finds more to dig.
-        let quota = (miners as i32 * QUOTA_PER_MINER).clamp(8, 40);
-        let veins = map.veins.len() as i32;
-        // A miner who is eaten takes a pack of it with them. Whoever is left can still fill the quota.
-        let spare = (miners as i32 * SPARE_PER_MINER).max((miners as i32 - 1) * ORE_CAP);
-        map.veins.iter_mut().for_each(|v| v.left = (quota + spare + veins - 1) / veins);
         let light = Light::bake(&map);
         let mut sim = Sim {
             seed,
@@ -588,13 +597,14 @@ impl Sim {
             actors: vec![],
             cores: vec![],
             parts: vec![],
+            heaps: vec![],
             flares: vec![],
             mists: vec![],
             cleared: vec![],
             lift: Lift::Waiting,
             loaded: (sockets - lit - found) as i32,
             ore: 0,
-            quota,
+            quota: LIFT_LOADS[crew] * ORE_CAP,
             dark: [false; SECTORS],
             made: [0.0; SECTORS],
             pressed: 0,
@@ -1288,14 +1298,21 @@ impl Sim {
                 };
                 offer(hit, Focus::Station(j));
             }
-            for (j, v) in self.map.veins.iter().enumerate().filter(|(_, v)| v.left > 0) {
-                offer(ball(v.pos, 1.0, 0.95), Focus::Vein(j));
-            }
             for (j, &c) in self.cores.iter().enumerate() {
                 offer(ball(c, 0.25, 0.55), Focus::Core(j));
             }
             for (j, &c) in self.parts.iter().enumerate() {
                 offer(ball(c, 0.25, 0.55), Focus::Kit(j));
+            }
+            for (j, &(c, _)) in self.heaps.iter().enumerate() {
+                offer(ball(c, 0.25, 0.55), Focus::Heap(j));
+            }
+            // Lumps lie close by the seam they came out of. Whoever looks down at them means them.
+            if !matches!(best.1, Focus::Core(_) | Focus::Kit(_) | Focus::Heap(_)) {
+                for (j, v) in self.map.veins.iter().enumerate().filter(|(_, v)| v.left > 0) {
+                    let hit = ball(v.pos, 1.0, 0.95).filter(|&t| t < best.0);
+                    if let Some(t) = hit { best = (t, Focus::Vein(j)); }
+                }
             }
         }
         best.1
@@ -1327,7 +1344,7 @@ impl Sim {
             Focus::Prop(h) if h >= DISGUISED && !self.actors.get(h - DISGUISED).is_some_and(Actor::hidden) => None,
             Focus::Prop(h) => self.prop(h).filter(|p| !self.through_bars(a.pos, p.pos)).and_then(|p| {
                 if p.kind != CRADLE {
-                    Self::tempting(&p).then_some(Job::Search(h))
+                    (Self::tempting(&p) && !a.laden()).then_some(Job::Search(h))
                 } else if p.used {
                     a.core.then_some(Job::Seat(h))
                 } else if self.lift != Lift::Waiting && self.map.sockets.contains(&h) {
@@ -1337,8 +1354,8 @@ impl Sim {
                     (!a.laden()).then_some(Job::Search(h))
                 }
             }),
-            Focus::Vein(v) => (a.ore < ORE_CAP && !a.laden() && self.map.veins[v].left > 0).then_some(Job::Mine(v)),
-            Focus::Core(_) | Focus::Kit(_) => None,
+            Focus::Vein(v) => (!a.laden() && self.map.veins[v].left > 0).then_some(Job::Mine(v)),
+            Focus::Core(_) | Focus::Kit(_) | Focus::Heap(_) => None,
             Focus::Station(s) => {
                 let at = &self.map.stations[s];
                 match at.what {
@@ -1435,21 +1452,8 @@ impl Sim {
 
         let job = self.actors[i].job;
         if job == Job::None && held == Held::No {
-            if hit(btn::USE)
-                && let Focus::Core(_) | Focus::Kit(_) = self.actors[i].focus
-                && !self.actors[i].laden()
-            {
-                self.actors[i].tool = Tool::Hands;
-                let pos = self.actors[i].pos;
-                if let Focus::Core(c) = self.actors[i].focus {
-                    self.cores.swap_remove(c);
-                    self.actors[i].core = true;
-                    self.emit(What::CoreTaken, To::All, i as f32, 0.0, pos);
-                } else if let Focus::Kit(c) = self.actors[i].focus {
-                    self.parts.swap_remove(c);
-                    self.actors[i].parts = true;
-                    self.emit(What::KitTaken, To::All, i as f32, 0.0, pos);
-                }
+            if hit(btn::USE) {
+                self.pick_up(i);
             }
             if down(btn::USE) && !self.actors[i].wait_release {
                 if let Some(job) = self.offer(i, self.actors[i].focus)
@@ -1744,7 +1748,9 @@ impl Sim {
             }
             Job::Mine(v) => {
                 self.map.veins[v].left -= 1;
-                self.actors[i].ore += 1;
+                // A pick takes both hands, so what it cuts lies at the foot of the seam.
+                let seam = &self.map.veins[v];
+                self.heap(seam.pos - V2::facing(seam.yaw) * SEAM_FOOT, 1);
                 if held {
                     // The drill is quick, and the whole region knows about it.
                     self.emit(What::Pick, To::All, i as f32, 3.0, pos);
@@ -1800,19 +1806,14 @@ impl Sim {
         prop.used = true;
         let (loot, at, kind) = (prop.loot, prop.pos, prop.kind);
         let a = &mut self.actors[i];
-        let mine = loot == Loot::Core && !a.laden();
-        match loot {
-            Loot::Core if a.laden() => self.cores.push(a.pos),
-            Loot::Core => a.core = true,
-            _ => {}
-        }
+        a.core |= loot == Loot::Core;
         a.fear = (a.fear - 5.0).max(0.0);
         self.emit(What::Loot, To::One(i), loot as u8 as f32, h as f32, at);
         let sector = self.map.sector_at(at);
         if kind != CRADLE {
             self.salvage(i, loot, at);
         }
-        if mine {
+        if loot == Loot::Core {
             self.emit(What::CoreTaken, To::All, i as f32, 0.0, at);
         }
         if h == self.map.cradles[sector] {
@@ -1843,17 +1844,64 @@ impl Sim {
     }
 
 
-    /// Set a cell or a repair kit on the floor.
+    /// Take whatever is in front of them off the floor, if there is room in their arms.
+    fn pick_up(&mut self, i: usize) {
+        let (focus, pos, laden, room) = { let a = &self.actors[i]; (a.focus, a.pos, a.laden(), a.ore_room()) };
+        let (what, count) = match focus {
+            Focus::Core(c) if !laden => {
+                self.cores.swap_remove(c);
+                self.actors[i].core = true;
+                (What::CoreTaken, 0)
+            }
+            Focus::Kit(c) if !laden => {
+                self.parts.swap_remove(c);
+                self.actors[i].parts = true;
+                (What::KitTaken, 0)
+            }
+            Focus::Heap(h) if room > 0 => {
+                let took = self.heaps[h].1.min(room);
+                self.heaps[h].1 -= took;
+                if self.heaps[h].1 == 0 { self.heaps.swap_remove(h); }
+                self.actors[i].ore += took;
+                (What::OreTaken, took)
+            }
+            _ => return,
+        };
+        self.actors[i].tool = Tool::Hands;
+        self.emit(what, To::All, i as f32, count as f32, pos);
+    }
+
+    /// Set whatever is in their arms on the floor.
     fn put_down(&mut self, i: usize) {
         let a = &mut self.actors[i];
-        let (core, parts) = (std::mem::take(&mut a.core), std::mem::take(&mut a.parts));
-        if !core && !parts {
+        let (core, parts, ore) = (std::mem::take(&mut a.core), std::mem::take(&mut a.parts), std::mem::take(&mut a.ore));
+        if !core && !parts && ore == 0 {
             return;
         }
         let ahead = a.pos + V2::facing(a.yaw) * 0.5;
+        if ore > 0 {
+            let at = self.heap(ahead, ore);
+            return self.emit(What::OreDropped, To::All, i as f32, ore as f32, at);
+        }
         let at = self.map.resolve(ahead, 0.25, &[]);
         if core { self.cores.push(at) } else { self.parts.push(at) }
         self.emit(if core { What::CoreDropped } else { What::KitDropped }, To::All, i as f32, 0.0, at);
+    }
+
+    /// Put richium on the floor. It fills up a heap that is there already before it starts another beside it.
+    fn heap(&mut self, at: V2, mut lumps: i32) -> V2 {
+        let at = self.map.resolve(at, 0.25, &[]);
+        for (pos, n) in self.heaps.iter_mut().filter(|(p, _)| p.dist(at) < HEAP_GAP) {
+            let more = lumps.min(ORE_CAP - *n);
+            *n += more;
+            lumps -= more;
+            if lumps == 0 { return *pos; }
+        }
+        let clear = |p: V2| self.heaps.iter().all(|h| h.0.dist(p) >= HEAP_GAP * 0.9);
+        let spot = (0..8).map(|k| self.map.resolve(at + V2::facing(k as f32 * 0.785) * HEAP_GAP, 0.25, &[])).find(|&p| clear(p));
+        let spot = if clear(at) { at } else { spot.unwrap_or(at) };
+        self.heaps.push((spot, lumps));
+        spot
     }
 
     /// A hunter feels the furthest bolt being drawn on its own shell.
@@ -2385,7 +2433,7 @@ impl Sim {
         let mut shell = hunter.disguise().solid();
         shell.c = self.map.fit_shell(shell, &self.solids(m).walls, SET_SHIFT * (1.0 - hunter.set))?;
         // The crew must be able to see and pick up a dropped power cell.
-        if self.cores.iter().chain(&self.parts).any(|&cell| shell.push(cell).0 < FIXTURE_RADIUS) {
+        if self.cores.iter().chain(&self.parts).chain(self.heaps.iter().map(|h| &h.0)).any(|&cell| shell.push(cell).0 < FIXTURE_RADIUS) {
             return None;
         }
         for other in &self.actors {

@@ -1069,7 +1069,7 @@ impl Map {
         let fits = self.rock_at(pos) >= 0.8 && self.sd(approach) >= 0.6 && self.sees(approach, pos)
             && self.veins.iter().all(|v| v.pos.dist(pos) >= 6.5)
             && self.stations.iter().all(|s| s.pos.dist(pos) >= 3.0);
-        if fits { self.veins.push(Vein { pos, yaw, left: 3 }); }
+        if fits { self.veins.push(Vein { pos, yaw, left: ORE_CAP }); }
         fits
     }
 

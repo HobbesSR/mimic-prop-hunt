@@ -244,7 +244,7 @@ impl Sim {
         let bench = matches!(at.what, Station::Bench | Station::KitBench);
         if self.works[s].broken {
             if at.what == Station::Valve && self.gas.pipes[at.sector].leaking {
-                return (!a.core).then_some(Job::Seal(s));
+                return (!a.hauling()).then_some(Job::Seal(s));
             }
             let ready = a.kit == Kit::Wrench && if bench { !a.laden() } else { a.parts };
             return ready.then_some(Job::Repair(s));
@@ -253,7 +253,7 @@ impl Sim {
             Station::Bench if !a.laden() => self.shop.broken.first().map(|&kit| Job::Rebuild(s, kit)),
             // Hang a kit back up, make another while there is a hook for it, or take one away.
             Station::KitBench if a.parts => (self.shop.kits < KIT_RACK).then_some(Job::Kit(s)),
-            Station::KitBench if a.core => None,
+            Station::KitBench if a.hauling() => None,
             Station::KitBench if a.kit == Kit::Crimper && self.shop.kits < KIT_RACK => Some(Job::Assemble(s)),
             Station::KitBench => (self.shop.kits > 0).then_some(Job::Kit(s)),
             Station::Valve if a.laden() => None,

@@ -5,7 +5,7 @@ use crate::light::CHANNELS;
 use crate::map::{BASE, CRADLE, SECTORS, Station};
 use crate::math::*;
 use crate::sim::*;
-use crate::tuning::{SEAR, SONAR_RANGE};
+use crate::tuning::{ORE_CAP, SEAR, SONAR_RANGE};
 use crate::workshop::{Kit, Works};
 
 #[derive(Clone, Copy, Default)]
@@ -83,11 +83,17 @@ impl Sim {
         self.ore = lumps;
     }
 
-    /// Hand a miner a tool, and a cell or a repair kit to carry.
-    pub fn testbed_gear(&mut self, slot: usize, kit: Kit, core: bool, parts: bool) {
+    /// Hand a miner a tool, and something to carry: 1 for a cell, 2 for a repair kit, and from 3 on lumps of richium.
+    pub fn testbed_gear(&mut self, slot: usize, kit: Kit, load: i32) {
         let Some(miner) = self.actors.get_mut(slot).filter(|a| a.free_miner()) else { return };
         miner.tool = Tool::Hands;
-        (miner.kit, miner.wear, miner.core, miner.parts) = (kit, 0.0, core, parts && !core);
+        (miner.kit, miner.wear, miner.core, miner.parts) = (kit, 0.0, load == 1, load == 2);
+        miner.ore = (load - 2).clamp(0, ORE_CAP);
+    }
+
+    /// Leave one heap of richium on the floor, and no other.
+    pub fn testbed_heap(&mut self, pos: V2, lumps: i32) {
+        self.heaps = if lumps > 0 { vec![(pos, lumps.min(ORE_CAP))] } else { vec![] };
     }
 
     /// Leave a miner nothing to spray.

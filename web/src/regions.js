@@ -4,7 +4,7 @@ import { LIFT, SIZE } from './core.js';
 export const SECTORS = ['The Shaft', 'Processing', 'Refinery', 'Maintenance', 'Quarters', 'Excavation'];
 /** The machine in each region, and what the crew gets while it is whole: `run_machines` in core/src/workshop.rs. */
 export const MACHINES = {
-  1: { name: 'Press', does: 'Presses richium', gives: 'It presses richium into the lift’s cart, until its hopper is empty.', lost: 'No more richium from Processing' },
+  1: { name: 'Press', does: 'Presses richium', gives: 'It sends one armful of richium to the lift’s cart, a lump at a time.', lost: 'No more richium from Processing' },
   2: { name: 'Still', does: 'Adds spray to the tank', gives: 'It adds spray to the crew’s tank, a little at a time.', lost: 'It won’t top up the tank' },
   3: { name: 'Kit maker', does: 'Makes repair kits', gives: 'It hangs a repair kit on the rack at once, and goes on making them.', lost: 'No more kits from Maintenance' },
   4: { name: 'Batteries', does: 'Make the grid last', gives: 'They carry some of the load, so the grid lasts longer.', lost: 'The grid runs down faster' },

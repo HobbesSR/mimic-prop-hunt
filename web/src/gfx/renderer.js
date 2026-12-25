@@ -4,7 +4,7 @@ import { CART_ROLL, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK
 import { clamp, ease, lerp, wrap } from '../session.js';
 import { MimicBody, MinerBody, bitePitch, kneel } from './creatures.js';
 import { CrewSpacing } from './crew-spacing.js';
-import { CRADLE, Transfers } from './cell.js';
+import { CRADLE, Transfers, sling } from './cell.js';
 import { MinerKit } from './kit.js';
 import { Chase } from './chase.js';
 import { prepareShells } from './morph.js';
@@ -268,6 +268,9 @@ export class Renderer {
       rest: ({ snap, actors }) => [...snap.kits, ...[...actors.values()].filter((a) => a.parts && a.alive && a.job === JOB.repair).map(({ x, z, yaw }) => ({
         x: x - 0.36 * Math.sin(yaw) - 0.4 * Math.cos(yaw), z: z - 0.36 * Math.cos(yaw) + 0.4 * Math.sin(yaw), yaw }))],
       from: (e) => kitBench && e.x === kitBench.x && e.z === kitBench.z ? { ...kitBench.mesh.localToWorld(rackSlot(e.b)), yaw: kitBench.yaw } : null,
+    });
+    this.heaps = new Transfers(Array.from({ length: 16 }, () => add(sling(1), 0, -9, 0)), {
+      rest: ({ snap }) => snap.heaps, took: 'oreTaken', dropped: 'oreDropped', from: () => null, shape: (c) => sling(c.lumps),
     });
     this.sticks = Array.from({ length: 10 }, () => add(model('flare'), 0, -9, 0, 0, objectMaterial()));
 
@@ -657,7 +660,7 @@ export class Renderer {
     this.cam.kick = this.cam.bob = 0;
     this.shakes.clear();
     this.crew.spots.clear();
-    this.cells.ground.length = this.kits.ground.length = 0;
+    this.cells.ground.length = this.kits.ground.length = this.heaps.ground.length = 0;
     for (const body of this.bodies.values()) {
       if (body instanceof MimicBody) body.show(false);
       else body.resetMotion();
@@ -678,7 +681,7 @@ export class Renderer {
     this.time += dt;
     shared.uTime.value = this.time;
     for (const e of view.events) this.react(e, view);
-    for (const loads of [this.cells, this.kits]) loads.update(dt, view, this.bodies, this.hands.visible ? this.hands.cell : null);
+    for (const loads of [this.cells, this.kits, this.heaps]) loads.update(dt, view, this.bodies, this.hands.visible ? this.hands.cell : null);
     this.#lamps(dt, snap);
     this.#aim(dt, view, me, look);
     this.#dressProps(dt, view, me);
@@ -931,7 +934,7 @@ export class Renderer {
         const sleeves = (pinned || a.job === JOB.pull) && firstPerson && a.slot === snap.slot;
         const threat = pinned && [...actors.values()].find(o => o.mimic && o.partner === a.slot);
         body.root.visible = sleeves || !!look.free || a.slot !== snap.slot;
-        const take = this.cells.taken.get(a.slot) ?? this.kits.taken.get(a.slot);
+        const take = this.cells.taken.get(a.slot) ?? this.kits.taken.get(a.slot) ?? this.heaps.taken.get(a.slot);
         const hit = view.events.find(e => e.what === 'pick' && e.a === a.slot);
         body.update(dt, this.time, a, {
           cutaway: crowd, threat, sleeves, position, scenery: this.scenery, snap, take, hit, wheels: this.wheels,
@@ -1120,6 +1123,8 @@ export class Renderer {
       add(f.x, f.y + 0.25, f.z, 6 + 5 * f.strength, [6.5, 0.7 + f.strength, 0.12 + 0.83 * f.strength], k, true);
     }
     for (const { point } of this.cells.ground) add(point.x, point.y + 0.2, point.z, 5, blue, 1, true);
+    const gold = [1.5, 0.85, 0.2];
+    for (const { point, lumps } of this.heaps.ground) add(point.x, point.y + 0.35, point.z, 2.6, gold, 0.12 + 0.08 * lumps);
     const cells = this.scenery.props.filter((p, i) => p.kind === CRADLE && !snap.used[i] && p.z > 0);
     const lit = model('cell cradle').userData.dock.y + model('core').userData.handle.y;
     for (const p of cells) if (p.z > LIFT.z) add(p.x, lit, p.z, 5, blue, 0.9, true);
@@ -1134,6 +1139,10 @@ export class Renderer {
         const cell = this.bodies.get(String(a.slot)).core;
         const light = cell.localToWorld(new THREE.Vector3(0, cell.geometry.userData.handle.y, 0));
         add(light.x, light.y, light.z, 6.5, blue, 1.1, true);
+      }
+      if (a.alive && !a.mimic && a.ore && !a.escaped) {
+        const at = this.bodies.get(String(a.slot)).core.localToWorld(new THREE.Vector3(0, 0.3, 0));
+        add(at.x, at.y, at.z, 2.6, gold, 0.12 + 0.08 * a.ore);
       }
       if (a.alive && a.mimic && !a.escaped && a.set < 1) {
         const body = this.bodies.get(`${a.slot}`);
@@ -1156,7 +1165,7 @@ export class Renderer {
         }
       }
     }
-    this.veins.forEach((v, i) => { if (snap.veins[i] > 0) add(v.x + Math.sin(v.yaw) * 0.5, 0.9, v.z + Math.cos(v.yaw) * 0.5, 3.6, [1.5, 0.85, 0.2], 0.25 + 0.2 * snap.veins[i]); });
+    this.veins.forEach((v, i) => { if (snap.veins[i] > 0) add(v.x + Math.sin(v.yaw) * 0.5, 0.9, v.z + Math.cos(v.yaw) * 0.5, 3.6, gold, 0.25 + 0.2 * snap.veins[i]); });
     // The lift brings its own light, and passes a pair of lamps every section.
     const lift = this.platform.position.y;
     if (view.stage || snap.lift === LIFT_STATE.called || snap.lift === LIFT_STATE.open) add(LIFT.x, lift + 2.3, LIFT.z, 6, [0.85, 0.95, 1], 0.7);

@@ -14,8 +14,14 @@ const NEARBY = 28, TAPS = 16;
 const away = (p, me) => Math.hypot(p.x - me.x, p.z - me.z);
 const nearest = (list, me) => list.toSorted((a, b) => away(a, me) - away(b, me))[0];
 
-/** Seams with something left in them, while the lift still wants any. */
-const seams = (s, scenery) => (s.ore >= s.quota ? [] : scenery.veins.filter((_, i) => s.veins[i] > 0));
+/** Whether what is in the cart, on the floor and in your own arms is all that the lift wants. */
+const allCut = (s) => s.ore + s.me.ore + s.heaps.reduce((n, h) => n + h.lumps, 0) >= s.quota;
+
+/** Seams with something left in them, while there is more to cut. */
+const seams = (s, scenery) => (allCut(s) ? [] : scenery.veins.filter((_, i) => s.veins[i] > 0));
+
+/** Richium that somebody has cut or put down, while the lift still wants any. */
+const heaps = (s) => (s.ore >= s.quota ? [] : s.heaps);
 
 /**
  * What the tool on this suit is for right now: the spots it works on, the best one first,
@@ -45,13 +51,13 @@ export function toolWork(s, scenery, me) {
     idle = s.shop.press.broken ? 'The kit bench is broken' : 'The rack is full of kits';
     if (!s.shop.press.broken && s.shop.kits < KIT_RACK) add(0, press, 'Make a repair kit');
   } else if (me.kit === KIT.drill) {
-    idle = s.ore >= s.quota ? 'The lift has all its richium' : 'Every seam is cut out';
+    idle = s.ore >= s.quota ? 'The lift has all its richium' : allCut(s) ? 'Enough is cut. It needs carrying' : 'Every seam is cut out';
     for (const v of seams(s, scenery)) add(0, v, 'Drill the seam');
   } else if (me.kit === KIT.harness) {
     if (s.me.core || s.me.ore) return { spots, line: 'You can run with this load' };
     idle = 'For cells and richium';
     for (const c of s.loose) add(0, c, 'Carry the cell');
-    for (const v of seams(s, scenery)) add(1, v, 'Carry richium');
+    for (const h of heaps(s)) add(0, h, 'Carry the richium');
   }
   spots.sort((a, b) => a.rank - b.rank || away(a.at, me) - away(b.at, me));
   const [first] = spots;
@@ -94,6 +100,7 @@ export function waymarks(s, scenery, me) {
     if (seam) add('seam', seam, 'Richium', '#ffae3d', away(seam, me) < NEARBY, 1.5);
   }
   for (const c of s.loose) add('cell', c, 'Power cell', '#6cc4ff', true, 0.7);
+  for (const h of heaps(s)) add('heap', h, `Cut richium · ${h.lumps}`, '#ffd27a', true, 0.7);
   for (const k of s.kits) add('kit', k, 'Repair kit', '#ff9966', me.kit === KIT.wrench || away(k, me) < NEARBY, 0.7);
   return marks;
 }
@@ -154,6 +161,7 @@ const ICONS = {
   valve: line('M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 2.5v11M2.5 8h11'),
   lamp: line('M8 2a4 4 0 0 0-2 7.4V11h4V9.4A4 4 0 0 0 8 2zM6.3 13.5h3.4'),
   seam: line('M5 2.5h6l3 4-6 7.5-6-7.5zM2 6.5h12M8 14 5.5 6.5 8 2.5l2.5 4z'),
+  heap: line('M2 6.5c0 9 12 9 12 0M4.6 9.6 5.5 6l3-1 1.7 3.4M9.3 6.6l2-1 .8 3.6M6.6 5.4 7.5 2.5l2.4.6.2 2.8'),
   cell: line('M4.5 4h7v10h-7zM6.5 4V2h3v2M8.5 6.5 7 9h2l-1.5 2.5'),
 };
 

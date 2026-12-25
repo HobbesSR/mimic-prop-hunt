@@ -1,6 +1,6 @@
 // What the test bed can show. A scene is one entry in SCENES: add one to ask a question, delete it
 // once the question is settled. Nothing else names them.
-import { KINDS, KIT, LIFT, STATION } from '../core.js';
+import { KINDS, KIT, LIFT, ORE_CAP, STATION } from '../core.js';
 import { SECTORS } from '../regions.js';
 import { ease } from '../session.js';
 
@@ -26,6 +26,8 @@ export const DIALS = {
   sockets: { label: 'Cells by the lift', max: 8, step: 1, turn: (v, { stage }) => { stage.scenery.sockets.forEach(({ handle }, k) => stage.game.cell(handle, k < v)); } },
   lumps: { label: 'Load in the cart', max: 1, turn: (v, { stage, view }) => { stage.game.load(Math.round(v * (view?.snap.quota ?? 0))); } },
   carry: { label: 'A cell in your arms', turn: (v, { stage }) => { stage.me.core = v; } },
+  armful: { label: 'Richium in your arms', max: ORE_CAP, step: 1, turn: (v, { stage }) => { stage.me.ore = v; } },
+  heap: { label: 'Richium on the floor', max: ORE_CAP, step: 1, turn: (v, { stage }) => { if (stage.pile) stage.game.heap(stage.pile.x, stage.pile.z, v); } },
   works: { label: 'Machine broken', turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.machine, region).station, v); } },
   leak: { label: 'Green mist from the pipe', max: 1, turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.valve, region).station, v > 0, v); } },
   fog: { label: 'Amber fog from a spore', max: 1, turn: (v, { stage }) => { stage.fog(v); } },
@@ -215,6 +217,16 @@ export const SCENES = [
       s.game.cell(cradle.handle, false);
       s.fog(0, s.beside(cradle, 3, t));
       return { things: [s.miner(me, { yaw: s.facing(me, cradle) })], pitch: -0.05 };
+    },
+  },
+  {
+    id: 'armful', title: 'An armful of richium',
+    ask: 'What is cut falls to the floor, and has to be carried. Does the miner look loaded, and can you tell from across the room how much they have? Does the richium on the floor look like something to pick up? Look through their eyes too: it should fill your arms and still let you see where you’re going.',
+    view: 'round', region: 5, dials: { armful: ORE_CAP, heap: 2, lamps: 0.7, emergency: 0.4, headlamps: true },
+    set(s, region) {
+      const at = s.find(region, (p) => -s.crowd(p.x, p.z, 3) + s.glare(p.x, p.z), 1.4), t = s.longest(at);
+      s.pile = s.beside(at, 1.5, t + 0.5);
+      return { things: [s.miner(at, { yaw: t + Math.PI }), s.miner(s.beside(at, 3.4, t - 0.5), { yaw: t - 0.5 })], pitch: -0.15, orbit: { ...at, y: 0.8, yaw: t + 0.4, pitch: -0.25, dist: 4 } };
     },
   },
   {
