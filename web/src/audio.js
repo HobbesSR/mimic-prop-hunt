@@ -11,12 +11,9 @@ export class Audio {
     if (this.ctx) { this.ctx.resume(); return; }
     const ctx = this.ctx = new AudioContext();
     this.clips = new Map();
-    for (const name of ['field-call', 'pipe-jet', 'spore-grow', 'spore-pop', 'valve-seat', 'tool-snap', 'grid-trip']) {
-      fetch(`assets/${name}.wav`)
-        .then((r) => r.arrayBuffer())
-        .then((bytes) => ctx.decodeAudioData(bytes))
-        .then((clip) => this.clips.set(name, clip))
-        .catch(() => this.clips.delete(name));
+    for (const name of ['boots', 'skitter', 'pick', 'rummage', 'field-call', 'pipe-jet',
+      'spore-grow', 'spore-pop', 'valve-seat', 'tool-snap', 'grid-trip']) {
+      this.#load(name).then((clip) => { if (clip) this.clips.set(name, clip); });
     }
     this.master = ctx.createGain();
     const limit = ctx.createDynamicsCompressor();
@@ -46,11 +43,35 @@ export class Audio {
 
   // ---- Parts ----
 
-  #loop(buffer, type, freq, q, gain) {
+  async #load(name) {
+    try {
+      const response = await fetch(`assets/${name}.wav`);
+      if (response.ok) return await this.ctx.decodeAudioData(await response.arrayBuffer());
+    } catch {
+      // The mine can still play with synthesized sounds while offline.
+    }
+  }
+
+  #loop(buffer, type, freq, q, gain, recording, levelScale = 1) {
     const { ctx } = this, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     s.buffer = buffer; s.loop = true;
     f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = gain;
-    s.connect(f).connect(g).connect(this.master);
+    f.connect(g).connect(this.master);
+    if (recording) {
+      // Fade from noise to the recording before the game's filter and volume controls.
+      const noise = ctx.createGain();
+      s.connect(noise).connect(f);
+      this.#load(recording).then((clip) => {
+        if (!clip) return;
+        const source = ctx.createBufferSource(), level = ctx.createGain(), now = ctx.currentTime;
+        source.buffer = clip; source.loop = true;
+        source.connect(level).connect(f);
+        source.start(now, Math.random() * clip.duration);
+        level.gain.setValueAtTime(0, now).linearRampToValueAtTime(levelScale, now + 1);
+        noise.gain.setValueAtTime(1, now).linearRampToValueAtTime(0, now + 1);
+        s.stop(now + 1);
+      });
+    } else s.connect(f);
     s.start(0, Math.random() * 2);
     return { g: g.gain, f: f.frequency };
   }
@@ -61,8 +82,8 @@ export class Audio {
     return { g: g.gain, f: o.frequency };
   }
   #beds() {
-    this.air = this.#loop(this.brown, 'lowpass', 190, 0.4, 0.13);
-    this.vent = this.#loop(this.white, 'bandpass', 480, 0.6, 0.006);
+    this.air = this.#loop(this.brown, 'lowpass', 190, 0.4, 0.13, 'air');
+    this.vent = this.#loop(this.white, 'bandpass', 480, 0.6, 0.006, 'vent', 6);
     this.hum = [this.#tone(50, 'sawtooth', 0), this.#tone(100.4, 'triangle', 0)];
     this.dread = [this.#tone(41, 'sine', 0), this.#tone(43.6, 'sine', 0), this.#tone(61.5, 'triangle', 0)];
     this.breath = this.#loop(this.white, 'bandpass', 900, 1.2, 0);
@@ -114,14 +135,18 @@ export class Audio {
 
   // ---- Events ----
 
-  #sample(name, out, rate = 1) {
+  #sample(name, out, rate = 1, variants = 1) {
     const clip = this.clips.get(name);
-    if (!clip || !out) return;
+    if (!clip || !out) return false;
     const source = this.ctx.createBufferSource();
     source.buffer = clip;
     source.playbackRate.value = rate;
     source.connect(out);
-    source.start();
+    // Foley takes occupy equal, individually faded slices of one file.
+    const length = clip.duration / variants;
+    const take = variants === 1 ? 0 : Math.floor(Math.random() * variants);
+    source.start(0, take * length, length);
+    return true;
   }
 
   #stopJet() {
@@ -181,17 +206,25 @@ export class Audio {
       case 'footstep': {
         const echo = e.what === 'falseStep';
         const o = echo ? near(2.8, 0.8) : mine ? flat(0.35 + 0.35 * e.b, 0.25) : near(1.6 + 2.2 * e.b, 0.5);
-        this.#noise(o, { dur: 0.09, type: 'lowpass', from: 420 + r() * 160, to: 110, gain: 0.9, brown: true });
+        if (!this.#sample('boots', o, 0.94 + r() * 0.12, 5)) {
+          this.#noise(o, { dur: 0.09, type: 'lowpass', from: 420 + r() * 160, to: 110, gain: 0.9, brown: true });
+        }
         this.#noise(o, { t: 0.012, dur: 0.05, from: 1900 + r() * 900, q: 1.5, gain: 0.22 });
         if (echo && e.b) this.#voice(o, { t: 0.045, dur: 0.29, from: 580, to: 210, gain: 0.09, wobble: 18, rate: 12 });
         break;
       }
+      case 'phantom':
       case 'skitter': {
-        const o = mine ? flat(0.5, 0.3) : near(3.2, 0.6);
+        const phantom = e.what === 'phantom';
+        const o = phantom ? near(2.6, 1) : mine ? flat(0.5, 0.3) : near(3.2, 0.6);
+        if (this.#sample('skitter', o, 0.95 + r() * 0.12, 3)) break;
+        if (phantom) {
+          for (let i = 0; i < 6; i++) this.#noise(o, { t: i * 0.05 + r() * 0.03, dur: 0.025, from: 2300 + r() * 2000, q: 7, gain: 0.7 });
+          break;
+        }
         for (let i = 0; i < 5; i++) this.#noise(o, { t: i * 0.035 + r() * 0.02, dur: 0.022, from: 2600 + r() * 2600, q: 7, gain: 0.8 });
         break;
       }
-      case 'phantom': { const o = near(2.6, 1); for (let i = 0; i < 6; i++) this.#noise(o, { t: i * 0.05 + r() * 0.03, dur: 0.025, from: 2300 + r() * 2000, q: 7, gain: 0.7 }); break; }
       case 'setDown': { const o = near(1.5, 0.4); this.#noise(o, { dur: 0.13, type: 'lowpass', from: 300, to: 70, gain: 1, brown: true }); this.#noise(o, { t: 0.03, dur: 0.02, from: 1800, q: 5, gain: 0.5 }); break; }
       case 'getUp': {
         const o = near(1.8, 0.4);
@@ -323,14 +356,22 @@ export class Audio {
         }
         break;
       }
-      case 'rummage': { const o = mine ? flat(0.4, 0.2) : near(0.8, 0.4); this.#noise(o, { dur: 0.08, from: 700 + r() * 900, q: 2, gain: 0.6 }); this.#noise(o, { t: 0.09, dur: 0.05, from: 1500 + r() * 1500, q: 4, gain: 0.35 }); break; }
+      case 'rummage': {
+        const o = mine ? flat(0.4, 0.2) : near(0.8, 0.4);
+        if (this.#sample('rummage', o, 0.94 + r() * 0.12, 3)) break;
+        this.#noise(o, { dur: 0.08, from: 700 + r() * 900, q: 2, gain: 0.6 });
+        this.#noise(o, { t: 0.09, dur: 0.05, from: 1500 + r() * 1500, q: 4, gain: 0.35 });
+        break;
+      }
       case 'pick': {
         const o = mine ? flat(0.6, 0.5) : near(1.2, 0.8);
         // Each blow rings higher. The last one shakes loose a little rock.
         const pitch = [0, 1319, 1568, 1976][e.b];
         this.#voice(o, { dur: 0.28, type: 'triangle', from: pitch * 1.08, to: pitch, gain: 0.16 });
         this.#voice(o, { dur: 0.2, from: 2900, to: 2700, gain: 0.06 });
-        this.#noise(o, { dur: 0.07, from: 2400, to: 700, gain: 0.7 });
+        if (!this.#sample('pick', o, 0.87 + e.b * 0.05, 2)) {
+          this.#noise(o, { dur: 0.07, from: 2400, to: 700, gain: 0.7 });
+        }
         if (e.b === 3) this.#noise(o, { t: 0.03, dur: 0.23, type: 'lowpass', from: 950, to: 100, gain: 0.55, brown: true });
         break;
       }
