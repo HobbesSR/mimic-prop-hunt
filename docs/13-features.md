@@ -41,6 +41,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Editable art for characters, tools, props and the mine | Built. The game loads the exported assets | [22.4.2](22.4.2-assets.md) |
 | Team map and bearings to the call box, cart, resupply and gate | Built | [14.4](14.4-lift-and-objectives.md) |
 | Waymarks to every place worth walking to, and to what your tool is for | Built. No player has judged them yet | [14.4](14.4-lift-and-objectives.md#waymarks) |
+| Signs that join tools to what they work on, and say what a broken thing takes | Built. No player has judged them yet | [14.4.1](14.4.1-signs.md) |
 | Mimics hinder the miners' work | Built. Tear up a bench by hand, or let spores eat everything | [14.2](14.2-mimics.md#sabotage) |
 | A mini-game for a mimic keeping up its disguise | Built. Steer the needle and hold still through a scan | [14.2](14.2-mimics.md#holding-its-breath) |
 | Repairing sabotaged equipment as a task | Built. Bring the wrench and a repair kit | [14.6](14.6-workshop.md#mending) |

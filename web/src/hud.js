@@ -6,8 +6,9 @@ import { dispatchLine, unfound, welcome } from './dispatch.js';
 import { MACHINES, SECTORS, banks, list, sectorAt } from './regions.js';
 import { drawMap } from './map.js';
 import { Mechanism } from './mechanism.js';
+import { markup, svg } from './glyphs.js';
 import { Waymarks, arrange, toolWork, waymarks } from './waymarks.js';
-import { CALL_PERIOD, atCall, bayPrompt, callAge, condition, foundTool, gear, haul, missing, oreRoom, peg } from './workshop.js';
+import { NEEDS, CALL_PERIOD, atCall, bayPrompt, callAge, condition, fault, foundTool, gear, has, haul, oreRoom, peg } from './workshop.js';
 
 const CRADLE = KINDS.findIndex((k) => k.name === 'cell cradle');
 const $ = (s) => document.querySelector(s);
@@ -25,6 +26,18 @@ const HAULING = 'Running wears the harness. Walking doesn’t.';
 const percent = (v) => `${Math.floor(v * 100)}%`;
 /** Light on a hunter, from 0 to 1, that is enough to mention. Past `SEAR` it is enough to shout about. */
 const DIM = 0.25;
+
+/**
+ * The line of signs under a prompt: what is wrong, and what it takes. What you have with you is filled in. At the
+ * tool wall it is what the tool is for. Only fixed words go in, so it can be markup.
+ */
+function wanted(more, kit, m) {
+  if (!more) return '';
+  const sign = (icon, ink, name, have) => `<i class="need${have ? ' have' : ''}" style="--ink:${ink}">${svg(icon)}</i>${name}`;
+  if (more.uses) return `For ${gear[more.uses].uses.map(([icon, name]) => sign(icon, gear[more.uses].ink, name)).join('')}`;
+  const state = more.state ? `<b>${svg('broken')}${more.state}</b>` : '';
+  return `${state}Needs ${more.needs.map((need) => sign(need, NEEDS[need].ink, NEEDS[need].name, has(need, kit, m))).join('')}`;
+}
 
 export class Hud {
   constructor() {
@@ -441,31 +454,31 @@ export class Hud {
       if (!KINDS[p.kind].opens) return null;
       return ['', used ? 'Already empty' : `Your hands are full${canScan ? ' · Right mouse to scan' : ''}`, 0];
     }
-    if (m.focus === FOCUS.vein) return m.offer ? ['E', me.kit === KIT.drill ? 'Hold to drill' : 'Hold to mine', 0] : m.laden ? ['', 'Your hands are full', 0] : ['', 'Too deep for a pick · Needs the rock drill', 0];
+    if (m.focus === FOCUS.vein) return m.offer ? ['E', me.kit === KIT.drill ? 'Hold to drill' : 'Hold to mine', 0] : m.laden ? ['', 'Your hands are full', 0] : ['', 'Too deep for a pick', 0, { needs: ['drill'] }];
     if (m.focus === FOCUS.root) return m.offer ? ['E', 'Hold to dig out the root', 0] : null;
     if (m.focus === FOCUS.station) {
       const st = this.scenery.stations[m.focusId];
       if (st.what === STATION.valve) {
-        const pipe = s.regions[st.sector];
-        if (m.offer === JOB.seal) return ['E', me.kit === KIT.wrench ? 'Half turn with the wrench' : 'Hold to shut the valve', 0];
-        if (m.offer === JOB.repair) return ['E', 'Hold to mend the pipe · Uses the kit', 0];
+        const pipe = s.regions[st.sector], wrong = fault(st, s);
+        if (m.offer === JOB.seal) return ['E', me.kit === KIT.wrench ? 'Half turn with the wrench' : 'Hold to shut the valve', 0, wrong];
+        if (m.offer === JOB.repair) return ['E', 'Hold to mend the pipe · Uses the kit', 0, wrong];
         if (m.offer === JOB.fit) return ['E', 'Hold to fit a collar · Gas can’t burst it after', 0];
         if (m.offer === JOB.resupply) return ['E', 'Fill one spray from the line', 0];
-        if (pipe.leaking) return ['', `Put down the ${cargo(m)} to shut this valve`, 0];
-        if (pipe.burst) return ['', missing(me.kit, m.parts), 0];
+        if (pipe.leaking) return ['', `Put down the ${cargo(m)} to shut this valve`, 0, wrong];
+        if (pipe.burst) return ['', 'Spray pipe', 0, wrong];
         const line = pipe.collar ? 'Collared' : pipe.rust > 0.02 ? `Pipe ${percent(1 - pipe.rust)}` : 'Pipe sound';
         return ['', st.sector ? `${line} · ${pipe.tap >= 1 ? 'A spray in the tap' : `Tap ${percent(pipe.tap)} full`}` : line, 0];
       }
       if (st.what === STATION.strings) {
         const { cut, lit } = s.regions[st.sector];
-        if (m.offer === JOB.repair) return ['E', 'Hold to mend the string lights · Uses the kit', 0];
-        return ['', cut ? missing(me.kit, m.parts) : lit ? 'The string lights run from here' : 'No power in the string lights', 0];
+        if (m.offer === JOB.repair) return ['E', 'Hold to mend the string lights · Uses the kit', 0, fault(st, s)];
+        return ['', cut ? 'String lights' : lit ? 'The string lights run from here' : 'No power in the string lights', 0, fault(st, s)];
       }
       if (peg[st.what] || st.what === STATION.bench || st.what === STATION.kitBench) {
         if (peg[st.what] ? m.core || m.ore : m.laden && !m.parts) return ['', `Put down the ${cargo(m)} first`, 0];
         return bayPrompt(st.what, s.shop, { kit: me.kit, parts: m.parts, wear: m.wear, ready: m.offer === JOB.rebuild });
       }
-      if (m.offer === JOB.repair) return ['E', `Hold to mend the ${MACHINES[st.sector].name.toLowerCase()} · Uses the kit`, 0];
+      if (m.offer === JOB.repair) return ['E', `Hold to mend the ${MACHINES[st.sector].name.toLowerCase()} · Uses the kit`, 0, fault(st, s)];
       if (m.offer === JOB.callLift && !s.grid) return ['E', 'Hold to call the lift', 0];
       if (m.offer === JOB.resupply && !s.grid) return ['E', s.stock ? 'Pump by hand · One spray per refill' : 'Refill fuel · The tank is dry', 0];
       if (m.offer) return ['E', { [JOB.deposit]: `Load ${m.ore} richium into the cart`, [JOB.callLift]: 'Hold to call the lift', [JOB.resupply]: m.charges < m.fullCharges ? s.stock ? `Hold to refill. ${shelf(s.stock)}` : 'Hold to refill fuel. The tank is dry' : 'Hold to refill fuel' }[m.offer], 0];
@@ -482,7 +495,7 @@ export class Hud {
       if (st.what === STATION.resupply) return ['', m.charges < m.fullCharges ? (s.regions[5].running ? 'The tank is dry. The pump is filling the line' : 'The tank is dry, and the pump has stopped') : 'You’re fully stocked', 0];
       const at = s.regions[st.sector];
       const { name, does, gives } = MACHINES[st.sector];
-      if (at.broken) return ['', `${name} · ${does} · ${missing(me.kit, m.parts)}`, 0];
+      if (at.broken) return ['', `${name} · ${does}`, 0, fault(st, s)];
       if (st.sector === 1) return ['', at.done < 1 ? `Press · ${percent(1 - at.done)} of its hopper left` : 'Press · Its hopper is empty', 0];
       return ['', `${name} · ${gives}`, 0];
     }
@@ -532,6 +545,7 @@ export class Hud {
       $('#prompt kbd').hidden = !p[0];
       this.#say('#prompt kbd', p[0]);
       this.#say('#prompt span', p[1] ?? '');
+      this.#say('#prompt div', wanted(p[3], me.kit, m), true);
       $('#prompt i').style.scale = `${p[2]} 1`;
     }
     $('#cross').hidden = !alive || m.held === HELD.grappled || m.grip !== GRIP.open
@@ -606,13 +620,14 @@ export class Hud {
       this.#say('#stock', `${s.stock ? sprays(s.stock) : 'Dry'}${filling(s) ? '' : ' · Not filling'}`);
       this.#say('#flares', String(m.flares));
       const wears = this.scenery.awake & AWAKE.toolWear && me.kit && me.kit !== KIT.wrench;
-      this.#say('#specialist', me.kit ? `${gear[me.kit].name}${wears || me.kit === KIT.harness && m.wear > 0.01 ? ` · ${condition(m.wear)}` : ''}` : '');
-
+      this.#say('#specialist', me.kit ? `${svg(gear[me.kit].icon)}${gear[me.kit].name}${wears || me.kit === KIT.harness && m.wear > 0.01 ? ` · ${condition(m.wear)}` : ''}` : '', true);
       $('#specialist').style.color = me.torn ? '#ff8a5c' : gear[me.kit]?.ink ?? '';
-      this.#say('#tool-use', me.kit ? toolWork(s, this.scenery, me).line : '');
+      const work = me.kit && toolWork(s, this.scenery, me);
+      this.#say('#tool-use', work ? (work.icon ? svg(work.icon) : '') + work.line : '', true);
       this.#say('#fumes', m.gas > 0.02 ? (wears ? 'Gas corroding your tool' : 'Gas · Suit sealed') : '');
-      this.#say('#carry', m.parts ? 'Carrying a repair kit' : m.harnessed ? (m.core || m.ore ? `On your harness: ${haul(m)}` : '')
-        : m.core ? 'Power cell · Too heavy to run' : m.ore ? `${m.ore} richium · Too heavy to run` : '');
+      this.#say('#carry', m.parts ? `${svg('kit')}Carrying a repair kit` : (m.core ? svg('cell') : '') + (m.ore ? svg('heap') : '')
+        + (m.harnessed ? (m.core || m.ore ? `On your harness: ${haul(m)}` : '') : m.core ? 'Power cell · Too heavy to run' : m.ore ? `${m.ore} richium · Too heavy to run` : ''), true);
+      $('#carry').style.color = m.parts ? NEEDS.kit.ink : '';
       this.#class('#breath', 'on', false);
     }
     this.#alarm(s, me, alive);
@@ -792,9 +807,9 @@ export class Hud {
 
   #labels(s, me, actors, renderer, target) {
     const want = [];
-    const add = (x, y, z, text, kind = '', progress) => {
+    const add = (x, y, z, text, kind = '', progress, badge) => {
       const p = renderer.project(x, y, z);
-      if (p) want.push({ ...p, text, kind, progress });
+      if (p) want.push({ ...p, text, kind, progress, badge });
     };
     const blind = me.mimic && s.me.set > 0.4;
     if (me.mimic && s.me.site && !s.me.scanned && s.me.latch < 0) {
@@ -814,8 +829,8 @@ export class Hud {
       if (!me.mimic && !a.mimic) {
         if (a.held === HELD.grappled) add(x, 1.7, z, `${this.name(a)}, ${d} m`, 'help');
         else if (d < 16 && renderer.game.reach(me.x, me.z, a.x, a.z) > 0.95) {
-          const badge = gear[a.kit];
-          add(x, 2.05, z, badge ? `${this.name(a)} · ${badge.short}` : this.name(a));
+          const tool = gear[a.kit];
+          add(x, 2.05, z, tool ? `${this.name(a)} · ${tool.short}` : this.name(a), '', undefined, tool);
         }
       } else if (me.mimic && a.mimic) {
         if (holding(a)) {
@@ -840,13 +855,18 @@ export class Hud {
       }
     }
     const box = $('#marks');
-    while (this.marks.length < want.length) { const e = document.createElement('span'); box.append(e); this.marks.push(e); }
+    while (this.marks.length < want.length) { const e = document.createElement('span'); e.append(document.createElementNS('http://www.w3.org/2000/svg', 'svg'), new Text()); e.firstChild.setAttribute('viewBox', '0 0 16 16'); box.append(e); this.marks.push(e); }
     this.marks.forEach((e, i) => {
       const w = want[i];
       e.hidden = !w;
       if (!w) return;
       e.style.left = `${w.x}px`; e.style.top = `${w.y}px`;
-      if (e.textContent !== w.text) e.textContent = w.text;
+      if (e.textContent !== w.text) e.lastChild.data = w.text;
+      if (e.badge !== w.badge) {
+        e.badge = w.badge;
+        e.firstChild.style.cssText = w.badge ? `color: ${w.badge.ink}` : 'display: none';
+        e.firstChild.innerHTML = w.badge ? markup(w.badge.icon) : '';
+      }
       if (e.className !== w.kind) e.className = w.kind;
       if (w.progress !== undefined) e.style.setProperty('--grip', w.progress);
     });
@@ -856,6 +876,7 @@ export class Hud {
   #waymarks(dt, s, me, renderer, target) {
     const m = s.me;
     if (me.mimic || !me.alive || s.outcome || this.mapOn || m.held || m.work || m.guarding || m.contest || s.lift === LIFT_STATE.open) return this.ways.draw();
+    const reading = m.focus === FOCUS.station;
     const marks = waymarks(s, this.scenery, me).filter(({ at }) => at !== target && !(m.focus === FOCUS.station && this.scenery.stations[m.focusId] === at));
     this.ways.draw(arrange(marks, innerWidth, innerHeight, ({ x, y, z, d }) => {
       // Settle onto a thing as it comes into view, and lift off it again behind rock.
@@ -863,7 +884,7 @@ export class Hud {
       const seen = was + Math.max(-4 * dt, Math.min(4 * dt, now - was));
       this.sight.set(key, seen);
       return { p: renderer.project(x, y, z), seen, left: (x - me.x) * Math.cos(me.yaw) - (z - me.z) * Math.sin(me.yaw) < 0 };
-    }));
+    }), reading);
   }
 
   /** The mark for the task in hand. */

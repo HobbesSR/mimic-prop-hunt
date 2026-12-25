@@ -169,7 +169,7 @@ export const SCENES = [
   },
   {
     id: 'tools', title: 'The tool wall',
-    ask: 'Four tools on one wall. Can you tell them apart from across the room, and tell who is wearing what? The crimper and everything it makes is chalk white. Is that right beside the orange, green and amber? One miner has a repair kit in their arms.',
+    ask: 'Four tools on one wall. Can you tell them apart from across the room, and tell who is wearing what? Close to, do the signs over each hook say what the tool is for? The crimper and everything it makes is chalk white. Is that right beside the orange, green and amber? One miner has a repair kit in their arms.',
     view: 'round', dials: { lamps: 1, torch: false, headlamps: false },
     set(s) {
       const wall = s.fixture(STATION.wrench, 0), t = wall.yaw;
@@ -192,7 +192,7 @@ export const SCENES = [
   },
   {
     id: 'machine', title: 'Broken down',
-    ask: 'You have the wrench on and a repair kit in your arms. Can you tell the machine has stopped before you reach it, and does the kit in your hands leave you enough to see by? Switch the breakdown off to compare.',
+    ask: 'You have the wrench on and a repair kit in your arms. Can you tell from the plate over its console that the machine has stopped, and what it takes to mend? Does the kit in your hands leave you enough to see by? Switch the breakdown off to compare.',
     view: 'eyes', region: 1, dials: { works: true, lamps: 0, emergency: 0.8, headlamps: true },
     set(s, region) {
       const at = s.fixture(STATION.machine, region), me = s.beside(at, 3.6, at.yaw, 0.35);

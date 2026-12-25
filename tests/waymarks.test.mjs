@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { AWAKE, JOB, KIT, KIT_RACK, LOOSE, ORE_CAP, STATION, decode, loadCore } from '../web/src/core.js';
-import { banks } from '../web/src/regions.js';
+import { GLYPHS } from '../web/src/glyphs.js';
+import { MACHINES, banks } from '../web/src/regions.js';
 import { arrange, toolWork, waymarks } from '../web/src/waymarks.js';
+import { NEEDS, bayPrompt, fault, gear, has } from '../web/src/workshop.js';
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
 const mine = (s) => ({ ...s.actors.find((a) => a.slot === s.slot) });
@@ -69,6 +71,44 @@ test('a tool lights up a place exactly when the rules let it work there', () => 
   const seam = scenery.veins.find((v, i) => { const s = at(v, KIT.drill); return s.veins[i] > 0 && s.me.offer === JOB.mine; });
   assert.ok(seam && lit(at(seam, KIT.drill), KIT.drill, seam));
   assert.ok(!lit(at(seam, KIT.crimper), KIT.crimper, seam));
+  game.free();
+});
+
+test('a broken thing asks for exactly what the rules ask for, and says so on its mark', () => {
+  const { game, scenery, at, find } = bench();
+  const machine = find(STATION.machine, 1), burst = find(STATION.valve, 2), leak = find(STATION.valve, 3), press = find(STATION.kitBench), vise = find(STATION.bench);
+  const loads = [{}, { parts: true }, { cells: 1 }];
+  const whole = at(scenery.stations[burst], KIT.wrench);
+  for (const id of [burst, leak, press, vise]) assert.equal(fault(scenery.stations[id], whole), null);
+  game.break(press); game.break(vise); game.works(burst, true, 0); game.break(leak);
+  for (const [id, job] of [[machine, JOB.repair], [burst, JOB.repair], [leak, JOB.seal], [press, JOB.repair], [vise, JOB.repair]]) {
+    const place = scenery.stations[id];
+    for (const kit of Object.values(KIT)) for (const load of loads) {
+      const s = at(place, kit, load), wrong = fault(place, s), ready = wrong.needs.every((need) => has(need, kit, s.me));
+      // A bench is mended with nothing in hand but the wrench, and the prompt says to put the rest down.
+      if (ready && s.me.laden && [press, vise].includes(id)) { assert.notEqual(s.me.offer, job); continue; }
+      assert.equal(s.me.offer === job, ready, `station ${id} with tool ${kit} and ${JSON.stringify(load)}`);
+      const mark = waymarks(s, scenery, { ...mine(s), kit }).find((m) => m.at === place);
+      if (!mark) continue;
+      assert.ok(mark.broken);
+      assert.deepEqual(mark.needs.map((n) => [n.icon, n.have]), wrong.needs.map((need) => [need, has(need, kit, s.me)]));
+    }
+  }
+  const s = at(scenery.stations[press], KIT.none);
+  for (const what of [STATION.kitBench, STATION.bench]) assert.deepEqual(bayPrompt(what, s.shop, { kit: KIT.none })[3], fault({ what }, s), 'the prompt and the mark agree');
+  game.free();
+});
+
+test('every sign that anything asks for has been drawn', async () => {
+  const page = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
+  const { game, scenery, at } = bench();
+  const s = at(scenery.stations[0], KIT.none);
+  const asked = [...page.matchAll(/data-sign="(\w+)"/g)].map((m) => m[1]);
+  assert.ok(asked.length > 9);
+  for (const { icon, uses } of Object.values(gear)) asked.push(icon, ...uses.map(([name]) => name));
+  for (const kit of Object.values(KIT)) asked.push(...waymarks(s, scenery, { ...mine(s), kit }).map((m) => m.icon), ...toolWork(s, scenery, { ...mine(s), kit }).spots.map((p) => p.icon));
+  asked.push('broken', ...Object.keys(NEEDS), ...Object.values(MACHINES).map((m) => m.icon));
+  for (const name of new Set(asked)) assert.ok(GLYPHS[name], `no sign called ${name}`);
   game.free();
 });
 
@@ -158,7 +198,8 @@ test('marks behind rock ride over the crosshair, and none covers another or leav
   const [width, height] = [1040, 640];
   for (const seen of [0, 1]) {
     const marks = [520, 530, 540, 700, 1000, 60, 2000].map((x, i) => mark(x, 20 + i));
-    marks.push(mark(3000, 50, { tool: true, lead: true }));
+    marks.push(mark(3000, 50, { tool: true, lead: true, needs: [{}, {}] }));
+    marks[0].needs = [{}, {}];
     const out = arrange(marks, width, height, (m) => ({ p: { x: m.px, y: 330 }, seen, left: false }));
     assert.equal(out.filter((m) => m.lead).length, 1);
     assert.equal(out.find((m) => m.lead).side, 'right', 'the one your tool is for waits at the edge');

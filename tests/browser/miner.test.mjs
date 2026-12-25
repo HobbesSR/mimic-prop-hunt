@@ -91,6 +91,16 @@ test('regions are marked by name, a tool marks its work, and the plan and the hi
   await page.evaluate(() => { const { session, view } = mh.game; session.game.gear(view.snap.slot, 3); });
   await page.waitForFunction(() => document.querySelector('#ways .tool') && /^Drill the seam · \d+ m$/.test(document.querySelector('#tool-use').textContent));
   for (const m of await shown()) assert.ok(m.left > -30 && m.right < page.viewportSize().width + 30, `${m.text}: ${m.left} to ${m.right}`);
+  // Every machine starts broken. Its mark carries the triangle, and standing at it says what to bring.
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll('#ways .broken .flag')].some((e) => e.checkVisibility())));
+  await page.evaluate(() => {
+    const { session, view } = mh.game, at = session.game.scenery().stations.find((st) => st.what === 2 && st.sector === 1);
+    session.game.gear(view.snap.slot, 1);
+    session.game.wasm.testbed_put(session.game.ptr, view.snap.slot, at.x + 1.35 * Math.sin(at.yaw), at.z + 1.35 * Math.cos(at.yaw), 0, 0, at.yaw, -0.2, 0, 100 << 20);
+    [mh.input.yaw, mh.input.pitch] = [at.yaw, -0.2];
+  });
+  await page.waitForFunction(() => /^Broken\s*Needs\s*Wrench\s*Repair kit$/.test(document.querySelector('#prompt.on div')?.textContent ?? ''));
+  assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#prompt .need')].map((e) => e.classList.contains('have'))), [true, false]);
   await page.keyboard.down('Tab');
   await page.waitForFunction(() => !document.querySelector('#ways div:not([hidden])'));
   await page.keyboard.up('Tab');

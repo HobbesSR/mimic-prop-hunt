@@ -15,8 +15,9 @@ import { Casting, LAMP_ANGLE } from './casting.js';
 import { Jets } from './jet.js';
 import { Air, Spores } from './gas.js';
 import { model, propGeometry, stationGeometry } from './models.js';
-import { SECTORS, banks, sectorAt } from '../regions.js';
-import { callAge, gear, peg } from '../workshop.js';
+import { MACHINES, SECTORS, banks, sectorAt } from '../regions.js';
+import { BROKEN, paint } from '../glyphs.js';
+import { NEEDS, callAge, fault, gear, peg } from '../workshop.js';
 import { rackSlot } from './workshop.js';
 import { stringLights } from './strings.js';
 import { Post } from './post.js';
@@ -204,6 +205,7 @@ export class Renderer {
     this.#liftSigns();
     this.#cabinetSign(this.stations.find((s) => s.what === STATION.resupply));
     this.#toolWall(plain);
+    this.#servicePlates();
     this.beacons = [];
     this.beaconArt = this.#callSign();
     // The first is made with the mine, so that its shader is too.
@@ -394,7 +396,10 @@ export class Renderer {
 
   #toolWall(material) {
     this.bays = this.stations.filter(({ what }) => peg[what] || what === STATION.bench || what === STATION.kitBench).map(({ mesh, what }) => {
-      const art = this.#canvas(448, 128);
+      // Drawn as if 448 across, with twice the dots so that the small signs stay sharp.
+      const art = this.#canvas(896, 256);
+      art.g.scale(2, 2);
+      art.texture.colorSpace = THREE.SRGBColorSpace;
       const panel = this.#panel(art.texture, 0.865, 0.252);
       panel.position.set(0, 2.165, -0.214);
       mesh.add(panel);
@@ -422,6 +427,50 @@ export class Renderer {
     });
   }
 
+  /**
+   * A small plate at eye height over the console beside each machine and above each valve: what is wrong and what to bring,
+   * or what it gives while it runs. Both sides can read it, and it says no more than the plan does.
+   */
+  #servicePlates() {
+    this.plateArt = new Map();
+    this.plates = this.stations.filter(({ what }) => what === STATION.machine || what === STATION.valve).map(({ mesh, what, sector }) => {
+      const machine = what === STATION.machine, size = machine ? 0.38 : 0.3;
+      const back = new THREE.Mesh(new THREE.BoxGeometry(size + 0.03, size + 0.03, 0.03), new THREE.MeshBasicMaterial({ color: '#050607' }));
+      const face = this.#panel(this.#plate(''), size, size);
+      if (machine) back.position.set(-0.7, 1.32, -0.02); else back.position.set(-0.42, 1.52, 0.2);
+      face.position.z = 0.017;
+      this.mineResources.add(back.geometry);
+      this.panels.push(back);
+      back.add(face);
+      mesh.add(back);
+      return { face, back, at: { what, sector } };
+    });
+  }
+  /** One picture for each thing a plate can say, shared by all that say it. */
+  #plate(key) {
+    if (this.plateArt.has(key)) return this.plateArt.get(key);
+    const { g, texture } = this.#canvas(256, 256), [icon, ...needs] = key.split(' ');
+    texture.colorSpace = THREE.SRGBColorSpace;
+    g.fillStyle = '#0b0d0f'; g.fillRect(0, 0, 256, 256);
+    if (icon === 'broken') {
+      g.strokeStyle = BROKEN; g.lineWidth = 8; g.strokeRect(6, 6, 244, 244);
+      paint(g, 'broken', 78, 20, 100, BROKEN);
+      needs.forEach((need, i) => paint(g, need, 128 + (i - needs.length / 2) * 108 + 9, 138, 90, NEEDS[need].ink));
+    } else if (icon) needs.length ? [icon, ...needs].forEach((one, i) => paint(g, one, 28 + 104 * i, 80, 96, '#7dffb0')) : paint(g, icon, 68, 68, 120, '#7dffb0');
+    this.mineResources.add(texture);
+    this.plateArt.set(key, texture);
+    return texture;
+  }
+  #drawPlates(s) {
+    for (const plate of this.plates) {
+      const wrong = fault(plate.at, s), { sector, what } = plate.at;
+      const key = wrong ? `broken ${wrong.needs.join(' ')}` : what === STATION.valve ? 'spray' : `machine ${MACHINES[sector].icon}`;
+      if (key !== plate.key) { plate.key = key; plate.face.material.map = this.#plate(key); }
+      // It beats slowly while there is something to do, and is only just lit while there is not.
+      plate.face.material.color.setScalar(wrong ? 0.72 + 0.28 * Math.sin(s.time * 3.2) : 0.32);
+    }
+  }
+
   #drawBays({ shop }) {
     for (const bay of this.bays) {
       const { kit, kits, tool, art: { g, texture } } = bay;
@@ -435,24 +484,29 @@ export class Renderer {
       if (tool) tool.visible = n > 0;
       kits?.forEach((item, i) => { item.visible = i < n; });
       if (tool && !kit && shop.bench) tool.geometry = model(`kit.${shop.bench}`);
-      const item = gear[kit], color = item?.ink ?? (kits ? gear[KIT.crimper].ink : '#ffb361');
+      const item = gear[kit], color = item?.ink ?? (kits ? NEEDS.kit.ink : NEEDS.harness.ink);
       let status;
       if (broken) status = 'BROKEN';
       else if (!online) status = 'OFFLINE';
       else if (kits) status = n ? `${n} OF ${KIT_RACK}` : 'EMPTY';
       else if (!kit) status = n ? `FIX · ${gear[shop.bench].short.toUpperCase()}` : 'READY';
       else if (n && wear >= 1) status = 'TORN';
-      else if (n) status = wear ? `${n} READY · ${Math.ceil((1 - wear) * 100)}%` : `${n} AVAILABLE`;
+      else if (n) status = wear ? `${n} READY · ${Math.ceil((1 - wear) * 100)}%` : `${n} LEFT`;
       else if (shop.bench === kit) status = 'AT BENCH';
       else status = kit === KIT.drill && shop.drills ? 'SALVAGE' : 'IN USE';
+      const ink = broken ? BROKEN : color;
       g.fillStyle = '#091012'; g.fillRect(0, 0, 448, 128);
-      g.textAlign = 'center';
-      g.font = 'bold 55px Bahnschrift, sans-serif';
-      g.fillStyle = broken ? '#ff7a5c' : online ? color : '#84776a';
-      g.fillText(item ? item.name.toUpperCase() : kits ? 'REPAIR KITS' : 'REPAIR', 224, 59, 416);
-      g.font = '600 38px Bahnschrift, sans-serif';
+      paint(g, broken ? 'broken' : item?.icon ?? (kits ? 'kit' : 'bench'), 14, 20, 88, ink, '#091012');
+      g.textAlign = 'left';
+      g.font = 'bold 46px Bahnschrift, sans-serif';
+      g.fillStyle = ink;
+      g.fillText(item ? item.name.toUpperCase() : kits ? 'REPAIR KITS' : 'REPAIR', 118, 55, 316);
+      // On the right, what the tool is for, or what the bench is waiting for.
+      const beside = broken ? [['wrench', NEEDS.wrench.ink]] : item ? item.uses.map(([icon]) => [icon, ink]) : kits ? [['crimper', color]] : [['harness', NEEDS.harness.ink]];
+      beside.forEach(([icon, tone], i) => paint(g, icon, 432 - 44 * (beside.length - i), 74, 38, tone, '#091012'));
+      g.font = '600 33px Bahnschrift, sans-serif';
       g.fillStyle = online && n ? '#edfcf5' : '#adb4af';
-      g.fillText(status, 224, 108, 416);
+      g.fillText(status, 118, 106, 310 - 44 * beside.length);
       texture.needsUpdate = true;
     }
   }
@@ -1038,6 +1092,7 @@ export class Renderer {
   #fixtures(dt, s, stage) {
     this.#drawBoard(s);
     this.#drawBays(s);
+    this.#drawPlates(s);
     this.#drawShelf(s.stock);
     this.#cage(s, stage, ease(4, dt), dt);
     this.veins.forEach((v, i) => {

@@ -5,21 +5,43 @@
 // comes from the snapshot position and time, never the identity of the source.
 import { KIT, KIT_RACK, LOOT, ORE_CAP, STATION } from './core.js';
 
+/** Each tool: its sign in glyphs.js, the colour it is painted, and the signs of what it is for. */
 export const gear = {
-  [KIT.wrench]: { name: 'Line wrench', short: 'Wrench', perk: 'Mends whatever breaks', ink: '#ff9966' },
-  [KIT.harness]: { name: 'Haul harness', short: 'Harness', perk: 'Two loads, at a run', ink: '#74f7cf' },
-  [KIT.drill]: { name: 'Rock drill', short: 'Drill', perk: 'Cuts whole seams, digs out roots', ink: '#ffd563' },
-  [KIT.crimper]: { name: 'Crimper', short: 'Crimper', perk: 'Makes repair kits', ink: '#8fb8ff' },
+  [KIT.wrench]: { name: 'Line wrench', short: 'Wrench', perk: 'Mends whatever breaks', ink: '#ff9966', icon: 'wrench',
+    uses: [['machine', 'Machines'], ['valve', 'Pipes'], ['kitBench', 'Benches']] },
+  [KIT.harness]: { name: 'Haul harness', short: 'Harness', perk: 'Two loads, at a run', ink: '#74f7cf', icon: 'harness',
+    uses: [['cell', 'Cells'], ['heap', 'Cut richium']] },
+  [KIT.drill]: { name: 'Rock drill', short: 'Drill', perk: 'Cuts whole seams, digs out roots', ink: '#ffd563', icon: 'drill',
+    uses: [['seam', 'Seams'], ['root', 'Roots']] },
+  [KIT.crimper]: { name: 'Crimper', short: 'Crimper', perk: 'Makes repair kits', ink: '#f2e3b3', icon: 'crimper',
+    uses: [['kit', 'Repair kits']] },
 };
+/** Everything a job can ask of a miner, by its sign. A repair kit is the colour of the tool that makes it. */
+export const NEEDS = {
+  ...Object.fromEntries(Object.values(gear).map(({ icon, short, ink }) => [icon, { name: short, ink }])),
+  kit: { name: 'Repair kit', ink: gear[KIT.crimper].ink },
+  hand: { name: 'Free hands', ink: '#e9dfc7' },
+};
+
+/**
+ * What is wrong with a fixture and what it takes to put it right, or null if it is sound. The marks, the
+ * prompts, the plates on the machines and the plan all ask here.
+ */
+export function fault({ what, sector }, { regions, shop }) {
+  const r = regions[sector];
+  if (what === STATION.machine) return r.broken ? { state: 'Broken', needs: ['wrench', 'kit'] } : null;
+  if (what === STATION.valve) return r.leaking ? { state: 'Leaking', needs: ['hand'] } : r.burst ? { state: 'Burst', needs: ['wrench', 'kit'] } : null;
+  if (what === STATION.strings) return r.cut ? { state: 'Cut', needs: ['wrench', 'kit'] } : null;
+  // A broken bench must never stop the way back, so neither asks for a kit.
+  if (what === STATION.bench) return shop.vise.broken ? { state: 'Broken', needs: ['wrench'] } : null;
+  if (what === STATION.kitBench) return shop.press.broken ? { state: 'Broken', needs: ['wrench'] } : null;
+  return null;
+}
+/** Whether this miner has it with them. `m` is their own row of the snapshot. A kit goes under one arm, and leaves a hand for a valve. */
+export const has = (need, kit, m) => (need === 'kit' ? !!m.parts : need === 'hand' ? !m.laden || !!m.parts : gear[kit]?.icon === need);
 export const peg = { [STATION.wrench]: KIT.wrench, [STATION.harness]: KIT.harness, [STATION.drill]: KIT.drill, [STATION.crimper]: KIT.crimper };
 /** The tool in a lid, by what was found. */
 export const foundTool = { [LOOT.wrench]: KIT.wrench, [LOOT.harness]: KIT.harness, [LOOT.drill]: KIT.drill, [LOOT.crimper]: KIT.crimper };
-
-/** What a broken fixture still wants from this miner. The two benches take no kit. */
-export function missing(kit, parts, bench = false) {
-  if (kit !== KIT.wrench) return bench || parts ? 'Broken · Needs the wrench' : 'Broken · Needs the wrench and a repair kit';
-  return bench ? 'Broken · Empty your hands first' : 'Broken · Bring a repair kit';
-}
 
 /** Room for more richium: `Actor::ore_room` in core/src/sim.rs. A harness has two hooks, and arms take one load. */
 export const oreRoom = (m) => (m.parts ? 0 : ((m.harnessed ? 2 : 1) - m.cells) * ORE_CAP - m.ore);
@@ -32,10 +54,18 @@ export function haul({ cells, ore }) {
 /** How a harness is holding up, from its wear. */
 export const condition = (wear) => (wear >= 1 ? 'Torn' : `${Math.ceil((1 - wear) * 100)}%`);
 
-/** `wear` is what running has done to this miner's own harness, and `ready` whether the bench would take it. */
+/**
+ * `wear` is what running has done to this miner's own harness, and `ready` whether the bench would take it.
+ * After the key, the words and the progress comes what the signs under them should say.
+ */
 export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
+  const mend = (name) => {
+    const wrong = { state: 'Broken', needs: ['wrench'] };
+    if (kit !== KIT.wrench) return ['', name, 0, wrong];
+    return parts ? ['', 'Put down the repair kit first', 0, wrong] : ['E', `Hold to mend the ${name.toLowerCase()}`, 0, wrong];
+  };
   if (what === STATION.bench) {
-    if (shop.vise.broken) return kit === KIT.wrench && !parts ? ['E', 'Hold to mend the repair bench', 0] : ['', missing(kit, parts, true), 0];
+    if (shop.vise.broken) return mend('Repair bench');
     if (kit === KIT.harness && ready) return ['E', wear >= 1 ? 'Hold to put your harness back together' : `Hold to tighten your harness · ${condition(wear)}`, 0];
     if (kit === KIT.harness && wear >= 1) return ['', 'Empty your hands to mend your harness', 0];
     if (shop.bench) return parts ? ['', 'Put down the repair kit first', 0] : ['E', `Mend the ${gear[shop.bench].name.toLowerCase()} · Returns to wall`, 0];
@@ -43,24 +73,24 @@ export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
   }
   if (what === STATION.kitBench) {
     const rack = `${shop.kits} of ${KIT_RACK} on the rack`;
-    if (shop.press.broken) return kit === KIT.wrench && !parts ? ['E', 'Hold to mend the kit bench', 0] : ['', missing(kit, parts, true), 0];
+    if (shop.press.broken) return mend('Kit bench');
     if (parts) return shop.kits < KIT_RACK ? ['E', 'Hang the repair kit up', 0] : ['', 'The rack is full', 0];
     if (kit === KIT.crimper && shop.kits < KIT_RACK) return ['E', `Hold to make a repair kit · ${rack}`, 0];
     if (shop.kits) return ['E', `Take a repair kit · ${rack}`, 0];
-    return ['', 'No repair kits · The crimper makes them', 0];
+    return ['', 'No repair kits on the rack', 0, { needs: ['crimper'] }];
   }
   const id = peg[what], item = gear[id];
   if (parts) return ['', 'Put down the repair kit first', 0];
   if (kit === id) return ['E', `Return the ${item.name.toLowerCase()} to the wall`, 0];
   if (shop.rack[id - 1]) {
     const wear = shop.wear[id - 1];
-    const take = `${kit ? 'Swap for the' : 'Take the'} ${item.name.toLowerCase()}`;
-    if (id === KIT.harness && wear >= 1) return ['E', `${take} · Torn. The repair bench mends it`, 0];
-    return ['E', `${take}${wear ? ` · ${Math.ceil(100 * (1 - wear))}% left` : ''} · ${item.perk}`, 0];
+    const take = `${kit ? 'Swap for the' : 'Take the'} ${item.name.toLowerCase()}`, uses = { uses: id };
+    if (id === KIT.harness && wear >= 1) return ['E', `${take} · Torn. The repair bench mends it`, 0, uses];
+    return ['E', `${take}${wear ? ` · ${Math.ceil(100 * (1 - wear))}% left` : ''} · ${item.perk}`, 0, uses];
   }
   if (shop.bench === id) return ['', `${item.name} · Mend it at the bench`, 0];
   if (id === KIT.drill && shop.drills) return ['', 'Rock drill · Out there in an amber case', 0];
-  return ['', `${item.name} · Somebody has it`, 0];
+  return ['', `${item.name} · Somebody has it`, 0, { uses: id }];
 }
 
 /** Seconds between the double clicks of a field case. */

@@ -2,8 +2,9 @@
 // It leaves out cradles. An empty one has a red ring to find it by.
 import { GAS, LIFT, LIFT_STATE, SIZE, STATION } from './core.js';
 import { SECTOR_PAINT } from './gfx/renderer.js';
+import { BROKEN, paint } from './glyphs.js';
 import { MACHINES, SECTORS } from './regions.js';
-import { callAge, gear, peg } from './workshop.js';
+import { NEEDS, callAge, gear, peg } from './workshop.js';
 
 const BENCHES = { [STATION.bench]: 'vise', [STATION.kitBench]: 'press' };
 
@@ -14,8 +15,8 @@ const fixtures = {
   [STATION.cart]: ['Ore cart', '#ffae3d', 57.5, 7],
   [STATION.resupply]: ['Resupply', '#7dffb0', 39.5, 3],
   // These two stand in the first room on either side of the trunk, wherever the seed put it.
-  [STATION.bench]: ['Repair bench', '#89e8d7'],
-  [STATION.kitBench]: ['Kit bench', '#8fb8ff'],
+  [STATION.bench]: ['Repair bench', NEEDS.harness.ink],
+  [STATION.kitBench]: ['Kit bench', NEEDS.kit.ink],
 };
 
 /** Plans are drawn with the lift at the bottom, so that going on into the mine is going up. */
@@ -107,12 +108,11 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
     g.lineWidth = 4; g.strokeStyle = '#050607'; g.strokeText(text, ...at(x, z));
     g.fillStyle = color; g.fillText(text, ...at(x, z));
   };
-  const node = (x, z, color) => {
+  const sign = (icon, x, z, color, broken) => {
     const [u, v] = at(x, z);
-    g.fillStyle = color;
-    g.fillRect(u - 8, v - 8, 16, 16);
-    g.fillStyle = '#151619';
-    g.fillRect(u - 4, v - 4, 8, 8);
+    dot(x, z, 14, '#0b0d10');
+    paint(g, icon, u - 11, v - 11, 22, color);
+    if (broken) paint(g, 'broken', u + 2, v - 17, 17, BROKEN);
   };
   const beacon = (x, z, pulse) => {
     const [u, v] = at(x, z);
@@ -127,15 +127,6 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
     }
   };
 
-  const valve = (x, z) => {
-    dot(x, z, 12, '#171010');
-    const [u, v] = at(x, z);
-    g.strokeStyle = '#ff8655'; g.lineWidth = 3;
-    g.beginPath(); g.arc(u, v, 8, 0, 2 * Math.PI);
-    g.moveTo(u - 8, v); g.lineTo(u + 8, v);
-    g.moveTo(u, v - 8); g.lineTo(u, v + 8); g.stroke();
-  };
-
   // The cage is open at the top, where its gate is.
   const [left, top] = at(LIFT.x + LIFT.half, LIFT.z + LIFT.half), side = LIFT.half * 2 * k;
   g.strokeStyle = '#ffd55a'; g.lineWidth = 3;
@@ -147,21 +138,20 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
   for (const st of scenery.stations) {
     if (st.what === STATION.valve) {
       const { leaking, burst, collar } = s.regions[st.sector];
-      if (leaking) valve(st.x, st.z);
-      else if (burst) node(st.x, st.z, '#ff7141');
-      else dot(st.x, st.z, 5, collar ? '#8fb8ff' : '#7dffb0');
+      if (leaking || burst) sign('valve', st.x, st.z, leaking ? '#7dffb0' : '#e9dfc7', true);
+      else dot(st.x, st.z, 5, collar ? NEEDS.kit.ink : '#7dffb0');
       continue;
     }
     if (st.what === STATION.strings) {
       const { cut, lit: online } = s.regions[st.sector], tempting = me.mimic && online && !cut && s.sabotage <= 0;
-      if (cut) node(st.x, st.z, '#ff7141'); else dot(st.x, st.z, 5, online ? '#ffd27d' : '#5b574e');
+      if (cut) sign('lamp', st.x, st.z, '#e9dfc7', true); else dot(st.x, st.z, 5, online ? '#ffd27d' : '#5b574e');
       if (cut || tempting) label(cut ? 'Cut · String lights' : 'Cut the string lights', st.x + Math.sin(st.yaw) * 5.2, st.z + Math.cos(st.yaw) * 2.6 - 0.7, cut ? '#ff9876' : '#d8b8ff', 15);
       continue;
     }
     if (st.what === STATION.machine) {
       const { broken: fault, done } = s.regions[st.sector];
       const { name } = MACHINES[st.sector];
-      node(st.x, st.z, fault ? '#ff7141' : SECTOR_PAINT[st.sector]);
+      sign('machine', st.x, st.z, SECTOR_PAINT[st.sector], fault);
       const text = fault ? 'Broken · ' + name : st.sector === 1 && done >= 1 ? name + ' · Empty' : name;
       label(text, st.x + Math.sin(st.yaw) * 5.2, st.z + Math.cos(st.yaw) * 2.6 - 0.7,
         fault ? '#ff9876' : '#e9dfc7', 15);
@@ -182,7 +172,7 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
     if (broken || me.mimic) continue;
     if (st.what === STATION.bench && s.me.wear >= 1) label('Mend your harness', x, z - 2.2, '#ffc372', 15);
     else if (st.what === STATION.bench && s.shop.bench) label(`Mend the ${gear[s.shop.bench].short.toLowerCase()}`, x, z - 2.2, '#ffc372', 15);
-    if (st.what === STATION.kitBench) label(`${s.shop.kits} kit${s.shop.kits === 1 ? '' : 's'} on the rack`, x, z - 2.2, '#b9d0ff', 15);
+    if (st.what === STATION.kitBench) label(`${s.shop.kits} kit${s.shop.kits === 1 ? '' : 's'} on the rack`, x, z - 2.2, NEEDS.kit.ink, 15);
   }
   sectorLabels(scenery).forEach(([x, z], i) => {
     const dark = i && !s.regions[i].cell;
@@ -190,7 +180,7 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
   });
   scenery.veins.forEach((v, i) => { if (s.veins[i] > 0) dot(v.x, v.z, 6, '#ffae3d'); });
   for (const core of s.loose) dot(core.x, core.z, 7, '#4fb8ff');
-  for (const kit of s.kits) dot(kit.x, kit.z, 7, '#ff9966');
+  for (const kit of s.kits) sign('kit', kit.x, kit.z, NEEDS.kit.ink);
   if (!me.mimic) for (const h of s.heaps) { dot(h.x, h.z, 8, '#ffae3d'); dot(h.x, h.z, 4, '#fff3cf'); }
   for (const p of s.calls) beacon(p.x, p.z, Math.max(0, 1 - callAge(s, p)));
   if (me.mimic) {
@@ -217,7 +207,7 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
   g.fillStyle = '#393733'; g.fillRect(38, 807, canvas.width - 76, 1);
   dot(...onPlan(7, 83.1), 6, '#ffae3d'); label('Richium', ...onPlan(12, 83.7), '#e9dfc7');
   dot(...onPlan(23, 83.1), 7, '#4fb8ff'); label('Loose cell', ...onPlan(29, 83.7), '#e9dfc7');
-  node(...onPlan(41, 83.1), '#d8d3c4'); label('Machine', ...onPlan(47, 83.7), '#e9dfc7');
+  sign('machine', ...onPlan(40.6, 83.1), '#d8d3c4'); label('Machine', ...onPlan(47, 83.7), '#e9dfc7');
   beacon(...onPlan(58, 83.1), 0); label('Case call', ...onPlan(64, 83.7), '#ffe098');
-  valve(...onPlan(76, 83.1)); label('Burst pipe', ...onPlan(82, 83.7), '#ff9b67');
+  paint(g, 'broken', ...at(...onPlan(76, 83.1)).map((v) => v - 11), 22, BROKEN); label('Broken', ...onPlan(81, 83.7), '#ff9b8a');
 }

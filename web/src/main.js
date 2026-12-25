@@ -14,7 +14,8 @@ import { hidingPlaces } from './honours.js';
 import { Report } from './report.js';
 import { endingScene, reportScene } from './score.js';
 import { RideDown, ending } from './stage.js';
-import { fieldCalls } from './workshop.js';
+import { NEEDS, fieldCalls } from './workshop.js';
+import { BROKEN, svg } from './glyphs.js';
 import { lessons } from './first-shift/course.js';
 import { Practice } from './first-shift/practice.js';
 import { Film } from './first-shift/film.js';
@@ -43,6 +44,10 @@ const game = { mode: 'menu', session: null, view: null, paused: false, team: 'mi
 // ---- Screens ----
 
 const screens = [...document.querySelectorAll('#menu > section')];
+for (const e of document.querySelectorAll('[data-sign]')) {
+  e.innerHTML = svg(e.dataset.sign);
+  e.style.color = e.dataset.sign === 'broken' ? BROKEN : NEEDS[e.dataset.sign]?.ink ?? '';
+}
 let back = 'home';
 function show(id) {
   $('#menu').hidden = !id;

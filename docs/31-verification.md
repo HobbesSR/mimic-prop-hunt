@@ -47,7 +47,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | art | Exported bounds, hinges, sockets and wall fittings against seeded walking space |
 | morph | A new copy starts invisible and a closing shell recovers the prop while a second hunter wears it |
 | crew | Suit spacing, foot contact, tools, shared locks, cell transfers and the sleeve at the edge of the lens |
-| waymarks | A mark never depends on a prop or a hunter, a tool's marks agree with the rules, and none covers another |
+| waymarks | A mark never depends on a prop or a hunter, a tool's marks and a broken thing's signs agree with the rules, and none covers another |
 | server | Rooms, events, bad input and file serving, over real sockets |
 | browser | Real key presses, two browsers in one match, a whole match on each side, resource counts on replay, console warnings, a settled mimic against its prop, the light as each side reads it, and every scene of the test bed |
 | licences | Every dependency is declared, and the notices are current |
