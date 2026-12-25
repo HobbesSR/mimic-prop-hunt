@@ -1,9 +1,9 @@
 // A mine that is never played. Scenes put people, flares and props in it, and the core says what the
 // rules make of them, so the light and what a hunter feels are the game's own.
-import { KINDS, KIT, SIZE, STATION, TICK, decode } from '../core.js';
+import { KINDS, KIT, LIFT, SIZE, STATION, TICK, decode } from '../core.js';
 import { cameraRoom, wallDistance } from '../gfx/surfaces.js';
 import { Harm } from '../harm.js';
-import { sectorAt } from '../regions.js';
+import { SECTORS, sectorAt } from '../regions.js';
 import { clamp, ease, wrap } from '../session.js';
 
 const CREW = 8, HIVE = 4;
@@ -32,6 +32,8 @@ export class Stage {
     this.seed = seed;
     this.game = core.newGame(seed, CREW, HIVE);
     this.scenery = this.game.scenery();
+    // A shift starts with every machine broken. A scene breaks what it needs to.
+    this.scenery.stations.forEach((s, i) => { if (s.what === STATION.machine) this.game.works(i, false); });
     this.roofs = roofs(this.scenery);
     this.clear();
   }
@@ -41,6 +43,8 @@ export class Stage {
     // Whatever the last scene broke is whole again.
     for (const station of (this.wrecks ??= new Map()).keys()) this.game.works(station, false);
     this.wrecks.clear();
+    // And every region has its cell.
+    for (let region = 1; region < SECTORS.length; region++) this.game.cell(this.cradle(region).handle, true);
     this.fog(0);
     /** The first is whoever is looking. */
     this.things = [];
@@ -64,6 +68,12 @@ export class Stage {
   fixture(what, sector) {
     const station = this.scenery.stations.findIndex((s) => s.what === what && s.sector === sector), { x, z, yaw } = this.scenery.stations[station];
     return { station, x, z, yaw, front: (far, side = 0) => ({ x: x + Math.sin(yaw + side) * far, z: z + Math.cos(yaw + side) * far }) };
+  }
+  /** The cradle that lights a region. */
+  cradle(region) {
+    const { props } = this.scenery;
+    const handle = props.findIndex((p) => KINDS[p.kind].name === 'cell cradle' && p.z > LIFT.z && sectorAt(this.scenery, p.x, p.z) === region);
+    return { ...props[handle], handle };
   }
   /** Break a fixture or put it right. `leak` hangs a cloud from a pipe, from 0 to 1. */
   wreck(station, broken, leak = 0) {

@@ -295,7 +295,7 @@ export class MinerBody {
     this.job = pose.job;
     const { cell, work } = this;
     cell.prepare(dt, pose, position, hauling ? null : this.site, take);
-    const site = cell.socket || pose.job === JOB.feed ? null : this.site;
+    const site = cell.socket ? null : this.site;
     work.prepare(dt, pose, position, scenery, site, hit, wheels);
     const lifting = cell.active && pose.held !== HELD.grappled;
     this.#equip(pose, lifting);

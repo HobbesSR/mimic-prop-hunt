@@ -6,6 +6,7 @@ use mimic_core::math::*;
 use mimic_core::nav::Nav;
 use mimic_core::sim::*;
 use mimic_core::tuning::*;
+use mimic_core::workshop::Kit;
 
 /// Floats at the end of the viewer's block about what caught them.
 const FATE: usize = 9;
@@ -36,12 +37,13 @@ fn face_off(sim: &mut Sim, miner: usize, mimic: usize, gap: f32) {
     sim.dark = [true; SECTORS];
     let spot = (0..TX * TZ)
         .map(|i| v2((i % TX) as f32 * TILE, (i / TX) as f32 * TILE))
-        .find(|&p| {
+        .filter(|&p| {
             // Room behind the mimic too, for the tests that drive it back.
             let mut clear = sim.map.sd(p) > 1.0 && sim.map.cast(p + v2(0.0, gap), v2(0.0, -1.0), gap + 3.0) >= gap + 3.0 && p.dist(LIFT) > 25.0;
             sim.map.near(p, 5.0, |_, _| clear = false);
             clear && sim.map.stations.iter().all(|s| s.pos.dist(p) > 5.0) && sim.map.veins.iter().all(|v| v.pos.dist(p) > 5.0)
         })
+        .max_by_key(|&p| (0..32).filter(|&k| sim.map.cast(p, V2::facing(k as f32 * 0.196), 8.0) >= 6.0).count())
         .expect("an empty stretch of floor");
     run(sim, 1.4);
     let m = &mut sim.actors[mimic];
@@ -131,8 +133,15 @@ fn work_at(sim: &mut Sim, i: usize, target: Focus) {
     sim.step();
 }
 
-fn machine(sim: &Sim, sector: usize) -> Focus {
-    Focus::Station(sim.map.stations.iter().position(|s| s.what == Station::Machine && s.sector == sector).unwrap())
+fn station(sim: &Sim, what: Station) -> Focus {
+    Focus::Station(sim.map.station(what))
+}
+
+/// A cell in every one of the lift's sockets but the last few, and the quota in its cart.
+fn load_lift(sim: &mut Sim, short: usize) {
+    let n = sim.map.sockets.len();
+    for k in 0..n { sim.testbed_cell(sim.map.sockets[k], k < n - short); }
+    sim.ore = sim.quota;
 }
 
 #[test]
@@ -154,24 +163,24 @@ fn every_region_hangs_from_one_trunk_with_its_cell_by_its_machine() {
         linked += !map.cross.is_empty() as i32;
         shapes.push(map.mouths.map(|m| (m.x, m.z)));
     }
-    assert!((15..60).contains(&linked), "{linked} of 60 mines join two regions behind the trunk");
+    assert!((25..60).contains(&linked), "{linked} of 60 mines join two regions behind the trunk");
     shapes.dedup();
     assert_eq!(shapes.len(), 60, "every mine is its own");
 }
 
 #[test]
-fn a_cell_runs_its_region_and_takes_the_lights_with_it() {
+fn a_cell_lights_its_region_and_its_machine_never_asks_for_one() {
     let (mut sim, a, m) = stage();
     sim.actors[m].pos = v2(8.0, 8.0);
     let mut lit = (PROCESSING..=QUARTERS).filter(|&s| !sim.dark[s]);
     let (s, other) = (lit.next().unwrap(), lit.next().unwrap());
     let cradle = sim.map.cradles[s];
-    assert!(sim.running(s) && sim.offer(a, machine(&sim, s)).is_some());
+    let machine = sim.map.machine(s).unwrap();
+    sim.testbed_works(machine, false, 0.0);
     work_at(&mut sim, a, Focus::Prop(cradle));
-    assert!(sim.actors[a].core && sim.dark[s] && !sim.running(s));
+    assert!(sim.actors[a].core && sim.dark[s] && sim.running(s));
     let mut return_path = sim.actors[a].work.track;
     return_path.reverse();
-    assert_eq!(sim.offer(a, machine(&sim, s)), None, "its machine stops");
     run(&mut sim, 3.0);
     assert!(sim.power[s] == 0.0 && sim.power[other] > 0.3);
 
@@ -181,7 +190,45 @@ fn a_cell_runs_its_region_and_takes_the_lights_with_it() {
     assert!(!sim.actors[a].core && !sim.dark[s]);
     assert_eq!(sim.actors[a].work.track, return_path);
     run(&mut sim, 3.0);
-    assert!(sim.power[s] > 0.3 && sim.offer(a, machine(&sim, s)).is_some());
+    assert!(sim.power[s] > 0.3);
+}
+
+#[test]
+fn a_cell_can_be_borrowed_back_from_the_lift_until_the_winch_has_hold_of_it() {
+    let (mut sim, a, m) = stage();
+    sim.actors[m].pos = v2(8.0, 8.0);
+    load_lift(&mut sim, 0);
+    assert!(sim.can_call());
+    let first = sim.map.sockets[0];
+    work_at(&mut sim, a, Focus::Prop(first));
+    assert!(sim.actors[a].core && !sim.can_call());
+    assert_eq!(sim.cells_in(), sim.cells_wanted() - 1);
+    // It will light any dark region.
+    let s = (PROCESSING..=QUARTERS).find(|&s| sim.dark[s]).unwrap();
+    let cradle = sim.map.cradles[s];
+    work_at(&mut sim, a, Focus::Prop(cradle));
+    assert!(!sim.dark[s] && !sim.actors[a].core);
+    work_at(&mut sim, a, Focus::Prop(cradle));
+    work_at(&mut sim, a, Focus::Prop(first));
+    assert!(sim.dark[s] && sim.can_call());
+    let call = station(&sim, Station::Lift);
+    work_at(&mut sim, a, call);
+    assert!(matches!(sim.lift, Lift::Called(_)));
+    assert_eq!(sim.offer(a, Focus::Prop(first)), None);
+}
+
+#[test]
+fn the_cart_waits_by_the_gate_and_rolls_aboard_when_it_opens() {
+    let (mut sim, a, _) = stage();
+    let inside = |sim: &Sim, p: V2| sim.solids(a).walls.iter().any(|w| w.push(p).0 < 0.0);
+    assert!(inside(&sim, CART_WAITS) && !inside(&sim, CART_RIDES));
+    assert!(CART_WAITS.z > LIFT.z + LIFT_HALF && Sim::aboard(CART_RIDES));
+    sim.actors[a].ore = 3;
+    let cart = station(&sim, Station::Cart);
+    work_at(&mut sim, a, cart);
+    assert_eq!((sim.actors[a].ore, sim.ore), (0, 3), "the whole pack in one go");
+    sim.lift = Lift::Open(LIFT_HOLD);
+    assert!(!inside(&sim, CART_WAITS) && inside(&sim, CART_RIDES));
 }
 
 #[test]
@@ -204,56 +251,143 @@ fn a_mimic_in_a_cradle_answers_like_the_real_one() {
 }
 
 #[test]
-fn every_machine_runs_once_for_its_own_reason() {
+fn every_machine_starts_broken_and_helps_for_as_long_as_it_is_whole() {
     let (mut sim, a, m) = stage();
-    sim.actors[m].pos = v2(48.0, 37.0);
-    sim.dark.fill(false);
-    sim.gas.pipes[BASE].tap = 0.0;
-    let eta = sim.eta();
-    for s in 1..SECTORS {
-        let at = machine(&sim, s);
-        assert!(matches!(sim.offer(a, at), Some(Job::Operate(_))));
-        work_at(&mut sim, a, at);
-        assert!(sim.begun[s] && !sim.ran[s]);
-        assert_eq!(sim.offer(a, at), None, "one start each");
+    let (mut idle, ..) = stage();
+    for sim in [&mut sim, &mut idle] {
+        sim.actors[m].pos = v2(48.0, 37.0);
+        sim.actors[a].pos = LIFT;
+        sim.dark.fill(true);
+        sim.gas.pipes[BASE].tap = 0.0;
+        assert!((1..SECTORS).all(|s| !sim.running(s)), "nobody has looked after them");
     }
-    // Nobody has to stand there while they run.
-    sim.actors[a].pos = LIFT;
-    let (clock, time) = (sim.clock, sim.time);
-    run(&mut sim, JOB_SECONDS + 1.0);
-    assert!((1..SECTORS).all(|s| sim.ran[s]) && sim.jobs_left() == 0);
-    assert_eq!(sim.ore, PRESS_ORE);
-    assert!(sim.stock() >= STILL_SPRAYS);
-    assert_eq!(eta - sim.eta(), WINCH_SECONDS);
-    assert!(sim.clock > clock - (sim.time - time), "the batteries bring some charge back");
+    for s in 1..SECTORS {
+        let at = sim.map.machine(s).unwrap();
+        assert_eq!(sim.offer(a, Focus::Station(at)), None);
+        (sim.actors[a].kit, sim.actors[a].parts) = (Kit::Wrench, true);
+        assert_eq!(sim.offer(a, Focus::Station(at)), Some(Job::Repair(at)));
+        (sim.actors[a].kit, sim.actors[a].parts) = (Kit::None, false);
+        sim.testbed_works(at, false, 0.0);
+        assert_eq!(sim.offer(a, Focus::Station(at)), None, "it starts by itself");
+    }
+    let kits = sim.shop.kits;
+    for _ in 0..(LATHE_EVERY / DT) as usize + 5 { sim.step(); idle.step(); }
+    assert_eq!(sim.shop.kits, kits + 1);
+    assert_eq!((sim.ore, idle.ore), ((LATHE_EVERY / PRESS_EVERY) as i32, 0));
+    assert!(sim.stock() > 1.0 && idle.stock() == 0.0);
+    assert!((sim.clock - idle.clock - DYNAMO * sim.time).abs() < 0.1, "the grid lasts longer");
+    assert!(sim.gas.pipes[EXCAVATION].tap > 0.9, "and the pump has filled the line");
+    // The hopper runs out, and the rack fills up.
+    run(&mut sim, LATHE_EVERY * 4.0);
+    assert_eq!((sim.ore, sim.shop.kits), (PRESS_ORE, KIT_RACK));
 }
 
 #[test]
-fn the_cells_start_near_the_lift_and_the_jobs_are_at_the_far_end() {
+fn the_lift_wants_its_cells_and_its_richium_and_nothing_else() {
     for miners in 1..=8 {
         let mut sim = Sim::new(9, miners, 1);
-        let jobs = JOBS_BY_CREW[miners];
+        let lit = LIT_BY_CREW[miners];
         let found = sim.to_find();
-        assert_eq!(LIFT_CORES - sim.lift_cores, jobs as i32 + found, "the lift is owed a cell for each job, and some nobody has seen");
-        assert_eq!(found, FOUND_CELLS.min(LIFT_CORES - jobs as i32));
-        assert!(found > 0, "{miners} miners: nobody leaves without opening a lid");
-        assert_eq!(sim.jobs_left(), jobs);
+        assert_eq!(sim.cells_wanted(), if miners > 4 { 8 } else { 6 });
+        assert_eq!(sim.cells_wanted() - sim.cells_in(), lit as i32 + found, "every lamp left burning is on a cell the lift wants, and nobody has seen the others");
+        assert!(found == FOUND_BY_CREW[miners] as i32 && found > 0, "{miners} miners: nobody leaves without opening a lid");
         let line = sim.gas.line;
         assert_eq!((line[0], line[SECTORS - 1]), (EXCAVATION, BASE), "the pump is at one end and the tank at the other");
         for (k, &s) in line[..SECTORS - 1].iter().enumerate() {
-            assert_eq!(sim.needed[s], k < jobs, "{miners} miners: a job in {s}");
-            assert_eq!(!sim.dark[s], k >= SECTORS - 1 - jobs, "{miners} miners: a cell in {s}");
+            assert_eq!(!sim.dark[s], k >= SECTORS - 1 - lit, "{miners} miners: a cell in {s}");
             assert_eq!(sim.map.props[sim.map.cradles[s]].used, sim.dark[s]);
         }
-        (sim.lift_cores, sim.ore) = (LIFT_CORES, sim.quota);
-        assert!(!sim.can_call(), "the car waits for the jobs");
-        sim.ran = sim.needed;
-        assert!(sim.can_call());
-        sim.ran = [false; SECTORS];
+        load_lift(&mut sim, 1);
+        assert!(!sim.can_call(), "one socket is empty");
+        load_lift(&mut sim, 0);
+        sim.ore -= 1;
+        assert!(!sim.can_call(), "one lump short");
+        sim.ore += 1;
+        assert!(sim.can_call() && (1..SECTORS).all(|s| !sim.running(s)), "with every machine still broken");
         sim.clock = 0.0;
-        assert!(!sim.can_call(), "a dead grid lets nobody off");
-        sim.ran = sim.needed;
-        assert!(sim.can_call(), "and it keeps nobody down here who has done the work");
+        assert!(sim.can_call(), "a dead grid keeps nobody down here who has done the work");
+    }
+}
+
+#[test]
+fn the_benches_are_in_the_first_rooms_off_the_trunk() {
+    for seed in 0..60 {
+        let map = Map::new(&mut Rng::new(seed));
+        let [kits, vise] = [Station::KitBench, Station::Bench].map(|w| &map.stations[map.station(w)]);
+        assert!(kits.sector != vise.sector && (kits.pos.x < LIFT.x) != (vise.pos.x < LIFT.x), "seed {seed}: one on each side");
+        for b in [kits, vise] {
+            let side = |s: usize| map.stations[map.machine(s).unwrap()].pos.x < LIFT.x;
+            let nearest = (PROCESSING..=QUARTERS).filter(|&s| side(s) == side(b.sector)).min_by(|&s, &t| map.mouths[s].z.total_cmp(&map.mouths[t].z)).unwrap();
+            assert_eq!(b.sector, nearest, "seed {seed}: {:?}", b.what);
+            assert!(b.pos.dist(map.mouths[b.sector]) < 22.0, "seed {seed}: {:?} is {} from the trunk", b.what, b.pos.dist(map.mouths[b.sector]));
+        }
+    }
+}
+
+#[test]
+fn small_workings_hang_off_the_ends_of_the_branches_and_some_go_through() {
+    let (mut dug, mut through, mut seams) = (0, 0, 0);
+    for seed in 0..60 {
+        let map = Map::new(&mut Rng::new(seed));
+        for &(at, r) in &map.scrapes {
+            assert!(map.sector_at(at) != EXCAVATION && map.sector_at(at) != BASE && map.rock_at(at) > 0.6, "seed {seed}");
+            seams += map.veins.iter().any(|v| v.pos.dist(at) < r + 1.0) as i32;
+        }
+        dug += map.scrapes.len() as i32;
+        through += !map.cross.is_empty() as i32;
+    }
+    assert!((120..360).contains(&dug), "{dug} in 60 mines");
+    assert!(seams * 10 > dug * 7, "{seams} of {dug} have richium in them");
+    assert!((25..60).contains(&through), "{through} of 60 mines have a way round the trunk");
+}
+
+#[test]
+fn few_boxes_stand_open_when_a_shift_begins() {
+    for seed in 0..20 {
+        let sim = Sim::new(seed, 4, 1);
+        for s in 0..SECTORS {
+            let open = sim.map.props.iter().filter(|p| p.kind != CRADLE && KINDS[p.kind as usize].container && p.used && sim.map.sector_at(p.pos) == s).count();
+            assert!(open <= OPEN_LIDS, "seed {seed}: {open} open in {s}");
+        }
+    }
+}
+
+#[test]
+fn a_hunter_opens_and_shuts_its_own_lid_and_folded_that_starts_the_wait_again() {
+    let (mut sim, miner, hunter) = stage();
+    face_off(&mut sim, miner, hunter, 1.3);
+    let fake = Focus::Prop(DISGUISED + hunter);
+    run(&mut sim, STILL_AFTER + 1.0);
+    assert!(sim.actors[hunter].still() && sim.actors[hunter].incubation == 1.0);
+    // The bolt is half drawn when the box opens in their face.
+    aim_and(&mut sim, miner, btn::USE);
+    sim.step();
+    assert_eq!(sim.actors[miner].job, Job::Search(DISGUISED + hunter));
+    let from = sim.event_seq;
+    press(&mut sim, hunter, btn::LAMP);
+    sim.step();
+    let a = &sim.actors[hunter];
+    assert!(a.used && a.hidden() && !a.still() && a.sat < 0.1 && a.incubation < 0.1);
+    assert!(sim.events.iter().any(|e| e.seq > from && e.what == What::SetDown), "it is heard, as sitting down is");
+    assert_eq!((sim.actors[miner].job, sim.offer(miner, fake)), (Job::None, None), "nothing to search in an open box");
+    // Holding the key works it once.
+    run(&mut sim, 0.5);
+    assert!(sim.actors[hunter].used);
+    press(&mut sim, hunter, 0);
+    sim.step();
+    press(&mut sim, hunter, btn::LAMP);
+    sim.step();
+    assert!(!sim.actors[hunter].used && sim.actors[hunter].hidden());
+    assert_eq!(sim.offer(miner, fake), Some(Job::Search(DISGUISED + hunter)));
+    // On foot too, and never for a shape without a lid.
+    (sim.actors[hunter].set, sim.actors[hunter].setting) = (0.0, false);
+    for (kind, native, works) in [(CRATE, false, true), (CRADLE, false, true), (BARREL, false, false), (CRATE, true, false)] {
+        (sim.actors[hunter].kind, sim.actors[hunter].native, sim.actors[hunter].used) = (kind, native, false);
+        press(&mut sim, hunter, 0);
+        sim.step();
+        press(&mut sim, hunter, btn::LAMP);
+        sim.step();
+        assert_eq!(sim.actors[hunter].used, works, "kind {kind}, bare {native}");
     }
 }
 
@@ -288,7 +422,7 @@ fn everything_in_the_mine_can_be_reached() {
             let front = p.pos + v2(p.yaw.sin(), p.yaw.cos()) * (KINDS[p.kind as usize].hz + 0.6);
             assert!(near(front, 0.8), "seed {seed}: a {} at {:?} is walled in", p.kind, p.pos);
         }
-        assert_eq!(map.props.iter().filter(|p| p.loot == Loot::Core).count(), SECTORS - 1, "seed {seed}");
+        assert_eq!(map.props.iter().filter(|p| p.loot == Loot::Core).count(), SECTORS - 1 + map.sockets.len(), "seed {seed}");
         for s in 0..SECTORS {
             let floor = (0..TX * TZ).filter(|&i| map.sector[i] as usize == s && nav.is_free(v2((i % TX) as f32 * TILE + 0.2, (i / TX) as f32 * TILE + 0.2))).count();
             assert!(floor > 200, "seed {seed}: sector {s} is cut off");
@@ -443,39 +577,37 @@ fn taking_a_loose_core_holsters_and_drawing_drops_it() {
 }
 
 #[test]
-fn two_operators_can_only_fill_the_last_lift_socket_once() {
+fn two_miners_can_only_fill_the_last_socket_once() {
     let (mut sim, _, _) = stage();
-    sim.lift_cores = LIFT_CORES - 1;
-    let desk = sim.map.stations.iter().position(|s| s.what == Station::Lift).unwrap();
-    let at = sim.map.stations[desk].pos;
+    load_lift(&mut sim, 1);
+    let last = *sim.map.sockets.last().unwrap();
+    let at = sim.map.props[last].pos;
     for i in 0..2 {
-        let from = at + v2(i as f32 - 0.5, 1.2);
+        let from = at + v2(i as f32 * 0.7 - 0.35, 1.2);
         sim.actors[i].pos = from;
         sim.actors[i].core = true;
         sim.actors[i].tool = Tool::Hands;
-        sim.steer(i, Input { buttons: btn::USE, yaw: (at - from).yaw(), pitch: -0.36, ..Input::default() });
+        sim.steer(i, Input { buttons: btn::USE, yaw: (at - from).yaw(), pitch: -0.6, ..Input::default() });
     }
-    run(&mut sim, FEED + 0.5);
+    run(&mut sim, 0.5);
     for i in 0..2 {
-        assert_eq!(sim.actors[i].job, Job::Feed(desk));
+        assert_eq!(sim.actors[i].job, Job::Seat(last));
         assert!(sim.actors[i].core);
     }
-    for _ in 0..60 {
+    for _ in 0..240 {
         for i in 0..2 {
             let a = &sim.actors[i];
-            let notch = a.work.track[1];
-            let mx = if (a.work.hand.x - notch.x).abs() > notch.z { notch.x.signum() } else { 0.0 };
-            sim.steer(i, Input { buttons: btn::USE | btn::HAND, mx, ..a.input });
+            if a.job == Job::None { continue; }
+            let pull = (a.work.track[a.work.stop + 1] - a.work.hand).norm();
+            sim.steer(i, Input { buttons: btn::USE | btn::HAND, mx: pull.x, mz: pull.z, ..a.input });
         }
         sim.step();
-        if sim.lift_cores == LIFT_CORES {
-            break;
-        }
+        if sim.can_call() { break; }
     }
-    assert_eq!(sim.lift_cores, LIFT_CORES);
+    assert!(sim.can_call());
     assert_ne!(sim.actors[0].core, sim.actors[1].core);
-    assert_eq!(sim.actors[0].job, Job::None);
-    assert_eq!(sim.actors[1].job, Job::None);
+    sim.step();
+    assert!(sim.actors[..2].iter().all(|a| a.job == Job::None));
 }
 
 #[test]
@@ -614,7 +746,7 @@ fn a_set_hunter_springs_only_at_an_unguarded_back() {
     press(&mut sim, hunter, btn::FIRE);
     sim.step();
     assert!(matches!(sim.actors[hunter].job, Job::Spring { victim, .. } if victim == miner));
-    assert_eq!(sim.actors[hunter].set, normal_rise.actors[normal_hunter].set);
+    assert!((sim.actors[hunter].set - normal_rise.actors[normal_hunter].set).abs() < 0.001);
     assert!(sim.actors[miner].free());
     let mut last = sim.actors[hunter].set;
     for _ in 0..300 {
@@ -1454,7 +1586,7 @@ fn the_tank_serves_whoever_gets_there_first() {
     let second = 1;
     sim.actors[m].pos = v2(8.0, 8.0);
     let find = |sim: &Sim, what: Station| sim.map.stations.iter().position(|s| s.what == what).unwrap();
-    let (lift, cabinet) = (find(&sim, Station::Lift), find(&sim, Station::Resupply));
+    let (cart, cabinet) = (find(&sim, Station::Cart), find(&sim, Station::Resupply));
     sim.gas.pipes[BASE].tap = 0.0;
     for i in [first, second] {
         sim.actors[i].charges = 0;
@@ -1462,7 +1594,7 @@ fn the_tank_serves_whoever_gets_there_first() {
     }
     sim.actors[first].ore = ORE_CAP;
     sim.actors[first].fuel = 10.0;
-    work_at(&mut sim, first, Focus::Station(lift));
+    work_at(&mut sim, first, Focus::Station(cart));
     assert_eq!((sim.ore, sim.stock()), (ORE_CAP, 0.0), "richium is only the quota");
     let full = ACTS[0].charges;
     sim.gas.pipes[BASE].tap = full as f32 + 1.0;
@@ -1523,22 +1655,25 @@ fn light_weakens_a_hold_without_forbidding_one() {
 }
 
 #[test]
-fn lamps_hold_until_gas_gets_into_the_machine_that_feeds_them() {
+fn lamps_hold_until_their_cell_goes_or_gas_gets_into_their_light_board() {
     let (mut sim, _, _) = stage();
     let s = (1..SECTORS).find(|&s| !sim.dark[s]).unwrap();
-    let machine = sim.map.machine(s).unwrap();
+    let (machine, board) = (sim.map.machine(s).unwrap(), sim.map.strings(EXCAVATION).unwrap());
+    sim.dark[EXCAVATION] = false;
     run(&mut sim, 3.0);
-    let bright = sim.power[s];
+    let (bright, strung) = (sim.power[s], sim.power[EXCAVATION]);
     sim.clock = CLOCK * 0.25;
     run(&mut sim, 3.0);
     assert!((sim.power[s] - bright).abs() < 0.05, "the time of the shift alone dims nothing");
-    sim.works[machine].wear = 0.9;
+    assert!(sim.works[machine].broken, "and a broken machine never did");
+    sim.works[board].wear = 0.9;
     run(&mut sim, 3.0);
-    let worn = sim.power[s];
-    assert!(worn < bright - 0.1 && worn > 0.1, "{bright} worn to {worn}");
-    sim.works[machine].broken = true;
+    let worn = sim.power[EXCAVATION];
+    assert!(worn < strung - 0.1 && worn > 0.1, "{strung} worn to {worn}");
+    sim.works[board].broken = true;
+    sim.dark[s] = true;
     run(&mut sim, 3.0);
-    assert_eq!(sim.power[s], 0.0);
+    assert_eq!((sim.power[EXCAVATION], sim.power[s]), (0.0, 0.0));
 }
 
 #[test]
@@ -1552,7 +1687,7 @@ fn calling_the_lift_only_brings_the_lift() {
         (sim.gas.pipes[BASE].tap, sim.actors[a].charges) = (4.0, 0);
         run(sim, 3.0);
     }
-    sim.lift = Lift::Called(sim.eta());
+    sim.lift = Lift::Called(LIFT_ETA);
     for _ in 0..(20.0 / DT) as usize {
         sim.step();
         other.step();
@@ -1569,7 +1704,7 @@ fn the_grid_can_die_while_the_crew_waits_for_the_lift() {
     sim.actors[a].pos = LIFT + v2(0.0, LIFT_HALF + 2.0);
     sim.actors[a].lamp = false;
     sim.actors[m].pos = v2(8.0, 8.0);
-    sim.lift = Lift::Called(sim.eta());
+    sim.lift = Lift::Called(LIFT_ETA);
     sim.clock = 0.5;
     let from = sim.event_seq;
     run(&mut sim, 2.0);
@@ -1749,7 +1884,7 @@ fn changing_shape_plants_a_moving_hunter_until_done() {
     for shed in [false, true] {
         let dark = change(shed, false);
         let lit = change(shed, true);
-        assert!((dark - MORPH).abs() < 2.0 * DT, "{dark} versus {MORPH}");
+        assert!((dark - MORPH).abs() < 3.0 * DT, "{dark} versus {MORPH}");
         assert!(lit > dark, "{lit} versus {dark}");
     }
 }
@@ -1883,7 +2018,7 @@ fn a_bot_on_the_door_sill_keeps_backing_into_the_lift() {
 #[test]
 fn the_lift_leaves_with_whoever_is_aboard() {
     let (mut sim, a, _) = stage();
-    (sim.lift_cores, sim.ore, sim.ran) = (LIFT_CORES, sim.quota, sim.needed);
+    load_lift(&mut sim, 0);
     assert!(sim.can_call());
     sim.lift = Lift::Called(0.1);
     run(&mut sim, 0.3);

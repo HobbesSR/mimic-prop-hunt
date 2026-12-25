@@ -100,6 +100,11 @@ impl Chronicle {
             self.hear(e, sim.time, &mut ends);
         }
         for (i, a) in sim.actors.iter().enumerate() {
+            // A lid worked while folded starts the wait again.
+            if a.hidden() && let Some(h) = self.open[i] && self.hides[h].prop.used != a.used {
+                self.hides[h].end = End::Left;
+                self.open[i] = None;
+            }
             match (self.open[i], a.hidden()) {
                 (None, true) => {
                     self.open[i] = Some(self.hides.len());

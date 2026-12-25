@@ -358,8 +358,9 @@ export class Audio {
       case 'blackout': case 'sabotage': { const o = flat(1, 1); this.#noise(o, { dur: 0.5, type: 'lowpass', from: 300, to: 40, gain: 1.6, brown: true }); this.#voice(o, { dur: 1.9, type: 'sawtooth', from: 118, to: 24, gain: 0.22 }); break; }
       case 'repaired':
       case 'relight': { const o = flat(0.8, 0.8); this.#voice(o, { dur: 1.2, type: 'triangle', from: 50, to: 100, gain: 0.35, attack: 0.3 }); for (let i = 0; i < 5; i++) this.#noise(o, { t: 0.2 + r() * 0.7, dur: 0.03, from: 3000, q: 4, gain: 0.3 }); break; }
-      case 'started': case 'collared': if (!mine) chime([659, 988], 0.07, 0.08); break;
-      case 'operated': { const o = near(1.6, 1); this.#noise(o, { dur: 1.1, type: 'lowpass', from: 160, to: 900, gain: 1.1, attack: 0.5, brown: true }); this.#voice(o, { dur: 1.6, type: 'sawtooth', from: 38, to: 92, gain: 0.3, attack: 0.6 }); this.#noise(o, { t: 1.05, dur: 0.3, type: 'lowpass', from: 900, to: 60, gain: 1.4, brown: true }); break; }
+      case 'collared': if (!mine) chime([659, 988], 0.07, 0.08); break;
+// Whatever a machine turns out drops with a clank, close by and no louder than a pick.
+      case 'made': { const o = near(0.9, 0.6); this.#noise(o, { dur: 0.4, type: 'lowpass', from: 160, to: 700, gain: 0.7, attack: 0.25, brown: true }); this.#noise(o, { t: 0.42, dur: 0.12, type: 'lowpass', from: 1300, to: 120, gain: 1 }); break; }
       case 'act': { const o = flat(1, 1.4); this.#voice(o, { dur: 3.6, type: 'sawtooth', from: 55, to: 41, gain: 0.3, attack: 0.5 }); this.#voice(o, { dur: 3.6, type: 'sawtooth', from: 58.5, to: 43.5, gain: 0.3, attack: 0.5 }); break; }
       case 'liftCalled': chime([330, 247, 330, 247], 0.2, 0.4, 'square'); break;
       case 'liftHere': { const o = this.#out(LIFT, 2, 1); this.#noise(o, { dur: 0.4, type: 'lowpass', from: 400, to: 50, gain: 1.6, brown: true }); chime([523, 659, 784], 0.16, 0.14); break; }

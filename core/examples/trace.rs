@@ -8,7 +8,7 @@ fn main() {
     let get = |i: usize, d: usize| args.get(i).copied().unwrap_or(d);
     let (index, miners, mimics, until) = (get(0, 0), get(1, 4), get(2, 3), get(3, 600));
     let mut sim = Sim::new(index as u32 * 7919 + 13, miners, mimics);
-    println!("needed {:?} dark {:?} line {:?}", sim.needed, sim.dark, sim.gas.line);
+    println!("dark {:?} line {:?}", sim.dark, sim.gas.line);
     let mut goals = vec![String::new(); miners + mimics];
     let mut last = 0;
     while sim.outcome == Outcome::Playing && sim.time < until as f32 {
@@ -29,5 +29,5 @@ fn main() {
         }
         last = sim.event_seq;
     }
-    println!("{:?} at {:.0}, clock {:.0}, cells {}, ore {}/{}, jobs left {}", sim.outcome, sim.time, sim.clock, sim.lift_cores, sim.ore, sim.quota, sim.jobs_left());
+    println!("{:?} at {:.0}, clock {:.0}, cells {}, ore {}/{}", sim.outcome, sim.time, sim.clock, sim.cells_in(), sim.ore, sim.quota);
 }

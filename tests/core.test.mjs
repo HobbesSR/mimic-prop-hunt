@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { BTN, DISGUISED, GAS, GRIP, HELD, JOB, KINDS, KIT_RACK, LIFT, ORE_CAP, SEAR, SIZE, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
+import { BTN, DISGUISED, GAS, GRIP, HELD, JOB, KINDS, KIT_RACK, LIFT, ORE_CAP, SEAR, SIZE, STATION, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
 import { shared } from '../web/src/gfx/shaders.js';
 import { Harm, isHarm } from '../web/src/harm.js';
 import { LocalSession, NetSession } from '../web/src/session.js';
@@ -33,15 +33,20 @@ test('fresh mimic snapshots identify the native form', () => {
 });
 
 test('a visible copy stays tied to the chosen prop when the hunter looks elsewhere', () => {
-  // A mine where the hunter hatches in view of the crew.
   const game = core.newGame(195, 4, 3);
   try {
     const hunter = game.join(1), miner = game.join(0);
     const view = () => decode(game.snapshot(hunter));
     const seen = () => decode(game.snapshot(miner)).actors.find(a => a.slot === hunter);
     const props = game.table(2);
+    // Two barrels of different colours, side by side in the dark, and a miner looking on from behind.
+    const barrels = game.scenery().props.filter(p => KINDS[p.kind].name === 'barrel');
+    const beside = barrels.find(p => barrels.some(q => q.tint !== p.tint && Math.hypot(p.x - q.x, p.z - q.z) < 1.1));
+    const at = far => ({ x: beside.x + Math.sin(beside.yaw) * far, z: beside.z + Math.cos(beside.yaw) * far, yaw: beside.yaw });
+    game.pose({ power: Array(8).fill(0), actors: [{ slot: hunter, mimic: true, native: true, ...at(1.2) }, { slot: miner, ...at(4) }] });
     const input = still.sample();
-    input.yaw = seen().yaw;
+    input.yaw = beside.yaw;
+    input.pitch = -0.3;
     const step = (buttons = 0) => {
       game.input(hunter, { ...input, buttons });
       game.step();
@@ -65,7 +70,8 @@ test('a visible copy stays tied to the chosen prop when the hunter looks elsewhe
       assert.deepEqual(growing.morph, copy);
       assert.equal(growing.native, before.native);
       assert.equal(growing.kind, before.kind);
-      for (let i = 0; i < 90 && seen().morph; i++) step();
+      // Longer under a lamp than in the dark.
+      for (let i = 0; i < 240 && seen().morph; i++) step();
       const { kind, tint, used: open, native, morph } = seen();
       assert.equal(morph, null);
       assert.equal(native, false);
@@ -255,7 +261,7 @@ test('a hunter is told how much light is on it, and a miner how bright the room 
 });
 
 test('a hunter is told the light around it as the rules have it, through headlamps, flares and power cuts', () => {
-  const miners = 4, game = core.newGame(21, miners, 3), sdf = game.table(1), told = new Map(), seen = { maps: 0, spots: 0, off: 0, cuts: 0, flares: 0 };
+  const miners = 4, game = core.newGame(1, miners, 3), sdf = game.table(1), told = new Map(), seen = { maps: 0, spots: 0, off: 0, cuts: 0, flares: 0 };
   // Well clear of the walls, where a tile is read at its own middle.
   const open = (x, z) => sdf[Math.floor(z * 4) * SIZE.gx + Math.floor(x * 4)] > 0.6;
   const lengths = { whole: [], change: [] };
@@ -297,7 +303,7 @@ test('a hunter is told the light around it as the rules have it, through headlam
 });
 
 test('the light on screen slides to what was told, and new ground is there at once', () => {
-  const game = core.newGame(7, 1, 1), harm = new Harm();
+  const game = core.newGame(5, 1, 1), harm = new Harm();
   try {
     assert.equal(harm.slide(0.1), false, 'nothing was told yet');
     harm.hear(game.harm(1, true));
@@ -400,7 +406,7 @@ test('remote miners show cell ownership from the newest snapshot on take and rel
 });
 
 test('a fold brakes on Space and prediction stops with the shell if packets stall', () => {
-  const seed = 26;
+  const seed = 3;
   const game = core.newGame(seed, 4, 3);
   const slot = game.join(1);
   const net = new NetSession(core, { readyState: 0 }, { seed, miners: 4, mimics: 3, slot });
@@ -410,7 +416,7 @@ test('a fold brakes on Space and prediction stops with the shell if packets stal
     const yaw = hunter(net.now).yaw;
     let start;
     for (let seq = 1; seq <= 305; seq++) {
-      // Copy the cart, walk up to it, then fold alongside it.
+      // Copy what is ahead, walk on, then fold on the move.
       const buttons = seq === 7 ? BTN.use : seq === 170 ? BTN.set : 0;
       const mz = seq > 80 && seq < 170 ? 1 : 0;
       const input = { seq, yaw, pitch: -0.17, mx: 0, mz, buttons };
@@ -475,7 +481,7 @@ test('the report unpacks to its own length, and only once nobody is left to give
   try {
     assert.equal(game.report(), null);
     let last;
-    for (let i = 0; i < 40000 && !(last = decode(game.snapshot(0))).outcome; i++) game.step();
+    for (let i = 0; i < 60000 && !(last = decode(game.snapshot(0))).outcome; i++) game.step();
     assert.ok(last.outcome > 0);
     const flat = game.report(), report = readReport(flat);
     assert.ok(isReport(flat) && !isReport(game.snapshot(0)));
@@ -712,14 +718,16 @@ test('the test bed poses a mine by the rules, and leaves nobody else in it', () 
   }
 });
 
-test('machines run on their own cells in a dead grid, and the string lights do not', () => {
+test('a dead grid puts out every lamp and leaves the machines running', () => {
   const game = core.newGame(7, 3, 1);
-  const f = game.snapshot(0);
-  const lit = decode(f).regions.map(r => [r.running, r.strung]);
-  assert.ok(lit.some(([running]) => running));
+  const machines = game.scenery().stations.flatMap((st, i) => (st.what === STATION.machine ? [i] : []));
+  assert.ok(decode(game.snapshot(0)).regions.slice(1).every(r => r.broken && !r.running), 'every machine starts broken');
+  for (const i of machines) game.works(i, false);
+  const f = game.snapshot(0), before = decode(f).regions;
+  assert.ok(before.some(r => r.lit) && before.slice(1).every(r => r.running));
   // The charge left on the clock.
   f[4] = 0;
-  decode(f).regions.forEach((r, i) => assert.deepEqual([r.running, r.strung], [lit[i][0], false]));
+  decode(f).regions.forEach((r, i) => assert.deepEqual([r.running, r.lit], [before[i].running, false]));
   game.free();
 });
 

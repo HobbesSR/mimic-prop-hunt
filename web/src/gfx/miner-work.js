@@ -154,7 +154,7 @@ export class MinerWork {
         Math.hypot(position.x - support.x, position.z - support.z) - 0.07);
       const low = 1 - smoothstep(control.y, 0.65, 1.24);
       this.pull = Math.sin(this.progress * Math.PI * 5);
-      step = clamp(depth - (wheel?.valve ? 0.48 : 0.65) + low * 0.071, -0.14, 0.565);
+      step = clamp(depth - (wheel ? 0.49 : 0.65) + low * 0.071, -0.14, 0.68);
       drop = 0.045 + low * (wheel ? 0.22 : 0.13);
       bend = 0.15 + low * 0.51 + 0.068 * this.pull;
       twist = aim + 0.093 * this.pull;

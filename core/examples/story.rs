@@ -3,6 +3,7 @@
 //!     cargo run --release --example story -- [index] [miners] [mimics] [from] [until]
 //!
 //! With `--as m2` or `--as h1` after that, it follows one person: what they knew, and what was beside them.
+//! With `--clumsy m1` in front, that miner is a beginner: they stand about, and never fight a hunter off.
 //! With `--chains [matches] [miners] [mimics] [start]` it counts how often one thing led to another.
 use mimic_core::map::*;
 use mimic_core::math::V2;
@@ -228,9 +229,16 @@ impl Story {
             What::Misted => self.say(sim, format!("   {} walks into mist", self.who(a))),
             What::Loot => if a != 0 { self.say(sim, format!("   {} opens a lid in {place}", match e.to { To::One(i) => self.who(i), _ => String::new() })) },
             What::Planted => self.say(sim, format!("   a root is planted in {place}")),
-            What::CoreTaken | What::CoreFed | What::OreBanked | What::Started | What::Sealed | What::Collared | What::KitMade | What::KitTaken | What::FlareThrown | What::Rebuilt | What::KitLost | What::Relight =>
+            What::CoreTaken | What::CoreFed => {
+                let lift = sim.map.sockets.iter().any(|&h| sim.map.props[h].pos.dist(e.pos) < 0.1);
+                let who = if e.what == What::CoreTaken { self.who(a) } else { "a cell".into() };
+                self.say(sim, format!("   {who} {} {}. {}/{} in", if e.what == What::CoreTaken { "takes a cell from" } else { "goes into" },
+                    if lift { "a socket by the lift".into() } else { format!("{place} (lamps {})", if sim.dark[sim.map.sector_at(e.pos)] { "out" } else { "lit" }) }, sim.cells_in(), sim.cells_wanted()));
+            }
+            What::OreBanked | What::Sealed | What::Collared | What::KitMade | What::KitTaken | What::FlareThrown | What::Rebuilt | What::KitLost | What::Relight =>
                 self.say(sim, format!("   {} {:?} in {place}", self.who(a), e.what)),
-            What::Operated => self.say(sim, format!("   the machine in {place} finishes its job, {} to go", sim.jobs_left())),
+            What::Made => self.say(sim, format!("   the machine in {} turns something out. Richium {}/{}, {} kits up", REGIONS[b], sim.ore, sim.quota, sim.shop.kits)),
+            What::SetDown if a >= self.miners && self.hid[a].is_some_and(|t| now - t > 0.1) => self.say(sim, format!("   {} works its own lid: {}", self.who(a), if sim.actors[a].used { "open" } else { "shut" })),
             What::GridLost | What::Act | What::LiftCalled | What::LiftHere | What::LiftGone => {
                 let cans: Vec<String> = sim.actors[..self.miners].iter().filter(|m| m.alive).map(|m| m.charges.to_string()).collect();
                 self.say(sim, format!("== {:?}. Sprays in hand {}, {:.0} in the tank", e.what, cans.join(" "), sim.stock()));
@@ -240,11 +248,21 @@ impl Story {
     }
 }
 
-fn tell(index: u32, miners: usize, mimics: usize) -> (Sim, Story) {
+/// Somebody new to the game: two stretches in five they stop where they are, and a hunter on them makes them freeze.
+fn fumble(sim: &mut Sim, i: usize) {
+    let stretch = (sim.time / 5.0) as u32;
+    let lost = stretch.wrapping_mul(2654435761).rotate_left(9) % 5 < 2;
+    let a = &mut sim.actors[i];
+    a.human = a.alive && (lost || !a.free());
+    if a.human { a.input = Input { yaw: a.yaw, ..Input::default() }; }
+}
+
+fn tell(index: u32, miners: usize, mimics: usize, clumsy: Option<usize>) -> (Sim, Story) {
     let mut sim = Sim::new(index * 7919 + 13, miners, mimics);
     let mut story = Story::new(&sim, miners);
     while sim.outcome == Outcome::Playing && sim.time < 1200.0 {
         let before: Vec<(bool, bool)> = sim.actors.iter().map(|a| (a.hidden(), matches!(a.job, Job::Spring { .. }))).collect();
+        if let Some(i) = clumsy { fumble(&mut sim, i); }
         sim.step();
         story.step(&sim, &before);
     }
@@ -253,6 +271,10 @@ fn tell(index: u32, miners: usize, mimics: usize) -> (Sim, Story) {
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let clumsy = args.iter().position(|a| a == "--clumsy").map(|k| {
+        args.remove(k);
+        args.remove(k)[1..].parse::<usize>().unwrap() - 1
+    });
     if let Some(k) = args.iter().position(|a| a == "--as") {
         let name = args.remove(k + 1);
         args.remove(k);
@@ -269,10 +291,10 @@ fn main() {
     let get = |i: usize, d: usize| args.get(i).map_or(d, |a| a.parse().unwrap());
     if !chains {
         let (from, until) = (get(3, 0) as f32, get(4, 1200) as f32);
-        let (sim, story) = tell(get(0, 0) as u32, get(1, 4), get(2, 3));
+        let (sim, story) = tell(get(0, 0) as u32, get(1, 4), get(2, 3), clumsy);
         for line in story.lines.iter().filter(|l| l[..6].trim().parse::<f32>().is_ok_and(|t| t >= from && t <= until)) { println!("{line}"); }
         let out = sim.actors.iter().filter(|a| a.escaped).count();
-        println!("{:?} at {:.0} s: {out} out, charge {:.0}, cells {}, richium {}/{}, jobs left {}", sim.outcome, sim.time, sim.clock, sim.lift_cores, sim.ore, sim.quota, sim.jobs_left());
+        println!("{:?} at {:.0} s: {out} out, charge {:.0}, cells {}/{}, richium {}/{}", sim.outcome, sim.time, sim.clock, sim.cells_in(), sim.cells_wanted(), sim.ore, sim.quota);
         return;
     }
     let (n, miners, mimics, start) = (get(0, 100), get(1, 4), get(2, 3), get(3, 0));
@@ -282,7 +304,7 @@ fn main() {
     std::thread::scope(|s| for _ in 0..threads { s.spawn(|| loop {
         let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if k >= n { return; }
-        let (_, story) = tell((start + k) as u32, miners, mimics);
+        let (_, story) = tell((start + k) as u32, miners, mimics, clumsy);
         let mut all = total.lock().unwrap();
         all.2.extend(story.contests);
         for (name, count) in story.chains { *all.0.entry(name).or_default() += count; *all.1.entry(name).or_default() += 1; }

@@ -13,6 +13,11 @@ pub(super) struct Lid {
 }
 
 impl Lid {
+    /// Something everybody knows the place of.
+    pub fn known(p: &Prop) -> Self {
+        Lid { at: p.pos, face: Some((p.kind, p.front(0.6))), ringing: false, open: p.used }
+    }
+
     pub fn cradle(self) -> bool {
         self.face.is_some_and(|(kind, _)| kind == CRADLE)
     }
@@ -68,7 +73,7 @@ impl Sim {
         });
         let mut see = |p: &Prop| {
             if (p.tempting() || p.kind == CRADLE) && self.in_view(me, p.pos) {
-                b.lids.push(Lid { at: p.pos, face: Some((p.kind, p.front(0.6))), ringing: false, open: p.used });
+                b.lids.push(Lid::known(p));
             }
         };
         self.map.near(me.pos, LOOK_RANGE, |_, p| see(p));
@@ -119,7 +124,7 @@ impl Sim {
         }
         let Focus::Prop(h) = self.aim(i, SCAN_RANGE) else { return };
         if !self.prop(h).is_some_and(|p| p.pos == at) { return; }
-        if self.cleared.iter().any(|c| c.0 == h) || self.actors.iter().any(|a| a.tag > 0.0 && a.pos == at) {
+        if self.cleared.iter().any(|c| c.0 == h && c.2 == i) || self.actors.iter().any(|a| a.tag > 0.0 && a.pos == at) {
             b.judged = Some(false);
             return;
         }

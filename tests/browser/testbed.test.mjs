@@ -32,7 +32,7 @@ test('every scene can be set in any mine, on open ground and in plain sight', as
   });
   for (const { id, seed, light, stuck } of seen) {
     // By sound alone there is little to see before the first pulse, and by one lamp only what it points at.
-    assert.ok(light > ({ sonar: 0.001, gleam: 0.001, blackout: 0.06, lamp: 0.06 }[id] ?? 0.15), `${id} in mine ${seed} shows something: ${light}`);
+    assert.ok(light > ({ sonar: 0.001, gleam: 0.001, blackout: 0.06, lamp: 0.06, cradle: 0.06 }[id] ?? 0.15), `${id} in mine ${seed} shows something: ${light}`);
     assert.deepEqual(stuck, [], `nothing in ${id} in mine ${seed} is inside the rock`);
   }
 });
@@ -174,10 +174,10 @@ test('whoever moves throws a shadow like the prop they wear, which goes out with
     const { bench } = tb, { renderer } = bench, gl = renderer.gl.getContext(), wide = gl.drawingBufferWidth, high = gl.drawingBufferHeight;
     tb.start(tb.SCENES.find((s) => s.id === 'shadows'), { seed: 7 });
     const { stage, eye, region } = bench, { ground, casting } = renderer;
-    // Clear floor beside one lamp that does most of the work.
+    // Clear floor beside one good lamp that does most of the work.
     let best = { v: 0 };
     for (const l of ground.lamps) if (l.sector === region) for (let a = 0; a < 6.28; a += 0.4) {
-      const x = l.x + Math.cos(a) * 2.2, z = l.z + Math.sin(a) * 2.2, v = (ground.over(x, z)[0]?.share ?? 0) * (stage.room(x, z) > 1.4);
+      const x = l.x + Math.cos(a) * 2.2, z = l.z + Math.sin(a) * 2.2, v = (ground.over(x, z)[0]?.share ?? 0) * l.power * (stage.room(x, z) > 1.4);
       if (v > best.v) best = { v, x, z, away: { x: Math.cos(a), z: Math.sin(a) } };
     }
     const { x, z, away } = best;

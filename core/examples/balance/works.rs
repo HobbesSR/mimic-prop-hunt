@@ -1,9 +1,9 @@
-//! The tree of what breaks: machines and their jobs, benches, the spray line, kits and finds.
+//! The tree of what breaks: machines, benches, the spray line, kits and finds.
 use super::*;
-use mimic_core::map::{BASE, SECTORS, Station};
+use mimic_core::map::{BASE, PROCESSING, SECTORS, Station};
 
 const KINDS: [&str; 5] = ["machine", "pipe", "repair bench", "kit bench", "light board"];
-const FINDS: [&str; 7] = ["", "cell", "collar", "wrench", "harness", "drill", "crimper"];
+const FINDS: [&str; 8] = ["", "cell", "collar", "wrench", "harness", "drill", "crimper", "can"];
 
 fn kind(what: Station) -> usize {
     match what {
@@ -21,16 +21,15 @@ pub(super) struct Works {
     breaks: [[usize; 3]; 5],
     down: [Vec<f32>; 5],
     unmended: [usize; 5],
-    needed: usize,
-    started: Vec<f32>,
-    finished: Vec<f32>,
-    all_done: Option<f32>,
-    extra: usize,
+    /// Seconds before the call with each region's machine whole.
+    running: [f64; SECTORS],
+    pressed: usize,
+    borrowed: usize,
     /// What the lift was still waiting for when the shift ended without a call.
-    short: Option<(usize, i32, i32)>,
+    short: Option<(i32, i32)>,
     made: usize,
     taken: usize,
-    finds: [usize; 7],
+    finds: [usize; 8],
     find_times: Vec<f32>,
     collars: usize,
     /// Sprays filled at the tank and at a tap out in the mine.
@@ -50,14 +49,15 @@ pub(super) struct Sample {
 
 impl Sample {
     pub(super) fn new(sim: &Sim, stats: &mut Works) -> Self {
-        stats.needed = sim.needed.iter().filter(|&&n| n).count();
+        let _ = stats;
         Self { broken: vec![None; sim.map.stations.len()], called: false }
     }
 
     pub(super) fn after(&mut self, sim: &Sim, stats: &mut Works) {
         if sim.lift != Lift::Waiting { return; }
         for s in 1..SECTORS {
-            stats.lit[sim.running(s) as usize] += DT as f64;
+            stats.lit[!sim.dark[s] as usize] += DT as f64;
+            stats.running[s] += if sim.running(s) { DT as f64 } else { 0.0 };
         }
         if sim.running(mimic_core::map::EXCAVATION) {
             stats.pump[0] += DT as f64;
@@ -80,12 +80,8 @@ impl Sample {
                 stats.breaks[k][2] += 1;
                 if let Some(t) = self.broken[b as usize].take() { stats.down[k].push(sim.time - t); }
             }
-            What::Started if sim.needed[b as usize] => stats.started.push(sim.time),
-            What::Operated if sim.needed[b as usize] => {
-                stats.finished.push(sim.time);
-                if sim.jobs_left() == 0 { stats.all_done = Some(sim.time); }
-            }
-            What::Operated => stats.extra += 1,
+            What::Made if a < 0.0 && b as usize == PROCESSING => stats.pressed += 1,
+            What::CoreTaken if sim.map.sockets.iter().any(|&h| sim.map.props[h].pos == e.pos) => stats.borrowed += 1,
             What::LiftCalled => {
                 self.called = true;
                 let crew = sim.actors.iter().filter(|a| a.team == Team::Miner && a.alive);
@@ -108,7 +104,7 @@ impl Sample {
             stats.unmended[kind(sim.map.stations[s].what)] += t.is_some() as usize;
         }
         if !self.called {
-            stats.short = Some((sim.jobs_left(), (LIFT_CORES - sim.lift_cores).max(0), (sim.quota - sim.ore).max(0)));
+            stats.short = Some(((sim.cells_wanted() - sim.cells_in()).max(0), (sim.quota - sim.ore).max(0)));
         }
     }
 }
@@ -125,17 +121,13 @@ pub(super) fn report(all: &[Match]) {
             median(&mut times(&|w| w.down[k].clone()), "s"), each(&|w| w.unmended[k])
         );
     }
-    println!(
-        "works jobs needed {:.2} a match, started {:.2} (median {}), finished {:.2} (median {}), all done in {}/{} (median {}), other machines run {:.2}",
-        each(&|w| w.needed), each(&|w| w.started.len()), median(&mut times(&|w| w.started.clone()), "s"),
-        each(&|w| w.finished.len()), median(&mut times(&|w| w.finished.clone()), "s"),
-        sum(&|w| w.all_done.is_some() as usize), all.len(), median(&mut times(&|w| w.all_done.into_iter().collect()), "s"), each(&|w| w.extra)
-    );
+    let up: Vec<_> = (1..SECTORS).map(|s| format!("{s} for {:.0}s", all.iter().map(|m| m.works.running[s]).sum::<f64>() / n as f64)).collect();
+    println!("works machines whole: {}; lumps pressed {:.2} a match, cells borrowed back from the lift {:.2}", up.join(", "), each(&|w| w.pressed), each(&|w| w.borrowed));
     let short: Vec<_> = all.iter().filter_map(|m| m.works.short).collect();
-    let lacking = |f: &dyn Fn(&(usize, i32, i32)) -> bool| short.iter().filter(|s| f(s)).count();
+    let lacking = |f: &dyn Fn(&(i32, i32)) -> bool| short.iter().filter(|s| f(s)).count();
     println!(
-        "works shifts with no call {}: jobs unfinished in {}, cells missing in {}, richium missing in {}, nothing but the call in {}",
-        short.len(), lacking(&|s| s.0 > 0), lacking(&|s| s.1 > 0), lacking(&|s| s.2 > 0), lacking(&|s| *s == (0, 0, 0))
+        "works shifts with no call {}: cells missing in {}, richium missing in {}, nothing but the call in {}",
+        short.len(), lacking(&|s| s.0 > 0), lacking(&|s| s.1 > 0), lacking(&|s| *s == (0, 0))
     );
     println!("works kits hung up {:.2} a match, taken {:.2}; collars fitted {:.2}", each(&|w| w.made), each(&|w| w.taken), each(&|w| w.collars));
     let found: Vec<_> = FINDS.iter().enumerate().skip(1).map(|(k, name)| format!("{name} {:.2}", each(&|w| w.finds[k]))).collect();

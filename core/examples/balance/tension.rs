@@ -2,11 +2,10 @@ use super::Match;
 use mimic_core::bots::Goal;
 use mimic_core::map::{CRADLE, SECTORS, Station};
 use mimic_core::sim::{DT, Event, Focus, Held, Job, Lift, Sim, What};
-use mimic_core::tuning::LIFT_CORES;
 use std::collections::BTreeMap;
 
 /// What the lift waits for, in the order `ready` and `tally` list them.
-const WANTS: [&str; 3] = ["jobs", "cells", "richium"];
+const WANTS: [&str; 2] = ["cells", "richium"];
 
 #[derive(Clone, Copy, Default)]
 struct Chore {
@@ -24,7 +23,7 @@ pub struct Tension {
     chores: BTreeMap<&'static str, Chore>,
     now: Vec<Option<&'static str>>,
     held: Vec<bool>,
-    ready: [Option<f32>; 3],
+    ready: [Option<f32>; 2],
     called: Option<f32>,
     grid_died: bool,
     /// Ticks by how many more things needed somebody than there were free miners.
@@ -44,15 +43,14 @@ fn chore(sim: &Sim, i: usize) -> &'static str {
         Goal::Mine(_) => "mine",
         Goal::Take(_) => "pick something up",
         Goal::Visit(s) => match sim.map.stations[s].what {
-            Station::Lift => if a.ore > 0 { "bank richium" } else { "call the lift" },
+            Station::Cart => "bank richium",
+            Station::Lift => "call the lift",
             Station::Resupply => "refill at the tank",
             Station::KitBench if a.parts => "return a kit",
             Station::KitBench => "make or fetch a kit",
             Station::Bench if !sim.works[s].broken => "mend a tool",
             Station::Wrench | Station::Harness | Station::Drill | Station::Crimper => "change tools",
             what if what.breaks() && sim.works[s].broken => "mend the works",
-            Station::Machine if sim.needed[sim.map.stations[s].sector] => "start a needed job",
-            Station::Machine => "run a spare machine",
             Station::Valve => match offered(s) {
                 Some(Job::Seal(_)) => "close a leak",
                 Some(Job::Fit(_)) => "fit a collar",
@@ -63,7 +61,6 @@ fn chore(sim: &Sim, i: usize) -> &'static str {
         Goal::Rescue(_) => "rescue",
         Goal::Flee(_) => "run away",
         Goal::Follow(_) => "escort",
-        Goal::Guard(_) => "guard a machine",
         Goal::Reach(_) => "look for a cradle",
         Goal::Board | Goal::Idle => "nothing to do",
         _ => "other",
@@ -78,7 +75,7 @@ impl Tension {
     pub fn after(&mut self, sim: &Sim) {
         if sim.lift != Lift::Waiting { return; }
         self.grid_died |= sim.clock == 0.0;
-        for (at, met) in [sim.jobs_left() == 0, sim.lift_cores >= LIFT_CORES, sim.ore >= sim.quota].into_iter().enumerate() {
+        for (at, met) in [sim.cells_in() >= sim.cells_wanted(), sim.ore >= sim.quota].into_iter().enumerate() {
             if met { self.ready[at].get_or_insert(sim.time); }
         }
         let crew = self.now.len();
@@ -112,14 +109,10 @@ impl Tension {
             if count > 0 { *self.asks.entry(name).or_default() += 1; }
             asks += count;
         };
-        let machine = |s: usize| sim.map.machine(s).map(|m| sim.works[m].broken).unwrap_or(false);
-        let owed = |s: usize| sim.needed[s] && !sim.ran[s];
-        ask("a needed job stopped or dark", (1..SECTORS).filter(|&s| owed(s) && (machine(s) || sim.dark[s])).count() as i32);
-        ask("a needed job not begun", (1..SECTORS).filter(|&s| owed(s) && !sim.begun[s] && !machine(s) && !sim.dark[s]).count() as i32);
-        ask("a needed job running, for hunters to break", (1..SECTORS).filter(|&s| owed(s) && sim.begun[s] && sim.running(s)).count() as i32);
+        ask("a machine broken", (1..SECTORS).filter(|&s| !sim.running(s)).count() as i32);
         ask("a burst pipe", sim.gas.pipes.iter().filter(|p| sim.works[p.station].broken).count() as i32);
         ask("richium short", (sim.ore < sim.quota) as i32);
-        ask("cells free to load", ((1..SECTORS).filter(|&s| sim.ran[s] && !sim.dark[s]).count() as i32).min(LIFT_CORES - sim.lift_cores));
+        ask("a socket empty", (sim.cells_in() < sim.cells_wanted()) as i32);
         ask("somebody short of spray", sim.actors[..crew].iter().any(|a| a.free_miner() && a.charges == 0) as i32);
         *self.demand.entry(asks - free).or_default() += 1;
         self.ticks += 1;
@@ -151,17 +144,17 @@ pub fn report(all: &[Match]) {
     }
     // The last want to be met is the one that decided when the crew could leave.
     let called: Vec<&Tension> = all.iter().map(|m| &m.tension).filter(|t| t.called.is_some() && !t.grid_died && t.ready.iter().all(|r| r.is_some())).collect();
-    let mut last = [0; 3];
+    let mut last = [0; 2];
     let mut gaps = vec![];
     for t in &called {
         let mut order: Vec<(f32, usize)> = t.ready.iter().enumerate().map(|(i, r)| (r.unwrap(), i)).collect();
         order.sort_by(|a, b| a.0.total_cmp(&b.0));
-        last[order[2].1] += 1;
-        gaps.push(order[2].0 - order[1].0);
+        last[order[1].1] += 1;
+        gaps.push(order[1].0 - order[0].0);
     }
     gaps.sort_by(f32::total_cmp);
     println!("tension last thing the lift waited for, in {} powered calls: {}; median gap to the one before {:.0}s", called.len(),
-        (0..3).map(|i| format!("{} {:.0}%", WANTS[i], 100.0 * last[i] as f32 / called.len().max(1) as f32)).collect::<Vec<_>>().join(", "), gaps.get(gaps.len() / 2).copied().unwrap_or(0.0));
+        (0..2).map(|i| format!("{} {:.0}%", WANTS[i], 100.0 * last[i] as f32 / called.len().max(1) as f32)).collect::<Vec<_>>().join(", "), gaps.get(gaps.len() / 2).copied().unwrap_or(0.0));
     let ticks: u32 = all.iter().map(|m| m.tension.ticks).sum();
     let mut demand = BTreeMap::<i32, u32>::new();
     let mut asks = BTreeMap::<&str, u32>::new();

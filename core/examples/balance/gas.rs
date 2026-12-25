@@ -69,7 +69,7 @@ impl Sample {
         }
         if self.waiting {
             let load = &sim.gas.drain;
-            let parts = [1.0, load.spores, load.faults];
+            let parts = [1.0, load.spores];
             let scale = (self.clock / (DT * load.total())).min(1.0) as f64 * DT as f64;
             for (total, part) in stats.drain.iter_mut().zip(parts) {
                 *total += part as f64 * scale;

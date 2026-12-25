@@ -5,8 +5,8 @@ import { HELD, JOB, KINDS, STATION } from '../core.js';
 import { model, stationGeometry } from './models.js';
 
 const stations = {
-  [JOB.feed]: [STATION.lift], [JOB.deposit]: [STATION.lift], [JOB.callLift]: [STATION.lift],
-  [JOB.resupply]: [STATION.resupply, STATION.valve], [JOB.operate]: [STATION.machine],
+  [JOB.deposit]: [STATION.cart], [JOB.callLift]: [STATION.lift],
+  [JOB.resupply]: [STATION.resupply, STATION.valve],
   [JOB.repair]: [STATION.machine, STATION.bench, STATION.kitBench, STATION.valve, STATION.strings],
   [JOB.rebuild]: [STATION.bench], [JOB.assemble]: [STATION.kitBench],
   [JOB.seal]: [STATION.valve], [JOB.fit]: [STATION.valve],
@@ -110,7 +110,7 @@ function crystals(site, geometry, yaw, distance) {
   return points;
 }
 
-// The lift console has a crank on each face. Put the free hand on the
+// A dial may have a crank on more than one face. Put the free hand on the
 // fixed bezel and follow the rotating pin with the other.
 function regulator(site, position) {
   const { cranks } = stationGeometry(site).userData;
@@ -151,7 +151,8 @@ export function contacts(job, site, scenery, position, helping) {
     // the first operator's wrist for the same crank.
     const geometry = stationGeometry(site);
     // A collar goes on above the wheel.
-    const raise = job === JOB.fit ? 0.5 : 0;
+    // The rim of the cart is lower than a workbench.
+    const raise = job === JOB.fit ? 0.5 : site.what === STATION.cart ? -0.11 : 0;
     return {
       yaw,
       support: surface(site, geometry, yaw, -0.23, 1.15 + raise, 0),

@@ -1,6 +1,6 @@
 // Turns a session's view into a picture.
 import * as THREE from 'three';
-import { DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
+import { CART_ROLL, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, ease, lerp, wrap } from '../session.js';
 import { MimicBody, MinerBody, bitePitch, kneel } from './creatures.js';
 import { CrewSpacing } from './crew-spacing.js';
@@ -15,7 +15,7 @@ import { Casting, LAMP_ANGLE } from './casting.js';
 import { Jets } from './jet.js';
 import { Air, Spores } from './gas.js';
 import { model, propGeometry, stationGeometry } from './models.js';
-import { SECTORS } from '../regions.js';
+import { SECTORS, banks, sectorAt } from '../regions.js';
 import { callAge, gear, peg } from '../workshop.js';
 import { rackSlot } from './workshop.js';
 import { stringLights } from './strings.js';
@@ -151,6 +151,7 @@ export class Renderer {
     // Props, instanced by kind. Every kind keeps spare places for mimics wearing it.
     this.where = new Map();
     this.opened = null;
+    this.shells = new Map();
     this.props = this.shapes.map((shape, kind) => {
       const list = scenery.props.map((p, i) => ({ ...p, handle: i })).filter((p) => p.kind === kind);
       const g = shape.clone();
@@ -200,7 +201,7 @@ export class Renderer {
       st.mesh.add(st.wheel, st.collar);
     }
     this.spores = new Spores(add, this.mineResources);
-    this.#consoleSign(this.stations.find((s) => s.what === STATION.lift));
+    this.#liftSigns();
     this.#cabinetSign(this.stations.find((s) => s.what === STATION.resupply));
     this.#toolWall(plain);
     this.beacons = [];
@@ -240,6 +241,7 @@ export class Renderer {
     this.gate = add(model('lift.gate'), LIFT.x, 0, LIFT.z + LIFT.half);
     this.platform = add(model('lift.platform'), LIFT.x, 9, LIFT.z, 0, objectMaterial({ deck: true }));
     this.#board();
+    this.#cart(add);
 
     this.soles = new BootShadows();
     this.mineResources.add(this.soles.mesh.geometry);
@@ -266,7 +268,9 @@ export class Renderer {
       from: (e) => kitBench && e.x === kitBench.x && e.z === kitBench.z ? { ...kitBench.mesh.localToWorld(rackSlot(e.b)), yaw: kitBench.yaw } : null,
     });
     this.sticks = Array.from({ length: 10 }, () => add(model('flare'), 0, -9, 0, 0, objectMaterial()));
-    this.ticks = Array.from({ length: 24 }, () => this.#tick());
+    this.vacancies = [];
+    this.vacancyArt = this.#vacancy();
+    for (const p of scenery.props) if (p.kind === CRADLE) this.#addVacancy();
 
     this.hands = new MinerKit();
     this.scene.add(this.hands);
@@ -488,28 +492,28 @@ export class Renderer {
     });
   }
 
-  /** Both approaches need a readable sign, including the back of the desk behind the mesh. */
-  #consoleSign(desk) {
-    const { g, texture } = this.#canvas(384, 120);
-    g.fillStyle = '#ffb330';
-    g.fillRect(0, 0, 384, 120);
-    g.fillStyle = '#191511';
-    g.fillRect(14, 14, 92, 92);
-    g.strokeStyle = '#ffb330';
-    g.lineWidth = 12;
-    g.beginPath();
-    g.moveTo(32, 62); g.lineTo(60, 34); g.lineTo(88, 62);
-    g.moveTo(60, 38); g.lineTo(60, 88);
-    g.stroke();
-    g.font = 'bold 96px "Bahnschrift", sans-serif';
-    g.textAlign = 'center';
-    g.fillText('LIFT', 244, 95, 234);
+  /** What to look for: the call box by the gate, and the two banks of sockets behind the cage. */
+  #liftSigns() {
+    const sign = (text, w, color) => {
+      const { g, texture } = this.#canvas(w, 120);
+      g.fillStyle = color;
+      g.fillRect(0, 0, w, 120);
+      g.fillStyle = '#12161a';
+      g.font = 'bold 84px "Bahnschrift", sans-serif';
+      g.textAlign = 'center';
+      g.fillText(text, w / 2, 90, w - 34);
+      return texture;
+    };
+    const call = this.stations.find((s) => s.what === STATION.lift), art = sign('CALL LIFT', 460, '#ffb330');
     for (const side of [-1, 1]) {
-      const face = this.#panel(texture, 1, 0.31);
-      desk.mesh.add(face);
-      face.position.set(0, 2.04, -0.24 + side * 0.082);
+      const face = this.#panel(art, 0.78, 0.2);
+      call.mesh.add(face);
+      face.position.set(0.14, 1.83, side * 0.012);
       face.rotation.y = side < 0 ? Math.PI : 0;
     }
+    const power = sign('LIFT POWER', 520, '#57b9f2');
+    // Clear of the pipes, which come down beside the far one.
+    for (const { x, z } of banks(this.scenery)) this.#panel(power, 1.3, 0.3).position.set(x + 0.42 * Math.sign(LIFT.x - x), 2.05, z - 0.3);
   }
 
   /** The board over the lift gate: what the company still wants before it will bring you up. */
@@ -521,8 +525,7 @@ export class Renderer {
   }
   #drawBoard(s) {
     const charge = Math.ceil(s.grid * 100);
-    const jobs = s.regions.filter((r) => r.needed), done = jobs.filter((r) => r.ran).length;
-    const key = [s.cores, s.ore, s.lift, Math.ceil(s.liftT), charge, done].join();
+    const key = [s.cores, s.ore, s.lift, Math.ceil(s.liftT), charge].join();
     if (key === this.boardKey) return;
     this.boardKey = key;
     const { c, g, texture } = this.boardArt;
@@ -536,10 +539,8 @@ export class Renderer {
       g.fillStyle = '#c9c2b0'; font(44, 400); g.fillText(note, 36, 206);
     } else {
       g.fillStyle = '#c9c2b0'; font(34, 400); g.fillText('Power cells', 34, 52); g.fillText('Richium', 34, 168);
-      if (jobs.length) g.fillText('Machines', 346, 52);
       const pips = (x, n, lit, on, off) => { for (let i = 0; i < n; i++) { g.fillStyle = i < lit ? on : off; g.fillRect(x + i * 46, 68, 38, 40); } };
       pips(34, s.coresNeeded, s.cores, '#4fb8ff', '#1b2730');
-      pips(346, jobs.length, done, '#7dffb0', '#17291f');
       g.fillStyle = '#2a2114'; g.fillRect(34, 184, 430, 40);
       g.fillStyle = '#ffae3d'; g.fillRect(34, 184, 430 * Math.min(1, s.ore / s.quota), 40);
       g.fillStyle = '#e9dfc7'; font(40); g.fillText(`${s.ore} of ${s.quota}`, 482, 218);
@@ -550,18 +551,64 @@ export class Renderer {
     texture.needsUpdate = true;
   }
 
-  #tick() {
-    if (!this.tickArt) {
-      const { g, texture } = this.tickArt = this.#canvas(64, 64);
-      g.strokeStyle = '#7dffb0'; g.lineWidth = 9; g.lineCap = g.lineJoin = 'round';
-      g.beginPath(); g.moveTo(14, 34); g.lineTo(27, 47); g.lineTo(50, 18); g.stroke();
-      texture.needsUpdate = true;
-    }
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tickArt.texture, blending: THREE.AdditiveBlending, depthWrite: false, color: 0x66cc88 }));
-    s.scale.setScalar(0.16);
-    s.visible = false;
-    this.scene.add(s);
-    return s;
+  /** The cart's rails, through the gate and onto the car, and the load that comes up the tub. */
+  #cart(add) {
+    this.cart = this.stations.find((s) => s.what === STATION.cart);
+    const { x, z } = this.cart, gate = LIFT.z + LIFT.half;
+    this.heap = add(model('ore.load'), 0, 0.4, 0);
+    this.cart.mesh.add(this.heap);
+    add(model('cart.track'), x, 0, gate + 1.1);
+    add(model('cart.stop'), x, 0, z + 1.08);
+    for (const at of [-1.1, -3.3]) this.platform.add(add(model('cart.track'), x - LIFT.x, 0.004, LIFT.half + at));
+  }
+
+  #addVacancy() {
+    const material = new THREE.SpriteMaterial({ map: this.vacancyArt, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.mineResources.add(material);
+    const sprite = new THREE.Sprite(material);
+    this.vacancies.push(sprite);
+    this.scene.add(sprite);
+  }
+
+  #vacancy() {
+    const { g, texture } = this.#canvas(256, 256);
+    // Most of it is halo, which is what carries through the dark and through gas.
+    const glow = g.createRadialGradient(128, 128, 6, 128, 128, 126);
+    for (const [at, ink] of [[0, '#0b4f9c'], [0.3, '#0a417ea0'], [0.62, '#07305c40'], [1, '#05204000']]) glow.addColorStop(at, ink);
+    g.fillStyle = glow; g.fillRect(0, 0, 256, 256);
+    // The outline of a cell that isn't there, and the way it goes in.
+    g.strokeStyle = '#e4f6ff'; g.lineWidth = 9; g.lineCap = g.lineJoin = 'round';
+    g.setLineDash([16, 14]);
+    g.beginPath(); g.roundRect(99, 108, 58, 76, 9); g.stroke();
+    g.setLineDash([]);
+    g.beginPath(); g.moveTo(128, 66); g.lineTo(128, 146); g.moveTo(109, 128); g.lineTo(128, 147); g.lineTo(147, 128); g.stroke();
+    this.mineResources.add(texture);
+    return texture;
+  }
+
+  /**
+   * A lamp over every empty cradle, so that the next cell can find it across a dark room or through gas.
+   * A hunter that has folded up as one shows the same lamp.
+   */
+  #vacant(snap, me) {
+    const open = [...this.scenery.props.filter((p, i) => p.kind === CRADLE && snap.used[i]), ...snap.disguised.filter((p) => p.kind === CRADLE && p.used)];
+    while (this.vacancies.length < open.length) this.#addVacancy();
+    const eye = this.camera.position, wanted = snap.me.core;
+    this.vacancies.forEach((sprite, i) => {
+      const p = open[i];
+      sprite.visible = !!p && !(me?.mimic && me.set >= 0.5) && !(me?.mimic && p.handle === DISGUISED + snap.slot);
+      if (!sprite.visible) return;
+      const d = Math.hypot(eye.x - p.x, eye.z - p.z), beat = 0.5 + 0.5 * Math.sin(this.time * (wanted ? 5 : 2.2) + p.x);
+      // It shrinks with distance, but only half as fast as the cradle under it does. Up close it is out of the way.
+      const near = clamp((d - 1.2) / 5, 0, 1);
+      // Bright enough to beat the dark and no more, or in a lit room an empty cradle would look like a full one.
+      const gloom = 1 - 0.6 * clamp(snap.power[sectorAt(this.scenery, p.x, p.z)], 0, 1);
+      // Gas between here and there takes most of it, so it burns harder in gas.
+      const gas = snap.clouds.reduce((most, c) => Math.max(most, c.level * clamp(1.6 - Math.min(Math.hypot(c.x - p.x, c.z - p.z), Math.hypot(c.x - eye.x, c.z - eye.z)) / 6, 0, 1)), 0);
+      sprite.material.color.setScalar(gloom * (1 + 2.2 * gas) * ((wanted ? 1.5 : 1) + (wanted ? 1.6 : 1) * near + 0.4 * beat));
+      sprite.position.set(p.x, KINDS[CRADLE].h + 0.26, p.z);
+      sprite.scale.setScalar((0.55 + 0.085 * Math.min(d, 26)) * (wanted ? 1.2 : 1));
+    });
   }
 
   // ---- Events ----
@@ -585,7 +632,7 @@ export class Renderer {
       case 'rupture': case 'sealed':
         this.ping(e.x, e.z, { range: 10, speed: 10, color: [0.3, 1.0, 0.6], strength: 0.83 });
         break;
-      case 'started': case 'sabotage':
+      case 'made': case 'sabotage':
         this.ping(e.x, e.z, { range: 9, speed: 10, color: [0.97, 0.53, 0.14], strength: 0.7 });
         break;
       case 'fieldCall':
@@ -652,6 +699,7 @@ export class Renderer {
     this.#cage(view.snap, view.stage, 1);
     this.lastSlot = null;
     this.opened = null;
+    this.shells = new Map();
     this.previousDisguises = [];
     this.cam.kick = this.cam.bob = 0;
     this.shakes.clear();
@@ -854,6 +902,12 @@ export class Renderer {
     const shiver = (h) => { const v = this.shakes.get(h) ?? 0; return v > 0 ? Math.sin(v * Math.PI) : 0; };
     // What was open when you arrived is open. What someone opens, you see open.
     this.opened ??= Float32Array.from(snap.used);
+    // A lid that somebody inside works swings like any other. One that has only just sat down is as it was.
+    const shells = new Map(snap.disguised.map((p) => {
+      const was = this.shells.get(p.handle), to = p.used ? 1 : 0;
+      return [p.handle, p.kind === CRADLE || was == null ? to : clamp(was + Math.sign(to - was) * dt * 3.5, 0, 1)];
+    }));
+    this.shells = shells;
     snap.used.forEach((used, h) => {
       const at = this.where.get(h);
       // The carrier takes over the contents of a socket on this frame.
@@ -869,18 +923,14 @@ export class Renderer {
       // Only the owner can fade through their own disguise. Other instances keep their focus highlight.
       const local = me?.mimic && p.handle === DISGUISED + snap.slot;
       const highlight = local ? -this.cam.cutaway : p.handle === mark ? 1 : 0;
-      mesh.userData.state.setXYZW(i, p.tint, p.used ? 1 : 0, highlight, shiver(p.handle));
+      const lid = shells.get(p.handle);
+      mesh.userData.state.setXYZW(i, p.tint, lid * lid * (3 - 2 * lid), highlight, shiver(p.handle));
       mesh.instanceMatrix.needsUpdate = true;
     }
     this.props.forEach((mesh, k) => { mesh.count = mesh.userData.real + extra[k]; mesh.userData.state.needsUpdate = true; });
 
     this.#shadows(snap.disguised);
-    this.ticks.forEach((t, i) => {
-      const c = me?.mimic ? null : snap.cleared[i];
-      const p = c && (c.handle >= DISGUISED ? snap.disguised.find((d) => d.handle === c.handle) : this.scenery.props[c.handle]);
-      t.visible = !!p;
-      if (p) { t.position.set(p.x, KINDS[p.kind].h + 0.22, p.z); t.material.opacity = Math.min(1, c.left / 6); }
-    });
+    this.#vacant(snap, me);
   }
 
   #people(dt, view, me, look) {
@@ -995,7 +1045,7 @@ export class Renderer {
     for (; count < this.echoBodies.length; count++) this.echoBodies[count].root.visible = false;
   }
 
-  #cage(s, stage, mix) {
+  #cage(s, stage, mix, dt = Infinity) {
     const open = s.lift === LIFT_STATE.open;
     const y = s.lift === LIFT_STATE.waiting ? 9
       : s.lift === LIFT_STATE.called ? clamp((s.liftT - 0.6) * 0.95, 0, 9)
@@ -1006,6 +1056,16 @@ export class Renderer {
       this.platform.position.y = stage.lift;
       this.gate.position.y = 2.75 * stage.gate;
     }
+    // The cart rolls aboard behind the gate, and goes wherever the car does after that.
+    const aboard = s.lift >= LIFT_STATE.open;
+    const rolled = this.cart.mesh.position.z - this.cart.z, left = (aboard ? CART_ROLL : 0) - rolled;
+    this.cart.mesh.position.z += dt === Infinity ? left : Math.sign(left) * Math.min(Math.abs(left), 3.4 * dt);
+    this.cart.mesh.position.y = aboard ? this.platform.position.y : 0;
+    // The heap comes up the tub, and the tub is wider at the top.
+    const load = Math.min(1, s.ore / Math.max(1, s.quota));
+    this.heap.visible = s.ore > 0;
+    this.heap.position.y = 0.4 + 0.5 * load;
+    this.heap.scale.set(0.74 + 0.26 * load, 1, 0.78 + 0.22 * load);
   }
 
   /** What is broken lies dark but for a fizz of sparks now and then. Returns its glow. */
@@ -1023,7 +1083,7 @@ export class Renderer {
     this.#drawBoard(s);
     this.#drawBays(s);
     this.#drawShelf(s.stock);
-    this.#cage(s, stage, ease(4, dt));
+    this.#cage(s, stage, ease(4, dt), dt);
     this.veins.forEach((v, i) => {
       const left = s.veins[i];
       const glow = left > 0 ? 0.44 + left * 0.19 + 0.1 * Math.sin(this.time * 1.5 + i) : 0;
@@ -1041,17 +1101,18 @@ export class Renderer {
       let lit = 0.85;
       const region = s.regions[st.sector];
       if (st.what === STATION.machine) {
-        // It burns brighter while its job runs.
-        lit = region.running ? region.begun && !region.ran ? 1.05 + 0.25 * Math.sin(s.time * 4) : 0.7 : 0.08;
-        if (region.broken) lit = this.#sputter(s, st, i, dt);
+        // A press with nothing left to press idles.
+        lit = region.broken ? this.#sputter(s, st, i, dt) : st.sector === 1 && region.done >= 1 ? 0.5 : 1.05 + 0.25 * Math.sin(s.time * 4);
       } else if (st.what === STATION.resupply) {
         lit = Math.max(0.22, 0.85 * s.power[0]);
       } else if (st.what === STATION.valve) {
         lit = region.leaking ? 1.1 + 0.7 * Math.cos(6 * s.time) : region.burst ? 0.08 : 0.25;
         st.collar.visible = region.collar;
       } else if (st.what === STATION.strings) {
-        lit = region.cut ? this.#sputter(s, st, i, dt) : region.strung ? 0.5 + 0.6 * s.power[st.sector] : 0.05;
-      } else if (st.what !== STATION.lift) {
+        lit = region.cut ? this.#sputter(s, st, i, dt) : region.lit ? 0.5 + 0.6 * s.power[st.sector] : 0.05;
+      } else if (st.what === STATION.lift) {
+        lit = s.canCall ? 1.2 + 0.7 * Math.sin(s.time * 5) : 0.85;
+      } else if (st.what !== STATION.cart) {
         lit = Math.max(0.22, 0.9 * s.power[0]);
         const broken = st.what === STATION.bench && s.shop.vise.broken || st.what === STATION.kitBench && s.shop.press.broken;
         if (broken) lit = this.#sputter(s, st, i, dt);
@@ -1107,9 +1168,14 @@ export class Renderer {
       add(f.x, f.y + 0.25, f.z, 6 + 5 * f.strength, [6.5, 0.7 + f.strength, 0.12 + 0.83 * f.strength], k, true);
     }
     for (const { point } of this.cells.ground) add(point.x, point.y + 0.2, point.z, 5, blue, 1, true);
-    const cradle = (p) => add(p.x, model('cell cradle').userData.dock.y + model('core').userData.handle.y, p.z, 5, blue, 0.9, true);
-    this.scenery.props.forEach((p, i) => { if (p.kind === CRADLE && !snap.used[i]) cradle(p); });
-    for (const p of snap.disguised) if (p.kind === CRADLE && !p.used) cradle(p);
+    const cells = [...this.scenery.props.filter((p, i) => p.kind === CRADLE && !snap.used[i]), ...snap.disguised.filter((p) => p.kind === CRADLE && !p.used)].filter((p) => p.z > 0);
+    const lit = model('cell cradle').userData.dock.y + model('core').userData.handle.y;
+    for (const p of cells) if (p.z > LIFT.z) add(p.x, lit, p.z, 5, blue, 0.9, true);
+    // The wall behind the lift would use up every light there is, so each end of it is one.
+    for (const west of [true, false]) {
+      const bank = cells.filter((p) => p.z <= LIFT.z && p.x < LIFT.x === west), mean = (k) => bank.reduce((sum, p) => sum + p[k], 0) / bank.length;
+      if (bank.length) add(mean('x'), lit, mean('z') + 0.3, 5.5, blue, 0.6 + 0.2 * bank.length);
+    }
     for (const a of actors.values()) {
       if (a.alive && a.core && !a.escaped) {
         const cell = this.bodies.get(String(a.slot)).core;

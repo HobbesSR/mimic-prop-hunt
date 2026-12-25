@@ -23,6 +23,9 @@ export const DIALS = {
   paint: { label: 'Paling of harmless orange', game: 1, max: 1.15, turn: (v, { shared }) => { shared.uTry.value.y = v; } },
   gleam: { label: 'A hunter’s own glow', game: 1, max: 1.5, turn: (v, { shared }) => { shared.uTry.value.z = v; } },
   told: { label: 'Light map from the rules' },
+  sockets: { label: 'Cells by the lift', max: 8, step: 1, turn: (v, { stage }) => { stage.scenery.sockets.forEach(({ handle }, k) => stage.game.cell(handle, k < v)); } },
+  lumps: { label: 'Load in the cart', max: 1, turn: (v, { stage, view }) => { stage.game.load(Math.round(v * (view?.snap.quota ?? 0))); } },
+  carry: { label: 'A cell in your arms', turn: (v, { stage }) => { stage.me.core = v; } },
   works: { label: 'Machine broken', turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.machine, region).station, v); } },
   leak: { label: 'Green mist from the pipe', max: 1, turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.valve, region).station, v > 0, v); } },
   fog: { label: 'Amber fog from a spore', max: 1, turn: (v, { stage }) => { stage.fog(v); } },
@@ -161,7 +164,7 @@ export const SCENES = [
   },
   {
     id: 'tools', title: 'The tool wall',
-    ask: 'Six bays: a bench, four tools and a bench. Can you tell them apart from across the room, and tell who is wearing what? The crimper and everything it makes is chalk white. Is that right beside the orange, green and amber? One miner has a repair kit in their arms.',
+    ask: 'Four tools on one wall. Can you tell them apart from across the room, and tell who is wearing what? The crimper and everything it makes is chalk white. Is that right beside the orange, green and amber? One miner has a repair kit in their arms.',
     view: 'round', dials: { lamps: 1, torch: false, headlamps: false },
     set(s) {
       const wall = s.fixture(STATION.wrench, 0), t = wall.yaw;
@@ -200,6 +203,27 @@ export const SCENES = [
       const at = s.fixture(STATION.valve, region), me = s.beside(at, 5.5, at.yaw, 0.35), root = s.beside(me, 5, s.longest(me), 0.5);
       s.fog(1, root);
       return { things: [s.miner(me, { yaw: s.facing(me, at) }), s.miner(s.beside(at, 2.2, at.yaw + 0.5, 0.35), { yaw: at.yaw })], pitch: -0.1 };
+    },
+  },
+  {
+    id: 'cradle', title: 'Somewhere for a cell',
+    ask: 'A region is out, and you have to find its empty cradle. Can you pick out the blue lamp across a dark room, and through fog? It brightens when you have a cell to put in it. Is it too much when you don’t?',
+    view: 'eyes', region: 5, dials: { carry: false, fog: 0, lamps: 0, emergency: 0.4, headlamps: true },
+    set(s, region) {
+      const cradle = s.cradle(region);
+      const t = s.longest(cradle, 13), me = s.beside(cradle, 11, t);
+      s.game.cell(cradle.handle, false);
+      s.fog(0, s.beside(cradle, 3, t));
+      return { things: [s.miner(me, { yaw: s.facing(me, cradle) })], pitch: -0.05 };
+    },
+  },
+  {
+    id: 'lift', title: 'What the lift wants',
+    ask: 'Cells go on the wall behind the cage, richium in the cart, and you call from the box. Could you tell all that without being told? This is the lift for a big crew, with eight sockets. A crew of four has six.',
+    view: 'eyes', dials: { sockets: 3, lumps: 0.5, lamps: 1, headlamps: false },
+    set(s) {
+      const me = { x: LIFT.x + 4.6, z: LIFT.z + 7.4 };
+      return { things: [s.miner(me, { yaw: 0.42, lamp: false }), s.miner({ x: LIFT.x + 4, z: LIFT.z - 0.7 }, { yaw: 0, lamp: false, core: true })], pitch: -0.12 };
     },
   },
   {

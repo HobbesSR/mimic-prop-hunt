@@ -39,7 +39,7 @@ impl Witness {
         let events: Vec<Event> = sim.events.iter().filter(|e| e.seq > self.last).copied().collect();
         self.last = sim.event_seq;
         let grid = (sim.clock / CLOCK * 5.0).ceil() as i32;
-        if grid != self.grid { self.grid = grid; say(format!("-- grid {}%. Cells {}/{}, richium {}/{}, {} jobs left, {} cells still to find", grid * 20, sim.lift_cores, LIFT_CORES, sim.ore, sim.quota, sim.jobs_left(), sim.to_find())); }
+        if grid != self.grid { self.grid = grid; say(format!("-- grid {}%. Cells {}/{}, richium {}/{}, {} cells still to find", grid * 20, sim.cells_in(), sim.cells_wanted(), sim.ore, sim.quota, sim.to_find())); }
         for e in &events { self.event(sim, e, &say); }
         if !a.alive || a.escaped { return; }
 
@@ -119,13 +119,12 @@ impl Witness {
             What::ScanClear if a == i => say("  the scan says it is only a prop".into()),
             What::Bluffed if a == i || b == i => say(format!("  {} beats the scan by {}", whom(a), whom(b))),
             What::Loot if e.to == To::One(i) => say("  opens a lid".into()),
-            What::CoreTaken | What::CoreFed | What::KitMade | What::Repaired | What::Sealed | What::Collared | What::OreBanked | What::Started if a != i && i < self.miners => {}
-            What::CoreTaken | What::CoreFed | What::KitMade | What::Sealed | What::Collared | What::OreBanked | What::Started if a == i => say(format!("  {:?}", e.what)),
+            What::CoreTaken | What::CoreFed | What::KitMade | What::Repaired | What::Sealed | What::Collared | What::OreBanked if a != i && i < self.miners => {}
+            What::CoreTaken | What::CoreFed | What::KitMade | What::Sealed | What::Collared | What::OreBanked if a == i => say(format!("  {:?}", e.what)),
             What::Repaired if a == i => say(format!("  mends the {:?}", sim.map.stations[b].what)),
             What::Sabotage => say(format!("## the {:?} in {place} breaks, {far:.0} m away{}", sim.map.stations[a].what, if b == i { ". Its own work" } else { "" })),
             What::Rupture => say(format!("## the pipe in {place} bursts, {far:.0} m away")),
-            What::Operated => say(format!("== {place} has done its job, {} to go", sim.jobs_left())),
-            What::GridLost => say(format!("== THE GRID DIES. Cells {}/{}, richium {}/{}, {} jobs left, {} alive", sim.lift_cores, LIFT_CORES, sim.ore, sim.quota, sim.jobs_left(), sim.actors[..self.miners].iter().filter(|a| a.alive).count())),
+            What::GridLost => say(format!("== THE GRID DIES. Cells {}/{}, richium {}/{}, {} alive", sim.cells_in(), sim.cells_wanted(), sim.ore, sim.quota, sim.actors[..self.miners].iter().filter(|a| a.alive).count())),
             What::LiftCalled | What::LiftHere | What::LiftGone => say(format!("== {:?}", e.what)),
             What::Spray if a == i && i < self.miners => say("  SPRAYS".into()),
             What::Repelled if a == i && i >= self.miners => say("** is sprayed off".into()),

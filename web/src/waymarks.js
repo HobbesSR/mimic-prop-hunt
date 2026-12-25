@@ -4,7 +4,7 @@
 // plan already. Nothing that can be a disguise gets a mark, and a cradle is a prop that may be lying.
 import { KIT, KIT_RACK, LIFT, STATION } from './core.js';
 import { SECTOR_PAINT } from './gfx/renderer.js';
-import { MACHINES, SECTORS, sectorAt } from './regions.js';
+import { MACHINES, SECTORS, banks, sectorAt } from './regions.js';
 import { gear } from './workshop.js';
 
 const FAULT = '#ff8a5c';
@@ -34,8 +34,8 @@ export function toolWork(s, scenery, me) {
         else if (s.shop.bench) add(3, st, `Mend the ${gear[s.shop.bench].short.toLowerCase()} · Half the work`);
       } else if (st.what === STATION.kitBench && s.shop.press.broken) add(0, st, 'Mend the kit bench');
       else if (st.what === STATION.machine) {
-        if (r.broken) add(1, st, `Mend the ${MACHINES[st.sector].name.toLowerCase()}${kit}`);
-        else if (r.needed && r.running && !r.begun) add(2, st, `Start the ${MACHINES[st.sector].name.toLowerCase()} · Half the work`);
+        // Nobody gets far without spray, so the pump comes before the rest.
+        if (r.broken) add(st.sector === 5 ? 1 : 2, st, `Mend the ${MACHINES[st.sector].name.toLowerCase()}${kit}`);
       } else if (st.what === STATION.valve && r.leaking) add(0, st, 'Shut the valve · Half the work');
       else if (st.what === STATION.valve && r.burst) add(1, st, `Mend the pipe${kit}`);
       else if (st.what === STATION.strings && r.cut) add(1, st, `Mend the lights${kit}`);
@@ -69,7 +69,8 @@ export function waymarks(s, scenery, me) {
   };
   for (const st of scenery.stations) {
     const r = s.regions[st.sector];
-    if (st.what === STATION.lift) add('lift', st, home ? 'Lift console' : SECTORS[0], '#ffc05a', true, 2.3, home ? '' : SECTORS[0]);
+    if (st.what === STATION.lift) add('lift', st, home ? 'Call box' : SECTORS[0], '#ffc05a', true, 2.3, home ? '' : SECTORS[0]);
+    else if (st.what === STATION.cart) add('cart', st, `Ore cart · ${s.ore} of ${s.quota}`, '#ffae3d', home, 1.6);
     else if (st.what === STATION.resupply) add('spray', st, `Resupply · ${s.stock} spray${s.stock === 1 ? '' : 's'}`, '#7dffb0', home);
     else if (st.what === STATION.harness) add('hook', st, 'Tool wall', '#cfd6d9', home);
     else if (st.what === STATION.bench) add('wrench', st, s.shop.vise.broken ? 'Repair bench · Broken' : 'Repair bench', s.shop.vise.broken ? FAULT : '#89e8d7', home);
@@ -82,6 +83,9 @@ export function waymarks(s, scenery, me) {
       add('valve', st, r.leaking ? 'Leak · Valve' : r.burst ? 'Burst pipe' : 'Spray tap', down ? FAULT : '#7dffb0', down ? away(st, me) < NEARBY : short && away(st, me) < TAPS, 1.6);
     } else if (st.what === STATION.strings) add('lamp', st, 'Cut lights', FAULT, r.cut && away(st, me) < NEARBY, 1.8);
   }
+  // The wall the sockets are on, and never one socket: whatever stands there with no cell in it may not be one.
+  const empty = s.coresNeeded - s.cores;
+  if (home && empty > 0) for (const b of banks(scenery)) add('cell', b, `Lift sockets · ${empty} empty`, '#6cc4ff', s.me.core || b.x < LIFT.x === me.x < LIFT.x, 1.9);
   // One for each region's seams, or a rock face would be a row of them.
   const left = seams(s, scenery);
   for (let i = 0; i < SECTORS.length; i++) {
@@ -140,6 +144,7 @@ const line = (d) => `<path d="${d}"/>`;
 /** Drawn here, on a grid of 16. */
 const ICONS = {
   lift: line('M3 14V2h10v12M8 11V5M5.5 7.5 8 5l2.5 2.5'),
+  cart: line('M2 4.5h12l-1.6 6H3.6zM5.5 13.4a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM10.5 13.4a1 1 0 1 0 0-2 1 1 0 0 0 0 2z'),
   spray: line('M5 14V7l1.5-2h3L11 7v7zM8 5V2.5M10 2.5H6M5 10h6'),
   hook: line('M8 2v5M8 7c4 0 4 6 0 6-2 0-3-1-3-2.5'),
   wrench: line('M3 13l6-6M9 7a3 3 0 0 1 4-4l-2 2 .5 1.5L13 6'),

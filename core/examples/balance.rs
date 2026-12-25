@@ -596,7 +596,7 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
         outcome: sim.outcome,
         time: sim.time,
         clock: CLOCK - sim.clock,
-        cores: sim.lift_cores,
+        cores: sim.cells_in(),
         ore: sim.ore,
         eaten: sim.actors.iter().filter(|a| a.team == Team::Miner && !a.alive).count(),
         out: sim.actors.iter().filter(|a| a.escaped).count(),

@@ -192,16 +192,14 @@ fn a_dead_grid_leaves_the_crew_in_the_dark_with_the_same_work_to_do() {
     while sim.clock > 0.0 && sim.time <= CLOCK { sim.step(); }
     assert!(sim.time < CLOCK, "one root left to grow costs them");
     assert!((0..SECTORS).all(|s| !sim.lamps_fed(s)) && sim.power.iter().all(|&p| p == 0.0), "every lamp is out");
-    assert_eq!(sim.eta(), LIFT_ETA);
     run(&mut sim, LIFT_ETA + 5.0);
     assert_eq!((sim.lift, sim.outcome), (Lift::Waiting, Outcome::Playing), "nothing comes down for them");
-    // A machine has its own cell to run on, so its job can still be finished.
-    let s = (1..SECTORS).find(|&s| sim.needed[s]).unwrap();
-    let machine = sim.map.machine(s).unwrap();
-    (sim.dark[s], sim.begun[s], sim.works[machine].broken) = (false, true, false);
-    let left = sim.left[s];
+    // A machine needs no grid, and lights nothing.
+    let machine = sim.map.machine(REFINERY).unwrap();
+    sim.testbed_works(machine, false, 0.0);
+    sim.gas.pipes[BASE].tap = 0.0;
     run(&mut sim, 1.0);
-    assert!(sim.left[s] < left && !sim.lamps_fed(s), "it runs, and lights nothing");
+    assert!(sim.stock() > 0.0 && !sim.lamps_fed(REFINERY));
 }
 
 #[test]

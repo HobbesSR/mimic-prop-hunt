@@ -27,7 +27,7 @@ use sim::*;
 use workshop::Kit;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 33;
+pub const VERSION: u32 = 34;
 
 pub struct Game {
     sim: Sim,
@@ -291,6 +291,20 @@ pub unsafe extern "C" fn testbed_last_cell(game: *mut Game, slot: u32) {
     game!(game).sim.testbed_last_cell(slot as usize);
 }
 
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn testbed_cell(game: *mut Game, handle: u32, full: u32) {
+    game!(game).sim.testbed_cell(handle as usize, full == 1);
+}
+
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn testbed_ore(game: *mut Game, lumps: u32) {
+    game!(game).sim.testbed_ore(lumps as i32);
+}
+
 /// `load` is 1 for a power cell and 2 for a repair kit.
 ///
 /// # Safety
@@ -345,7 +359,7 @@ pub unsafe extern "C" fn walls_reset(game: *mut Game, gate_open: u32) {
     let g = game!(game);
     g.solids.players.clear();
     g.solids.walls.clear();
-    g.solids.walls.extend_from_slice(g.sim.map.cage_walls(gate_open == 1));
+    g.solids.walls.extend(g.sim.map.lift_walls(gate_open == 1));
 }
 
 /// # Safety

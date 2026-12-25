@@ -63,11 +63,11 @@ test('every lesson records a film and can be completed through live inputs', () 
       }
       if (item.id === 'ore') assert.ok(solved.now.ore > 0);
       if (item.id === 'haul') assert.ok(!solved.now.me.contest && !solved.now.me.charges && solved.now.actors.every(a => a.alive && !a.held));
-      if (item.id === 'machine') assert.ok(solved.now.regions[5].running && solved.now.regions[5].begun);
+      if (item.id === 'relight') assert.ok(solved.now.regions[5].lit && solved.now.regions[5].broken);
       if (item.id === 'kit') assert.equal(solved.now.shop.kits, 2);
-      if (item.id === 'repair') assert.ok(solved.now.regions[1].running && !solved.now.me.parts);
+      if (item.id === 'repair') assert.ok(solved.now.regions[5].running && !solved.now.regions[5].lit && !solved.now.me.parts);
       if (item.id === 'valve') assert.ok(solved.now.regions[1].burst && !solved.now.regions[1].leaking);
-      if (item.id === 'short') assert.ok(solved.now.regions[1].broken && !solved.now.regions[1].running);
+      if (item.id === 'short') assert.ok(solved.now.shop.press.broken && !solved.now.shop.vise.broken);
     } finally { solved.close(); }
   }
 });
@@ -119,7 +119,7 @@ test('a failed search starts over in a fresh attempt', () => {
     try {
       assert.equal(retry.index, 0);
       assert.equal(retry.failure, '');
-      assert.equal(retry.now.used[37], 0);
+      assert.equal(retry.now.used[114], 0);
       drive(retry, demonstrate);
       assert.equal(retry.passed, true, retry.failure);
     } finally { retry.close(); }

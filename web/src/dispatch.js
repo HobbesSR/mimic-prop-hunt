@@ -10,11 +10,11 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 /** The first thing anyone hears. */
 export const welcome = ({ snap, actors }) => (actors.get(snap.slot)?.mimic
   ? 'They woke us. Find a shell. Stay hidden to grow a spore.'
-  : `${cap(plural(snap.regions.filter((r) => r.needed).length, 'machine'))} to run, then ${plural(snap.coresNeeded - snap.cores, 'cell')} and ${snap.quota} richium for the lift. Watch the furniture.`);
+  : `The lift wants ${plural(snap.coresNeeded - snap.cores, 'cell')} and ${snap.quota} richium. Watch the furniture.`);
 
-/** The second: some of those cells are nowhere on the map. */
+/** The second: some of those cells are nowhere on the map, and nothing is making spray. */
 export const unfound = ({ snap, actors }) => (actors.get(snap.slot)?.mimic || !snap.toFind ? null
-  : `${count(snap.toFind)} of those cells ${snap.toFind === 1 ? 'is' : 'are'} still shut in a box somewhere. Listen for a double click.`);
+  : `${count(snap.toFind)} of those cells ${snap.toFind === 1 ? 'is' : 'are'} shut in a box somewhere. Mend the pump, or you’ll run dry.`);
 
 /** What the crew has left to live on. */
 const tank = (snap) => (snap.stock ? `${cap(plural(snap.stock, 'spray'))} in the tank` : 'The tank’s dry');
@@ -25,10 +25,9 @@ function broken(st, snap, hive) {
   if (st.what === STATION.bench) return hive ? 'Their repair bench is down. Broken tools stay broken.' : 'We’ve lost the repair bench. The wrench alone will mend it.';
   if (st.what === STATION.kitBench) return hive ? 'No more repair kits until they mend that bench.' : 'We’ve lost the kit bench. The wrench alone will mend it.';
   if (st.what === STATION.strings) return hive ? `The diggings are dark. Hunt in ${SECTORS[st.sector]}.` : `They’ve cut the string lights in ${SECTORS[st.sector]}. The wrench and a kit will bring them back.`;
-  const at = snap.regions[st.sector], name = MACHINES[st.sector].name.toLowerCase();
-  if (!hive && st.sector === 5 && (at.ran || !at.needed)) return `The pump’s down. ${tank(snap)}, and no more coming until it’s mended.`;
-  if (hive) return `They’ll need the ${name} in ${SECTORS[st.sector]}. Be there first.`;
-  return at.needed && !at.ran ? `The ${name}’s down, and we need it. Take the wrench and a repair kit.` : `The ${name}’s down in ${SECTORS[st.sector]}. It’s pulling on the grid.`;
+  if (hive) return st.sector === 5 ? 'Their pump’s down. They’ll come for it. Be there first.' : null;
+  if (st.sector === 5) return `The pump’s down. ${tank(snap)}, and no more coming until it’s mended.`;
+  return `The ${MACHINES[st.sector].name.toLowerCase()} ${st.sector === 4 ? 'are' : 'is'} down. ${MACHINES[st.sector].lost}.`;
 }
 
 /** What to say about an event, or `null`. `name` turns a slot into a name. */
@@ -38,22 +37,19 @@ export function dispatchLine(e, { snap, actors, stations }, name) {
   switch (e.what) {
     case 'gridLost':
       return hive ? 'Their grid is dead. Go and get them.'
-        : 'We’ve lost the grid. The lift still won’t move until it has everything.';
+        : 'We’ve lost the grid. The lift still won’t move without its full load.';
     case 'sabotage':
       return broken(stations?.[e.a], snap, hive);
     case 'rupture':
       return hive ? null : `The line’s burst in ${SECTORS[e.a]}. Get that valve shut before the tank runs dry.`;
     case 'sealed':
       return hive || !snap.regions[e.b].burst ? null : `That’s the leak. ${tank(snap)}, and no more till that pipe’s mended.`;
-    case 'operated': {
-      const left = snap.regions.filter((r) => r.needed && !r.ran).length;
-      if (hive || !snap.regions[e.b].needed || snap.lift) return null;
-      return left ? `The ${MACHINES[e.b].name.toLowerCase()} is done. ${count(left)} to go.` : 'That’s the last machine. Pull the cells and load the lift.';
-    }
+    case 'repaired':
+      return stations?.[e.b]?.what !== STATION.machine || stations[e.b].sector !== 5 ? null
+        : hive ? 'They’ve got the pump going. That’s spray for all of them.' : 'The pump’s turning. That’s spray for the wait.';
     case 'coreFed':
-      if (e.b !== 0) return null;
-      if (hive) return cores === 0 ? 'The lift has its power.' : cores <= 2 ? `They’re feeding the lift. ${count(cores)} more.` : null;
-      return cores && cores === snap.toFind ? `Cell received. The other ${cores === 1 ? 'one is' : `${small(cores)} are`} still under a lid somewhere.` : cores ? `Cell received. ${count(cores)} to go.` : ore ? `Lift has power. Now ${ore} more richium.` : 'That’s everything. Call the lift.';
+      if (hive) return cores === 0 ? 'The lift has its power.' : cores <= 2 ? `They’re loading the lift. ${count(cores)} more cell${cores === 1 ? '' : 's'}.` : null;
+      return cores && cores === snap.toFind ? `Cell received. The other ${cores === 1 ? 'one is' : `${small(cores)} are`} still under a lid somewhere.` : cores ? `Cell received. ${count(cores)} to go.` : ore ? `That’s every cell. Now ${ore} more richium.` : 'That’s everything. Call the lift.';
     case 'oreBanked':
       if (hive || ore || e.b <= 0 || snap.ore - e.b >= snap.quota) return null;
       return cores ? `Quota’s met. Still short ${plural(cores, 'cell')}.` : 'That’s everything. Call the lift.';
@@ -64,7 +60,7 @@ export function dispatchLine(e, { snap, actors, stations }, name) {
       return left === 1 ? `We’ve lost ${name(e.a)}. You’re the only signal down there.` : `We’ve lost ${name(e.a)}’s signal.`;
     case 'act':
       if (snap.lift) return null;
-      if (e.a === 1) return hive ? 'Their lights are starting to go.' : 'The grid’s failing. It only gets darker from here.';
+      if (e.a === 1) return hive ? 'You’re learning how they move. Press them.' : 'They’re learning how you move. Stay close to each other.';
       return hive ? 'It’s almost dark.' : 'That’s nearly all the power we have. Finish up.';
     case 'liftCalled':
       if (snap.grid === 0) return hive ? 'They’ve called the lift. Cut them off at the gate.' : 'Lift’s on its way. Hold the gate until it lands.';

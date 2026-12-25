@@ -11,7 +11,7 @@ export function hand(work, speed = 1) {
   const dx = target.x - work.x;
   const dz = target.z - work.z;
 
-  if ([JOB.feed, JOB.deposit, JOB.resupply, JOB.operate, JOB.callLift].includes(work.job)) {
+  if ([JOB.resupply, JOB.callLift].includes(work.job)) {
     // On a dial, the second coordinate is the width of the contact.
     if (Math.abs(dx) > target.z) input.mx = Math.sign(dx) * speed;
   } else {

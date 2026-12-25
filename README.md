@@ -38,30 +38,30 @@ To host, use `npm run lan` in place of `npm start`. Choose **Host a game**, shar
 
 **WASD** moves, the mouse looks and **Tab** shows the map. The tunnels change every shift. Listen for footsteps.
 
-**Miners** · Carry power cells into the deep and start the machines the lift is waiting for. When they’re done, pull the cells and the rooms go dark. Hold **E** and aim at gold to mine richium. Load the cells, bank ore and call the lift at the yellow console. Get aboard.
+**Miners** · Fill the sockets behind the lift with power cells, and the cart beside it with richium. Every cell you take leaves a region dark. Hold **E** and aim at gold to mine. Mend the pump early or you’ll run out of spray. With everything loaded, call the lift at the yellow box and get aboard.
 
-**Mimics** · Tap **E** to copy a prop. **Space** folds you in or lets you stand. While set you see sound. Let them reach inside, or **left-click** to spring at a turned back. Tap **R** standing to shed your shell and run bare.
+**Mimics** · Tap **E** to copy a prop. **Space** folds you in or lets you stand. While set you see sound. Let them reach inside, or **left-click** to spring at a turned back. **F** opens or shuts your lid. Tap **R** standing to shed your shell and run bare.
 
 ### What breaks
 
 | The tool wall in the Shaft | A repair kit in the making |
 | :---: | :---: |
-| [![Six bays: a kit bench, a white crimper, an orange line wrench, a green haul harness, an empty drill hook and a repair bench.](media/wall.jpg)](media/wall.jpg) | [![A gloved hand carries the first of three numbered leads across the kit bench.](media/splice.jpg)](media/splice.jpg) |
-| Tap **E** to take a tool. The wrench mends, the crimper makes repair kits, the harness hauls and the drill digs. | Only the crimper can make a kit. Carry it to whatever broke, with both hands full and a friend watching. |
+| [![Four hooks: a white crimper, an orange line wrench, a green haul harness and an empty one for a drill.](media/wall.jpg)](media/wall.jpg) | [![A gloved hand carries the first of three numbered leads across the kit bench.](media/splice.jpg)](media/splice.jpg) |
+| Tap **E** to take a tool. The wrench mends, the crimper makes repair kits, the harness hauls and the drill digs. | Only the crimper can, at the bench in the first room off the trunk. Carry it with both hands full and a friend watching. |
 
-Every shut box holds something that lasts: a cell, a drill, another tool or a collar for a pipe. The lift needs some of those cells. A double click means a cell or a drill, or a mimic making the same call. [Tools and finds](docs/14.6-workshop.md)
+Every shut box holds something: a cell, a drill, another tool, a collar for a pipe or a full spray can. The lift needs some of those cells. A double click means a cell or a drill, or a mimic making the same call. [Tools and finds](docs/14.6-workshop.md)
 
 ### Lose the grid
 
 A folded mimic grows a spore. Aim at the floor and press **G**. Its amber fog eats machines, pipes and tools. Each spray kills one stage.
 
-The spray comes up a pipe from the pump in the deep. A burst pours it out in a green cloud that drives mimics off, for as long as it lasts.
+The spray comes up a pipe from the pump in the deep. A burst pours it out in a green cloud that drives mimics off.
 
 When the grid fails, every lamp dies and hunters get stronger by the minute. [The dead grid](docs/14.7-gas.md)
 
 ### Inside the toolbox
 
-An amber case calls from a dark room. This one is listening. Select a frame to get a closer look.
+An amber case calls from a dark room. This one is listening.
 
 | 1 · The bluff | 2 · The scan |
 | :---: | :---: |

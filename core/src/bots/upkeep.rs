@@ -3,21 +3,26 @@
 use super::*;
 
 impl Sim {
-    /// A job the lift is waiting on has stopped with a cell in it.
-    pub(super) fn stalled(&self) -> bool {
-        self.lift == Lift::Waiting && (1..SECTORS).any(|s| {
-            self.needed[s] && !self.ran[s] && self.map.machine(s).is_some_and(|m| self.works[m].broken)
-        })
+    /// Shut lids in a region. Every region starts with the same number, and the crew hears of each that is opened.
+    fn lids_left(&self, s: usize) -> bool {
+        self.map.props.iter().any(|p| p.can_be_case() && self.map.sector_at(p.pos) == s)
     }
 
-    /// Regions with a job to do and no cell to do it with.
-    fn starved(&self, s: usize) -> bool {
-        self.needed[s] && !self.ran[s] && self.dark[s]
+    /// Whether anybody still has a reason to work in a region, and so a use for its lamps.
+    pub(super) fn work_left(&self, s: usize) -> bool {
+        self.to_find() > 0 && self.lids_left(s)
+            || self.ore < self.quota && self.map.veins.iter().any(|v| v.left > 0 && self.map.sector_at(v.pos) == s)
+    }
+
+    /// Whether a cell would do more good in this region's cradle than by the lift, for now.
+    fn dim(&self, s: usize) -> bool {
+        s != BASE && self.dark[s] && self.clock > ACT2_AT && self.work_left(s)
     }
 
     /// Whether a cell in hand belongs here, and not back where it has just come from.
     pub(super) fn takes_cell(&self, s: usize) -> bool {
-        self.starved(s) || self.lift_cores >= LIFT_CORES
+        let full = self.cells_in() >= self.cells_wanted();
+        if s == BASE { !full } else { self.dim(s) || full && self.dark[s] }
     }
 
     /// Sprays it would take to fill every can.
@@ -25,40 +30,38 @@ impl Sim {
         self.actors.iter().filter(|a| a.free_miner()).map(|a| (self.tune().charges - a.charges).max(0)).sum::<i32>() as f32
     }
 
-    /// Whether a region can give up its cell. The pump keeps its own until the lift wants nothing
-    /// else and there is enough in the tank to fill every can, or until the grid is nearly gone.
+    /// Whether a region can give up its cell: nobody has any more to do by its light, or time is short.
     pub(super) fn spare(&self, s: usize) -> bool {
-        if s == BASE || self.dark[s] || self.needed[s] && !self.ran[s] {
-            return false;
-        }
-        let carried = self.actors.iter().filter(|a| a.free_miner() && a.core).count() as i32;
-        s != EXCAVATION || self.clock < ACT3_AT || self.lift_cores + carried >= LIFT_CORES - 1 && self.stock() >= self.thirst()
+        s != BASE && !self.dark[s] && (!self.work_left(s) || self.clock < ACT3_AT)
     }
 
-    /// Cells still to be found, over and above the ones already in somebody's hands.
+    /// Cells the lift is short of, over and above the ones already in somebody's hands.
     pub(super) fn cells_short(&self) -> i32 {
-        let starved = (1..SECTORS).filter(|&s| self.starved(s)).count() as i32;
         let carried = self.actors.iter().filter(|a| a.alive && !a.escaped && a.core).count() as i32;
-        starved + LIFT_CORES - self.lift_cores - carried
+        self.cells_wanted() - self.cells_in() - carried
     }
 
-    /// Where to take the cell in this miner's hands. A job comes before the lift, or there would
-    /// be nothing left to do it with.
+    /// Where to take the cell in this miner's hands: the cradle in this room if there is work to do
+    /// by its light, and otherwise the wall by the lift.
     pub(super) fn deliver(&self, i: usize, b: &mut Brain) -> Goal {
         let me = &self.actors[i];
-        let bound = |s: usize| self.actors.iter().enumerate().any(|(j, a)| {
-            j != i && a.free_miner() && a.core && self.map.sector_at(self.errand(a)) == s
-        });
-        let job = (1..SECTORS).filter(|&s| self.starved(s) && !bound(s))
-            .min_by(|&s, &t| self.map.walk(me.pos, self.map.mouths[s]).total_cmp(&self.map.walk(me.pos, self.map.mouths[t])));
-        let region = match job {
-            Some(s) => s,
-            None if self.lift_cores < LIFT_CORES => return Goal::Visit(self.map.station(Station::Lift)),
+        let taken = |at: V2| self.actors.iter().enumerate().any(|(j, a)| j != i && a.free_miner() && a.core && a.brain.goal == Goal::Search(at));
+        let here = self.map.sector_at(me.pos);
+        let region = if self.dim(here) {
+            here
+        } else if self.takes_cell(BASE) {
+            let empty = |own: bool| self.map.sockets.iter().map(|&h| &self.map.props[h]).filter(|p| p.used && (own || !taken(p.pos)))
+                .min_by(|p, q| me.pos.dist(p.pos).total_cmp(&me.pos.dist(q.pos)));
+            let Some(socket) = empty(false).or_else(|| empty(true)) else { return Goal::Drop };
+            // Everybody knows where those are.
+            if b.lid(socket.pos).is_none() { b.lids.push(Lid::known(socket)); }
+            return Goal::Search(socket.pos);
+        } else {
             // One too many. Light the way for somebody.
-            None => match (1..SECTORS).filter(|&s| self.dark[s]).min_by(|&s, &t| me.pos.dist(self.map.mouths[s]).total_cmp(&me.pos.dist(self.map.mouths[t]))) {
+            match (1..SECTORS).filter(|&s| self.dark[s]).min_by(|&s, &t| me.pos.dist(self.map.mouths[s]).total_cmp(&me.pos.dist(self.map.mouths[t]))) {
                 Some(s) => s,
                 None => return Goal::Drop,
-            },
+            }
         };
         let socket = b.lids.iter().filter(|l| l.socket() && self.map.sector_at(l.at) == region && !b.shuns(l.at, 1.0))
             .min_by(|l, m| me.pos.dist(l.at).total_cmp(&me.pos.dist(m.at)));
@@ -82,12 +85,18 @@ impl Sim {
         match at.what {
             Station::KitBench => 96.0,
             Station::Bench => if self.shop.broken.is_empty() { 58.0 } else { 80.0 },
-            Station::Machine if self.needed[at.sector] && !self.ran[at.sector] => 94.0,
-            // Light to work by.
-            Station::Machine => if self.dark[at.sector] || self.spare(at.sector) { 0.0 } else if at.sector == EXCAVATION { 88.0 } else { 62.0 },
+            // Nothing depends on a machine, but the crew that gets the pump going early has spray to spend later.
+            Station::Machine => match at.sector {
+                EXCAVATION => 92.0,
+                QUARTERS if self.clock > ACT3_AT => 64.0,
+                PROCESSING if self.quota - self.ore > 3 => 60.0,
+                REFINERY if self.stock() < self.thirst() + 4.0 => 58.0,
+                MAINTENANCE if self.clock > ACT2_AT => 44.0,
+                _ => 0.0,
+            },
             // Nothing passes a broken pipe. With a full tank it can wait for something worse.
             Station::Valve if self.running(EXCAVATION) => if self.stock() < self.thirst() + 4.0 { 86.0 } else { 66.0 },
-            Station::Strings if self.running(at.sector) => 56.0,
+            Station::Strings if !self.dark[at.sector] => 56.0,
             _ => 0.0,
         }
     }
@@ -108,7 +117,7 @@ impl Sim {
         if me.parts {
             let Some((_, s)) = pick(true).filter(|_| me.kit == Kit::Wrench) else {
                 // Somebody else got there first.
-                return Some(if works && self.shop.kits < KIT_RACK && me.pos.dist(LIFT) < 20.0 { Goal::Visit(bench) } else { Goal::Drop });
+                return Some(if works && self.shop.kits < KIT_RACK && self.map.walk(me.pos, self.map.stations[bench].pos) < 20.0 { Goal::Visit(bench) } else { Goal::Drop });
             };
             return Some(Goal::Visit(s));
         }
@@ -140,7 +149,7 @@ impl Sim {
             }
             _ => {
                 let near = me.pos.dist(LIFT) < 24.0;
-                if (hands.is_some() || kits.is_some()) && (near || self.stalled()) && !self.worn(i, Kit::Wrench) {
+                if (hands.is_some() || kits.is_some()) && near && !self.worn(i, Kit::Wrench) {
                     return swap(Kit::Wrench, Station::Wrench);
                 }
                 if self.shop.kits == 0 && (near || kits.is_some()) && works && !self.worn(i, Kit::Crimper) {
@@ -151,15 +160,19 @@ impl Sim {
         }
     }
 
+    /// Put a broken tool back together when the bench is on the way.
+    pub(super) fn tinker(&self, i: usize, me: &Actor, b: &Brain) -> Option<Goal> {
+        let vise = self.map.station(Station::Bench);
+        let (at, goal) = (self.map.stations[vise].pos, Goal::Visit(vise));
+        let busy = self.actors.iter().enumerate().any(|(j, a)| j != i && a.free_miner() && a.brain.goal == goal);
+        (!self.works[vise].broken && !self.shop.broken.is_empty() && !busy && !b.shuns(at, 2.0) && self.map.walk(me.pos, at) < 10.0).then_some(goal)
+    }
+
     /// Take a tool on the way out: somebody to mend, somebody to make the kits, then whatever
     /// helps with the job in hand. Leave the last copy for a human crewmate.
     pub(super) fn outfit(&self, i: usize, me: &Actor, b: &Brain, digging: bool) -> Option<Goal> {
         let busy = |s| self.actors.iter().any(|a| a.free_miner() && a.brain.goal == Goal::Visit(s));
         let useful = |s: usize| !b.shuns(self.map.stations[s].pos, 2.0) && !busy(s);
-        let vise = self.map.station(Station::Bench);
-        if !self.works[vise].broken && !self.shop.broken.is_empty() && useful(vise) {
-            return Some(Goal::Visit(vise));
-        }
         let reserve = self.actors.iter().any(|a| a.alive && a.human && a.team == Team::Miner) as u8;
         let mut choices = vec![];
         if me.kit == Kit::None {
@@ -184,24 +197,16 @@ impl Sim {
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }
 
-    /// Stand by a machine that the lift is waiting on, back to the wall, watching the room.
-    pub(super) fn guard(&mut self, i: usize, b: &mut Brain, s: usize, input: &mut Input, me: &Actor) {
+    /// Look round a machine for the empty cradle that is somewhere beside it.
+    pub(super) fn cast_about(&mut self, i: usize, b: &mut Brain, s: usize, input: &mut Input, me: &Actor) {
         let at = &self.map.stations[s];
-        let front = at.pos + V2::facing(at.yaw) * 1.6;
-        let post = self.nav.nearest(front);
+        let post = self.nav.nearest(at.pos + V2::facing(at.yaw) * 1.6);
         if let Some(dir) = self.route(i, b, post, 1.2) {
             input.yaw = turn(me.yaw, dir.yaw(), 6.0);
             Self::walk(input, dir);
         } else {
-            // A cell in hand needs its socket, and that can be on either side.
-            let rate = if me.core { 2.4 } else { 0.6 };
-            if me.core {
-                input.yaw = turn(me.yaw, me.yaw + 1.0, rate);
-                b.stuck += DT * 0.4;
-                return;
-            }
-            let yaw = me.yaw + (self.time * 0.6 + i as f32).sin() * 0.9;
-            input.yaw = turn(me.yaw, yaw, 1.6);
+            input.yaw = turn(me.yaw, me.yaw + 1.0, 2.4);
+            b.stuck += DT * 0.4;
         }
     }
 }

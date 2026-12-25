@@ -95,6 +95,12 @@ impl Fitting {
 pub const LIFT: V2 = v2(48.0, 8.5);
 /// Half the lift cage's inside width.
 pub const LIFT_HALF: f32 = 2.3;
+/// The ore cart, on its rails by the gate, and where it stands once it has rolled aboard.
+pub const CART_WAITS: V2 = v2(LIFT.x + 1.35, LIFT.z + 3.45);
+pub const CART_RIDES: V2 = v2(LIFT.x + 1.35, LIFT.z - 1.2);
+/// The lift's own sockets stand along the wall behind it, half on each side: the nearest, and how far apart they are.
+const SOCKETS_AT: V2 = v2(4.0, 6.42);
+const SOCKET_GAP: f32 = 0.95;
 
 /// A prop's footprint half extents, height, and whether a miner can search it. Few enough kinds
 /// open that every lid is a real gamble.
@@ -163,6 +169,8 @@ pub enum Loot {
     Harness,
     Drill,
     Crimper,
+    /// A full spray can.
+    Can,
 }
 
 /// Anything a mimic can pass for. For a cradle, `used` means its core has been taken.
@@ -276,9 +284,10 @@ impl Obb {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Station {
+    /// Where the lift is called from.
     Lift = 0,
     Resupply = 1,
-    /// It lights its region while it runs, and has one job to finish. See `Sim::finish_job`.
+    /// It helps the crew for as long as it is whole. See `Sim::run_machines`.
     Machine = 2,
     Wrench = 3,
     Harness = 4,
@@ -290,8 +299,10 @@ pub enum Station {
     Crimper = 8,
     /// Where the crimper makes repair kits.
     KitBench = 9,
-    /// The board that feeds a dug region's string lights. The machine runs on without them.
+    /// The board that feeds a dug region's string lights.
     Strings = 10,
+    /// The cart that takes the richium up.
+    Cart = 11,
 }
 
 impl Station {
@@ -316,9 +327,15 @@ impl Fixture {
             Station::Wrench | Station::Harness | Station::Drill | Station::Bench | Station::Crimper | Station::KitBench => Some(Obb::new(self.pos, 0.54, 0.35, self.yaw, 2.54)),
             Station::Valve => Some(Obb::new(self.pos, 0.44, 0.36, self.yaw, 3.1)),
             Station::Strings => Some(Obb::new(self.pos, 0.4, 0.2, self.yaw, 2.2)),
+            Station::Lift => Some(Obb::new(self.pos, 0.24, 0.16, self.yaw, 1.7)),
+            Station::Cart => Some(cart(self.pos)),
             _ => None,
         }
     }
+}
+
+fn cart(at: V2) -> Obb {
+    Obb::new(at, 0.5, 0.78, 0.0, 1.12)
 }
 
 #[derive(Clone, Debug)]
@@ -355,12 +372,16 @@ pub struct Map {
     pub fittings: Vec<Fitting>,
     /// Where each region opens onto the trunk.
     pub mouths: [V2; SECTORS],
+    /// The small workings at the ends of the branches.
+    pub scrapes: Vec<(V2, f32)>,
     /// Regions that also join each other directly.
     pub cross: Vec<(usize, usize)>,
     /// Rooms to cross from the lift, for every tile.
     pub deep: Vec<u8>,
     /// The cradle holding each region's cell. The Shaft has none.
     pub cradles: [usize; SECTORS],
+    /// The cradles along the wall by the lift. It runs on the cells in these.
+    pub sockets: Vec<usize>,
     /// The lift cage's walls, and its gate last.
     pub cage: Vec<Obb>,
     /// Prop indices by 4 m square, so collision and aiming only look nearby.
@@ -373,15 +394,16 @@ const BZ: usize = 20;
 
 impl Map {
     pub fn new(rng: &mut Rng) -> Map {
-        Self::with_nav(rng).0
+        Self::with_nav(rng, LIFT_CELLS[0]).0
     }
 
-    pub(crate) fn with_nav(rng: &mut Rng) -> (Map, Nav) {
+    /// Every seed digs the same mine for any crew. Only the sockets by the lift differ.
+    pub(crate) fn with_nav(rng: &mut Rng, sockets: usize) -> (Map, Nav) {
         let mut map = Self::carve(rng);
         // A pair of innocent-looking stacks can close the only detour.
         // Repack this floor before baking the light or assigning any seats.
         for _ in 0..8 {
-            let nav = map.stock(rng);
+            let nav = map.stock(rng, sockets);
             if map.accessible(&nav) && map.place_wall_gear(&nav) {
                 let nav = Nav::new(&map);
                 if map.accessible(&nav) {
@@ -391,17 +413,18 @@ impl Map {
             map.stations.retain(|s| !matches!(s.what, Station::Valve | Station::Strings));
             map.props.clear();
             map.cradles = [usize::MAX; SECTORS];
+            map.sockets.clear();
             map.veins.clear();
             map.buckets.iter_mut().for_each(Vec::clear);
         }
         // Bound setup time even if a future layout leaves an impossible gap.
-        Self::reserve()
+        Self::reserve(sockets)
     }
 
-    fn reserve() -> (Map, Nav) {
+    fn reserve(sockets: usize) -> (Map, Nav) {
         let mut reserve = Rng::new(9);
         let mut map = Self::carve(&mut reserve);
-        let nav = map.stock(&mut reserve);
+        let nav = map.stock(&mut reserve, sockets);
         assert!(map.place_wall_gear(&nav), "reserve valve placement");
         let nav = Nav::new(&map);
         assert!(map.accessible(&nav), "reserve valve approaches");
@@ -410,6 +433,7 @@ impl Map {
 
     fn carve(rng: &mut Rng) -> Map {
         let layout = Layout::carve(rng);
+        let near = [layout.first_room(false), layout.first_room(true)];
         let mut map = Map {
             sdf: distance_field(&layout),
             doors: layout.doors,
@@ -417,8 +441,10 @@ impl Map {
             fittings: layout.fittings,
             mouths: layout.mouths,
             cross: layout.cross,
+            scrapes: layout.scrapes,
             deep: vec![u8::MAX; TX * TZ],
             cradles: [usize::MAX; SECTORS],
+            sockets: vec![],
             sector: vec![255; TX * TZ],
             rock: vec![0.0; TX * TZ],
             ceiling: vec![3.0; TX * TZ],
@@ -437,14 +463,14 @@ impl Map {
                 map.fittings[i].pos = map.against_wall(f.pos - V2::facing(f.yaw) * 0.2, 0.01).0;
             }
         }
-        map.place_fixtures(&layout.machines);
+        map.place_fixtures(&layout.machines, near);
         map.place_lamps(&layout.rooms);
         map
     }
 
-    fn stock(&mut self, rng: &mut Rng) -> Nav {
+    fn stock(&mut self, rng: &mut Rng, sockets: usize) -> Nav {
         self.place_veins(rng);
-        self.place_props(rng);
+        self.place_props(rng, sockets);
         self.hide_loot(rng);
         Nav::new(self)
     }
@@ -522,7 +548,7 @@ impl Map {
         line
     }
 
-    /// The station that lights a region and does its job. The Shaft has none.
+    /// The machine in a region. The Shaft has none.
     pub fn machine(&self, sector: usize) -> Option<usize> {
         self.stations.iter().position(|s| s.what == Station::Machine && s.sector == sector)
     }
@@ -551,6 +577,16 @@ impl Map {
     /// The south gate is always the final panel.
     pub(crate) fn cage_walls(&self, gate_open: bool) -> &[Obb] {
         &self.cage[..self.cage.len() - usize::from(gate_open)]
+    }
+
+    /// The lift as something to walk into: its cage, and the cart, which rolls aboard as the gate opens.
+    pub(crate) fn lift_walls(&self, gate_open: bool) -> impl Iterator<Item = Obb> + '_ {
+        self.cage_walls(gate_open).iter().copied().chain([cart(if gate_open { CART_RIDES } else { CART_WAITS })])
+    }
+
+    /// Everything bolted down. The cart is not: see `lift_walls`.
+    fn fixed(&self) -> impl Iterator<Item = &Fixture> {
+        self.stations.iter().filter(|s| s.what != Station::Cart)
     }
 
     /// Distance to the nearest wall: positive in the open, negative in rock.
@@ -684,7 +720,7 @@ impl Map {
                     fix += n * (r - d);
                 }
             }
-            for s in &self.stations {
+            for s in self.fixed() {
                 if (s.pos.x - fix.x).abs() > r + 1.0 || (s.pos.z - fix.z).abs() > r + 1.0 {
                     continue;
                 }
@@ -712,7 +748,7 @@ impl Map {
     /// A fixed number of pushes cannot always solve a tight corner.
     pub fn can_stand(&self, p: V2, r: f32, extra: &[Obb]) -> bool {
         let overlaps = |s: &Fixture| s.bay().map_or_else(|| p.dist(s.pos) < r + FIXTURE_RADIUS, |bay| bay.push(p).0 < r);
-        if self.sd(p) < r || extra.iter().any(|b| b.push(p).0 < r) || self.stations.iter().any(overlaps) {
+        if self.sd(p) < r || extra.iter().any(|b| b.push(p).0 < r) || self.fixed().any(overlaps) {
             return false;
         }
         let mut clear = true;
@@ -734,7 +770,7 @@ impl Map {
             for b in extra {
                 moved |= shell.slide_off(b);
             }
-            for s in &self.stations {
+            for s in self.fixed() {
                 if let Some(bay) = s.bay() {
                     moved |= shell.slide_off(&bay);
                     continue;
@@ -819,8 +855,10 @@ impl Map {
         (q, n.x.atan2(n.z))
     }
 
-    fn place_fixtures(&mut self, machines: &[V2; SECTORS]) {
-        self.stations.push(Fixture { what: Station::Lift, pos: LIFT + v2(3.3, 3.2), yaw: 0.45, sector: BASE });
+    fn place_fixtures(&mut self, machines: &[V2; SECTORS], mut near: [(usize, Shape); 2]) {
+        // The call box is on the corner of the cage, beside the gate, and the cart stands in front of it.
+        self.stations.push(Fixture { what: Station::Lift, pos: LIFT + v2(LIFT_HALF + 0.44, LIFT_HALF - 0.04), yaw: 0.0, sector: BASE });
+        self.stations.push(Fixture { what: Station::Cart, pos: CART_WAITS, yaw: 0.0, sector: BASE });
         let rooms = (PROCESSING..=QUARTERS).map(|s| (Station::Machine, machines[s].x, machines[s].z, s));
         for (what, x, z, sector) in plan::STATIONS.iter().copied().chain(rooms) {
             let (pos, yaw) = self.against_wall(v2(x, z), 0.34);
@@ -829,10 +867,16 @@ impl Map {
         let (pos, yaw) = self.pump_site(machines[EXCAVATION]);
         self.stations.push(Fixture { what: Station::Machine, pos, yaw, sector: EXCAVATION });
         // East wall of the Shaft, between the two fixed pipe runs.
-        let wall = [Station::KitBench, Station::Crimper, Station::Wrench, Station::Harness, Station::Drill, Station::Bench];
+        let wall = [Station::Crimper, Station::Wrench, Station::Harness, Station::Drill];
         for (i, what) in wall.into_iter().enumerate() {
-            let pos = v2(57.64, 11.02 + 1.08 * i as f32);
+            let pos = v2(57.64, 12.1 + 1.08 * i as f32);
             self.stations.push(Fixture { what, pos, yaw: -std::f32::consts::FRAC_PI_2, sector: BASE });
+        }
+        // The two benches are in the first room on either side of the trunk.
+        near.sort_by(|a, b| self.mouths[a.0].z.total_cmp(&self.mouths[b.0].z));
+        for (what, (sector, room)) in [Station::KitBench, Station::Bench].into_iter().zip(near) {
+            let (pos, yaw) = self.bench_site(sector, room);
+            self.stations.push(Fixture { what, pos, yaw, sector });
         }
         let h = LIFT_HALF;
         self.cage = vec![
@@ -841,6 +885,34 @@ impl Map {
             Obb::new(LIFT + v2(h, 0.0), 0.12, h, 0.0, 3.0),
             Obb::new(LIFT + v2(0.0, h), h, 0.12, 0.0, 3.0),
         ];
+    }
+
+    /// A flat stretch of a room's own wall for a bench: as near the way in as leaves the doorway clear.
+    fn bench_site(&self, sector: usize, room: Shape) -> (V2, f32) {
+        let mouth = self.mouths[sector];
+        let mut best = (f32::MAX, (mouth, 0.0));
+        for i in 0..TX * TZ {
+            let p = v2((i % TX) as f32 + 0.5, (i / TX) as f32 + 0.5) * TILE;
+            if !room.contains(p) || !(0.2..0.8).contains(&self.sd(p)) || p.dist(mouth) > best.0 + 1.0 {
+                continue;
+            }
+            let (pos, yaw) = self.against_wall(p, 0.36);
+            let n = v2(yaw.sin(), yaw.cos());
+            let side = n.perp();
+            let square = n.x.abs().max(n.z.abs()) > 0.995;
+            // Backed by the room's own wall, not by a press or a tank, with a yard and a half to work in.
+            let wall = (-0.7..0.0).contains(&room.away(pos)) && room.away(pos + n) < room.away(pos);
+            let flat = [-0.62, 0.62].iter().all(|&e| (0.28..0.44).contains(&self.sd(pos + side * e)));
+            let open = [-0.5, 0.0, 0.5].iter().all(|&e| self.sd(pos + n * 1.5 + side * e) > 1.0);
+            if square && wall && flat && open && pos.dist(mouth) < best.0
+                && self.stations.iter().all(|s| s.pos.dist(pos) > 4.0)
+                && self.doors.iter().all(|d| v2(d.0, d.1).dist(pos) > d.2 + 1.6)
+                && self.fittings.iter().all(|f| f.kind > Fitting::BERTH || f.pos.dist(pos) > 1.6)
+            {
+                best = (pos.dist(mouth), (pos, yaw));
+            }
+        }
+        best.1
     }
 
     /// A flat stretch of the big cavern's wall, as near its far end as there is one.
@@ -963,24 +1035,32 @@ impl Map {
     }
 
     fn place_veins(&mut self, rng: &mut Rng) {
+        // Somebody dug every one of the small workings for a reason. The rest can be anywhere in raw rock.
+        for (at, r) in self.scrapes.clone() {
+            let _ = self.veins.len() < VEINS && (0..60).any(|_| {
+                let p = at + V2::facing(rng.range(-PI, PI)) * rng.range(r * 0.6, r);
+                self.place_vein(p)
+            });
+        }
         let mut tries = 0;
         while self.veins.len() < VEINS && tries < 4000 {
             tries += 1;
-            let p = v2(rng.range(4.0, 92.0), rng.range(4.0, 78.0));
-            let d = self.sd(p);
-            if !(0.3..1.5).contains(&d) || self.rock_at(p) < 0.8 {
-                continue;
-            }
-            let (pos, yaw) = self.against_wall(p, 0.1);
-            let approach = pos + v2(yaw.sin(), yaw.cos());
-            if self.rock_at(pos) < 0.8 || self.sd(approach) < 0.6 || !self.sees(approach, pos)
-                || self.veins.iter().any(|v| v.pos.dist(pos) < 6.5)
-                || self.stations.iter().any(|s| s.pos.dist(pos) < 3.0)
-            {
-                continue;
-            }
-            self.veins.push(Vein { pos, yaw, left: 3 });
+            self.place_vein(v2(rng.range(4.0, 92.0), rng.range(4.0, 78.0)));
         }
+    }
+
+    /// A seam in the rock beside this point, if there is raw rock there with room to swing at it.
+    fn place_vein(&mut self, p: V2) -> bool {
+        if !(0.3..1.5).contains(&self.sd(p)) || self.rock_at(p) < 0.8 {
+            return false;
+        }
+        let (pos, yaw) = self.against_wall(p, 0.1);
+        let approach = pos + v2(yaw.sin(), yaw.cos());
+        let fits = self.rock_at(pos) >= 0.8 && self.sd(approach) >= 0.6 && self.sees(approach, pos)
+            && self.veins.iter().all(|v| v.pos.dist(pos) >= 6.5)
+            && self.stations.iter().all(|s| s.pos.dist(pos) >= 3.0);
+        if fits { self.veins.push(Vein { pos, yaw, left: 3 }); }
+        fits
     }
 
     /// Whether a prop fits, and whether a miner could still walk past in front of it.
@@ -1030,12 +1110,18 @@ impl Map {
         self.props.push(prop);
     }
 
-    fn place_props(&mut self, rng: &mut Rng) {
+    fn place_props(&mut self, rng: &mut Rng, sockets: usize) {
         let mut lanes = vec![];
         let new = |kind: u8, pos: V2, yaw: f32, rng: &mut Rng| Prop { kind, tint: rng.below(4) as u8, pos, yaw, loot: Loot::Empty, used: false };
 
-        // Cradles first, one beside each region's machine to hold the cell that feeds it, so that
-        // nothing else takes the floor they need. A hunter that copies one can stand here too.
+        // The lift's own cradles in a row on the wall behind it, and then one for each region's lamps,
+        // so that nothing else takes the floor they need. A hunter that copies one can stand here too.
+        for k in 0..sockets {
+            let out = SOCKETS_AT.x + SOCKET_GAP * (k % (sockets / 2)) as f32;
+            let side = if k < sockets / 2 { -1.0 } else { 1.0 };
+            self.sockets.push(self.props.len());
+            self.add_prop(new(CRADLE, v2(LIFT.x + side * out, SOCKETS_AT.z), 0.0, rng), &mut lanes);
+        }
         for s in 1..SECTORS {
             let machine = self.stations[self.machine(s).unwrap()].pos;
             for tries in 0..4000 {
@@ -1056,6 +1142,9 @@ impl Map {
         // Then clusters, so that one more crate among crates looks like nothing at all.
         for s in 0..SECTORS {
             let mut placed = 0;
+            // Anything that opens past this many would only be one more empty box standing open.
+            let mut room = OPEN_LIDS + if s == BASE { 0 } else { LIDS };
+            let shut: Vec<u8> = PALETTE[s].iter().copied().filter(|&k| !KINDS[k as usize].container).collect();
             for _ in 0..6000 {
                 if placed == CLUSTERS[s] {
                     break;
@@ -1078,7 +1167,8 @@ impl Map {
                 let side = v2(base_yaw.sin(), base_yaw.cos()).perp();
                 let (mut along, mut any) = (0.0, false);
                 for i in 0..count {
-                    let kind = kinds[(i % 3 == 2) as usize];
+                    let mut kind = kinds[(i % 3 == 2) as usize];
+                    if room == 0 && KINDS[kind as usize].container { kind = shut[rng.below(shut.len())]; }
                     let k = &KINDS[kind as usize];
                     let step = along + k.hx + rng.range(0.03, 0.16);
                     let (pos, yaw) = if island {
@@ -1090,6 +1180,7 @@ impl Map {
                     let loose = if kind == CHAIR || kind == BOULDER { 0.4 } else { 0.07 };
                     let prop = new(kind, pos, yaw + rng.range(-loose, loose), rng);
                     if self.sector_at(pos) == s && self.fits(&prop, &lanes) {
+                        room -= (KINDS[kind as usize].container && room > 0) as usize;
                         self.add_prop(prop, &mut lanes);
                         any = true;
                     }
@@ -1101,8 +1192,8 @@ impl Map {
     }
 
     fn hide_loot(&mut self, rng: &mut Rng) {
-        // The last shift got to a lot of these first. Fewer lids means each one is a decision, and
-        // one open box among closed ones is a shape nobody will think to reach into.
+        // The last shift got to a few of these first. One open box among closed ones is a shape
+        // nobody will think to reach into, until it shuts.
         let mut boxes: Vec<usize> = (0..self.props.len()).filter(|&i| self.props[i].kind != CRADLE && KINDS[self.props[i].kind as usize].container).collect();
         rng.shuffle(&mut boxes);
         let mut shut = [0; SECTORS];
@@ -1120,7 +1211,7 @@ impl Map {
 
 #[test]
 fn reserve_mine_is_accessible_on_its_first_packing() {
-    let (map, nav) = Map::reserve();
+    let (map, nav) = Map::reserve(LIFT_CELLS[0]);
     assert!(map.accessible(&nav));
 }
 

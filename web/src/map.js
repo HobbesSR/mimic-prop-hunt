@@ -10,10 +10,12 @@ const BENCHES = { [STATION.bench]: 'vise', [STATION.kitBench]: 'press' };
 const artCache = new WeakMap();
 // Keep lettering outside the busy lift room. The leader ends at the actual station.
 const fixtures = {
-  [STATION.lift]: ['Lift console', '#ffc05a', 55.5, 3],
+  [STATION.lift]: ['Call box', '#ffc05a', 55.5, 3],
+  [STATION.cart]: ['Ore cart', '#ffae3d', 57.5, 7],
   [STATION.resupply]: ['Resupply', '#7dffb0', 39.5, 3],
-  [STATION.bench]: ['Repair bench', '#89e8d7', 66, 12.5],
-  [STATION.kitBench]: ['Kit bench', '#8fb8ff', 66, 5],
+  // These two stand in the first room on either side of the trunk, wherever the seed put it.
+  [STATION.bench]: ['Repair bench', '#89e8d7'],
+  [STATION.kitBench]: ['Kit bench', '#8fb8ff'],
 };
 
 /** Plans are drawn with the lift at the bottom, so that going on into the mine is going up. */
@@ -151,24 +153,22 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
       continue;
     }
     if (st.what === STATION.strings) {
-      const { cut, strung: online } = s.regions[st.sector], tempting = me.mimic && online && !cut && s.sabotage <= 0;
+      const { cut, lit: online } = s.regions[st.sector], tempting = me.mimic && online && !cut && s.sabotage <= 0;
       if (cut) node(st.x, st.z, '#ff7141'); else dot(st.x, st.z, 5, online ? '#ffd27d' : '#5b574e');
       if (cut || tempting) label(cut ? 'Cut · String lights' : 'Cut the string lights', st.x + Math.sin(st.yaw) * 5.2, st.z + Math.cos(st.yaw) * 2.6 - 0.7, cut ? '#ff9876' : '#d8b8ff', 15);
       continue;
     }
     if (st.what === STATION.machine) {
-      const { needed, begun, ran, broken: fault, running: online, done } = s.regions[st.sector];
-      const cut = me.mimic && online && s.sabotage <= 0;
+      const { broken: fault, done } = s.regions[st.sector];
       const { name } = MACHINES[st.sector];
-      node(st.x, st.z, fault ? '#ff7141' : online ? SECTOR_PAINT[st.sector] : '#5b574e');
-      const job = ran ? ' · Done' : begun ? ` · ${Math.floor(done * 100)}%` : needed ? ' · To run' : '';
-      const text = fault ? 'Broken · ' + name : (cut ? 'Break · ' + name : name) + job;
+      node(st.x, st.z, fault ? '#ff7141' : SECTOR_PAINT[st.sector]);
+      const text = fault ? 'Broken · ' + name : st.sector === 1 && done >= 1 ? name + ' · Empty' : name;
       label(text, st.x + Math.sin(st.yaw) * 5.2, st.z + Math.cos(st.yaw) * 2.6 - 0.7,
-        fault ? '#ff9876' : cut ? '#d8b8ff' : online ? '#e9dfc7' : '#8f897b', 15);
+        fault ? '#ff9876' : '#e9dfc7', 15);
       continue;
     }
     if (peg[st.what]) continue;
-    const [text, ink, x, z] = fixtures[st.what];
+    const [text, ink, x = st.x + Math.sin(st.yaw) * 7, z = st.z - 3.4] = fixtures[st.what];
     const cabinet = st.what === STATION.resupply;
     const bench = BENCHES[st.what], broken = bench && s.shop[bench].broken;
     const color = broken ? '#ff7141' : ink;
@@ -176,14 +176,15 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
     g.beginPath(); g.moveTo(...at(st.x, st.z)); g.lineTo(...at(x, z + 1.8)); g.stroke();
     dot(st.x, st.z, 7, color);
     const name = cabinet && !me.mimic ? `${text} · ${s.stock}` : text;
-    label(broken ? `${text} · Broken` : name, x, z, color);
+    const tempting = me.mimic && bench && !broken && s.sabotage <= 0;
+    label(broken ? `${text} · Broken` : tempting ? `Tear up the ${text.toLowerCase()}` : st.what === STATION.cart ? `${text} · ${s.ore}/${s.quota}` : name, x, z, tempting ? '#d8b8ff' : color);
     if (broken || me.mimic) continue;
     if (st.what === STATION.bench && s.shop.bench) label(`Mend the ${gear[s.shop.bench].short.toLowerCase()}`, x, z - 2.2, '#ffc372', 15);
     if (st.what === STATION.kitBench) label(`${s.shop.kits} kit${s.shop.kits === 1 ? '' : 's'} on the rack`, x, z - 2.2, '#b9d0ff', 15);
   }
   sectorLabels(scenery).forEach(([x, z], i) => {
-    const { cell, broken: fault } = s.regions[i], dark = i && !cell;
-    label(SECTORS[i] + (dark ? ', dark' : fault ? ', no light' : ''), x, z, dark || fault ? '#ff7157' : '#e9dfc7', 19);
+    const dark = i && !s.regions[i].cell;
+    label(SECTORS[i] + (dark ? ', dark' : ''), x, z, dark ? '#ff7157' : '#e9dfc7', 19);
   });
   scenery.veins.forEach((v, i) => { if (s.veins[i] > 0) dot(v.x, v.z, 6, '#ffae3d'); });
   for (const core of s.loose) dot(core.x, core.z, 7, '#4fb8ff');

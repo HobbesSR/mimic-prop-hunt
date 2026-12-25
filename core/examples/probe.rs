@@ -1,6 +1,5 @@
 //! What the hive does with its time: goals, distances and how set positions pay off.
 use mimic_core::sim::*;
-use mimic_core::tuning::LIFT_CORES;
 use std::collections::BTreeMap;
 
 #[derive(Default, Clone)]
@@ -17,7 +16,7 @@ impl Hide {
         self.ticks += 1;
         self.contact |= sim.scan_progress(m) > 0.0 || sim.prey(m).is_some();
         let hunter = &sim.actors[m];
-        if self.contact || !sim.tick.is_multiple_of(6) || sim.lift_cores >= LIFT_CORES || !Sim::tempting(&hunter.disguise()) {
+        if self.contact || !sim.tick.is_multiple_of(6) || sim.cells_in() >= sim.cells_wanted() || !Sim::tempting(&hunter.disguise()) {
             return;
         }
         let mut eligible = [false; 3];

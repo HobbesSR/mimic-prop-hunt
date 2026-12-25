@@ -2,10 +2,10 @@
 //! The test bed holds the pose. In practice the normal rules take over from there.
 
 use crate::light::CHANNELS;
-use crate::map::{BASE, SECTORS, Station};
+use crate::map::{BASE, CRADLE, SECTORS, Station};
 use crate::math::*;
 use crate::sim::*;
-use crate::tuning::{LIFT_CORES, SEAR, SONAR_RANGE};
+use crate::tuning::{SEAR, SONAR_RANGE};
 use crate::workshop::{Kit, Works};
 
 #[derive(Clone, Copy, Default)]
@@ -50,7 +50,7 @@ impl Sim {
         self.flares.push(Flare { pos, y: 0.05, vel: V2::default(), vy: 0.0, left });
     }
 
-    /// Start a fresh console drill with the last cell in the miner's hands.
+    /// Start a fresh loading drill with the last cell in the miner's hands.
     pub fn testbed_last_cell(&mut self, slot: usize) {
         let Some(miner) = self.actors.get_mut(slot).filter(|a| a.free_miner()) else { return };
         for sector in 0..SECTORS {
@@ -60,10 +60,27 @@ impl Sim {
             self.power[sector] = 0.0;
         }
         self.ore = self.quota;
-        self.ran = self.needed;
-        self.lift_cores = LIFT_CORES - 1;
+        // The empty one is beside the call box.
+        let last = self.map.sockets.len() / 2;
+        for (k, &h) in self.map.sockets.iter().enumerate() {
+            self.map.props[h].used = k == last;
+        }
         miner.tool = Tool::Hands;
         miner.core = true;
+    }
+
+    /// Say whether there is a cell in a cradle, which may be one of the lift's.
+    pub fn testbed_cell(&mut self, h: usize, full: bool) {
+        if self.map.props.get(h).is_none_or(|p| p.kind != CRADLE) { return; }
+        self.map.props[h].used = !full;
+        if let Some(sector) = (1..SECTORS).find(|&s| self.map.cradles[s] == h) {
+            self.dark[sector] = !full;
+        }
+    }
+
+    /// Load the cart to this many lumps.
+    pub fn testbed_ore(&mut self, lumps: i32) {
+        self.ore = lumps;
     }
 
     /// Hand a miner a tool, and a cell or a repair kit to carry.

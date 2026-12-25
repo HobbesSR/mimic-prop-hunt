@@ -42,7 +42,7 @@ test('a miner can walk, look, search, draw and spray', async () => {
   await page.keyboard.down('KeyW');
   await page.waitForFunction(() => mh.game.view.snap.me.focus === 1 && mh.game.view.snap.me.focusId === mh.target.i, null, { timeout: 12000 });
   await page.keyboard.up('KeyW');
-  assert.match(await page.textContent('#prompt span'), /^Search the/);
+  assert.match(await page.textContent('#prompt span'), /^Search (the|amber case)/);
   await page.keyboard.down('KeyE');
   await page.waitForSelector('#work canvas', { state: 'visible' });
   const latch = (await me(page)).me.work;

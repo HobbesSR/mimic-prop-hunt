@@ -1,15 +1,26 @@
 // What each region is for, in the words the HUD, the map and the signs share.
-import { SIZE } from './core.js';
+import { LIFT, SIZE } from './core.js';
 
 export const SECTORS = ['The Shaft', 'Processing', 'Refinery', 'Maintenance', 'Quarters', 'Excavation'];
-/** The machine in each region, and what finishing its job is worth: `Sim::finish_job` in core/src/sim.rs. */
+/** The machine in each region, and what the crew gets while it is whole: `run_machines` in core/src/workshop.rs. */
 export const MACHINES = {
-  1: { name: 'Press', offer: 'Hold to start the press', why: 'It sends a last batch of richium to the lift.', done: 'The press has finished. More richium at the lift' },
-  2: { name: 'Still', offer: 'Hold to start the still', why: 'It puts spray in the crew’s tank.', done: 'The still has finished. More spray in the tank' },
-  3: { name: 'Winch', offer: 'Hold to start the winch', why: 'Once it’s wound, the lift comes down sooner.', done: 'The winch is wound. The lift will come sooner' },
-  4: { name: 'Batteries', offer: 'Hold to start the batteries charging', why: 'They give the grid some charge back.', done: 'Batteries charged · Grid topped up' },
-  5: { name: 'Pump', offer: 'Hold to start the pump', why: 'It fills the crew’s tank for as long as it runs.', done: 'The pump has finished its job. It fills the tank while it has a cell' },
+  1: { name: 'Press', gives: 'It presses richium into the lift’s cart, until its hopper is empty.', lost: 'No more richium from Processing' },
+  2: { name: 'Still', gives: 'It adds spray to the crew’s tank, a little at a time.', lost: 'It won’t top up the tank' },
+  3: { name: 'Winder', gives: 'It makes repair kits, and hangs them on the rack.', lost: 'No more kits from Maintenance' },
+  4: { name: 'Batteries', gives: 'They carry some of the load, so the grid lasts longer.', lost: 'The grid runs down faster' },
+  5: { name: 'Pump', gives: 'It fills the crew’s tank, and a tap in every region on the way.', lost: 'Nothing fills the tank' },
 };
+
+const rows = new WeakMap();
+/** The two banks of the lift's sockets, one either side of the cage. */
+export function banks(scenery) {
+  const { sockets } = scenery;
+  if (!rows.has(sockets)) {
+    const sides = [sockets.filter((k) => k.x < LIFT.x), sockets.filter((k) => k.x > LIFT.x)];
+    rows.set(sockets, sides.filter((row) => row.length).map((row) => ({ row, x: row.reduce((sum, k) => sum + k.x, 0) / row.length, z: row[0].z })));
+  }
+  return rows.get(sockets);
+}
 
 export const sectorAt = (scenery, x, z) => {
   const s = scenery.sectors[Math.floor(z * 2) * SIZE.tx + Math.floor(x * 2)];

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { JOB, KIT, KIT_RACK, STATION, decode, loadCore } from '../web/src/core.js';
+import { banks } from '../web/src/regions.js';
 import { arrange, toolWork, waymarks } from '../web/src/waymarks.js';
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
@@ -33,7 +34,7 @@ test('a mark never depends on a prop, a disguise or a hunter', () => {
       for (let t = 0; t < 120; t++) game.step();
       for (let slot = 0; slot < 4; slot++) {
         const s = decode(game.snapshot(slot));
-        const known = new Set([...whole.stations, ...whole.veins, ...s.loose, ...s.kits]);
+        const known = new Set([...whole.stations, ...whole.veins, ...banks(whole), ...s.loose, ...s.kits]);
         for (const kit of Object.values(KIT)) {
           for (const mark of waymarks(blind(s), scenery, { ...mine(s), kit })) assert.ok(known.has(mark.at), mark.text);
         }
@@ -85,7 +86,10 @@ test('a tool with nothing to do says so, and lights nothing', () => {
   idle(KIT.drill, { ore: s.quota }, 'The lift has all its richium');
   idle(KIT.drill, { veins: s.veins.map(() => 0) }, 'Every seam is cut out');
   idle(KIT.harness, { me: { ...s.me, core: true } }, 'Full speed with this load');
-  idle(KIT.wrench, { regions: s.regions.map((r) => ({ ...r, needed: false })) }, 'Nothing needs the wrench');
+  idle(KIT.wrench, { regions: s.regions.map((r) => ({ ...r, broken: false })) }, 'Nothing needs the wrench');
+  // Every machine starts broken, and the pump is the one that everybody's spray comes from.
+  const [first] = toolWork(s, scenery, { ...me, kit: KIT.wrench }).spots;
+  assert.equal(first.at, scenery.stations[find(STATION.machine, 5)]);
   game.free();
 });
 

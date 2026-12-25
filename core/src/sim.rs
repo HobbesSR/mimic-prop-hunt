@@ -94,7 +94,6 @@ pub enum Job {
     Mine(usize),
     Resupply(usize),
     Scan(usize),
-    Feed(usize),
     Deposit(usize),
     CallLift(usize),
     Spray,
@@ -103,8 +102,6 @@ pub enum Job {
     Morph(usize),
     /// Put a cell back in an empty cradle.
     Seat(usize),
-    /// Start a region's machine on its job.
-    Operate(usize),
     /// Discard the whole shell and run bare again.
     Shed,
     /// Come out of cover towards one turned back. Check again on landing.
@@ -136,6 +133,7 @@ impl Job {
         matches!(self, Job::Seal(_) | Job::Fit(_))
     }
 
+
     /// Over at the press of a key.
     fn at_once(self) -> bool {
         matches!(self, Job::Equip(_) | Job::Kit(_))
@@ -156,7 +154,6 @@ impl Job {
             Job::Mine(_) => 2.0,
             Job::Resupply(_) => 3.0,
             Job::Scan(_) => 4.0,
-            Job::Feed(_) => 5.0,
             Job::Deposit(_) => 6.0,
             Job::CallLift(_) => 7.0,
             Job::Spray => 8.0,
@@ -164,7 +161,6 @@ impl Job {
             Job::Sabotage(_) => 10.0,
             Job::Morph(_) => 11.0,
             Job::Seat(_) => 12.0,
-            Job::Operate(_) => 13.0,
             Job::Shed => 14.0,
             Job::Spring { .. } => 15.0,
             Job::Equip(_) => 16.0,
@@ -184,7 +180,7 @@ impl Job {
             Job::Search(h) | Job::Seat(h) => Focus::Prop(h),
             Job::Mine(v) => Focus::Vein(v),
             Job::Repair(s) | Job::Rebuild(s, _) | Job::Seal(s) | Job::Assemble(s) | Job::Fit(s) => Focus::Station(s),
-            Job::Resupply(s) | Job::Feed(s) | Job::Deposit(s) | Job::CallLift(s) | Job::Operate(s) => Focus::Station(s),
+            Job::Resupply(s) | Job::Deposit(s) | Job::CallLift(s) => Focus::Station(s),
             _ => Focus::None,
         }
     }
@@ -259,9 +255,8 @@ pub enum What {
     Draw,
     Ready,
     Mirage,
-    /// A region's machine has been set going, and has finished its job.
-    Started,
-    Operated,
+    /// A machine has turned something out: a lump of richium, or a repair kit.
+    Made,
     Jolted,
     /// Somebody took a find out of a lid.
     Salvaged,
@@ -428,6 +423,10 @@ impl Actor {
     pub fn still(&self) -> bool {
         self.hidden() && self.sat >= STILL_AFTER
     }
+    /// Nothing to steer in this job: they only have to hold on until it is done.
+    pub fn just_holding(&self) -> bool {
+        matches!(self.job, Job::Deposit(_)) || matches!(self.job, Job::Mine(_)) && self.kit == Kit::Drill
+    }
     pub fn disguise(&self) -> Prop {
         Prop { kind: self.kind, tint: self.tint, pos: self.pos, yaw: self.body, loot: Loot::Empty, used: self.used }
     }
@@ -516,11 +515,10 @@ pub struct Sim {
     pub parts: Vec<V2>,
     pub flares: Vec<Flare>,
     pub mists: Vec<Mist>,
-    /// Scanned-clear marks: a prop handle and when it fades.
-    pub cleared: Vec<(usize, f32)>,
+    /// What a scanner has read as safe: a prop handle, when that is forgotten, and who scanned it. Nobody else is told.
+    pub cleared: Vec<(usize, f32, usize)>,
     pub lift: Lift,
-    pub lift_cores: i32,
-    /// How many of those the last shift had left there.
+    /// Cells the last shift had left in the lift's own sockets.
     pub loaded: i32,
     pub ore: i32,
     pub quota: i32,
@@ -530,13 +528,11 @@ pub struct Sim {
     /// Wear on each of the map's stations, in their order.
     pub works: Vec<Works>,
     pub gas: Gas,
-    /// Per region: no cell in it, the lift needs its job, somebody started that, and it is done.
+    /// Per region: no cell in its cradle, and how far its machine is through the next thing it makes.
     pub dark: [bool; SECTORS],
-    pub needed: [bool; SECTORS],
-    pub begun: [bool; SECTORS],
-    pub ran: [bool; SECTORS],
-    /// Seconds each machine still has to run.
-    pub left: [f32; SECTORS],
+    pub made: [f32; SECTORS],
+    /// Lumps the press has got out of the last shift's hopper.
+    pub pressed: i32,
     pub power: [f32; CHANNELS],
     pub sabotage: f32,
     pub events: Vec<Event>,
@@ -546,10 +542,10 @@ pub struct Sim {
 
 impl Sim {
     pub fn new(seed: u32, miners: usize, mimics: usize) -> Sim {
-        let jobs = JOBS_BY_CREW[miners.min(JOBS_BY_CREW.len() - 1)];
-        let found = FOUND_CELLS.min(LIFT_CORES - jobs as i32);
+        let crew = miners.min(LIFT_CELLS.len() - 1);
+        let (sockets, lit, found) = (LIFT_CELLS[crew], LIT_BY_CREW[crew], FOUND_BY_CREW[crew]);
         let mut rng = Rng::new(seed);
-        let (mut map, nav) = Map::with_nav(&mut rng);
+        let (mut map, nav) = Map::with_nav(&mut rng, sockets);
         // A bigger crew owes more, and finds more to dig.
         let quota = (miners as i32 * QUOTA_PER_MINER).clamp(8, 40);
         let veins = map.veins.len() as i32;
@@ -559,7 +555,7 @@ impl Sim {
         let light = Light::bake(&map);
         let mut sim = Sim {
             seed,
-            shop: Workshop::deal(&mut map, seed, miners, found as usize + SPARE_CELLS),
+            shop: Workshop::deal(&mut map, seed, miners, found + SPARE_CELLS),
             gas: Gas::new(&map, miners),
             works: vec![Works::default(); map.stations.len()],
             map,
@@ -581,32 +577,32 @@ impl Sim {
             mists: vec![],
             cleared: vec![],
             lift: Lift::Waiting,
-            lift_cores: 0,
-            loaded: 0,
+            loaded: (sockets - lit - found) as i32,
             ore: 0,
             quota,
             dark: [false; SECTORS],
-            needed: [false; SECTORS],
-            begun: [false; SECTORS],
-            ran: [false; SECTORS],
-            left: [JOB_SECONDS; SECTORS],
+            made: [0.0; SECTORS],
+            pressed: 0,
             power: [1.0; CHANNELS],
             sabotage: FIRST_CUT,
             events: vec![],
             event_seq: 0,
             chronicle: Chronicle::default(),
         };
-        // The jobs are at the deep end and the cells at the other. The last shift had already loaded
-        // what this crew is too small to fetch, all but the ones nobody has found. The regions it took
-        // them from start dark.
+        // The last shift had already brought in what this crew is too small to fetch, from the deep end
+        // first. The regions it took them from start dark, and nobody has mended a machine in months.
         let line = sim.gas.line;
-        line[..jobs].iter().for_each(|&s| sim.needed[s] = true);
-        for &s in &line[..SECTORS - 1 - jobs] {
+        for &s in &line[..SECTORS - 1 - lit] {
             sim.map.props[sim.map.cradles[s]].used = true;
             (sim.dark[s], sim.power[s]) = (true, 0.0);
         }
-        sim.loaded = LIFT_CORES - jobs as i32 - found;
-        sim.lift_cores = sim.loaded;
+        for k in sim.loaded as usize..sockets {
+            let h = sim.map.sockets[k];
+            sim.map.props[h].used = true;
+        }
+        for (works, at) in sim.works.iter_mut().zip(&sim.map.stations) {
+            if at.what == Station::Machine { *works = Works { wear: 1.0, broken: true }; }
+        }
         for i in 0..miners {
             let a = (i as f32 - (miners as f32 - 1.0) / 2.0) * 0.42;
             let pos = LIFT + v2(a.sin(), a.cos()) * CREW_START;
@@ -880,21 +876,31 @@ impl Sim {
         prop.tempting()
     }
 
-    /// How long the lift takes to come down, once called.
-    pub fn eta(&self) -> f32 {
-        LIFT_ETA - if self.ran[MAINTENANCE] { WINCH_SECONDS } else { 0.0 }
+    /// Cells in the lift's own sockets, and how many it wants there.
+    pub fn cells_in(&self) -> i32 {
+        self.map.sockets.iter().filter(|&&h| !self.map.props[h].used).count() as i32
+    }
+
+    pub fn cells_wanted(&self) -> i32 {
+        self.map.sockets.len() as i32
     }
 
     /// Cells the lift still needs that nobody has found yet. The rest are in cradles, on the floor or in somebody's hands.
     pub fn to_find(&self) -> i32 {
         let seated = (1..SECTORS).filter(|&s| !self.dark[s]).count();
         let carried = self.actors.iter().filter(|a| a.alive && !a.escaped && a.core).count();
-        (LIFT_CORES - self.lift_cores - (seated + carried + self.cores.len()) as i32).max(0)
+        (self.cells_wanted() - self.cells_in() - (seated + carried + self.cores.len()) as i32).max(0)
     }
 
+    /// A cell in every socket and the quota in the cart. The lift asks for nothing else.
     pub fn can_call(&self) -> bool {
-        self.lift == Lift::Waiting && self.lift_cores >= LIFT_CORES && self.ore >= self.quota
-            && self.jobs_left() == 0
+        self.lift == Lift::Waiting && self.cells_in() >= self.cells_wanted() && self.ore >= self.quota
+    }
+
+    /// How much of what the crew came down to load is loaded, from 0 to 1, cells and richium alike.
+    pub fn loaded_share(&self) -> f32 {
+        let cells = (self.cells_in() - self.loaded).max(0) as f32 / (self.cells_wanted() - self.loaded).max(1) as f32;
+        (cells + (self.ore as f32 / self.quota.max(1) as f32).min(1.0)) * 0.5
     }
 
     pub fn aboard(p: V2) -> bool {
@@ -926,7 +932,7 @@ impl Sim {
 
     /// Everything that blocks walking and is not part of the map's props.
     pub fn solids(&self, except: usize) -> Solids {
-        let mut walls = self.cage_walls().to_vec();
+        let mut walls: Vec<Obb> = self.map.lift_walls(matches!(self.lift, Lift::Open(_))).collect();
         walls.extend(self.actors.iter().enumerate().filter(|(j, a)| *j != except && a.hidden()).map(|(_, a)| a.disguise().solid()));
         let mut players = Vec::new();
         let me = &self.actors[except];
@@ -1030,11 +1036,12 @@ impl Sim {
     fn run_clock(&mut self) {
         // Calling the lift brings the lift. It costs the grid nothing and spares it nothing.
         let was = self.clock;
-        self.clock = (self.clock - DT * self.gas.drain.total()).max(0.0);
+        let dynamo = if self.running(QUARTERS) { DYNAMO } else { 0.0 };
+        self.clock = (self.clock - DT * (self.gas.drain.total() - dynamo)).max(0.0);
         if self.clock == 0.0 { self.night += DT; }
         if self.clock == 0.0 && was > 0.0 {
-            // Every lamp in the mine dies at once. The machines run on, each on its own cell,
-            // and the lift still wants everything it wanted before.
+            // Every lamp in the mine dies at once. The machines run on, and the lift still wants
+            // everything it wanted before.
             self.power = [0.0; CHANNELS];
             self.ambient = 0.0;
             self.emit(What::GridLost, To::All, 0.0, 0.0, LIFT);
@@ -1042,7 +1049,7 @@ impl Sim {
         // Progress wakes the hive as surely as the clock does.
         let act = if self.clock <= ACT3_AT {
             2
-        } else if self.clock <= ACT2_AT || self.jobs_done() * 2 > self.jobs_done() + self.jobs_left() {
+        } else if self.clock <= ACT2_AT || self.loaded_share() >= ACT2_LOADED {
             1
         } else {
             0
@@ -1055,15 +1062,9 @@ impl Sim {
         let target = if failed { 0.0 } else { 1.0 };
         self.ambient += clamp(target - self.ambient, -DT * 0.1, DT * 0.1);
         for s in 0..SECTORS {
-            // Lamps fade as gas gets into whatever feeds them, and die with it.
-            let wear = self.map.machine(s).into_iter().chain(self.map.strings(s)).map(|f| self.works[f].wear).fold(0.0, f32::max);
+            // String lights fade as gas gets into their board, and die with it.
+            let wear = self.map.strings(s).map_or(0.0, |f| self.works[f].wear);
             let want = if self.lamps_fed(s) { self.ambient * (1.0 - FLICKER * wear) } else { 0.0 };
-            if self.begun[s] && !self.ran[s] && self.running(s) {
-                self.left[s] = (self.left[s] - DT).max(0.0);
-                if self.left[s] == 0.0 {
-                    self.finish_job(s);
-                }
-            }
             // Lamps die fast and strike slowly.
             let rate = if want < self.power[s] { 0.8 } else { 0.5 };
             self.power[s] += clamp(want - self.power[s], -rate * DT, rate * DT);
@@ -1071,12 +1072,13 @@ impl Sim {
         let (emergency, shaft) = match self.lift {
             Lift::Waiting | Lift::Called(_) if failed => (0.0, 0.0),
             _ if failed => (0.0, LIFT_LIGHT),
-            _ => (EMERGENCY_LOW + (1.0 - EMERGENCY_LOW) * (self.clock / ACT3_AT).min(1.0), 0.25 + 0.12 * self.lift_cores as f32),
+            _ => (EMERGENCY_LOW + (1.0 - EMERGENCY_LOW) * (self.clock / ACT3_AT).min(1.0), 0.25 + 0.6 * self.cells_in() as f32 / self.cells_wanted() as f32),
         };
         for (channel, want) in [(EMERGENCY, emergency), (SHAFT, shaft)] {
             self.power[channel] += clamp(want - self.power[channel], -1.2 * DT, 1.2 * DT);
         }
         self.sabotage = (self.sabotage - DT).max(0.0);
+        self.run_machines();
 
         match self.lift {
             Lift::Called(t) if t <= 0.0 => {
@@ -1304,6 +1306,9 @@ impl Sim {
                     Self::tempting(&p).then_some(Job::Search(h))
                 } else if p.used {
                     a.core.then_some(Job::Seat(h))
+                } else if self.lift != Lift::Waiting && self.map.sockets.contains(&h) {
+                    // The winch has hold of them.
+                    None
                 } else {
                     (!a.laden()).then_some(Job::Search(h))
                 }
@@ -1313,9 +1318,8 @@ impl Sim {
             Focus::Station(s) => {
                 let at = &self.map.stations[s];
                 match at.what {
-                    Station::Lift if a.core && self.lift_cores < LIFT_CORES => Some(Job::Feed(s)),
-                    Station::Lift if a.ore > 0 && self.lift == Lift::Waiting => Some(Job::Deposit(s)),
-                    Station::Lift if self.can_call() => Some(Job::CallLift(s)),
+                    Station::Cart => (a.ore > 0 && self.lift == Lift::Waiting).then_some(Job::Deposit(s)),
+                    Station::Lift => self.can_call().then_some(Job::CallLift(s)),
                     what if what.breaks() => self.offer_works(i, s),
                     Station::Resupply if a.fuel < FUEL_MAX - 2.0 || a.charges < self.tune().charges && self.stock() >= 1.0 || a.flares < 1 => Some(Job::Resupply(s)),
                     _ if at.what.kit() != Kit::None && !a.laden() => {
@@ -1528,6 +1532,11 @@ impl Sim {
                 self.actors[i].work = bolt;
                 SEARCH
             }
+            Job::Mine(_) if self.actors[i].kit == Kit::Drill => {
+                self.actors[i].tool = Tool::Pick;
+                self.actors[i].work = Work::default();
+                DRILL
+            }
             Job::Mine(v) => {
                 let vein = &self.map.veins[v];
                 self.actors[i].tool = Tool::Pick;
@@ -1535,17 +1544,17 @@ impl Sim {
                 MINE
             }
             Job::Resupply(_) => RESUPPLY,
-            Job::Feed(_) => FEED,
-            Job::Operate(_) => OPERATE,
             Job::Deposit(_) => DEPOSIT,
             Job::CallLift(_) => CALL_LIFT,
             _ => return,
         };
-        if let Focus::Station(s) = job.mechanism() && !job.splicing() && !job.turning() {
-            let setting = s + self.lift_cores as usize + self.ore as usize + job.code() as usize + self.actors[i].ore as usize;
-            let double = matches!(job, Job::Resupply(_) | Job::CallLift(_) | Job::Operate(_));
-            self.actors[i].work = Work::dial(setting, double && !wrench);
-            let mut budget = if double && wrench { len * 0.5 } else { len };
+        if matches!(job, Job::Deposit(_)) {
+            self.actors[i].tool = Tool::Hands;
+            self.start(i, job, len);
+        } else if let Focus::Station(s) = job.mechanism() && !job.splicing() && !job.turning() {
+            let setting = s + self.cells_in() as usize + self.ore as usize + job.code() as usize + self.actors[i].ore as usize;
+            self.actors[i].work = Work::dial(setting, !wrench);
+            let mut budget = if wrench { len * 0.5 } else { len };
             if self.clock == 0.0 {
                 let dial = &mut self.actors[i].work;
                 budget += budget / dial.last as f32;
@@ -1640,7 +1649,7 @@ impl Sim {
         let target = job.mechanism();
         if self.offer(i, target) != Some(job) {
             self.actors[i].job = Job::None;
-            if job.splicing() || job.turning() || matches!(job, Job::Operate(_)) {
+            if job.splicing() || job.turning() {
                 self.actors[i].wait_release = true;
             }
             return;
@@ -1648,7 +1657,13 @@ impl Sim {
         let a = &mut self.actors[i];
         let stop = a.work.stop;
         let motion = v2(a.input.mx, a.input.mz);
-        let complete = a.input.buttons & btn::HAND != 0 && match job {
+        let held = a.just_holding();
+        if !held && a.work.last == 0 {
+            // The drill came apart in their hands.
+            a.job = Job::None;
+            return;
+        }
+        let complete = held && done || !held && a.input.buttons & btn::HAND != 0 && match job {
             Job::Search(_) | Job::Seat(_) | Job::Seal(_) | Job::Fit(_) => a.work.slide(motion),
             Job::Mine(_) => a.work.chip(motion),
             _ if job.splicing() => a.work.connect(motion),
@@ -1688,13 +1703,6 @@ impl Sim {
             }
             Job::Search(h) => self.open(i, h),
             Job::Seat(h) => self.seat(i, h),
-            Job::Operate(s) => {
-                let at = &self.map.stations[s];
-                let (sector, pos) = (at.sector, at.pos);
-                self.begun[sector] = true;
-                self.actors[i].wait_release = true;
-                self.emit(What::Started, To::All, i as f32, sector as f32, pos);
-            }
             Job::Repair(s) => self.mend(i, s),
             Job::Seal(s) => self.seal(i, s),
             Job::Fit(s) => {
@@ -1722,10 +1730,12 @@ impl Sim {
                 self.emit(What::Rebuilt, To::All, i as f32, kit as u8 as f32, self.map.stations[s].pos);
             }
             Job::Mine(v) => {
-                let yield_ore = if self.actors[i].kit == Kit::Drill { DRILL_YIELD } else { 1 };
-                let taken = yield_ore.min(self.map.veins[v].left).min(ORE_CAP - self.actors[i].ore);
-                self.map.veins[v].left -= taken;
-                self.actors[i].ore += taken;
+                self.map.veins[v].left -= 1;
+                self.actors[i].ore += 1;
+                if held {
+                    // The drill is quick, and the whole region knows about it.
+                    self.emit(What::Pick, To::All, i as f32, 3.0, pos);
+                }
                 self.emit(What::Ore, To::All, i as f32, v as f32, self.map.veins[v].pos);
             }
             Job::Resupply(s) => {
@@ -1746,13 +1756,12 @@ impl Sim {
                 }
                 self.emit(What::Resupplied, To::All, i as f32, cans as f32, pos);
             }
-            Job::Feed(_) => self.feed(i),
             Job::Deposit(_) => {
                 let n = std::mem::take(&mut self.actors[i].ore);
                 self.bank(i, n);
             }
             Job::CallLift(_) if self.can_call() => {
-                self.lift = Lift::Called(self.eta());
+                self.lift = Lift::Called(LIFT_ETA);
                 self.emit(What::LiftCalled, To::All, i as f32, 0.0, LIFT);
             }
             _ => {}
@@ -1798,14 +1807,19 @@ impl Sim {
         }
     }
 
-    /// Any cell fits any cradle. Putting one back lights the region and starts its machine again.
+    /// Any cell fits any cradle. In a region it lights the lamps, and by the lift it goes to the winch.
     fn seat(&mut self, i: usize, h: usize) {
         let at = self.map.props[h].pos;
         let sector = self.map.sector_at(at);
         self.actors[i].core = false;
         self.map.props[h].used = false;
-        self.dark[sector] = false;
-        self.emit(What::Relight, To::All, sector as f32, i as f32, at);
+        if sector == BASE {
+            self.actors[i].stats[0] += 1.0;
+            self.emit(What::CoreFed, To::All, i as f32, self.cells_in() as f32, at);
+        } else {
+            self.dark[sector] = false;
+            self.emit(What::Relight, To::All, sector as f32, i as f32, at);
+        }
     }
 
     fn bank(&mut self, i: usize, n: i32) {
@@ -1814,30 +1828,6 @@ impl Sim {
         self.emit(What::OreBanked, To::All, i as f32, n as f32, self.actors[i].pos);
     }
 
-    /// A machine has run for long enough. The lift waits on the deep ones. Any of them also gives
-    /// the crew something, the pump excepted: that has been filling the tank all along.
-    fn finish_job(&mut self, sector: usize) {
-        self.ran[sector] = true;
-        let at = self.map.stations[self.map.machine(sector).unwrap()].pos;
-        self.emit(What::Operated, To::All, -1.0, sector as f32, at);
-        match sector {
-            PROCESSING => self.ore += PRESS_ORE,
-            REFINERY => {
-                let tank = &mut self.gas.pipes[BASE];
-                tank.tap = (tank.tap + STILL_SPRAYS).min(tank.holds.max(tank.tap));
-            }
-            QUARTERS => self.clock = (self.clock + BATTERY_SECONDS).min(CLOCK_CAP),
-            // The winch: see `eta`.
-            _ => {}
-        }
-    }
-
-    fn feed(&mut self, i: usize) {
-        self.actors[i].core = false;
-        self.actors[i].stats[0] += 1.0;
-        self.lift_cores += 1;
-        self.emit(What::CoreFed, To::All, i as f32, 0.0, self.actors[i].pos);
-    }
 
     /// Set a cell or a repair kit on the floor.
     fn put_down(&mut self, i: usize) {
@@ -1861,6 +1851,34 @@ impl Sim {
             .filter(|a| a.job.mechanism() == Focus::Prop(DISGUISED + m))
             .map(|a| a.work.latch_progress())
             .max_by(f32::total_cmp)
+    }
+
+    /// A shell has just come down on this spot.
+    fn settle(&mut self, i: usize) {
+        let pos = self.actors[i].pos;
+        self.emit(What::SetDown, To::All, i as f32, 0.0, pos);
+        self.false_steps(i, 1);
+    }
+
+    /// Whether this hunter wears something that opens. A cradle opens by losing its cell.
+    pub fn has_lid(&self, i: usize) -> bool {
+        let a = &self.actors[i];
+        !a.native && (KINDS[a.kind as usize].container || a.kind == CRADLE)
+    }
+
+    /// Open the shell or shut it, on foot or folded. For a folded one this is as good as having only just sat
+    /// down: it is heard, its nerves start again, and no miner's hand or earlier reading holds good any longer.
+    fn work_lid(&mut self, i: usize) {
+        let a = &self.actors[i];
+        if !self.has_lid(i) || a.grip != Grip::Open || a.reeling() || a.job.changing() || matches!(a.job, Job::Spring { .. }) {
+            return;
+        }
+        self.actors[i].used = !self.actors[i].used;
+        if self.actors[i].hidden() {
+            self.uncover(i);
+            self.actors[i].sat = 0.0;
+            self.settle(i);
+        }
     }
 
     /// Release every hand still on this shell on the very step it gets up.
@@ -1910,7 +1928,7 @@ impl Sim {
         }
         // A bluffed scan reads clear too. `b` lets the scanner's trace shiver, for those who look.
         self.cleared.retain(|c| c.0 != h);
-        self.cleared.push((h, self.time + 45.0));
+        self.cleared.push((h, self.time + 45.0, i));
         self.emit(What::ScanClear, To::One(i), h as f32, (h >= DISGUISED) as u8 as f32, at);
     }
 
@@ -2099,6 +2117,7 @@ impl Sim {
                 a.needle = clamp(a.needle + speed * DT, -3.0, 3.0);
             }
         }
+        if hit(btn::LAMP) { self.work_lid(i); }
         if hit(btn::FLARE) { self.plant(i); }
         if hit(btn::USE) && matches!(self.actors[i].grip, Grip::Grapple { .. }) { self.strike(i); }
         let actor = &self.actors[i];
@@ -2142,7 +2161,7 @@ impl Sim {
         }
         let pos = a.pos;
         if before < 1.0 && after >= 1.0 {
-            self.emit(What::SetDown, To::All, i as f32, 0.0, pos);
+            self.settle(i);
         } else if before >= 1.0 && after < 1.0 {
             self.uncover(i);
             let spring = matches!(self.actors[i].job, Job::Spring { .. });
@@ -2188,8 +2207,6 @@ impl Sim {
             self.false_steps(i, 2);
             // The pulse shakes the disguise that sent it.
             self.show_tell(i, 6.0);
-        } else if before < 1.0 && after >= 1.0 {
-            self.false_steps(i, 1);
         }
         self.fidget(i);
 

@@ -23,7 +23,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     let me = &sim.actors[slot];
     let hive = me.team == Team::Mimic;
     let work = match me.job.mechanism() {
-        Focus::Prop(id) | Focus::Vein(id) | Focus::Station(id) => Some(id),
+        Focus::Prop(id) | Focus::Vein(id) | Focus::Station(id) if !me.just_holding() => Some(id),
         _ => None,
     };
     let over = sim.outcome != Outcome::Playing;
@@ -46,6 +46,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     // handle, actor number or ordering by side travels with a call.
     let mut calls: Vec<_> = sim.calls_at(me.pos).filter_map(|h| sim.prop(h)).collect();
     calls.sort_by(|a, b| a.pos.x.total_cmp(&b.pos.x).then(a.pos.z.total_cmp(&b.pos.z)));
+    let cleared: Vec<_> = sim.cleared.iter().filter(|c| c.2 == slot).collect();
     let events: Vec<&Event> = sim
         .events
         .iter()
@@ -70,8 +71,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         sim.act as f32,
         sim.clock,
         sim.ambient,
-        sim.lift_cores as f32,
-        LIFT_CORES as f32,
+        sim.cells_in() as f32,
+        sim.cells_wanted() as f32,
         sim.ore as f32,
         sim.quota as f32,
         lift,
@@ -87,11 +88,11 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         disguised.len() as f32,
         sim.cores.len() as f32,
         sim.flares.len() as f32,
-        sim.cleared.len() as f32,
+        cleared.len() as f32,
         events.len() as f32,
         sim.map.props.len() as f32,
         sim.map.veins.len() as f32,
-        sim.eta(),
+        LIFT_ETA,
         flag(sim.can_call()),
         sim.event_seq as f32,
         work.map_or(0.0, |_| (me.work.last + 1) as f32),
@@ -103,12 +104,13 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     out.extend((0..SECTORS).map(|s| {
         let pipe = &sim.gas.pipes[s];
         let flags = [
-            !sim.dark[s], sim.needed[s], sim.begun[s], sim.ran[s], works(sim.map.machine(s)).broken,
+            !sim.dark[s], works(sim.map.machine(s)).broken,
             pipe.leaking, sim.works[pipe.station].broken, pipe.collar, works(sim.map.strings(s)).broken,
         ];
         flags.iter().enumerate().map(|(k, &b)| (b as u32) << k).sum::<u32>() as f32
     }));
-    out.extend((0..SECTORS).map(|s| 1.0 - sim.left[s] / JOB_SECONDS));
+    // How far the press is through its hopper, and every other machine through what it is making.
+    out.extend((0..SECTORS).map(|s| if s == PROCESSING { sim.pressed as f32 / PRESS_ORE as f32 } else { sim.made[s] }));
     out.extend((0..SECTORS).map(|s| works(sim.map.machine(s)).wear));
     out.extend((0..SECTORS).map(|s| works(Some(sim.gas.pipes[s].station)).wear));
     out.extend((0..SECTORS).map(|s| sim.gas.pipes[s].tap));
@@ -125,8 +127,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         flag(vise.broken) + 2.0 * flag(press.broken),
         sim.parts.len() as f32,
         calls.len() as f32,
-        sim.clock / CLOCK_CAP,
-        sim.gas.drain.total(),
+        sim.clock / CLOCK,
+        sim.gas.drain.total() - if sim.running(QUARTERS) { DYNAMO } else { 0.0 },
         sim.to_find() as f32,
         clouds as f32,
         CLOUD_REACH,
@@ -305,8 +307,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     for m in &sim.mists {
         out.extend_from_slice(&[m.pos.x, m.pos.z, m.radius(), m.age / MIST_LIFE]);
     }
-    for &(h, until) in &sim.cleared {
-        out.extend_from_slice(&[h as f32, until - sim.time]);
+    for (h, until, _) in cleared {
+        out.extend_from_slice(&[*h as f32, until - sim.time]);
     }
     for p in calls {
         out.extend_from_slice(&[p.pos.x, KINDS[p.kind as usize].h, p.pos.z, sim.map.sector_at(p.pos) as f32]);
@@ -355,6 +357,7 @@ fn progress(a: &Actor) -> f32 {
     match a.job {
         Job::None => 0.0,
         Job::Spring { .. } => 1.0 - a.set,
+        _ if a.just_holding() => (a.job_t / a.job_len.max(0.01)).min(1.0),
         Job::Search(_) | Job::Seat(_) => a.work.stop as f32 / a.work.last as f32,
         job if job.turning() => a.work.latch_progress(),
         job if job.splicing() || matches!(job, Job::Mine(_)) => (a.work.stop as f32 + a.work.bite / PICK_BITE) / a.work.last as f32,

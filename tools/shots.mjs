@@ -229,12 +229,12 @@ const listening = (phantom) => (page) => page.evaluate((phantom) => {
   throw new Error('No footfall in the sample');
 }, phantom);
 
-/** Look at the fixture of a kind in a region, after doing something to it and letting `seconds` pass. */
+/** Look at the fixture of a kind in a region, or anywhere for -1, after doing something to it and letting `seconds` pass. */
 const fixture = (what, sector, { act = '', seconds = 0.5, dist = 3.2, side = 0.5, y = 1.55, pitch = -0.1, fov = 62, lamp = false } = {}) => async (page) => {
   await page.evaluate(({ what, sector, act, seconds, dist, side, y, pitch, fov, lamp }) => {
     mh.solo('miner', 7);
     const { game, input } = mh, s = game.session, stations = s.game.scenery().stations;
-    const i = stations.findIndex((t) => t.what === what && t.sector === sector), at = stations[i];
+    const i = stations.findIndex((t) => t.what === what && (sector < 0 || t.sector === sector)), at = stations[i];
     if (act) s.game[act](act === 'collar' ? sector : i);
     for (let k = 0; k < seconds * 60; k++) s.step(input.sample());
     s.events.length = 0;
@@ -249,7 +249,7 @@ const equipped = (what, sector, kit, load = {}, act = '', buttons = 0) => async 
   await page.evaluate(({ what, sector, kit, load, act, buttons }) => {
     mh.solo('miner');
     const { game, input } = mh, s = game.session, stations = s.game.scenery().stations;
-    const i = stations.findIndex((t) => t.what === what && t.sector === sector), at = stations[i];
+    const i = stations.findIndex((t) => t.what === what && (sector < 0 || t.sector === sector)), at = stations[i];
     if (act) s.game[act](i);
     s.game.gear(s.slot, kit, load);
     s.game.wasm.testbed_put(s.game.ptr, s.slot, at.x + 1.35 * Math.sin(at.yaw), at.z + 1.35 * Math.cos(at.yaw), 0, 0, at.yaw, -0.2, 0, 100 << 20);
@@ -263,7 +263,7 @@ const equipped = (what, sector, kit, load = {}, act = '', buttons = 0) => async 
 
 const SCENES = {
   toolwall: fixture(STATION.crimper, 0, { dist: 4.3, side: -0.1, fov: 70 }),
-  kitbench: fixture(STATION.kitBench, 0, { dist: 1.9, side: -0.35 }),
+  kitbench: fixture(STATION.kitBench, -1, { dist: 1.9, side: -0.35 }),
   pump: fixture(STATION.machine, 5, { dist: 3, side: 0.45 }),
   lightboard: lit(5, fixture(STATION.strings, 5, { dist: 2.6, side: 0.4 })),
   cut: fixture(STATION.strings, 5, { act: 'break', seconds: 1.5, dist: 2.6, side: 0.4, lamp: true }),
@@ -273,7 +273,7 @@ const SCENES = {
   collar: fixture(STATION.valve, 1, { act: 'collar', dist: 2.2 }),
   kit: equipped(STATION.machine, 1, KIT.wrench, { parts: true }, 'break'),
   mend: equipped(STATION.machine, 1, KIT.wrench, { parts: true }, 'break', 4),
-  crimp: equipped(STATION.kitBench, 0, KIT.crimper, {}, '', 4),
+  crimp: equipped(STATION.kitBench, -1, KIT.crimper, {}, '', 4),
   range: echoRange(false),
   sweep: echoRange(true),
   menu: async (page) => { await settle(page, 2500); },

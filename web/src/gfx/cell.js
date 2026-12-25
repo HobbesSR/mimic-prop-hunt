@@ -103,7 +103,6 @@ export class CellLift {
 
   prepare(dt, pose, position, site, take) {
     const wasAtSocket = this.socket;
-    const feeding = pose.job === JOB.feed && site;
     this.socket = site?.kind === CRADLE;
     const load = burden(pose);
     this.load = load ?? this.load;
@@ -111,10 +110,6 @@ export class CellLift {
     const changed = site !== this.site;
     this.site = site;
     if (changed && this.socket) this.origin = dock(site, pose.yaw);
-    else if (changed && feeding) {
-      // Stop with the base against the sloping face of the lift console.
-      this.origin = { x: site.x + Math.sin(site.yaw) * 0.45, y: 0.86, z: site.z + Math.cos(site.yaw) * 0.45, yaw: site.yaw };
-    }
     const lifting = load && !this.loaded;
     this.loaded = !!load;
     if (lifting) {
@@ -129,7 +124,7 @@ export class CellLift {
     // miner time to get down to it before starting the upward motion.
     this.gather = this.origin?.rotation ? smoothstep(this.age, 0, 0.28) : 1;
     const lift = this.origin?.rotation ? Math.max(0, (this.age - 0.28) / 0.72) : this.age;
-    if (this.socket || feeding) {
+    if (this.socket) {
       this.extension += (1 - this.extension) * ease(14, dt);
     } else if (this.loaded && this.age < 1) {
       this.extension = 1 - smoothstep(lift, 0.1, 0.92);
@@ -143,7 +138,7 @@ export class CellLift {
     }
     // A sudden turn, especially a snare as the latch comes free, pulls
     // the load tight to the body. It cannot swing back to the cradle.
-    if (this.loaded && this.origin && this.age < 1 && !this.socket && !feeding) {
+    if (this.loaded && this.origin && this.age < 1 && !this.socket) {
       const bearing = Math.atan2(position.x - this.origin.x, position.z - this.origin.z);
       this.limit = Math.min(this.limit, 1 - smoothstep(Math.abs(wrap(bearing - pose.yaw)), 0.48, 1.56));
       this.extension = Math.min(this.limit, this.extension);
@@ -151,7 +146,7 @@ export class CellLift {
     const settle = Math.sin(Math.PI * smoothstep(this.age, 0.45, 1));
     this.weight = this.loaded ? (1 - this.extension) * (1 + 0.85 * settle) : 0;
     this.free = 0;
-    if (this.loaded && !this.socket && !feeding) {
+    if (this.loaded && !this.socket) {
       if (pose.job === JOB.scan) this.free = -1;
       else if (site) this.free = 1;
     }

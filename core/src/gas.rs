@@ -116,12 +116,11 @@ pub struct Spore {
 #[derive(Default)]
 pub struct Drain {
     pub spores: f32,
-    pub faults: f32,
 }
 
 impl Drain {
     pub fn total(&self) -> f32 {
-        1.0 + self.spores + self.faults
+        1.0 + self.spores
     }
 }
 
@@ -306,8 +305,7 @@ impl Sim {
         }
         self.gas.spores.retain(|s| s.stage > 0 || s.gas.level > 0.0);
         drain.spores = SPORE_DRAIN * bloom.iter().sum::<f32>();
-        let faults = self.map.stations.iter().zip(&self.works).filter(|(s, w)| s.what == Station::Machine && w.broken).count();
-        drain.faults = FAULT_DRAIN * faults as f32;
+
         self.gas.drain = drain;
 
         // Machines, pipes, benches and the tools on people's suits all stand in the exact

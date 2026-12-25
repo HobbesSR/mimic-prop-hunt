@@ -1,13 +1,15 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 33;
+export const VERSION = 34;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
 export const DISGUISED = 1000;
 export const SIZE = { width: 96, depth: 80, gx: 384, gz: 320, tx: 192, ty: 8, tz: 160, layer: 0.85, peak: 1.6 };
 export const LIFT = { x: 48, z: 8.5, half: 2.3 };
+/** How far the ore cart rolls to get aboard: `CART_RIDES` less `CART_WAITS` in core/src/map.rs. */
+export const CART_ROLL = -4.65;
 
 /** Input bits: `btn` in core/src/sim.rs. */
 export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, lamp: 64, drop: 128, set: 256, rally: 512, hand: 1024, draw: 2048 };
@@ -15,19 +17,19 @@ export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, 
 export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanStart', 'scanClear', 'scanMimic', 'spray', 'repelled',
   'snare', 'grapple', 'eaten', 'freed', 'rummage', 'loot', 'pick', 'ore', 'coreTaken', 'coreFed', 'oreBanked', 'blackout', 'relight',
   'act', 'liftCalled', 'liftHere', 'liftGone', 'flareThrown', 'twitch', 'phantom', 'heartbeat', 'resupplied', 'sabotage', 'over',
-  'morph', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'seared', 'recovered', 'misted', 'draw', 'ready', 'mirage', 'started', 'operated', 'jolted',
+  'morph', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'seared', 'recovered', 'misted', 'draw', 'ready', 'mirage', 'made', 'jolted',
   'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared', 'tookHold', 'strike'];
-export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, feed: 5, deposit: 6, callLift: 7, spray: 8, draw: 9, sabotage: 10, morph: 11, seat: 12, operate: 13, shed: 14, spring: 15,
+export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, deposit: 6, callLift: 7, spray: 8, draw: 9, sabotage: 10, morph: 11, seat: 12, shed: 14, spring: 15,
   equip: 16, repair: 17, rebuild: 18, seal: 19, assemble: 20, kit: 21, fit: 22, pull: 23 };
 export const changingShape = (job) => job === JOB.morph || job === JOB.shed;
 export const TOOL = { hands: 0, spray: 1, pick: 2 };
 export const FOCUS = { none: 0, prop: 1, vein: 2, station: 3, core: 4, kit: 5 };
-export const STATION = { lift: 0, resupply: 1, machine: 2, wrench: 3, harness: 4, drill: 5, bench: 6, valve: 7, crimper: 8, kitBench: 9, strings: 10 };
+export const STATION = { lift: 0, resupply: 1, machine: 2, wrench: 3, harness: 4, drill: 5, bench: 6, valve: 7, crimper: 8, kitBench: 9, strings: 10, cart: 11 };
 /** What a cloud is: the crew's spray from a burst pipe, or caustic gas from a root. */
 export const GAS = { pipe: 0, spore: 1 };
 export const KIT = { none: 0, wrench: 1, harness: 2, drill: 3, crimper: 4 };
 /** What a miner found under a lid: `Loot` in core/src/map.rs. */
-export const LOOT = { empty: 0, core: 1, collar: 2, wrench: 3, harness: 4, drill: 5, crimper: 6 };
+export const LOOT = { empty: 0, core: 1, collar: 2, wrench: 3, harness: 4, drill: 5, crimper: 6, can: 7 };
 export const GRIP = { open: 0, snare: 1, grapple: 2, digest: 3 };
 export const HELD = { no: 0, snared: 1, grappled: 2 };
 /** Numbers from core/src/tuning.rs that the HUD has to speak of: a full bag, light that sears, hooks for repair kits. */
@@ -120,6 +122,10 @@ export class Game {
   }
   sonar(slot) { return this.wasm.testbed_sonar(this.ptr, slot); }
   lastCell(slot) { this.wasm.testbed_last_cell(this.ptr, slot); }
+  /** Say whether there is a cell in the cradle with this handle. The lift's own are `scenery().sockets`. */
+  cell(handle, full) { this.wasm.testbed_cell(this.ptr, handle, full ? 1 : 0); }
+  /** Say how many lumps are in the lift's cart. */
+  load(lumps) { this.wasm.testbed_ore(this.ptr, lumps); }
   /** Hand a miner a tool, with a cell or a repair kit in their arms. */
   gear(slot, kit, { core = false, parts = false } = {}) { this.wasm.testbed_gear(this.ptr, slot, kit, core ? 1 : parts ? 2 : 0); }
   /** Empty a miner's can. */
@@ -151,10 +157,13 @@ export class Game {
       const flat = this.table(which);
       return Array.from({ length: flat.length / keys.length }, (_, i) => Object.fromEntries(keys.map((k, j) => [k, flat[i * keys.length + j]])));
     };
+    const props = rows(2, ['kind', 'tint', 'x', 'z', 'yaw']);
     return {
       mesh: this.table(0),
       sdf: this.table(1),
-      props: rows(2, ['kind', 'tint', 'x', 'z', 'yaw']),
+      props,
+      /** The lift's own cradles, on the wall behind it: `Map::sockets`. */
+      sockets: props.flatMap((p, handle) => (KINDS[p.kind].name === 'cell cradle' && p.z < LIFT.z ? [{ handle, x: p.x, z: p.z }] : [])),
       stations: rows(3, ['what', 'x', 'z', 'yaw', 'sector']),
       veins: rows(4, ['x', 'z', 'yaw']),
       lamps: rows(5, ['x', 'y', 'z', 'sector', 'ceiling', 'power', 'dx', 'dz']),
@@ -183,12 +192,11 @@ export function decode(f) {
     cores: f[6], coresNeeded: f[7], ore: f[8], quota: f[9], lift: f[10], liftT: f[11],
     slot: f[12], ack: f[13], sabotage: f[14], stowaway: f[15] === 1,
     power: Array.from(f.subarray(16, 24)),
-    // `cell` to `broken` are the region's machine, which runs on its own cell with or without a grid. `cut` is its
-    // string lights, which need both. The rest is its length of the spray line.
+    // A region's cell lights its lamps and does nothing else. Its machine runs whenever it is whole, and `done` is
+    // how far along it is with whatever it makes. `cut` is its string lights. The rest is its length of the spray line.
     regions: Array.from(f.subarray(38, 44), (b, i) => ({
-      cell: !!(b & 1), needed: !!(b & 2), begun: !!(b & 4), ran: !!(b & 8), broken: !!(b & 16),
-      running: !!(b & 1) && !(b & 16), strung: !!(b & 1) && !(b & 16) && f[4] > 0, done: f[44 + i], wear: f[50 + i],
-      leaking: !!(b & 32), burst: !!(b & 64), collar: !!(b & 128), cut: !!(b & 256), rust: f[56 + i], tap: f[62 + i],
+      cell: !!(b & 1), lit: !!(b & 1) && !(b & 32) && f[4] > 0, broken: !!(b & 2), running: i > 0 && !(b & 2), done: f[44 + i], wear: f[50 + i],
+      leaking: !!(b & 4), burst: !!(b & 8), collar: !!(b & 16), cut: !!(b & 32), rust: f[56 + i], tap: f[62 + i],
     })),
     shop: {
       rack: Array.from(f.subarray(68, 72)), wear: Array.from(f.subarray(72, 76)), bench: f[76], queued: f[77],

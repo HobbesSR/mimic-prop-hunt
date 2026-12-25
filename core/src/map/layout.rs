@@ -9,7 +9,7 @@
 use super::Shape::*;
 use super::{CELL, Door, EXCAVATION, Fitting, LIFT, MAINTENANCE, PROCESSING, QUARTERS, REFINERY, SECTORS, Shape, WIDTH, plan};
 use crate::math::{Rng, V2, clamp, v2};
-use crate::tuning::{DUG_ROOM, FORKED_BORE, MOST_LINKS, SECOND_ROOM};
+use crate::tuning::{DUG_ROOM, FORKED_BORE, MOST_LINKS, SCRAPE, SCRAPE_THROUGH, SECOND_ROOM};
 
 /// Shape, sector, ceiling height, fraction of raw rock, rooms to cross from the lift.
 pub(super) type Room = (Shape, u8, f32, f32, u8);
@@ -29,6 +29,17 @@ const CUT: f32 = 1.6;
 const CEILING: [f32; SECTORS] = [3.4, 4.6, 5.4, 3.4, 3.1, 3.0];
 /// The middle of the halls that the presses and the tanks were drawn in.
 const DRAWN: [V2; 2] = [v2(22.0, 16.0), v2(74.0, 15.0)];
+
+/// Half the width of the way into a scrape.
+const SCRAPE_WAY: f32 = 1.45;
+
+/// A way through the rock between two rooms, and the part of it that lies in neither.
+struct Cut {
+    sectors: (usize, usize),
+    from: V2,
+    to: V2,
+    line: Vec<V2>,
+}
 
 #[derive(Clone, Copy)]
 struct Plot {
@@ -92,6 +103,8 @@ pub(super) struct Layout {
     /// Regions that a rough cut joins behind the trunk's back.
     pub(super) cross: Vec<(usize, usize)>,
     pub(super) fittings: Vec<Fitting>,
+    /// The hollows at the ends of the branches, each with a radius.
+    pub(super) scrapes: Vec<(V2, f32)>,
     chambers: Vec<Chamber>,
     /// Halls and cuts, which open floor has to stay clear of.
     ways: Vec<Plot>,
@@ -106,6 +119,14 @@ impl Layout {
         }
     }
 
+    /// The room nearest the lift on one side of the trunk, and the region it belongs to.
+    pub(super) fn first_room(&self, east: bool) -> (usize, Shape) {
+        self.chambers.iter()
+            .filter(|c| c.from.is_none() && c.sector != EXCAVATION && (c.plot.x0 > LIFT.x) == east)
+            .min_by(|a, b| a.plot.z0.total_cmp(&b.plot.z0))
+            .map(|c| (c.sector, c.plot.rect())).unwrap()
+    }
+
     fn draft(rng: &mut Rng) -> Option<Self> {
         let mut mine = Self {
             rooms: plan::rooms(),
@@ -116,6 +137,7 @@ impl Layout {
             mouths: [v2(48.0, TRUNK.z0); SECTORS],
             cross: vec![],
             fittings: vec![],
+            scrapes: vec![],
             chambers: vec![],
             ways: vec![],
         };
@@ -137,8 +159,10 @@ impl Layout {
             rng.shuffle(&mut pair);
             mine.side(rng, side == 1, pair)?;
         }
+        let built = mine.chambers.len();
+        mine.scrapes(rng);
         mine.cuts(rng);
-        for i in 0..mine.chambers.len() {
+        for i in 0..built {
             mine.furnish(rng, i);
         }
         mine.fit_out(rng)?;
@@ -314,55 +338,108 @@ impl Layout {
         self.doors.push((if east { WIDTH - x } else { x }, z, half, along_x));
     }
 
-    /// Rough cuts between rooms that happen to lie close, whoever they belong to.
-    fn cuts(&mut self, rng: &mut Rng) {
-        let end = |c: &Chamber, p: V2| if c.dug { c.plot.middle() } else { c.plot.toward(p, 1.8) };
-        let mut found = vec![];
-        for (i, a) in self.chambers.iter().enumerate() {
-            for (j, b) in self.chambers.iter().enumerate().skip(i + 1) {
-                if b.from == Some(i) || a.sector == EXCAVATION && b.sector == EXCAVATION {
-                    continue;
-                }
-                let from = end(a, b.plot.middle());
-                let to = end(b, from);
-                let from = end(a, to);
-                let steps = (from.dist(to) / 0.5) as usize;
-                let outside: Vec<V2> = (0..=steps)
-                    .map(|k| from + (to - from) * (k as f32 / steps as f32))
-                    .filter(|&p| a.plot.away(p) > 0.0 && b.plot.away(p) > 0.0)
-                    .collect();
-                let clear = outside.iter().all(|&p| {
-                    LIFT_ROOM.away(p) > CUT + 1.4 && TRUNK.away(p) > CUT + 1.4 && p.x > CUT + 2.0 && p.x < WIDTH - CUT - 2.0
-                        && self.chambers.iter().enumerate().all(|(k, c)| k == i || k == j || c.plot.away(p) > CUT + 1.4)
-                        && self.ways.iter().all(|w| w.away(p) > CUT + 1.2)
-                });
-                let ends = [(a, from), (b, to)].into_iter().filter(|(c, _)| !c.dug).map(|(_, p)| p);
-                let open = outside.iter().copied().chain(ends).all(|p| self.solids.iter().all(|s| s.away(p) > CUT));
-                if clear && open && outside.len() < 28 {
-                    found.push((i, j, from, to, outside));
-                }
+    /// Small workings off the ends of the branches, where somebody followed a seam out through the back
+    /// wall. Now and then one of them came out into another room.
+    fn scrapes(&mut self, rng: &mut Rng) {
+        let leaves: Vec<usize> = (0..self.chambers.len())
+            .filter(|&i| self.chambers[i].sector != EXCAVATION && self.chambers[i].from.is_some() && !self.chambers.iter().any(|c| c.from == Some(i)))
+            .collect();
+        for i in leaves {
+            if !rng.chance(SCRAPE) {
+                continue;
+            }
+            let Some((from, at, r)) = (0..60).find_map(|_| self.scrape(rng, i)) else { continue };
+            let sector = self.chambers[i].sector;
+            self.rooms.push((Bore(from.x, from.z, at.x, at.z, SCRAPE_WAY), sector as u8, 2.6, 1.0, 3));
+            self.rooms.push((Disc(at.x, at.z, r), sector as u8, 2.7, 1.0, 3));
+            // Not its middle: a cut may still come in on the far side of it.
+            self.ways.extend((0..4).map(|k| Plot::around(from + (at - from) * (k as f32 * 0.2), SCRAPE_WAY)));
+            let j = self.chambers.len();
+            self.chambers.push(Chamber { plot: Plot::around(at, r), sector, dug: true, from: Some(i) });
+            self.scrapes.push((at, r));
+            if rng.chance(SCRAPE_THROUGH) {
+                let through = (0..j).filter(|&k| k != i).filter_map(|k| self.cut(k, j))
+                    .min_by(|a, b| a.line.len().cmp(&b.line.len()));
+                if let Some(cut) = through { self.dig(&cut); }
             }
         }
+    }
+
+    /// One try at a passage out through a room's wall, and the hollow at the end of it.
+    fn scrape(&self, rng: &mut Rng, i: usize) -> Option<(V2, V2, f32)> {
+        let Chamber { plot: p, dug, .. } = self.chambers[i];
+        let (out, inset) = (rng.below(4), 2.4);
+        let (x, z) = (rng.range(p.x0 + inset, p.x1 - inset), rng.range(p.z0 + inset, p.z1 - inset));
+        let (wall, n) = [(v2(p.x0, z), v2(-1.0, 0.0)), (v2(p.x1, z), v2(1.0, 0.0)), (v2(x, p.z0), v2(0.0, -1.0)), (v2(x, p.z1), v2(0.0, 1.0))][out];
+        let from = if dug { p.middle() } else { wall - n * 0.8 };
+        let r = rng.range(2.5, 3.4);
+        let at = wall + (n + n.perp() * rng.range(-0.6, 0.6)).norm() * (r + rng.range(2.6, 5.5));
+        let apart = |q: V2, r: f32| {
+            LIFT_ROOM.away(q) > r + 1.6 && TRUNK.away(q) > r + 1.6
+                && self.chambers.iter().enumerate().all(|(k, c)| k == i || c.plot.away(q) > r + 1.6)
+                && self.ways.iter().all(|w| w.away(q) > r + 1.2)
+                && self.solids.iter().all(|s| s.away(q) > r)
+        };
+        let inside = Plot { x0: 3.5 + r, z0: 4.5 + r, x1: WIDTH - 3.5 - r, z1: 76.5 - r };
+        let line = (0..12).map(|k| wall + (at - wall) * (k as f32 / 12.0));
+        let clear = inside.away(at) == 0.0 && p.away(at) > r + 1.0 && apart(at, r)
+            && line.into_iter().all(|q| p.away(q) == 0.0 || apart(q, SCRAPE_WAY)) && (dug || apart(from, SCRAPE_WAY));
+        clear.then_some((from, at, r))
+    }
+
+    /// The straight way through the rock from one room to another, if there is one worth digging.
+    fn cut(&self, i: usize, j: usize) -> Option<Cut> {
+        let end = |c: &Chamber, p: V2| if c.dug { c.plot.middle() } else { c.plot.toward(p, 1.8) };
+        let (a, b) = (&self.chambers[i], &self.chambers[j]);
+        if b.from == Some(i) || a.from == Some(j) || a.sector == EXCAVATION && b.sector == EXCAVATION {
+            return None;
+        }
+        let from = end(a, b.plot.middle());
+        let to = end(b, from);
+        let from = end(a, to);
+        let steps = (from.dist(to) / 0.5) as usize;
+        let line: Vec<V2> = (0..=steps)
+            .map(|k| from + (to - from) * (k as f32 / steps as f32))
+            .filter(|&p| a.plot.away(p) > 0.0 && b.plot.away(p) > 0.0)
+            .collect();
+        let clear = line.iter().all(|&p| {
+            LIFT_ROOM.away(p) > CUT + 1.4 && TRUNK.away(p) > CUT + 1.4 && p.x > CUT + 2.0 && p.x < WIDTH - CUT - 2.0
+                && self.chambers.iter().enumerate().all(|(k, c)| k == i || k == j || c.plot.away(p) > CUT + 1.4)
+                && self.ways.iter().all(|w| w.away(p) > CUT + 1.2)
+        });
+        let ends = [(a, from), (b, to)].into_iter().filter(|(c, _)| !c.dug).map(|(_, p)| p);
+        let open = line.iter().copied().chain(ends).all(|p| self.solids.iter().all(|s| s.away(p) > CUT));
+        (clear && open && line.len() < 28).then_some(Cut { sectors: (a.sector, b.sector), from, to, line })
+    }
+
+    fn dig(&mut self, cut: &Cut) {
+        let Cut { sectors: (a, b), from, to, ref line } = *cut;
+        self.rooms.push((Bore(from.x, from.z, to.x, to.z, CUT), a as u8, 2.7, 1.0, 3));
+        self.ways.extend([from, to].map(|p| Plot::around(p, CUT)));
+        self.ways.extend(line.iter().map(|&p| Plot::around(p, CUT)));
+        let pair = (a.min(b), a.max(b));
+        if a != b && !self.cross.contains(&pair) {
+            self.cross.push(pair);
+        }
+    }
+
+    /// Rough cuts between rooms that happen to lie close, whoever they belong to.
+    fn cuts(&mut self, rng: &mut Rng) {
+        let n = self.chambers.len();
+        let mut found: Vec<Cut> = (0..n).flat_map(|i| (i + 1..n).map(move |j| (i, j))).filter_map(|(i, j)| self.cut(i, j)).collect();
         rng.shuffle(&mut found);
-        let mut kept: Vec<Vec<V2>> = vec![];
+        let mut kept: Vec<Cut> = vec![];
         let most = rng.below(MOST_LINKS + 1);
-        for (i, j, from, to, line) in found {
+        for cut in found {
             if kept.len() == most {
                 break;
             }
             // Two cuts side by side would only be one wide one.
-            if kept.iter().flatten().any(|p| line.iter().any(|q| p.dist(*q) < CUT * 2.0 + 1.6)) {
+            if kept.iter().flat_map(|k| &k.line).any(|p| cut.line.iter().any(|q| p.dist(*q) < CUT * 2.0 + 1.6)) {
                 continue;
             }
-            let (a, b) = (self.chambers[i].sector, self.chambers[j].sector);
-            self.rooms.push((Bore(from.x, from.z, to.x, to.z, CUT), a as u8, 2.7, 1.0, 3));
-            self.ways.extend([from, to].map(|p| Plot::around(p, CUT)));
-            self.ways.extend(line.iter().map(|&p| Plot::around(p, CUT)));
-            let pair = (a.min(b), a.max(b));
-            if a != b && !self.cross.contains(&pair) {
-                self.cross.push(pair);
-            }
-            kept.push(line);
+            self.dig(&cut);
+            kept.push(cut);
         }
     }
 

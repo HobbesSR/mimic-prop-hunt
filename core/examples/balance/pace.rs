@@ -98,7 +98,7 @@ impl Pace {
         let count = self.miners.len();
         let (crew, hive) = sim.actors.split_at(count);
         if sim.act == 2 && self.last_act.is_none() {
-            self.last_act = Some((crew.iter().filter(|a| a.alive).count(), sim.jobs_left()));
+            self.last_act = Some((crew.iter().filter(|a| a.alive).count(), (sim.cells_wanted() - sim.cells_in()).max(0) as usize));
         }
         for (i, (seat, a)) in self.miners.iter_mut().zip(crew).enumerate() {
             if !a.alive || a.escaped { continue; }

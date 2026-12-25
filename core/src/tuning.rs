@@ -29,26 +29,25 @@ pub const ACTS: [Act; 3] = [
 
 // The clock is the charge left in the grid.
 pub const CLOCK: f32 = 600.0;
-pub const CLOCK_CAP: f32 = 680.0;
 /// The emergency lamps hold until the last act, then weaken to this.
 pub const EMERGENCY_LOW: f32 = 0.4;
 pub const ACT2_AT: f32 = 413.0;
 pub const ACT3_AT: f32 = 187.0;
+/// The share of the load that brings on the second act, if the clock has not.
+pub const ACT2_LOADED: f32 = 0.5;
 /// An exposed hunter must stay by the live machine through the cut.
 pub const SABOTAGE_HOLD: f32 = 1.6;
 pub const SABOTAGE_REACH: f32 = 2.2;
 /// Before the hive's first chance to break something by hand, and between one break and the next.
 pub const FIRST_CUT: f32 = 25.0;
 pub const SABOTAGE_COOLDOWN: f32 = 75.0;
-/// Extra seconds of reserve spent each second by every broken machine.
-pub const FAULT_DRAIN: f32 = 0.2;
 
 // Everything that breaks: machines, benches and pipes. Only spore gas wears them.
 /// Seconds in the thickest gas until something breaks, with the grid full.
 pub const CORRODE: f32 = 44.0;
 /// How much faster all of it wears once the grid is empty: 1 is twice as fast.
 pub const STRAIN: f32 = 1.0;
-/// The share of a region's light lost by the time its machine is about to break.
+/// The share of a region's light lost by the time its light board is about to break.
 pub const FLICKER: f32 = 0.55;
 
 // The spray line, from the pump in Excavation to the tank by the lift.
@@ -100,7 +99,8 @@ pub const NIGHT_LONG: f32 = 4.0;
 
 // The tool wall, the two benches and field cases.
 pub const CREW_PER_SET: usize = 3;
-pub const DRILL_YIELD: i32 = 2;
+/// Seconds the drill takes over a lump. There is nothing to aim.
+pub const DRILL: f32 = 0.6;
 pub const CASE_RANGE: f32 = 18.0;
 pub const SPLICE: f32 = 3.6;
 /// Repair kits the rack holds, and how many the last shift left on it.
@@ -116,6 +116,9 @@ pub const MOST_LINKS: usize = 3;
 /// being mined rather than used.
 pub const SECOND_ROOM: f32 = 0.8;
 pub const DUG_ROOM: f32 = 0.3;
+/// Chance of a small working off the last room of a branch, and that it was dug on through to another room.
+pub const SCRAPE: f32 = 0.75;
+pub const SCRAPE_THROUGH: f32 = 0.45;
 /// Lamp power by how many rooms lie between a lamp and the lift. The ends of the branches start dim.
 pub const DEPTH_LIGHT: [f32; 4] = [1.0, 0.85, 0.7, 0.36];
 /// Chance of another gallery between two neighbouring caves.
@@ -130,19 +133,16 @@ pub const STRINGS_AWAY: f32 = 15.0;
 pub const VEINS: usize = 9;
 
 // The way out.
-/// One cell from every region outside the Shaft.
-pub const LIFT_CORES: i32 = 5;
-/// Jobs the lift is waiting on, by the size of the crew, and the cells the crew has to do them with.
-/// The jobs are in the regions furthest from the lift and the cells in the nearest. The lift then
-/// needs those same cells. The last shift had already loaded the rest.
-pub const JOBS_BY_CREW: [usize; 9] = [1, 1, 1, 2, 3, 3, 4, 4, 4];
-/// Seconds a machine has to run to finish its job.
-pub const JOB_SECONDS: f32 = 60.0;
-/// Containers still shut in each region outside the Shaft. Each holds something that lasts.
-pub const LIDS: usize = 2;
-/// Cells the crew has to find under those lids before the lift will move, or fewer when the jobs bring in the rest.
-pub const FOUND_CELLS: i32 = 2;
-/// How many more than that are down there, so that bad luck costs time and never the shift.
+/// Sockets on the wall behind it, by the size of the crew. It wants a cell in each.
+pub const LIFT_CELLS: [usize; 9] = [6, 6, 6, 6, 6, 8, 8, 8, 8];
+/// Regions still lit when the shift starts, from the nearest outwards. Each is lit by a cell that the lift also wants.
+pub const LIT_BY_CREW: [usize; 9] = [2, 2, 2, 3, 3, 4, 4, 5, 5];
+/// Cells the crew has to find under lids before the lift will move. The last shift had already brought in the rest.
+pub const FOUND_BY_CREW: [usize; 9] = [2, 2, 2, 2, 3, 3, 4, 3, 3];
+/// Containers still shut in each region outside the Shaft, each with something in it, and the ones left open.
+pub const LIDS: usize = 3;
+pub const OPEN_LIDS: usize = 2;
+/// How many more cells than the crew has to find are down there, so that bad luck costs time and never the shift.
 pub const SPARE_CELLS: usize = 2;
 pub const QUOTA_PER_MINER: i32 = 3;
 /// Richium left in the rock beyond the quota, for each miner.
@@ -153,15 +153,16 @@ pub const LIFT_ETA: f32 = 75.0;
 /// The light the lift brings down with it, for a crew that has none of its own.
 pub const LIFT_LIGHT: f32 = 0.55;
 pub const LIFT_HOLD: f32 = 24.0;
-// What each region's machine gives the crew when its job is done. The pump has its own numbers above.
-/// Processing: richium pressed from the last shift's hopper and sent to the lift.
+// What each region's machine gives the crew for as long as it runs. The pump has its own numbers above.
+/// Processing: seconds to press a lump of richium out of the last shift's hopper, and how many are in there.
+pub const PRESS_EVERY: f32 = 24.0;
 pub const PRESS_ORE: i32 = 5;
-/// Refinery: sprays added to the tank.
-pub const STILL_SPRAYS: f32 = 5.0;
-/// Maintenance: seconds off the wait for the lift.
-pub const WINCH_SECONDS: f32 = 15.0;
-/// Quarters: seconds put back on the clock.
-pub const BATTERY_SECONDS: f32 = 80.0;
+/// Refinery: sprays it adds to the tank each second.
+pub const STILL_RATE: f32 = 0.05;
+/// Maintenance: seconds to turn out a repair kit, while there is a hook for it.
+pub const LATHE_EVERY: f32 = 45.0;
+/// Quarters: the share of the grid's own draw that it carries.
+pub const DYNAMO: f32 = 0.3;
 // The hive's response to the lift call.
 /// When the lift is this close, a waiting hunter breaks cover and makes for the gate.
 pub const LAST_RUSH: f32 = 9.0;
@@ -219,8 +220,6 @@ pub const PICK_SPEED: f32 = 2.25;
 pub const PICK_RADIUS: f32 = 0.12;
 pub const PICK_BITE: f32 = 0.3;
 /// Bot time budgets for station work and mining.
-pub const FEED: f32 = 0.8;
-pub const OPERATE: f32 = 2.0;
 /// How much a bot would rather clear the far end of the trunk than the rooms by the lift.
 pub const FAR_FIRST: f32 = 24.0;
 /// How much a bot will go out of its way to work near someone else, and what counts as near.
@@ -242,6 +241,7 @@ pub const TRACK_FOR: f32 = 3.0;
 pub const ESCORT: f32 = 58.0;
 /// How far off a bot will answer a scream.
 pub const RESCUE_RANGE: f32 = 34.0;
+/// Tipping a whole pack into the cart.
 pub const DEPOSIT: f32 = 0.6;
 pub const CALL_LIFT: f32 = 1.5;
 pub const MINE: f32 = 3.0;

@@ -7,7 +7,7 @@ A guide. Each child owns one topic. **Numbers are not repeated here**: rules nam
 | [14.1](14.1-miners.md) | Searching, scanning, spraying, fuel, flares, fear |
 | [14.2](14.2-mimics.md) | Roaming and setting, disguises, grabbing, sonar, breaking things, tells |
 | [14.3](14.3-light-and-acts.md) | The clock, the three acts, blackouts, bright and dark |
-| [14.4](14.4-lift-and-objectives.md) | The way through the mine, jobs, cells, richium, the lift, and how a match ends |
+| [14.4](14.4-lift-and-objectives.md) | The way through the mine, cells, machines, richium, the lift, and how a match ends |
 | [14.5](14.5-seats-and-death.md) | Team sizes, joining, dying and coming back |
 | [14.6](14.6-workshop.md) | Tools, repair kits, what breaks and how to mend it, what is under the lids |
 | [14.7](14.7-gas.md) | Spores, what they wear out, the spray line and the dead grid |
@@ -15,4 +15,4 @@ A guide. Each child owns one topic. **Numbers are not repeated here**: rules nam
 
 ## The match in five lines
 
-Miners get the deep machines to finish their jobs, bring back the power cells and a quota of richium, call the lift, and survive until it comes. Mimics eat them, break the mine faster than they can mend it, or make them miss the lift. Mimics can be driven off but not killed. The mine gets darker as time passes and as the miners succeed. Nobody sits out after dying.
+Miners bring power cells and a quota of richium to the lift, call it, and survive until it comes. The same cells light the mine. Mending the pump gives them spray to do it with. Mimics eat them, gas the mine faster than they can mend it, or make them miss the lift. Mimics can be driven off but not killed. The mine gets darker as time passes and as the miners succeed. Nobody sits out after dying.

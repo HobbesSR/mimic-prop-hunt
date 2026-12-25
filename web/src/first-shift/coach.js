@@ -68,7 +68,7 @@ export class Coach {
     }
     $('#other-view').hidden = true;
     document.body.classList.add('training');
-    document.body.classList.toggle('show-grid', ['cell', 'machine', 'ore', 'repair', 'lift', 'short'].includes(r.lesson.id));
+    document.body.classList.toggle('show-grid', ['cell', 'relight', 'ore', 'repair', 'lift'].includes(r.lesson.id));
     document.body.classList.toggle('watching', !!film);
     $('#coach').hidden = false;
     $('#coach').className = r.team;

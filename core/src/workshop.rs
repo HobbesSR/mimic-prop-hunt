@@ -1,8 +1,8 @@
 //! Tools, repair kits, and everything in the mine that breaks and is mended with them.
 //! A tool occupies one peg, one suit or one place in the repair queue.
-use crate::map::{BASE, Loot, Map, SECTORS, Station};
+use crate::map::{BASE, Loot, MAINTENANCE, Map, PROCESSING, QUARTERS, REFINERY, Station};
 use crate::math::{Rng, V2};
-use crate::sim::{DISGUISED, Job, Sim, To, What};
+use crate::sim::{DISGUISED, DT, Job, Lift, Sim, To, What};
 use crate::tuning::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -75,7 +75,9 @@ impl Workshop {
         let mut finds = vec![Loot::Core; cells];
         finds.extend(std::iter::repeat_n(Loot::Drill, copies));
         finds.extend([Loot::Wrench, Loot::Crimper, Loot::Harness]);
-        finds.resize(lids.len().max(finds.len()), Loot::Collar);
+        while finds.len() < lids.len() {
+            finds.push(if finds.len().is_multiple_of(2) { Loot::Can } else { Loot::Collar });
+        }
         let mut cases = vec![];
         for (h, find) in lids.into_iter().zip(finds) {
             map.props[h].loot = find;
@@ -167,22 +169,20 @@ impl Sim {
         self.works[self.map.station(what)].broken
     }
 
-    /// Whether a region's machine has a cell in it and nothing wrong with it. It runs on that cell,
-    /// so it needs no grid. The Shaft has no machine, and its bench works until the lift is called.
+    /// Whether a region's machine is whole, which is all it needs. It wants no cell and no grid.
     pub fn running(&self, sector: usize) -> bool {
-        !self.dark[sector] && self.map.machine(sector).is_none_or(|s| !self.works[s].broken)
+        self.map.machine(sector).is_some_and(|s| !self.works[s].broken)
     }
 
-    /// Whether a region's lamps have power: the grid is up, its machine runs, and any strings of its own are whole.
+    /// Whether a region's lamps have power: the grid is up, there is a cell in its cradle, and any strings of its own are whole.
     pub fn lamps_fed(&self, sector: usize) -> bool {
-        self.clock > 0.0 && self.running(sector) && self.map.strings(sector).is_none_or(|s| !self.works[s].broken)
+        self.clock > 0.0 && !self.dark[sector] && self.map.strings(sector).is_none_or(|s| !self.works[s].broken)
     }
 
-    /// Whether claws would do anything here: a machine that runs, or a bench that works.
+    /// Whether claws would do anything here. Only gas gets into a machine or a pipe.
     pub fn live(&self, station: usize) -> bool {
         let at = &self.map.stations[station];
         self.sabotage <= 0.0 && match at.what {
-            Station::Machine => self.running(at.sector),
             Station::Bench | Station::KitBench => !self.works[station].broken,
             // Nobody gains by cutting a cable with nothing in it.
             Station::Strings => self.lamps_fed(at.sector),
@@ -245,7 +245,6 @@ impl Sim {
             return ready.then_some(Job::Repair(s));
         }
         match at.what {
-            Station::Machine => (self.running(at.sector) && !self.begun[at.sector]).then_some(Job::Operate(s)),
             Station::Bench if !a.laden() => self.shop.broken.first().map(|&kit| Job::Rebuild(s, kit)),
             // Hang a kit back up, make another while there is a hook for it, or take one away.
             Station::KitBench if a.parts => (self.shop.kits < KIT_RACK).then_some(Job::Kit(s)),
@@ -264,6 +263,10 @@ impl Sim {
         match loot {
             Loot::Empty | Loot::Core => {}
             Loot::Collar => self.shop.collars += 1,
+            Loot::Can => {
+                let full = self.tune().charges;
+                if self.actors[i].charges < full { self.actors[i].charges = full } else { self.gas.pipes[BASE].tap += 1.0 }
+            }
             _ if self.actors[i].kit == Kit::None => {
                 (self.actors[i].kit, self.actors[i].wear) = (loot.kit(), 0.0);
             }
@@ -277,11 +280,32 @@ impl Sim {
         self.map.props.iter().filter(|p| p.loot == Loot::Drill && !p.used).count()
     }
 
-    pub fn jobs_done(&self) -> usize {
-        (0..SECTORS).filter(|&s| self.needed[s] && self.ran[s]).count()
-    }
-
-    pub fn jobs_left(&self) -> usize {
-        (0..SECTORS).filter(|&s| self.needed[s] && !self.ran[s]).count()
+    /// Every machine that is whole does its one thing for the crew, and goes on doing it. The pump is in `gas.rs`.
+    pub(crate) fn run_machines(&mut self) {
+        for sector in PROCESSING..=QUARTERS {
+            if !self.running(sector) { continue; }
+            let every = match sector {
+                PROCESSING if self.pressed < PRESS_ORE && self.lift == Lift::Waiting => PRESS_EVERY,
+                MAINTENANCE if self.shop.kits < KIT_RACK && !self.is_broken(Station::KitBench) => LATHE_EVERY,
+                REFINERY => {
+                    let tank = &mut self.gas.pipes[BASE];
+                    tank.tap = (tank.tap + STILL_RATE * DT).min(tank.holds.max(tank.tap));
+                    continue;
+                }
+                // The dynamo in Quarters: see `run_clock`.
+                _ => continue,
+            };
+            self.made[sector] += DT / every;
+            if self.made[sector] < 1.0 { continue; }
+            self.made[sector] = 0.0;
+            let at = self.map.stations[self.map.machine(sector).unwrap()].pos;
+            if sector == PROCESSING {
+                self.pressed += 1;
+                self.ore += 1;
+            } else {
+                self.shop.kits += 1;
+            }
+            self.emit(What::Made, To::All, -1.0, sector as f32, at);
+        }
     }
 }

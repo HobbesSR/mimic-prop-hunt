@@ -70,7 +70,7 @@ impl Sample {
                 stats.wearers[kit] += 1;
             }
             let used = match miner.kit {
-                Kit::Wrench => miner.parts || miner.job.turning() || miner.job.splicing() || matches!(miner.job, Job::Operate(_) | Job::Resupply(_) | Job::CallLift(_)),
+                Kit::Wrench => miner.parts || miner.job.turning() || miner.job.splicing() || matches!(miner.job, Job::Resupply(_) | Job::CallLift(_)),
                 Kit::Crimper => matches!(miner.job, Job::Assemble(_)),
                 Kit::Harness => miner.laden() || miner.ore > 0,
                 Kit::Drill => matches!(miner.job, Job::Mine(_)),
