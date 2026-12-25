@@ -72,7 +72,7 @@ fn a_native_mimic_must_copy_a_prop_before_setting() {
     sim.step();
     let prop = sim.map.props.iter().find(|p| {
         let from = p.pos + v2(0.0, 1.5);
-        sim.map.sd(from) > 1.3 && sim.glare_at(from) < 0.01 && sim.map.sees(from, p.pos)
+        p.copyable() && sim.map.sd(from) > 1.3 && sim.glare_at(from) < 0.01 && sim.map.sees(from, p.pos)
     }).unwrap();
     let from = prop.pos + v2(0.0, 1.5);
     let yaw = (prop.pos - from).yaw();
@@ -232,22 +232,34 @@ fn the_cart_waits_by_the_gate_and_rolls_aboard_when_it_opens() {
 }
 
 #[test]
-fn a_mimic_in_a_cradle_answers_like_the_real_one() {
+fn no_hunter_can_pass_for_a_cradle() {
     let (mut sim, miner, hunter) = stage();
-    face_off(&mut sim, miner, hunter, 1.3);
-    let fake = Focus::Prop(DISGUISED + hunter);
-    sim.actors[hunter].kind = CRADLE;
-    assert_eq!(sim.offer(miner, fake), Some(Job::Search(DISGUISED + hunter)));
-    sim.actors[hunter].used = true;
-    assert_eq!(sim.offer(miner, fake), None);
-    sim.actors[miner].core = true;
-    assert_eq!(sim.offer(miner, fake), Some(Job::Seat(DISGUISED + hunter)));
-    aim_and(&mut sim, miner, btn::USE);
-    sim.step();
-    assert_eq!(sim.actors[miner].job, Job::Seat(DISGUISED + hunter));
-    finish_latch(&mut sim, miner);
-    assert!(sim.actors[miner].core && sim.actors[miner].free());
-    assert!(!sim.actors[hunter].setting, "seating a cell wakes the hunter");
+    let other = sim.map.props.iter().position(|p| p.kind == CRATE).unwrap();
+    for h in (1..SECTORS).map(|s| sim.map.cradles[s]).chain(sim.map.sockets.clone()) {
+        for used in [false, true] {
+            sim.map.props[h].used = used;
+            assert_eq!(sim.offer(hunter, Focus::Prop(h)), None, "cradle {h}, empty {used}");
+        }
+    }
+    assert_eq!(sim.offer(hunter, Focus::Prop(other)), Some(Job::Morph(other)));
+    // So nobody need spend a scan on one either.
+    let h = sim.map.cradles[1];
+    let (at, front) = (sim.map.props[h].pos, sim.map.props[h].front(1.0));
+    let a = &mut sim.actors[miner];
+    (a.pos, a.yaw, a.pitch) = (front, (at - front).yaw(), -0.6);
+    assert_eq!(sim.aim(miner, SCAN_RANGE), Focus::Prop(h));
+    assert_eq!(sim.suspect(miner), None);
+}
+
+#[test]
+fn bots_never_wear_a_cradle() {
+    for seed in 0..4 {
+        let mut sim = Sim::new(seed, 4, 3);
+        for _ in 0..(150.0 / DT) as usize {
+            sim.step();
+            assert!(sim.actors.iter().all(|a| a.team == Team::Miner || a.native || a.kind != CRADLE), "seed {seed}");
+        }
+    }
 }
 
 #[test]
@@ -381,7 +393,7 @@ fn a_hunter_opens_and_shuts_its_own_lid_and_folded_that_starts_the_wait_again() 
     assert_eq!(sim.offer(miner, fake), Some(Job::Search(DISGUISED + hunter)));
     // On foot too, and never for a shape without a lid.
     (sim.actors[hunter].set, sim.actors[hunter].setting) = (0.0, false);
-    for (kind, native, works) in [(CRATE, false, true), (CRADLE, false, true), (BARREL, false, false), (CRATE, true, false)] {
+    for (kind, native, works) in [(CRATE, false, true), (LOCKER, false, true), (BARREL, false, false), (CRATE, true, false)] {
         (sim.actors[hunter].kind, sim.actors[hunter].native, sim.actors[hunter].used) = (kind, native, false);
         press(&mut sim, hunter, 0);
         sim.step();
@@ -669,7 +681,7 @@ fn finish_latch(sim: &mut Sim, miner: usize) {
 
 #[test]
 fn a_false_lid_waits_for_the_last_pull_and_can_be_abandoned() {
-    for kind in [CRATE, CRADLE] {
+    for kind in [CRATE, LOCKER] {
         let (mut sim, miner, hunter) = stage();
         face_off(&mut sim, miner, hunter, 1.3);
         sim.actors[hunter].kind = kind;
@@ -1834,7 +1846,7 @@ fn moving_shape_hunter(lit: bool, shed: bool) -> (Sim, usize, usize, f32) {
     run(&mut sim, 2.0);
     let prop = sim.map.props.iter().find(|p| {
         let from = p.pos + v2(0.0, 1.5);
-        sim.map.sd(from) > 1.3 && sim.glare_at(from) < 0.01 && sim.map.sees(from, p.pos)
+        p.copyable() && sim.map.sd(from) > 1.3 && sim.glare_at(from) < 0.01 && sim.map.sees(from, p.pos)
     }).unwrap();
     let from = prop.pos + v2(0.0, 1.5);
     let yaw = (prop.pos - from).yaw();

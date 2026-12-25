@@ -152,10 +152,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     };
     let miner = !hive && me.alive;
     let offer = if let Some(v) = sim.can_pull(slot) { Job::Pull(v).code() } else if me.alive { sim.offer(slot, me.focus).map_or(0.0, Job::code) } else { 0.0 };
-    let scan = match if miner && me.fuel >= sim.tune().scan_fuel { sim.aim(slot, SCAN_RANGE) } else { Focus::None } {
-        Focus::Prop(h) => h as f32,
-        _ => -1.0,
-    };
+    let scan = if miner && me.fuel >= sim.tune().scan_fuel { sim.suspect(slot) } else { None }.map_or(-1.0, |h| h as f32);
     let (walk, sprint) = sim.speeds(slot);
     let (held, by, squeeze) = held_by(sim, me);
     let (grip, squeeze_own, _) = grip_on(me);

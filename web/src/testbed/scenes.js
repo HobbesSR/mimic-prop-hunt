@@ -207,7 +207,7 @@ export const SCENES = [
   },
   {
     id: 'cradle', title: 'Somewhere for a cell',
-    ask: 'A region is out, and you have to find its empty cradle. Can you pick out the blue lamp across a dark room, and through fog? It brightens when you have a cell to put in it. Is it too much when you don’t?',
+    ask: 'A region is out, and you have to find its empty cradle. It has a dim red ring round its rim. In the dark and in light fog you should be able to see it from outside the room. Slide the fog all the way up, and it should be hard to make out even a few steps away.',
     view: 'eyes', region: 5, dials: { carry: false, fog: 0, lamps: 0, emergency: 0.4, headlamps: true },
     set(s, region) {
       const cradle = s.cradle(region);

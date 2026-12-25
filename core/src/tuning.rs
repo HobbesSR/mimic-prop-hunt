@@ -149,7 +149,7 @@ pub const QUOTA_PER_MINER: i32 = 3;
 pub const SPARE_PER_MINER: i32 = 2;
 /// Sprays in the tank for each miner as the shift starts.
 pub const SPRAY_STOCK: f32 = 2.5;
-pub const LIFT_ETA: f32 = 75.0;
+pub const LIFT_ETA: f32 = 40.0;
 /// The light the lift brings down with it, for a crew that has none of its own.
 pub const LIFT_LIGHT: f32 = 0.55;
 pub const LIFT_HOLD: f32 = 24.0;

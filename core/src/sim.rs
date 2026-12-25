@@ -257,7 +257,6 @@ pub enum What {
     Mirage,
     /// A machine has turned something out: a lump of richium, or a repair kit.
     Made,
-    Jolted,
     /// Somebody took a find out of a lid.
     Salvaged,
     Repaired,
@@ -1167,7 +1166,7 @@ impl Sim {
             if self.rng.chance((fear - 35.0).max(0.0) * 0.0016 * dt) {
                 // A frightened miner sees honest furniture move.
                 let mut near = vec![];
-                self.map.near(pos, 7.5, |h, _| near.push(h));
+                self.map.near(pos, 7.5, |h, p| if p.copyable() { near.push(h) });
                 if !near.is_empty() && self.rng.chance(0.6) {
                     let h = near[self.rng.below(near.len())];
                     self.emit(What::Twitch, To::One(i), h as f32, 0.0, self.map.props[h].pos);
@@ -1285,6 +1284,14 @@ impl Sim {
         best.1
     }
 
+    /// What a scanner would read: a prop in range that a hunter could be passing for.
+    pub fn suspect(&self, i: usize) -> Option<usize> {
+        match self.aim(i, SCAN_RANGE) {
+            Focus::Prop(h) if self.prop(h).is_some_and(|p| p.copyable()) => Some(h),
+            _ => None,
+        }
+    }
+
     /// The job that using this would start. `None` when there is nothing to do here right now.
     pub fn offer(&self, i: usize, focus: Focus) -> Option<Job> {
         let a = &self.actors[i];
@@ -1293,13 +1300,13 @@ impl Sim {
                 return None;
             }
             return match focus {
-                Focus::Prop(h) if !a.seized() && self.map.props.get(h).is_some_and(|p| !a.wearing(p)) => Some(Job::Morph(h)),
+                Focus::Prop(h) if !a.seized() && self.map.props.get(h).is_some_and(|p| p.copyable() && !a.wearing(p)) => Some(Job::Morph(h)),
                 Focus::Station(s) if self.can_cut(i, s) => Some(Job::Sabotage(s)),
                 _ => None,
             };
         }
         match focus {
-            // A disguise answers exactly as the real thing would, cradles included.
+            // A disguise answers exactly as the real thing would.
             Focus::Prop(h) if h >= DISGUISED && !self.actors.get(h - DISGUISED).is_some_and(Actor::hidden) => None,
             Focus::Prop(h) => self.prop(h).filter(|p| !self.through_bars(a.pos, p.pos)).and_then(|p| {
                 if p.kind != CRADLE {
@@ -1433,7 +1440,7 @@ impl Sim {
                     self.begin(i, job);
                 }
             } else if down(btn::ALT) && self.actors[i].fuel >= act.scan_fuel
-                && let Focus::Prop(h) = self.aim(i, SCAN_RANGE)
+                && let Some(h) = self.suspect(i)
                 && (hit(btn::ALT) || !self.actors[i].human)
             {
                 if h >= DISGUISED && self.scan_progress(h - DISGUISED) == 0.0 {
@@ -1689,18 +1696,7 @@ impl Sim {
                 self.actors[i].wait_release = true;
                 return self.grapple(h - DISGUISED, i, true);
             }
-            Job::Seat(h) if h >= DISGUISED => {
-                // A live cell touches the false socket first. The carrier keeps it.
-                self.actors[i].wait_release = true;
-                let m = h - DISGUISED;
-                self.uncover(m);
-                let hunter = &mut self.actors[m];
-                hunter.setting = false;
-                hunter.set = 0.0;
-                let at = hunter.pos;
-                self.emit(What::Jolted, To::All, i as f32, m as f32, at);
-                return;
-            }
+
             Job::Search(h) => self.open(i, h),
             Job::Seat(h) => self.seat(i, h),
             Job::Repair(s) => self.mend(i, s),
@@ -1860,10 +1856,10 @@ impl Sim {
         self.false_steps(i, 1);
     }
 
-    /// Whether this hunter wears something that opens. A cradle opens by losing its cell.
+    /// Whether this hunter wears something that opens.
     pub fn has_lid(&self, i: usize) -> bool {
         let a = &self.actors[i];
-        !a.native && (KINDS[a.kind as usize].container || a.kind == CRADLE)
+        !a.native && KINDS[a.kind as usize].container
     }
 
     /// Open the shell or shut it, on foot or folded. For a folded one this is as good as having only just sat
@@ -2337,7 +2333,7 @@ impl Sim {
             let to = p.pos - a.pos;
             let aim = to.norm().dot(f);
             let score = (1.0 - aim) * 9.0 + to.len() * 0.25;
-            if aim > 0.8 && score < best.0 && self.map.sees(a.pos, p.pos) {
+            if aim > 0.8 && score < best.0 && p.copyable() && self.map.sees(a.pos, p.pos) {
                 best = (score, Focus::Prop(h));
             }
         });

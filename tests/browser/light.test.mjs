@@ -1,21 +1,22 @@
 // What the light may and may not tell: never that a prop is a mimic. Where it is dark is in reading.test.mjs.
 import assert from 'node:assert/strict';
+import { KINDS } from '../../web/src/core.js';
 import { browser } from './page.mjs';
 
 const { test, ready } = await browser();
 
 test('a settled mimic is drawn exactly like the prop it copies, by the lamps, by your own and by a flare', async () => {
   const page = await ready('&seed=7');
-  const found = await page.evaluate(async () => {
+  const found = await page.evaluate(async (CRADLE) => {
     window.requestAnimationFrame = () => 0;
     await new Promise((ok) => setTimeout(ok, 60));
     mh.solo('miner', 7);
     const { game, input, renderer } = mh, { game: core } = game.session, { scenery } = renderer, gl = renderer.gl.getContext();
     const live = game.session.frame(1 / 60, input), me = { ...live.actors.get(live.snap.slot), lamp: false };
-    // One of each kind, with a clear place to stand and look at it. Every other one that opens is open.
+    // One of each kind a hunter can copy, with a clear place to stand and look at it. Every other one that opens is open.
     const picks = new Map();
     scenery.props.forEach((p, h) => {
-      if (picks.has(p.kind)) return;
+      if (picks.has(p.kind) || p.kind === CRADLE) return;
       for (let k = 0; k < 8; k++) {
         const t = k * Math.PI / 4 + 0.3, [x, z] = [p.x + Math.sin(t) * 2.4, p.z + Math.cos(t) * 2.4];
         const clear = core.reach(x, z, p.x, p.z) === 1 && !scenery.props.some((o) => o !== p && Math.hypot(o.x - x, o.z - z) < 1.1);
@@ -53,7 +54,7 @@ test('a settled mimic is drawn exactly like the prop it copies, by the lamps, by
       const real = shoot(scenery.props, [], by);
       return { mimic: apart(real, shoot(away, copies, by)), missing: apart(real, shoot(away, [], by)) };
     });
-  });
+  }, KINDS.findIndex((k) => k.name === 'cell cradle'));
   assert.ok(found[0].mimic.length > 10, 'most kinds of prop were found');
   const [lit, dark, loose] = found.map((f) => f.missing.map((d) => d.seen));
   assert.ok(lit.every((n, i) => n + dark[i] > 400), `every prop is in one of its pictures: ${lit} and ${dark}`);

@@ -123,7 +123,7 @@ export class Report {
     });
     for (const a of this.actors) this.#trail(g, k, a, t, over);
     this.labels = [];
-    if (focus) this.#label(g, `${this.name(focus.slot)}, ${KINDS[focus.kind].name}`, at(focus)[0], at(focus)[1] - 20, '#fff');
+    if (focus) this.#label(g, `${this.name(focus.slot)}, ${KINDS[focus.kind].says}`, at(focus)[0], at(focus)[1] - 20, '#fff');
     for (const m of this.deaths) {
       if (m.time > t) continue;
       const [x, y] = at(m);

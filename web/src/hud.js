@@ -116,10 +116,7 @@ export class Hud {
         this.#readScan(e, self, 0);
         if (e.what === 'scanMimic' && !you) this.feed(hive ? (e.b === self ? 'A scan found you' : 'A scan found one of us') : `${who} scanned a mimic`, 'bad');
         break;
-      case 'jolted':
-        if (you) this.feed('False cradle! You still have the cell', 'bad');
-        if (self === e.b) this.feed('The cell forced you open', 'bad');
-        break;
+
       case 'blackout': this.feed(`${SECTORS[e.a]} is dark. Its cell is out`, hive ? 'good' : 'bad'); break;
       case 'sabotage': this.feed(`${this.#fixture(e.a)} ${e.b < 0 ? 'corroded through' : 'torn open'}`, hive ? 'good' : 'bad'); break;
       case 'repaired': this.feed(`${you ? 'You' : who} mended ${this.#fixture(e.b).toLowerCase().replace('the shaft', 'the Shaft')}`, hive ? 'bad' : 'good'); break;
@@ -334,7 +331,7 @@ export class Hud {
       const slowed = m.light > DIM ? ' · Slow in this light' : '';
       if (m.job === JOB.shed) return ['', `Shedding shell${slowed}`, m.jobT];
       if (m.job === JOB.morph && me.morph) {
-        const name = KINDS[me.morph.kind].name;
+        const name = KINDS[me.morph.kind].says;
         return ['', `Growing ${me.morph.used ? 'open ' : ''}${name}${slowed}`, m.jobT];
       }
       if (m.job === JOB.sabotage) return ['E', 'Tearing it open', m.jobT];
@@ -360,10 +357,10 @@ export class Hud {
       if (m.guarded) return ['', 'Circle behind them', 0];
       if (m.offer === JOB.morph) {
         const p = this.scenery.props[m.focusId], used = !!s.used[m.focusId];
-        return ['E', `Copy the ${used ? 'open ' : ''}${KINDS[p.kind].name}`, 0];
+        return ['E', `Copy the ${used ? 'open ' : ''}${KINDS[p.kind].says}`, 0];
       }
       if (m.offer === JOB.sabotage) return ['E', 'Hold to tear it open', 0];
-      return null;
+      return m.focus === FOCUS.prop && this.scenery.props[m.focusId]?.kind === CRADLE ? ['', 'You can’t copy a cradle', 0] : null;
     }
     if (m.job === JOB.scan) return ['Right mouse', 'Keep facing it', m.jobT];
     const busy = { [JOB.search]: this.#prop(s, m.work?.id)?.kind === CRADLE ? 'Pulling the cell' : 'Searching', [JOB.seat]: 'Seating the cell', [JOB.assemble]: 'Making a repair kit', [JOB.repair]: 'Mending', [JOB.fit]: 'Fitting the collar', [JOB.mine]: me.kit === KIT.drill ? 'Drilling' : 'Mining', [JOB.resupply]: 'Refilling', [JOB.deposit]: 'Loading the cart', [JOB.callLift]: 'Calling the lift' }[m.job];
@@ -404,13 +401,13 @@ export class Hud {
       if (p.kind === CRADLE) {
         const home = sectorAt(this.scenery, p.x, p.z) === 0;
         if (m.offer === JOB.seat) return ['E', home ? 'Seat the cell for the lift' : s.grid ? 'Seat the cell and light this region' : 'Seat the cell. No grid, no lights', 0];
-        if (m.offer) return ['E', `${home ? 'Take the cell back out' : canScan ? 'Pull cell & cut lights' : 'Pull the cell. The lights here go with it'}${canScan ? ' · Right mouse to scan' : ''}`, 0];
+        if (m.offer) return ['E', home ? 'Take the cell back out' : 'Pull the cell. The lights here go with it', 0];
         return ['', used ? 'Empty cradle · Takes a cell' : s.lift && home ? 'The lift has hold of it' : 'Your hands are full', 0];
       }
       if (m.offer) {
         const hint = canScan ? ' · Right mouse to scan' : '';
         if (atCall(s, p)) return ['E', `Search amber case${hint}`, 0];
-        return ['E', `Search the ${KINDS[p.kind].name}${hint}`, 0];
+        return ['E', `Search the ${KINDS[p.kind].says}${hint}`, 0];
       }
       return used && KINDS[p.kind].opens ? ['', 'Already empty', 0] : null;
     }
@@ -513,7 +510,7 @@ export class Hud {
     this.#burn(m, me, alive);
 
     if (me.mimic) {
-      this.#say('#shape', me.native ? STRAINS[me.strain] : cap(KINDS[me.kind].name) + (me.used ? ', opened' : ''));
+      this.#say('#shape', me.native ? STRAINS[me.strain] : cap(KINDS[me.kind].says) + (me.used ? ', opened' : ''));
       $('#blend').hidden = $('#sonar').hidden = me.native;
       // The darker it is, the faster it goes.
       $('#dark').hidden = m.set >= 1 || !alive;
@@ -610,7 +607,7 @@ export class Hud {
 
   #workName(s) {
     const m = s.me;
-    if (m.job === JOB.search || m.job === JOB.seat) return KINDS[this.#prop(s, m.work.id).kind].name;
+    if (m.job === JOB.search || m.job === JOB.seat) return KINDS[this.#prop(s, m.work.id).kind].says;
     if (m.job === JOB.mine) return `Richium · ${m.ore} held`;
     if (m.job === JOB.resupply) return 'Resupply';
     if (m.job === JOB.callLift) return 'Call lift';
@@ -705,9 +702,7 @@ export class Hud {
     if (alive && m.grip === GRIP.grapple) a = m.contest ? ['Feeding slowly', 'You can’t eat well and hold on', m.gripT] : ['Feeding', 'Watch for rescuers', m.gripT];
     if (alive && m.grip === GRIP.digest) a = ['Digesting', '', m.gripT];
     const touched = alive && me.mimic && m.latch >= 0;
-    if (touched) a = me.kind === CRADLE && me.used
-      ? ['Cell incoming', 'It’ll force you open', m.latch]
-      : ['Hands on the latch', m.latch >= 0.8 ? 'Last pull. Stay still!' : 'Wait for the bolt to slide free', m.latch];
+    if (touched) a = ['Hands on the latch', m.latch >= 0.8 ? 'Last pull. Stay still!' : 'Wait for the bolt to slide free', m.latch];
     this.#class('#alarm', 'on', a);
     this.#class('#alarm', 'breakaway', escaping);
     this.#class('#alarm', 'committed', touched || m.grip !== GRIP.open || m.held === HELD.grappled);

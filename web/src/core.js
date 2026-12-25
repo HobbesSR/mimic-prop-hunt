@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 34;
+export const VERSION = 35;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
@@ -17,7 +17,7 @@ export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, 
 export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanStart', 'scanClear', 'scanMimic', 'spray', 'repelled',
   'snare', 'grapple', 'eaten', 'freed', 'rummage', 'loot', 'pick', 'ore', 'coreTaken', 'coreFed', 'oreBanked', 'blackout', 'relight',
   'act', 'liftCalled', 'liftHere', 'liftGone', 'flareThrown', 'twitch', 'phantom', 'heartbeat', 'resupplied', 'sabotage', 'over',
-  'morph', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'seared', 'recovered', 'misted', 'draw', 'ready', 'mirage', 'made', 'jolted',
+  'morph', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'seared', 'recovered', 'misted', 'draw', 'ready', 'mirage', 'made',
   'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared', 'tookHold', 'strike'];
 export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, deposit: 6, callLift: 7, spray: 8, draw: 9, sabotage: 10, morph: 11, seat: 12, shed: 14, spring: 15,
   equip: 16, repair: 17, rebuild: 18, seal: 19, assemble: 20, kit: 21, fit: 22, pull: 23 };
@@ -41,13 +41,16 @@ export const OUTCOME = { playing: 0, escaped: 1, eaten: 2, dark: 3, abandoned: 4
 
 export const STRAINS = ['Veil', 'Spindle', 'Bell'];
 
-/** Prop kinds in the order of KINDS in core/src/map.rs, with their half extents and heights. */
+/**
+ * Prop kinds in the order of KINDS in core/src/map.rs, with their half extents and heights. `name` finds the
+ * model, and `says` is what players read where that differs: the ore cart is the one that the lift takes up.
+ */
 export const KINDS = [
   { name: 'crate', hx: 0.5, hz: 0.5, h: 0.95, opens: true },
   { name: 'barrel', hx: 0.34, hz: 0.34, h: 1.05 },
   { name: 'locker', hx: 0.42, hz: 0.32, h: 1.95, opens: true },
   { name: 'toolbox', hx: 0.55, hz: 0.32, h: 0.75, opens: true },
-  { name: 'ore cart', hx: 0.75, hz: 0.5, h: 1.05, opens: true },
+  { name: 'ore cart', says: 'mine cart', hx: 0.75, hz: 0.5, h: 1.05, opens: true },
   { name: 'gas cylinders', hx: 0.42, hz: 0.3, h: 1.4 },
   { name: 'generator', hx: 0.7, hz: 0.45, h: 1.1 },
   { name: 'chair', hx: 0.32, hz: 0.32, h: 1.02 },
@@ -57,7 +60,7 @@ export const KINDS = [
   { name: 'cell cradle', hx: 0.34, hz: 0.34, h: 1.15, opens: true },
   { name: 'desk', hx: 0.8, hz: 0.42, h: 0.92, opens: true },
   { name: 'cable drum', hx: 0.52, hz: 0.4, h: 1.04 },
-];
+].map((kind) => ({ says: kind.name, ...kind }));
 
 export async function loadCore(bytes) {
   const { instance } = await WebAssembly.instantiate(bytes, {});
@@ -164,6 +167,7 @@ export class Game {
       props,
       /** The lift's own cradles, on the wall behind it: `Map::sockets`. */
       sockets: props.flatMap((p, handle) => (KINDS[p.kind].name === 'cell cradle' && p.z < LIFT.z ? [{ handle, x: p.x, z: p.z }] : [])),
+
       stations: rows(3, ['what', 'x', 'z', 'yaw', 'sector']),
       veins: rows(4, ['x', 'z', 'yaw']),
       lamps: rows(5, ['x', 'y', 'z', 'sector', 'ceiling', 'power', 'dx', 'dz']),

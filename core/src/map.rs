@@ -173,7 +173,7 @@ pub enum Loot {
     Can,
 }
 
-/// Anything a mimic can pass for. For a cradle, `used` means its core has been taken.
+/// Anything standing on the floor. For a cradle, `used` means its core has been taken.
 #[derive(Clone, Debug)]
 pub struct Prop {
     pub kind: u8,
@@ -187,6 +187,11 @@ pub struct Prop {
 impl Prop {
     pub fn tempting(&self) -> bool {
         !self.used && (KINDS[self.kind as usize].container || self.kind == CRADLE)
+    }
+
+    /// Whether a hunter can pass for one. A cradle has work to do, and the crew has to be able to trust it.
+    pub fn copyable(&self) -> bool {
+        self.kind != CRADLE
     }
 
     pub fn can_be_case(&self) -> bool {

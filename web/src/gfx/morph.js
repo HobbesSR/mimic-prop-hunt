@@ -282,7 +282,6 @@ export class Molt {
   pose(fold, bite, speed, time, compression) {
     this.compression = compression;
     this.joints.length = 0;
-    this.light = 0;
     for (const child of this.group.children) child.visible = false;
     const { source, target, phase } = this;
     this.baseShell = source.native ? null : this.#shell(source.kind);
@@ -312,7 +311,6 @@ export class Molt {
     skin.uniforms.uOpen.value = copy.used ? ease((fold - 0.38) / 0.62) : 0;
     const exposure = 1 - ease((fold - 0.28) / 0.69);
     skin.uniforms.uExposure.value = exposure;
-    if (copy.kind === 11) this.light = skin.uniforms.uGlow.value;
     parts.forEach((part, i) => {
       const { joint, pivot, shift, turn, stride, tilt, delay } = part;
       unfurl(part, clamp((age - delay) / (1 - delay), 0, 1), repaint, exposure);

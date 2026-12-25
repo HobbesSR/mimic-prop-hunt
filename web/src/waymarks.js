@@ -1,7 +1,7 @@
 // Marks over the places worth walking to, on a miner's own screen. No map, only what lies that way.
 //
 // Everything here is a fixture, a seam, or something the crew put down, and all of it is on the Tab
-// plan already. Nothing that can be a disguise gets a mark, and a cradle is a prop that may be lying.
+// plan already. Nothing that can be a disguise gets a mark. Nor does a cradle, which has a red ring of its own.
 import { KIT, KIT_RACK, LIFT, STATION } from './core.js';
 import { SECTOR_PAINT } from './gfx/renderer.js';
 import { MACHINES, SECTORS, banks, sectorAt } from './regions.js';
@@ -83,7 +83,8 @@ export function waymarks(s, scenery, me) {
       add('valve', st, r.leaking ? 'Leak · Valve' : r.burst ? 'Burst pipe' : 'Spray tap', down ? FAULT : '#7dffb0', down ? away(st, me) < NEARBY : short && away(st, me) < TAPS, 1.6);
     } else if (st.what === STATION.strings) add('lamp', st, 'Cut lights', FAULT, r.cut && away(st, me) < NEARBY, 1.8);
   }
-  // The wall the sockets are on, and never one socket: whatever stands there with no cell in it may not be one.
+
+  // One mark for each end of the lift's wall, or it would be a row of them.
   const empty = s.coresNeeded - s.cores;
   if (home && empty > 0) for (const b of banks(scenery)) add('cell', b, `Lift sockets · ${empty} empty`, '#6cc4ff', s.me.core || b.x < LIFT.x === me.x < LIFT.x, 1.9);
   // One for each region's seams, or a rock face would be a row of them.

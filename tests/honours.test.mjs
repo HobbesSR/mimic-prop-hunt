@@ -54,5 +54,5 @@ test('the words over a body say the thing that stings most', () => {
   assert.equal(fateLine({ ...f, lied: true }, name), 'N5 had been a locker for 1:12. You scanned it, and it held its breath.');
   assert.equal(fateLine({ ...f, how: END.opened, yours: 0 }, name), 'N5 was the locker you reached into. It had been waiting for 1:12. The crew had walked past it 4 times.');
   assert.equal(fateLine({ ...f, native: true }, name), 'N5 came up behind you.');
-  assert.equal(fateLine({ ...f, kind: 4, used: true, waited: 1, yours: 0, passes: 0 }, name), 'N5 had been an open ore cart.');
+  assert.equal(fateLine({ ...f, kind: 4, used: true, waited: 1, yours: 0, passes: 0 }, name), 'N5 had been an open mine cart.');
 });

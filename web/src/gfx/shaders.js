@@ -643,6 +643,9 @@ in vec3 vObjectNormal;
 centroid in vec3 vColor;
 centroid in vec4 vMat;
 in vec4 vState;
+#ifdef INSTANCED
+uniform sampler2D tGas;
+#endif
 #if defined(LIVING) || defined(SHELL)
 uniform sampler2D tSinew;
 uniform float uTransfer, uDyeScale;
@@ -887,10 +890,14 @@ void main() {
 #endif
   float glow = uGlow;
 #ifdef INSTANCED
-  // Opened: whatever glowed in there is gone.
-  glow *= 1.0 - vState.y;
+  // Opened: whatever glowed in there is gone. What glows less than nothing waits for that, and then lights.
+  // It is dim, and thick fumes smother it.
+  if (vMat.z < 0.0) glow *= vState.y * (1.0 - 0.9 * smoothstep(0.35, 0.8, textureLod(tGas, vWorld.xz / VOLUME.xz, 0.0).r));
+  else glow *= 1.0 - vState.y;
+#else
+  glow *= step(0.0, vMat.z);
 #endif
-  s.glow = vColor * vMat.z * glow;
+  s.glow = vColor * abs(vMat.z) * glow;
 #ifdef SHELL
   cuticle(s, N, wear.w);
   // A wet meniscus runs ahead of the paint. The intact shell uses the

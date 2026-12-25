@@ -1498,9 +1498,11 @@ impl Sim {
         }
         let mut best = (f32::MIN, Goal::Idle);
         let bait: Vec<V2> = self.map.props.iter().filter(|p| self.wanted(p)).map(|p| p.pos).collect();
+        let cells: Vec<V2> = self.map.props.iter().filter(|p| p.kind == CRADLE && self.wanted(p)).map(|p| p.pos).collect();
         for _ in 0..120 {
             let like = self.rng.below(self.map.props.len());
             let p = self.map.props[like].clone();
+            if !p.copyable() { continue; }
             let k = &KINDS[p.kind as usize];
             let side = v2(p.yaw.cos(), -p.yaw.sin()) * if self.rng.chance(0.5) { 1.0 } else { -1.0 };
             let spot = p.pos + side * (k.hx * 2.0 + self.rng.range(0.08, 0.3));
@@ -1521,7 +1523,8 @@ impl Sim {
             }
             // A room still worth searching is a room someone will come to.
             score += bait.iter().filter(|q| q.dist(spot) < 7.0).count().min(6) as f32 * 1.8;
-            score += if p.kind == CRADLE && self.wanted(&p) { 6.0 } else { 0.0 };
+            // Somebody will stand with their back to the room while they pull this one out.
+            score += if cells.iter().any(|c| c.dist(spot) < 3.5) { 6.0 } else { 0.0 };
             for v in self.map.veins.iter().filter(|v| v.left > 0) {
                 score += (3.5 - v.pos.dist(spot)).max(0.0) * 2.0;
             }

@@ -1,5 +1,5 @@
 // The Tab map uses only public fixtures, depleted veins, loose cells and the viewer's own team.
-// A cradle is a prop, and one of them may be lying, so none of them is ever marked.
+// It leaves out cradles. An empty one has a red ring to find it by.
 import { GAS, LIFT, LIFT_STATE, SIZE, STATION } from './core.js';
 import { SECTOR_PAINT } from './gfx/renderer.js';
 import { MACHINES, SECTORS } from './regions.js';

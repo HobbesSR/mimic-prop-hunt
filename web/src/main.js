@@ -219,7 +219,7 @@ function finish(view) {
     row(['Miners', 'Cores', 'Richium', 'Rescues', 'Driven off', ''], 'th'),
     ...all.filter((a) => !a.mimic).map((a) => row([hud.name(a), a.stats[0], a.stats[1], a.stats[2], a.stats[3], a.escaped ? 'Got out' : a.alive ? 'Left behind' : 'Eaten'], 'td', a.slot === snap.slot)),
     row(['Mimics', 'Eaten', 'Ambushes', 'Scans fooled', 'Metres crawled', ''], 'th'),
-    ...all.filter((a) => a.mimic).map((a) => row([hud.name(a), a.stats[0], a.stats[1], a.stats[2], Math.round(a.stats[3]), a.native ? STRAINS[a.strain] : KINDS[a.kind].name], 'td', a.slot === snap.slot)),
+    ...all.filter((a) => a.mimic).map((a) => row([hud.name(a), a.stats[0], a.stats[1], a.stats[2], Math.round(a.stats[3]), a.native ? STRAINS[a.strain] : KINDS[a.kind].says], 'td', a.slot === snap.slot)),
   );
   const story = game.report ?? game.session.game.report();
   const report = story && readReport(story), titles = !story ? [] : told.open({ report, scenery: renderer.scenery, actors: all, name: (slot) => hud.name(actors.get(slot)), mine: game.seats });

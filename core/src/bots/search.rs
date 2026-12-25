@@ -102,7 +102,7 @@ impl Sim {
         let me = &self.actors[i];
         let sector = self.map.sector_at(lid.at);
         let crowded = b.lids.iter().any(|p| p.at != lid.at && self.map.sector_at(p.at) == sector
-            && (lid.ringing && p.ringing || lid.cradle() && p.cradle()));
+            && lid.ringing && p.ringing);
         let cover = self.actors.iter().enumerate().any(|(j, a)| {
             j != i && a.free_miner() && a.pos.dist(lid.at) < SPRAY_RANGE && self.map.sees(a.pos, lid.at)
         });
@@ -122,7 +122,7 @@ impl Sim {
         if me.job != Job::None || b.judged == Some(false) || me.fuel < self.tune().scan_fuel + 10.0 {
             return;
         }
-        let Focus::Prop(h) = self.aim(i, SCAN_RANGE) else { return };
+        let Some(h) = self.suspect(i) else { return };
         if !self.prop(h).is_some_and(|p| p.pos == at) { return; }
         if self.cleared.iter().any(|c| c.0 == h && c.2 == i) || self.actors.iter().any(|a| a.tag > 0.0 && a.pos == at) {
             b.judged = Some(false);

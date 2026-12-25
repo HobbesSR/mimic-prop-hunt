@@ -127,8 +127,8 @@ const approach = (cradle, title, face, walk) => r => {
 };
 const toCell = approach(full, 'Approach the blue cell', 'Face the blue cell on its white stand. Keep it in the centre of your view.',
   'Walk toward the glow. Stop when you see the prompt to pull the cell.');
-const toLamp = approach(dark, 'Follow the blue lamp', 'Face the blue lamp. It hangs over every cradle that wants a cell.',
-  'Walk toward the lamp. Stop when you see the prompt to seat the cell.');
+const toRing = approach(dark, 'Find the red ring', 'Face the dim red ring. An empty cradle has one round its rim.',
+  'Walk toward the ring. Stop when you see the prompt to seat the cell.');
 
 // A chance to spring while the bud grows. The miner crosses the line
 // twice, leaving a trail of footfalls to plant on.
@@ -255,16 +255,16 @@ const crew = [
   },
   {
     id: 'relight', title: 'Let there be light', skill: 'Find an empty cradle and seat a cell',
-    intro: 'Excavation has no cell, so its lamps are dead. A small blue lamp marks every cradle that wants one.',
+    intro: 'Excavation has no cell, so its lamps are dead. An empty cradle has a dim red ring round its rim.',
     cast: [byPump], shot: [44.87, 1.6, 71.19, 47.77, 1, 70.42],
     prepare(r) {
       r.game.gear(r.slot, KIT.none, { core: true });
       r.rehearse(1, 0);
     },
     steps: [
-      { key: 'W', title: 'Follow the blue lamp', hint: 'You can see it across a dark room and through gas. Stop when the prompt appears.',
-        demo: walkTo(dark), delay: 50, guide: toLamp, passed: at(dark) },
-      { ...pull('Seat the cell', 'Hold E and slide the cell down into the cradle.', r => r.now.regions[5].lit), guide: toLamp },
+      { key: 'W', title: 'Find the red ring', hint: 'It shows across a dark room, though thick gas smothers it. Stop when the prompt appears.',
+        demo: walkTo(dark), delay: 50, guide: toRing, passed: at(dark) },
+      { ...pull('Seat the cell', 'Hold E and slide the cell down into the cradle.', r => r.now.regions[5].lit), guide: toRing },
     ],
     failed: r => !r.now.me.core && !r.now.regions[5].cell ? 'The cell left your hands. Keep hold of it and put it in the cradle.' : '',
     end: 'Hunters are weaker in the light. The sockets by the lift are cradles too, so you can borrow a cell back whenever a region needs it.',

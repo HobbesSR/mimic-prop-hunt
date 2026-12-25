@@ -203,12 +203,7 @@ export class Audio {
         }
         break;
       }
-      case 'jolted': {
-        const o = near(1.6, 0.45);
-        this.#noise(o, { dur: 0.21, from: 4800, to: 430, gain: 0.7 });
-        this.#voice(o, { dur: 0.28, type: 'sawtooth', from: 900, to: 95, gain: 0.09, wobble: 110, rate: 50 });
-        break;
-      }
+
       case 'morph': {
         // The last seam catches or tears. This is the part the miners hear.
         const o = mine ? flat(0.93, 0.35) : near(0.9, 0.43);

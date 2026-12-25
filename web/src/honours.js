@@ -4,7 +4,7 @@ import { END, KINDS, TICK } from './core.js';
 export const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
 const a = (word) => `${/^[aeiou]/.test(word) ? 'an' : 'a'} ${word}`;
-export const shape = (h) => a(`${h.used ? 'open ' : ''}${KINDS[h.kind].name}`);
+export const shape = (h) => a(`${h.used ? 'open ' : ''}${KINDS[h.kind].says}`);
 const total = (list) => list.reduce((n, x) => n + x, 0);
 
 /** Every hiding place worth a mark, with who it caught. A shell that never settled is not one. */

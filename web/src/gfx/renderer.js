@@ -206,6 +206,8 @@ export class Renderer {
     this.#toolWall(plain);
     this.beacons = [];
     this.beaconArt = this.#callSign();
+    // The first is made with the mine, so that its shader is too.
+    this.#addBeacon();
     this.veins = scenery.veins.map((v, i) => ({ ...v, mesh: add(model(`vein.${i}`), v.x, 0, v.z, v.yaw, objectMaterial()) }));
     for (const d of scenery.doors) { add(model(`portal.${d.half}`), d.x, 0, d.z, d.alongX ? Math.PI / 2 : 0); this.#signs(d); }
 
@@ -268,9 +270,6 @@ export class Renderer {
       from: (e) => kitBench && e.x === kitBench.x && e.z === kitBench.z ? { ...kitBench.mesh.localToWorld(rackSlot(e.b)), yaw: kitBench.yaw } : null,
     });
     this.sticks = Array.from({ length: 10 }, () => add(model('flare'), 0, -9, 0, 0, objectMaterial()));
-    this.vacancies = [];
-    this.vacancyArt = this.#vacancy();
-    for (const p of scenery.props) if (p.kind === CRADLE) this.#addVacancy();
 
     this.hands = new MinerKit();
     this.scene.add(this.hands);
@@ -471,14 +470,17 @@ export class Renderer {
     return texture;
   }
 
+  #addBeacon() {
+    const material = new THREE.SpriteMaterial({ map: this.beaconArt, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.mineResources.add(material);
+    const sprite = new THREE.Sprite(material);
+    sprite.visible = false;
+    this.beacons.push(sprite);
+    this.scene.add(sprite);
+  }
+
   #fieldCalls(s, me) {
-    while (this.beacons.length < s.calls.length) {
-      const material = new THREE.SpriteMaterial({ map: this.beaconArt, depthWrite: false, blending: THREE.AdditiveBlending });
-      this.mineResources.add(material);
-      const sprite = new THREE.Sprite(material);
-      this.beacons.push(sprite);
-      this.scene.add(sprite);
-    }
+    while (this.beacons.length < s.calls.length) this.#addBeacon();
     this.beacons.forEach((sprite, i) => {
       const call = s.calls[i];
       sprite.visible = !!call && (!me.mimic || me.set < 0.5);
@@ -560,55 +562,6 @@ export class Renderer {
     add(model('cart.track'), x, 0, gate + 1.1);
     add(model('cart.stop'), x, 0, z + 1.08);
     for (const at of [-1.1, -3.3]) this.platform.add(add(model('cart.track'), x - LIFT.x, 0.004, LIFT.half + at));
-  }
-
-  #addVacancy() {
-    const material = new THREE.SpriteMaterial({ map: this.vacancyArt, depthWrite: false, blending: THREE.AdditiveBlending });
-    this.mineResources.add(material);
-    const sprite = new THREE.Sprite(material);
-    this.vacancies.push(sprite);
-    this.scene.add(sprite);
-  }
-
-  #vacancy() {
-    const { g, texture } = this.#canvas(256, 256);
-    // Most of it is halo, which is what carries through the dark and through gas.
-    const glow = g.createRadialGradient(128, 128, 6, 128, 128, 126);
-    for (const [at, ink] of [[0, '#0b4f9c'], [0.3, '#0a417ea0'], [0.62, '#07305c40'], [1, '#05204000']]) glow.addColorStop(at, ink);
-    g.fillStyle = glow; g.fillRect(0, 0, 256, 256);
-    // The outline of a cell that isn't there, and the way it goes in.
-    g.strokeStyle = '#e4f6ff'; g.lineWidth = 9; g.lineCap = g.lineJoin = 'round';
-    g.setLineDash([16, 14]);
-    g.beginPath(); g.roundRect(99, 108, 58, 76, 9); g.stroke();
-    g.setLineDash([]);
-    g.beginPath(); g.moveTo(128, 66); g.lineTo(128, 146); g.moveTo(109, 128); g.lineTo(128, 147); g.lineTo(147, 128); g.stroke();
-    this.mineResources.add(texture);
-    return texture;
-  }
-
-  /**
-   * A lamp over every empty cradle, so that the next cell can find it across a dark room or through gas.
-   * A hunter that has folded up as one shows the same lamp.
-   */
-  #vacant(snap, me) {
-    const open = [...this.scenery.props.filter((p, i) => p.kind === CRADLE && snap.used[i]), ...snap.disguised.filter((p) => p.kind === CRADLE && p.used)];
-    while (this.vacancies.length < open.length) this.#addVacancy();
-    const eye = this.camera.position, wanted = snap.me.core;
-    this.vacancies.forEach((sprite, i) => {
-      const p = open[i];
-      sprite.visible = !!p && !(me?.mimic && me.set >= 0.5) && !(me?.mimic && p.handle === DISGUISED + snap.slot);
-      if (!sprite.visible) return;
-      const d = Math.hypot(eye.x - p.x, eye.z - p.z), beat = 0.5 + 0.5 * Math.sin(this.time * (wanted ? 5 : 2.2) + p.x);
-      // It shrinks with distance, but only half as fast as the cradle under it does. Up close it is out of the way.
-      const near = clamp((d - 1.2) / 5, 0, 1);
-      // Bright enough to beat the dark and no more, or in a lit room an empty cradle would look like a full one.
-      const gloom = 1 - 0.6 * clamp(snap.power[sectorAt(this.scenery, p.x, p.z)], 0, 1);
-      // Gas between here and there takes most of it, so it burns harder in gas.
-      const gas = snap.clouds.reduce((most, c) => Math.max(most, c.level * clamp(1.6 - Math.min(Math.hypot(c.x - p.x, c.z - p.z), Math.hypot(c.x - eye.x, c.z - eye.z)) / 6, 0, 1)), 0);
-      sprite.material.color.setScalar(gloom * (1 + 2.2 * gas) * ((wanted ? 1.5 : 1) + (wanted ? 1.6 : 1) * near + 0.4 * beat));
-      sprite.position.set(p.x, KINDS[CRADLE].h + 0.26, p.z);
-      sprite.scale.setScalar((0.55 + 0.085 * Math.min(d, 26)) * (wanted ? 1.2 : 1));
-    });
   }
 
   // ---- Events ----
@@ -905,7 +858,7 @@ export class Renderer {
     // A lid that somebody inside works swings like any other. One that has only just sat down is as it was.
     const shells = new Map(snap.disguised.map((p) => {
       const was = this.shells.get(p.handle), to = p.used ? 1 : 0;
-      return [p.handle, p.kind === CRADLE || was == null ? to : clamp(was + Math.sign(to - was) * dt * 3.5, 0, 1)];
+      return [p.handle, was == null ? to : clamp(was + Math.sign(to - was) * dt * 3.5, 0, 1)];
     }));
     this.shells = shells;
     snap.used.forEach((used, h) => {
@@ -930,7 +883,6 @@ export class Renderer {
     this.props.forEach((mesh, k) => { mesh.count = mesh.userData.real + extra[k]; mesh.userData.state.needsUpdate = true; });
 
     this.#shadows(snap.disguised);
-    this.#vacant(snap, me);
   }
 
   #people(dt, view, me, look) {
@@ -1168,9 +1120,10 @@ export class Renderer {
       add(f.x, f.y + 0.25, f.z, 6 + 5 * f.strength, [6.5, 0.7 + f.strength, 0.12 + 0.83 * f.strength], k, true);
     }
     for (const { point } of this.cells.ground) add(point.x, point.y + 0.2, point.z, 5, blue, 1, true);
-    const cells = [...this.scenery.props.filter((p, i) => p.kind === CRADLE && !snap.used[i]), ...snap.disguised.filter((p) => p.kind === CRADLE && !p.used)].filter((p) => p.z > 0);
+    const cells = this.scenery.props.filter((p, i) => p.kind === CRADLE && !snap.used[i] && p.z > 0);
     const lit = model('cell cradle').userData.dock.y + model('core').userData.handle.y;
     for (const p of cells) if (p.z > LIFT.z) add(p.x, lit, p.z, 5, blue, 0.9, true);
+
     // The wall behind the lift would use up every light there is, so each end of it is one.
     for (const west of [true, false]) {
       const bank = cells.filter((p) => p.z <= LIFT.z && p.x < LIFT.x === west), mean = (k) => bank.reduce((sum, p) => sum + p[k], 0) / bank.length;
@@ -1184,7 +1137,6 @@ export class Renderer {
       }
       if (a.alive && a.mimic && !a.escaped && a.set < 1) {
         const body = this.bodies.get(`${a.slot}`);
-        if (body.molt.light > 0) add(a.x, 1.2 - 0.2 * body.fold, a.z, 5, blue, 0.9 * body.molt.light);
         const { meal } = body.grasp;
         if (meal) {
           // Cold spill from the helmet breaks into two warm pulses as
