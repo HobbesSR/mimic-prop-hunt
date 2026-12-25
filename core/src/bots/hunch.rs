@@ -71,6 +71,11 @@ impl Brain {
         self.hunches.iter().filter(move |h| h.fresh(now) > 0.5).map(|h| h.at)
     }
 
+    /// Places where one is probably sitting, and how sure that is.
+    pub(super) fn lairs(&self, now: f32) -> impl Iterator<Item = (f32, V2)> + '_ {
+        self.hunches.iter().filter(|h| h.sits).map(move |h| (h.fresh(now), h.at)).filter(|h| h.0 > 0.25)
+    }
+
     /// The odds of a hunter within `SIGN_NEAR` of a place, from 0 to 1, for a hive of this many.
     pub fn odds(&self, p: V2, now: f32, hive: usize) -> f32 {
         // One that is known to be elsewhere is not here.
@@ -125,7 +130,7 @@ impl Sim {
         let hive = self.hive();
         let worse = b.odds(p, self.time, hive) - SIGN_USUAL * hive as f32;
         let company = self.actors.iter().enumerate().any(|(j, a)| {
-            j != i && a.free_miner() && (a.brain.goal == Goal::Follow(i) || self.errand(a).dist(p) < COMPANY_RANGE)
+            j != i && a.free_miner() && (a.pos.dist(me.pos) < 6.0 || self.heading(b, j).dist(p) < COMPANY_RANGE)
         });
         DREAD * worse * (0.6 + 0.8 * b.caution) * if company { 0.35 } else { 1.0 } * if me.charges == 0 { 1.4 } else { 1.0 }
     }

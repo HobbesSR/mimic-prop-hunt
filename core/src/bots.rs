@@ -11,9 +11,12 @@ use std::f32::consts::PI;
 
 mod gas;
 mod hunch;
+mod roles;
 mod search;
 mod upkeep;
 use hunch::Hunch;
+use roles::Mate;
+pub use roles::{Role, ROLES};
 use search::Lid;
 
 #[derive(Clone, Copy, Debug)]
@@ -41,6 +44,8 @@ pub enum Goal {
     Follow(usize),
     /// Go to a machine and look round it for something.
     Reach(usize),
+    /// Scan what stands about where a hunter ought to be.
+    Flush(V2),
     /// Put down whatever is in both hands.
     Drop,
     Board,
@@ -70,6 +75,16 @@ pub struct Brain {
     judged: Option<bool>,
     /// Where a miner thinks the hunters are.
     pub hunches: Vec<Hunch>,
+    /// What a miner looks after for the crew, and when to think about it again. The others are never told.
+    pub role: Option<Role>,
+    review: f32,
+    crew: usize,
+    /// When it last found no place left in each role.
+    gone: [Option<f32>; ROLES.len()],
+    /// What it has made of the others.
+    mates: Vec<Mate>,
+    /// What it reckons each of the crew will do next, itself included.
+    plan: Vec<Option<Goal>>,
     /// When it may next ask somebody to come along.
     asked: f32,
     /// Until when it has its head up from its work, and at what.
@@ -353,6 +368,7 @@ impl Sim {
             self.notice_lids(b, &me);
         }
 
+        if self.tick % CREW_LOOK == i as u32 % CREW_LOOK { self.watch_crew(i, b, &me); }
         b.settle(me.pos);
         // A mimic with its legs out, in plain view.
         let threat = (0..self.actors.len())
@@ -421,7 +437,7 @@ impl Sim {
             if let Some((d, j)) = caught {
                 // Two on the way are enough, unless they have further to come than this one.
                 let at = self.actors[j].pos;
-                let helpers = self.actors.iter().filter(|a| a.alive && !a.human && a.brain.goal == Goal::Rescue(j) && a.pos.dist(at) < d).count();
+                let helpers = self.mates(i).filter(|&(k, a)| k != j && a.free_miner() && a.pos.dist(at) < d && self.nearing(b, k, at)).count();
                 // It takes a moment to place a scream, and not everyone runs toward it.
                 if helpers < 2 && self.rng.chance(0.75) {
                     b.go(Goal::Rescue(j), now + 9.0);
@@ -462,6 +478,8 @@ impl Sim {
                 return input;
             }
             b.pause = 0.0;
+            self.take_role(i, b, &me);
+            b.plan = self.share_out(i, b);
             let goal = self.choose(i, b);
             let limit = match goal {
                 Goal::Board if self.lift == Lift::Waiting => 5.0,
@@ -474,13 +492,14 @@ impl Sim {
             b.go(goal, now + limit);
         }
         if me.job == Job::None && self.tick % 24 == i as u32 {
+            if matches!(b.goal, Goal::Survey(_) | Goal::Search(_)) { b.plan = self.share_out(i, b); }
             self.glance(i, b, &me);
         }
         self.pursue(i, b, &mut input, &me);
         // Both hands are full, and something was waiting there last time. Say so on the radio.
         if me.parts && b.asked <= now && let Goal::Visit(s) = b.goal {
             let at = self.map.stations[s].pos;
-            let alone = !self.actors.iter().enumerate().any(|(j, a)| j != i && a.free_miner() && (a.pos.dist(me.pos) < 9.0 || a.brain.goal == Goal::Follow(i)));
+            let alone = !self.mates(i).any(|(_, a)| a.free_miner() && a.pos.dist(me.pos) < 9.0);
             if alone && me.pos.dist(at) > SIGN_NEAR && b.odds(at, now, self.hive()) > BAD_ERRAND {
                 input.buttons |= btn::RALLY;
                 b.asked = now + ASK_AGAIN;
@@ -504,15 +523,11 @@ impl Sim {
         let limit = CALL_DETOUR * (1.0 - 0.7 * b.caution);
         b.lids.iter().filter(|p| p.ringing && p.at.dist(me.pos) <= CASE_RANGE).filter_map(|p| {
             if !p.wanted(self) { return None; }
-            if self.wary(b, p.at) || self.claimed(i, p.at) { return None; }
+            if self.wary(b, p.at) || self.theirs(i, b, Goal::Search(p.at)) { return None; }
             let first = self.map.walk(me.pos, p.at);
             let extra = first + self.map.walk(p.at, final_stop) - direct;
             (first <= direct + limit && extra <= limit).then_some((p.at, first))
         }).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(at, _)| at)
-    }
-
-    fn claimed(&self, i: usize, at: V2) -> bool {
-        self.actors.iter().enumerate().any(|(j, a)| j != i && a.free_miner() && a.brain.goal == Goal::Search(at))
     }
 
     /// A nearby lid beats an empty stretch of floor. Both kinds of case
@@ -531,7 +546,7 @@ impl Sim {
             return;
         }
         let next = b.lids.iter()
-            .filter(|p| p.wanted(self) && me.pos.dist(p.at) < limit && !self.wary(b, p.at) && !self.claimed(i, p.at))
+            .filter(|p| p.wanted(self) && me.pos.dist(p.at) < limit && !self.wary(b, p.at) && !self.theirs(i, b, Goal::Search(p.at)))
             .filter(|p| self.in_view(me, p.at))
             .min_by(|a, b| me.pos.dist(a.at).total_cmp(&me.pos.dist(b.at)));
         if let Some(p) = next && (matches!(b.goal, Goal::Survey(_)) || self.rng.chance(0.8)) {
@@ -546,7 +561,10 @@ impl Sim {
     }
 
     fn lid_wanted(&self, at: V2, cradle: bool) -> bool {
-        let s = self.map.sector_at(at);
+        self.wanted_in(self.map.sector_at(at), cradle)
+    }
+
+    fn wanted_in(&self, s: usize, cradle: bool) -> bool {
         if cradle { self.spare(s) && self.cells_short() > 0 } else { s != BASE && self.lift == Lift::Waiting && (self.to_find() > 0 || self.clock > ACT3_AT * 0.5) }
     }
 
@@ -558,16 +576,19 @@ impl Sim {
 
     /// Where a miner's present job will take them.
     fn errand(&self, a: &Actor) -> V2 {
-        match a.brain.goal {
+        self.place(a.brain.goal).unwrap_or(a.pos)
+    }
+
+    /// Where a piece of work is, if it stays in one place.
+    fn place(&self, goal: Goal) -> Option<V2> {
+        Some(match goal {
             Goal::Survey(v) => self.nav.survey[v],
-            Goal::Search(at) => at,
+            Goal::Search(at) | Goal::Take(at) | Goal::Flush(at) => at,
             Goal::Mine(v) => self.map.veins[v].pos,
-            Goal::Uproot(id) => self.gas.living(id).map_or(a.pos, |s| s.gas.pos),
-            Goal::Visit(s) => self.map.stations[s].pos,
-            Goal::Take(p) => p,
-            Goal::Reach(s) => self.map.stations[s].pos,
-            _ => a.pos,
-        }
+            Goal::Uproot(id) => self.gas.living(id)?.gas.pos,
+            Goal::Visit(s) | Goal::Reach(s) => self.map.stations[s].pos,
+            _ => return None,
+        })
     }
 
     fn still_wants(&self, i: usize, b: &Brain) -> bool {
@@ -586,6 +607,7 @@ impl Sim {
                 let region = self.map.stations[s].sector;
                 a.cells > 0 && self.takes_cell(region) && !b.lids.iter().any(|l| l.socket() && !b.shuns(l.at, 1.0) && self.map.sector_at(l.at) == region)
             }
+            Goal::Flush(at) => !a.laden() && a.charges > 0 && !b.shuns(at, 3.0),
             Goal::Drop => a.carrying(),
             Goal::Visit(s) => match self.offer(i, Focus::Station(s)) {
                 Some(Job::Equip(_)) => self.map.stations[s].what.kit() != a.kit || a.torn(),
@@ -608,8 +630,13 @@ impl Sim {
     /// A crewmate bringing or gathering cargo the lift still needs.
     fn last_load(&self, a: &Actor) -> bool {
         self.lift == Lift::Waiting && (self.takes_cell(BASE) && a.cells > 0
-            || self.ore < self.quota && (a.ore > 0 || matches!(a.brain.goal, Goal::Mine(_)))
-            || matches!(a.brain.goal, Goal::Take(p) if self.heaps.iter().any(|h| h.0 == p)))
+            || self.ore < self.quota && (a.ore > 0 || self.cutting(a).is_some() || self.heaps.iter().any(|h| h.0.dist(a.pos) < 2.5)))
+    }
+
+    /// The seam somebody is standing at.
+    fn cutting(&self, a: &Actor) -> Option<usize> {
+        let near = |v: &Vein| v.yields(a.kit == Kit::Drill) > 0 && v.pos.dist(a.pos) < 2.2;
+        (a.free_miner() && !a.laden()).then(|| self.map.veins.iter().position(near)).flatten()
     }
 
     /// Lumps lying at the foot of a seam.
@@ -632,11 +659,8 @@ impl Sim {
     /// press is about to send.
     fn to_cut(&self, i: usize) -> i32 {
         let coming: i32 = self.actors.iter().enumerate()
-            .filter(|(j, a)| *j != i && a.free_miner())
-            .filter_map(|(_, a)| match a.brain.goal {
-                Goal::Mine(v) => Some(self.map.veins[v].yields(a.kit == Kit::Drill)),
-                _ => None,
-            }).sum();
+            .filter(|(j, _)| *j != i)
+            .filter_map(|(_, a)| self.cutting(a).map(|v| self.map.veins[v].yields(a.kit == Kit::Drill))).sum();
         let press = if self.running(PROCESSING) { (PRESS_ORE - self.pressed).min((PRESS_WAIT / PRESS_EVERY) as i32) } else { 0 };
         self.to_haul(i) - self.lying() - coming - press
     }
@@ -698,17 +722,17 @@ impl Sim {
             return goal;
         }
 
-        let claimed: Vec<Goal> = self.actors.iter().enumerate().filter(|(j, a)| *j != i && a.alive && a.team == Team::Miner).map(|(_, a)| a.brain.goal).collect();
+        b.visited.resize(self.nav.survey.len(), -1000.0);
+        let b = &*b;
         let mut best = (f32::MIN, Goal::Idle);
         let mut consider = |score: f32, goal: Goal, taken: bool, rng: &mut Rng| {
-            let score = score + rng.range(0.0, 5.0) - if taken { 45.0 } else { 0.0 };
+            let score = score + rng.range(0.0, 5.0) + self.own_work(b, goal) - if taken { 45.0 } else { 0.0 };
             if score > best.0 {
                 best = (score, goal);
             }
         };
         // A branch is a long way from help, so go where somebody else is going. Two is company.
-        let crew: Vec<V2> = self.actors.iter().enumerate().filter(|(j, a)| *j != i && a.free_miner()).map(|(_, a)| self.errand(a)).collect();
-        b.visited.resize(self.nav.survey.len(), -1000.0);
+        let crew: Vec<V2> = self.mates(i).filter(|(_, a)| a.free_miner()).map(|(j, _)| self.heading(b, j)).collect();
         let far = |p: V2| {
             let near = crew.iter().map(|c| c.dist(p)).fold(COMPANY_RANGE, f32::min);
             let crowd = crew.iter().filter(|c| c.dist(p) < COMPANY_RANGE).count().saturating_sub(1) as f32;
@@ -724,7 +748,7 @@ impl Sim {
         let haul = if me.harnessed() { HAULER } else if hauler { -LEAVE_IT } else { 0.0 };
         if need_cores > 0 {
             for &c in &self.cores {
-                consider(62.0 + haul - far(c), Goal::Take(c), claimed.contains(&Goal::Take(c)), &mut rng);
+                consider(62.0 + haul - far(c), Goal::Take(c), self.theirs(i, b, Goal::Take(c)), &mut rng);
             }
         }
         let mut known = [false; SECTORS];
@@ -741,7 +765,7 @@ impl Sim {
                 (if hunt { 60.0 } else { 36.0 + early }) + if p.ringing { 8.0 } else { 0.0 } - if self.dark[s] { 8.0 } else { 0.0 }
             };
             let goal = Goal::Search(p.at);
-            let taken = claimed.contains(&goal);
+            let taken = self.theirs(i, b, goal);
             known[s] |= p.wanted(self) && !taken && !self.wary(b, p.at);
             consider(base - far(p.at), goal, taken, &mut rng);
         }
@@ -754,36 +778,43 @@ impl Sim {
             let recent = (b.visited[v] + SWEEP_MEMORY - self.time).max(0.0);
             let goal = Goal::Survey(v);
             let base = if cell { 54.0 } else if hunt { 40.0 } else { 16.0 + early };
-            consider(base - recent - far(p), goal, claimed.contains(&goal), &mut rng);
+            consider(base - recent - far(p), goal, self.theirs(i, b, goal), &mut rng);
         }
         if to_haul > 0 {
             for &(p, lumps) in &self.heaps {
                 let worth = HEAP_WORTH + 2.0 * lumps as f32 + haul;
-                consider(worth - far(p) * 0.8, Goal::Take(p), claimed.contains(&Goal::Take(p)), &mut rng);
+                consider(worth - far(p) * 0.8, Goal::Take(p), self.theirs(i, b, Goal::Take(p)), &mut rng);
             }
         }
         // Nobody should carry a load home alone, or a kit to where something was waiting last time.
         for (j, a) in self.actors.iter().enumerate().filter(|(j, a)| *j != i && a.laden() && a.free_miner()) {
             let escorted = self.actors.iter().enumerate().any(|(k, o)| k != i && k != j && o.free_miner() && o.pos.dist(a.pos) < 9.0);
             let needed = if a.hauling() { self.map.sector_at(a.pos) != BASE } else {
-                a.kit == Kit::Wrench && b.odds(self.errand(a), self.time, self.hive()) > BAD_ERRAND
+                a.kit == Kit::Wrench && b.odds(self.heading(b, j), self.time, self.hive()) > BAD_ERRAND
             };
             if !escorted && me.charges > 0 && needed {
-                consider(ESCORT - me.pos.dist(a.pos) * 1.15, Goal::Follow(j), claimed.contains(&Goal::Follow(j)), &mut rng);
+                consider(ESCORT - me.pos.dist(a.pos) * 1.15, Goal::Follow(j), self.theirs(i, b, Goal::Follow(j)), &mut rng);
             }
+        }
+        for (worth, j) in self.charges_of(i, b, &me) {
+            consider(worth - self.map.walk(me.pos, self.actors[j].pos), Goal::Follow(j), self.theirs(i, b, Goal::Follow(j)), &mut rng);
         }
         if to_cut > 0 {
             for (v, vein) in self.map.veins.iter().enumerate().filter(|(_, v)| v.yields(me.kit == Kit::Drill) > 0) {
                 let more = if me.kit == Kit::Drill { 29.0 } else { 0.0 };
-                consider(41.0 + more - far(vein.pos) * 0.8, Goal::Mine(v), claimed.contains(&Goal::Mine(v)), &mut rng);
+                consider(41.0 + more - far(vein.pos) * 0.8, Goal::Mine(v), self.theirs(i, b, Goal::Mine(v)), &mut rng);
             }
         }
         // Whoever has the drill goes after the roots, the grown ones first.
         if me.kit == Kit::Drill {
             for s in self.gas.spores.iter().filter(|s| s.stage > 0 && s.seen) {
                 let goal = Goal::Uproot(s.id);
-                consider(ROOT_WORTH + ROOT_STAGE * s.stage as f32 - far(s.gas.pos) * 0.8, goal, claimed.contains(&goal), &mut rng);
+                consider(ROOT_WORTH + ROOT_STAGE * s.stage as f32 - far(s.gas.pos) * 0.8, goal, self.theirs(i, b, goal), &mut rng);
             }
+        }
+        // Go and see whether there is a hunter where there ought to be one.
+        if let Some((worth, at)) = self.quarry(b, &me) {
+            consider(worth - self.map.walk(me.pos, at), Goal::Flush(at), false, &mut rng);
         }
         // Stop the crew's spray running away, put a collar on, or fill up in passing.
         for pipe in &self.gas.pipes {
@@ -794,7 +825,7 @@ impl Sim {
                 Some(Job::Resupply(_)) => 42.0,
                 _ => continue,
             };
-            consider(base - far(self.map.stations[pipe.station].pos), goal, claimed.contains(&goal), &mut rng);
+            consider(base - far(self.map.stations[pipe.station].pos), goal, self.theirs(i, b, goal), &mut rng);
         }
         self.rng = rng;
         if best.1 != Goal::Idle || need_cores > 0 || to_cut > 0 {
@@ -805,7 +836,7 @@ impl Sim {
         // the long central passage. Spare hands cover the return route.
         if me.charges > 0 {
             let partner = self.actors.iter().enumerate()
-                .filter(|(j, a)| *j != i && a.free_miner() && self.last_load(a) && !claimed.contains(&Goal::Follow(*j)))
+                .filter(|(j, a)| *j != i && a.free_miner() && self.last_load(a) && !self.theirs(i, b, Goal::Follow(*j)))
                 .min_by(|(_, a), (_, c)| me.pos.dist(a.pos).total_cmp(&me.pos.dist(c.pos)));
             if let Some((j, _)) = partner {
                 return Goal::Follow(j);
@@ -828,6 +859,7 @@ impl Sim {
                 None => return,
             },
             Goal::Take(p) => (p, 0.25, 1.2),
+            Goal::Flush(p) => (p, 0.7, 4.0),
             Goal::Visit(s) if self.map.stations[s].what == Station::Valve => {
                 let valve = &self.map.stations[s];
                 // The pipe can be in reach from the side even when the
@@ -908,6 +940,7 @@ impl Sim {
                 }
             }
             Goal::Survey(v) => self.survey(b, v, input),
+            Goal::Flush(at) => self.flush(i, b, at, input, me),
             Goal::Search(at) => {
                 if !inspecting { self.inspect(i, b, me, at, input); }
                 if input.buttons & btn::ALT != 0 { return; }
@@ -1709,7 +1742,7 @@ mod tests {
             let m = &mut sim.actors[i];
             (m.native, m.set, m.setting, m.kind, m.used) = (false, 1.0, true, CRATE, false);
             let me = sim.actors[i].clone();
-            let mut takes = |sim: &mut Sim, job: Job| {
+            let takes = |sim: &mut Sim, job: Job| {
                 (sim.actors[0].job, sim.actors[0].tool) = (job, Tool::Hands);
                 sim.worth_a_spring(i, &mut Brain::default(), &me, 0)
             };
@@ -1733,23 +1766,24 @@ mod tests {
         sim.shop.rack.fill(0);
         for h in sim.map.sockets.clone() { sim.map.props[h].used = false; }
         sim.ore = sim.quota - 2;
-        sim.actors[0].pos = sim.map.mouths[EXCAVATION];
-        sim.actors[0].brain.goal = Goal::Mine(0);
+        let deep = (0..sim.map.veins.len()).max_by(|&a, &b| sim.map.veins[a].pos.z.total_cmp(&sim.map.veins[b].pos.z)).unwrap();
+        // Nobody asks them. They are standing at a seam with a pick.
+        sim.actors[0].pos = sim.map.veins[deep].pos;
+        sim.actors[0].job = Job::Mine(deep);
         // What only a drill gets does not count: nobody here has one.
-        sim.map.veins[0].left = ORE_CAP - LOOSE + 1;
+        sim.map.veins[deep].left = ORE_CAP - LOOSE + 1;
         let mut b = Brain::default();
         assert!(matches!(sim.choose(1, &mut b), Goal::Mine(_)));
 
-        sim.map.veins[0].left = ORE_CAP - LOOSE + 2;
+        sim.map.veins[deep].left = ORE_CAP - LOOSE + 2;
         assert_eq!(sim.choose(1, &mut b), Goal::Follow(0));
-        sim.actors[1].brain.goal = Goal::Follow(0);
+        sim.actors[1].pos = sim.actors[0].pos + v2(1.0, 0.0);
         assert_eq!(sim.choose(2, &mut b), Goal::Board);
         let post = sim.guard_post(2, 0.0);
         assert!(post.z > sim.map.mouths[BASE].z && post.z < sim.actors[0].pos.z);
 
         b.goal = Goal::Board;
-        sim.actors[0].ore = 2;
-        sim.actors[0].brain.goal = Goal::Visit(sim.map.station(Station::Cart));
+        (sim.actors[0].ore, sim.actors[0].job) = (2, Job::None);
         assert!(sim.still_wants(2, &b));
         sim.actors[0].ore = 0;
         sim.ore = sim.quota;

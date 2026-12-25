@@ -332,6 +332,37 @@ pub const STILL_NERVE: f32 = 4.0;
 /// How badly a bot with the drill wants to dig out a root it knows of, and what each stage adds.
 pub const ROOT_WORTH: f32 = 70.0;
 pub const ROOT_STAGE: f32 = 4.0;
+/// Roles among the bots. The smallest crew that shares them out, how long a miner keeps one before thinking again,
+/// and how much they would sooner keep it.
+pub const ROLE_CREW: usize = 3;
+pub const ROLE_TERM: f32 = 40.0;
+pub const ROLE_KEPT: f32 = 0.2;
+/// What a role adds to the worth of its own sort of work.
+pub const ROLE_PULL: f32 = 14.0;
+/// How sure a miner has to be that somebody has a job before leaving it to them.
+pub const ROLE_TRUST: f32 = 0.6;
+/// Working out who does what: steps between looks at the others, what each second of work in plain view and each line
+/// of the feed say about somebody, the most that can add up to, and the seconds it takes to fade.
+pub const CREW_LOOK: u32 = 12;
+pub const ROLE_SHOWS: f32 = 0.5;
+pub const ROLE_NEWS: f32 = 1.0;
+pub const ROLE_SURE: f32 = 3.0;
+pub const ROLE_FADES: f32 = 60.0;
+/// What it says about all of them that the last place has gone.
+pub const ROLE_GONE: f32 = 0.5;
+/// How many seconds of an arrow's trail say where it is going. What it is worth, in metres of walking, that somebody is
+/// headed for a thing, that they are at it already, and that it is their sort of work.
+pub const ARROW_TRAIL: f32 = 1.5;
+pub const HEADED: f32 = 16.0;
+pub const AT_IT: f32 = 40.0;
+pub const THEIR_SORT: f32 = 30.0;
+/// How badly a minder wants to be beside somebody at work, and how much more for a load, a dark room or a bad one.
+pub const MIND: f32 = 46.0;
+pub const MIND_RISK: f32 = 16.0;
+/// What a certain hunter is worth to a sweeper, how far they will walk for one, and how far round the spot they look.
+pub const FLUSH: f32 = 60.0;
+pub const FLUSH_FAR: f32 = 30.0;
+pub const FLUSH_ROOM: f32 = 5.0;
 /// How badly a bot wants to walk a cell home beside whoever carries it.
 pub const ESCORT: f32 = 58.0;
 /// How much readier a miner in a harness is to go for a cell or a heap of richium.

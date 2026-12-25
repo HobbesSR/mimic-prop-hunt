@@ -840,6 +840,7 @@ impl Sim {
         self.event_seq += 1;
         self.events.push(Event { seq: self.event_seq, what, to, a, b, pos });
         self.overhear(what, to, b, pos);
+        self.credit(what, a, b);
     }
 
     pub fn light_at(&self, p: V2) -> f32 {

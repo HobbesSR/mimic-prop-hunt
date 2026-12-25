@@ -261,7 +261,8 @@ test('a hunter is told how much light is on it, and a miner how bright the room 
 });
 
 test('a hunter is told the light around it as the rules have it, through headlamps, flares and power cuts', () => {
-  const miners = 4, game = core.newGame(1, miners, 3, AWAKE.flares), sdf = game.table(1), told = new Map(), seen = { maps: 0, spots: 0, off: 0, cuts: 0, flares: 0 };
+  // A match in which a bot throws a few flares.
+  const miners = 4, game = core.newGame(4, miners, 3, AWAKE.flares), sdf = game.table(1), told = new Map(), seen = { maps: 0, spots: 0, off: 0, cuts: 0, flares: 0 };
   // Well clear of the walls, where a tile is read at its own middle.
   const open = (x, z) => sdf[Math.floor(z * 4) * SIZE.gx + Math.floor(x * 4)] > 0.6;
   const lengths = { whole: [], change: [] };

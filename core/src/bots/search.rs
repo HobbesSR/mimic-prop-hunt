@@ -158,7 +158,8 @@ impl Sim {
         if self.tick % 12 == i as u32 % 12 {
             b.guard = self.actors.iter().enumerate()
                 .filter(|(j, a)| *j != i && exposed(a) && self.map.sees(me.pos, a.pos))
-                .filter(|(j, _)| !self.actors.iter().any(|o| o.free_miner() && o.brain.guard == Some(*j)))
+                // One can out beside them is enough.
+                .filter(|(j, a)| !self.mates(i).any(|(k, o)| k != *j && o.free_miner() && o.tool == Tool::Spray && o.pos.dist(a.pos) < me.pos.dist(a.pos).min(COVER_RANGE)))
                 .min_by(|(_, a), (_, o)| a.pos.dist(me.pos).total_cmp(&o.pos.dist(me.pos)))
                 .map(|(j, _)| j);
         }
@@ -171,9 +172,19 @@ impl Sim {
         b.until += DT;
         let to = partner.pos - me.pos;
         let hands = partner.pos + V2::facing(partner.yaw) * 0.8;
-        self.look(i, input, hands, 1.0, 7.0);
-        if to.len() > 1.3 {
-            Self::walk(input, to.norm());
+        // A lid can be the danger. At anything else it comes from behind them.
+        if b.role == Some(Role::Minder) && !matches!(partner.job, Job::Search(_)) {
+            if to.len() > 1.6 {
+                self.look(i, input, hands, 1.0, 7.0);
+                Self::walk(input, to.norm());
+            } else {
+                input.yaw = turn(me.yaw, partner.yaw + PI + (self.time * 1.1 + i as f32).sin() * 1.3, 5.0);
+            }
+        } else {
+            self.look(i, input, hands, 1.0, 7.0);
+            if to.len() > 1.3 {
+                Self::walk(input, to.norm());
+            }
         }
         if me.tool != Tool::Spray {
             input.buttons |= btn::DRAW;

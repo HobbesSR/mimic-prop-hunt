@@ -5,6 +5,7 @@
 //! With `--as m2` or `--as h1` after that, it follows one person: what they knew, and what was beside them.
 //! With `--clumsy m1` in front, that miner is a beginner: they stand about, and never fight a hunter off.
 //! With `--chains [matches] [miners] [mimics] [start]` it counts how often one thing led to another.
+use mimic_core::bots::{Role, ROLES};
 use mimic_core::map::*;
 use mimic_core::math::V2;
 use mimic_core::sim::*;
@@ -36,6 +37,7 @@ pub struct Story {
     lines: Vec<String>,
     chains: BTreeMap<&'static str, usize>,
     goals: Vec<String>,
+    roles: Vec<Option<Role>>,
     hid: Vec<Option<f32>>,
     memory: Memory,
     miners: usize,
@@ -51,7 +53,7 @@ pub struct Story {
 
 impl Story {
     fn new(sim: &Sim, miners: usize) -> Self {
-        Self { lines: vec![], chains: BTreeMap::new(), goals: vec![String::new(); sim.actors.len()], hid: vec![None; sim.actors.len()],
+        Self { lines: vec![], chains: BTreeMap::new(), goals: vec![String::new(); sim.actors.len()], roles: vec![None; miners], hid: vec![None; sim.actors.len()],
             memory: Memory::default(), miners, last: 0, flowing: true, cans: vec![0; miners], tugs: BTreeMap::new(), contests: vec![] }
     }
     fn who(&self, i: usize) -> String { if i < self.miners { format!("M{}", i + 1) } else { format!("H{}", i + 1 - self.miners) } }
@@ -123,6 +125,10 @@ impl Story {
                 self.say(sim, format!("   {} spends a spray {}. {} in hand", self.who(i), if held { "on a grab" } else if hunter < 7.0 { "to keep a hunter off" } else if root { "on a root" } else { "on nothing" }, a.charges));
             }
             self.cans[i] = a.charges;
+            if a.alive && a.brain.role != self.roles[i] {
+                self.say(sim, format!("   {}", a.brain.role.map_or(format!("{} looks after nothing in particular", self.who(i)), |r| format!("{} takes a {} key", self.who(i), Self::trade(r)))));
+                self.roles[i] = a.brain.role;
+            }
         }
         for i in 0..sim.actors.len() {
             let a = &sim.actors[i];
@@ -167,6 +173,21 @@ impl Story {
         mem.freed.retain(|f| now - f.0 < 30.0);
         mem.caught.retain(|f| now - f.0 < 30.0);
         mem.scanned.retain(|f| now - f.0 < 60.0);
+    }
+
+    fn trade(r: Role) -> &'static str {
+        match r { Role::Mender => "mender's", Role::Loader => "loader's", Role::Sweeper => "sweeper's", Role::Minder => "minder's" }
+    }
+
+    /// What the others took somebody for, now that it is too late to ask.
+    fn epitaph(&self, sim: &Sim, v: usize) -> String {
+        let Some(truth) = self.roles[v] else { return String::new() };
+        let took: Vec<String> = (0..self.miners).filter(|&i| i != v && sim.actors[i].alive && !sim.actors[i].escaped).map(|i| {
+            let p = sim.guess(&sim.actors[i].brain, v);
+            let k = (0..p.len()).max_by(|&x, &y| p[x].total_cmp(&p[y])).unwrap();
+            format!("{} has them down as the {} ({:.0}%)", self.who(i), format!("{:?}", ROLES[k]).to_lowercase(), 100.0 * p[k])
+        }).collect();
+        format!(". They had a {} key. {}", Self::trade(truth), took.join(", "))
     }
 
     fn finish(&mut self, now: f32, v: usize, how: &'static str) {
@@ -219,7 +240,7 @@ impl Story {
                     if tags.contains(&"on the way to a rescue") || tags.contains(&"had just saved somebody") { self.chain("a rescuer dies"); }
                 }
                 let left = sim.actors[..self.miners].iter().filter(|m| m.alive && !m.escaped).count();
-                self.say(sim, format!("†† {} is eaten by {} in {place}. {left} left", self.who(a), self.who(b)));
+                self.say(sim, format!("†† {} is eaten by {} in {place}. {left} left{}", self.who(a), self.who(b), self.epitaph(sim, a)));
             }
             What::Sabotage | What::Rupture => {
                 let s = if e.what == What::Sabotage { a } else { sim.map.stations.iter().position(|s| s.what == Station::Valve && s.sector == a).unwrap() };

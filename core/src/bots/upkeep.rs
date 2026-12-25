@@ -25,7 +25,7 @@ impl Sim {
         if s == BASE { !full } else { self.dim(s) || full && self.dark[s] }
     }
 
-    fn crew(&self) -> usize {
+    pub(super) fn crew(&self) -> usize {
         self.actors.iter().filter(|a| a.team == Team::Miner && a.alive).count()
     }
 
@@ -49,7 +49,7 @@ impl Sim {
     /// by its light, and otherwise the wall by the lift.
     pub(super) fn deliver(&self, i: usize, b: &mut Brain) -> Goal {
         let me = &self.actors[i];
-        let taken = |at: V2| self.actors.iter().enumerate().any(|(j, a)| j != i && a.free_miner() && a.cells > 0 && a.brain.goal == Goal::Search(at));
+        let taken = |at: V2| self.mates(i).any(|(_, a)| a.free_miner() && a.cells > 0 && a.pos.dist(at) < 3.0f32.min(me.pos.dist(at)));
         let here = self.map.sector_at(me.pos);
         let region = if self.dim(here) {
             here
@@ -91,7 +91,7 @@ impl Sim {
     pub(super) fn second_load(&self, i: usize, b: &Brain) -> Option<Goal> {
         let me = &self.actors[i];
         if !me.harnessed() || !me.hauling() || me.loads() >= me.hooks() { return None; }
-        let claimed = |g: Goal| self.actors.iter().enumerate().any(|(j, a)| j != i && a.free_miner() && a.brain.goal == g);
+        let claimed = |g: Goal| self.theirs(i, b, g);
         let home = self.map.walk(me.pos, LIFT);
         let short = self.cells_short() > 0;
         let cells = self.cores.iter().filter(|_| short).map(|&c| (c, Goal::Take(c)));
@@ -109,7 +109,7 @@ impl Sim {
     }
 
     /// How much the crew wants a broken fixture back. Zero leaves it.
-    fn missed(&self, s: usize) -> f32 {
+    pub(super) fn missed(&self, s: usize) -> f32 {
         let at = &self.map.stations[s];
         if !self.works[s].broken || self.lift != Lift::Waiting {
             return 0.0;
@@ -138,7 +138,8 @@ impl Sim {
 
     /// What the miner with the wrench or the crimper owes everyone else, ahead of any other work.
     pub(super) fn duty(&self, i: usize, b: &Brain, me: &Actor) -> Option<Goal> {
-        let taken = |g: Goal| self.actors.iter().enumerate().any(|(j, a)| j != i && a.free_miner() && a.brain.goal == g);
+        let taken = |g: Goal| self.theirs(i, b, g);
+        let mending = !self.leave_to(i, b, Role::Mender);
         let bench = self.map.station(Station::KitBench);
         let works = !self.works[bench].broken;
         let worst = (0..self.map.stations.len())
@@ -181,17 +182,17 @@ impl Sim {
                 let enough = if self.running(MAINTENANCE) { 1 } else { KIT_RACK };
                 let low = self.shop.kits < enough && (far < 24.0 || self.shop.kits == 0 && (kits.is_some() || far < 45.0));
                 if works && low && !taken(Goal::Visit(bench)) { return Some(Goal::Visit(bench)); }
-                if (hands.is_some() || kits.is_some() && self.shop.kits > 0) && !self.worn(i, Kit::Wrench) {
+                if mending && (hands.is_some() || kits.is_some() && self.shop.kits > 0) && !self.worn(i, Kit::Wrench) {
                     return swap(Kit::Wrench, Station::Wrench);
                 }
                 None
             }
             _ => {
                 let near = me.pos.dist(LIFT) < 24.0;
-                if (hands.is_some() || kits.is_some()) && near && !self.worn(i, Kit::Wrench) {
+                if mending && (hands.is_some() || kits.is_some()) && near && !self.worn(i, Kit::Wrench) {
                     return swap(Kit::Wrench, Station::Wrench);
                 }
-                if self.shop.kits == 0 && (near || kits.is_some()) && works && !self.worn(i, Kit::Crimper) {
+                if mending && self.shop.kits == 0 && (near || kits.is_some()) && works && !self.worn(i, Kit::Crimper) {
                     return swap(Kit::Crimper, Station::Crimper);
                 }
                 None
@@ -219,19 +220,26 @@ impl Sim {
             let left = self.cells_short() > 0 || self.to_haul(i) > 0;
             return (left && !self.works[vise].broken && !b.shuns(at, 2.0) && self.map.walk(me.pos, at) < MEND_WALK * me.wear * me.wear).then_some(goal);
         }
-        let busy = self.actors.iter().enumerate().any(|(j, a)| j != i && a.free_miner() && a.brain.goal == goal);
+        let busy = self.theirs(i, b, goal);
         (!self.works[vise].broken && !self.shop.broken.is_empty() && !busy && !b.shuns(at, 2.0) && self.map.walk(me.pos, at) < 10.0).then_some(goal)
     }
 
     /// Take a tool on the way out: somebody to mend, somebody to make the kits, then whatever
     /// helps with the job in hand. Leave the last copy for a human crewmate.
     pub(super) fn outfit(&self, i: usize, me: &Actor, b: &Brain, digging: bool) -> Option<Goal> {
-        let busy = |s| self.actors.iter().any(|a| a.free_miner() && a.brain.goal == Goal::Visit(s));
+        let busy = |s| self.theirs(i, b, Goal::Visit(s));
         let useful = |s: usize| !b.shuns(self.map.stations[s].pos, 2.0) && !busy(s);
         let reserve = self.actors.iter().any(|a| a.alive && a.human && a.team == Team::Miner) as u8;
         let mut choices = vec![];
         if me.kit == Kit::None {
-            if !self.worn(i, Kit::Wrench) { choices.push(Station::Wrench); }
+            // The tool of the trade first, and then whatever nobody has.
+            match b.role {
+                Some(Role::Loader) if self.harness_worth() => choices.extend([Station::Harness, Station::Drill]),
+                Some(Role::Sweeper) => choices.push(Station::Drill),
+                Some(Role::Minder) if !self.worn(i, Kit::Crimper) && !self.running(MAINTENANCE) => choices.push(Station::Crimper),
+                _ => {}
+            }
+            if !self.worn(i, Kit::Wrench) && !self.leave_to(i, b, Role::Mender) { choices.push(Station::Wrench); }
             if !self.worn(i, Kit::Crimper) && !self.running(MAINTENANCE) { choices.push(Station::Crimper); }
             if self.harness_worth() { choices.push(Station::Harness); }
             // It cuts rock, and after that it digs out roots.
