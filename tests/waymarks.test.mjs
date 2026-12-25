@@ -1,0 +1,109 @@
+// The marks over places: what gets one, what a tool lights up, and where they sit on the screen.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import { JOB, KIT, KIT_RACK, STATION, decode, loadCore } from '../web/src/core.js';
+import { arrange, toolWork, waymarks } from '../web/src/waymarks.js';
+
+const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
+const mine = (s) => ({ ...s.actors.find((a) => a.slot === s.slot) });
+
+/** One miner alone in a lit mine, with every way to put them somewhere holding something. */
+function bench(seed = 7) {
+  const game = core.newGame(seed, 2, 1), scenery = game.scenery(), slot = game.join(0);
+  const at = (place, kit, hands) => {
+    game.pose({ power: Array(8).fill(1), actors: [{ slot, x: place.x + Math.sin(place.yaw) * 1.1, z: place.z + Math.cos(place.yaw) * 1.1, yaw: place.yaw, pitch: -0.3 }] });
+    game.gear(slot, kit, hands);
+    game.input(slot, { seq: 0, buttons: 0, mx: 0, mz: 0, yaw: place.yaw, pitch: -0.3 });
+    game.step();
+    return decode(game.snapshot(slot));
+  };
+  return { game, scenery, slot, at, find: (what, sector) => scenery.stations.findIndex((st) => st.what === what && (sector === undefined || st.sector === sector)) };
+}
+
+test('a mark never depends on a prop, a disguise or a hunter', () => {
+  const blind = (s) => new Proxy(s, { get(o, k) {
+    assert.ok(!['disguised', 'used', 'actors', 'calls', 'clouds', 'events'].includes(k), `waymarks looked at ${String(k)}`);
+    return o[k];
+  } });
+  for (const seed of [3, 11, 42]) {
+    const game = core.newGame(seed, 4, 3), whole = game.scenery();
+    const scenery = new Proxy(whole, { get(o, k) { assert.notEqual(k, 'props'); return o[k]; } });
+    for (let i = 0; i < 40; i++) {
+      for (let t = 0; t < 120; t++) game.step();
+      for (let slot = 0; slot < 4; slot++) {
+        const s = decode(game.snapshot(slot));
+        const known = new Set([...whole.stations, ...whole.veins, ...s.loose, ...s.kits]);
+        for (const kit of Object.values(KIT)) {
+          for (const mark of waymarks(blind(s), scenery, { ...mine(s), kit })) assert.ok(known.has(mark.at), mark.text);
+        }
+      }
+    }
+    game.free();
+  }
+});
+
+test('a tool lights up a place exactly when the rules let it work there', () => {
+  const { game, scenery, at, find } = bench();
+  const press = find(STATION.kitBench), vise = find(STATION.bench), machine = find(STATION.machine, 1), pipe = find(STATION.valve, 2);
+  const lit = (s, kit, place) => toolWork(s, scenery, { ...mine(s), kit }).spots.some((p) => p.at === place);
+  const work = [JOB.repair, JOB.assemble, JOB.mine];
+  const agree = (id, kit, hands, want) => {
+    const place = scenery.stations[id], s = at(place, kit, hands);
+    assert.equal(work.includes(s.me.offer), want, `the rules, for tool ${kit} at station ${id}: ${s.me.offer}`);
+    assert.equal(lit(s, kit, place), want, `the mark, for tool ${kit} at station ${id}`);
+  };
+  agree(press, KIT.crimper, {}, true);
+  for (const id of [press, vise, machine]) agree(id, KIT.drill, {}, false);
+  for (const id of [press, vise]) agree(id, KIT.wrench, {}, false);
+  game.break(press); game.break(vise); game.break(machine);
+  game.works(pipe, true, 0);
+  for (const id of [press, vise]) { agree(id, KIT.wrench, {}, true); agree(id, KIT.crimper, {}, false); agree(id, KIT.harness, {}, false); }
+  for (const id of [machine, pipe]) agree(id, KIT.wrench, { parts: true }, true);
+  // Without a kit it is still the wrench's job. The mark stays and says what is missing.
+  const bare = at(scenery.stations[machine], KIT.wrench);
+  assert.notEqual(bare.me.offer, JOB.repair);
+  assert.match(toolWork(bare, scenery, mine(bare)).spots.find((p) => p.at === scenery.stations[machine]).text, /Needs a kit/);
+
+  const seam = scenery.veins.find((v, i) => { const s = at(v, KIT.drill); return s.veins[i] > 0 && s.me.offer === JOB.mine; });
+  assert.ok(seam && lit(at(seam, KIT.drill), KIT.drill, seam));
+  assert.ok(!lit(at(seam, KIT.crimper), KIT.crimper, seam));
+  game.free();
+});
+
+test('a tool with nothing to do says so, and lights nothing', () => {
+  const { game, scenery, at, find } = bench();
+  const s = at(scenery.stations[find(STATION.kitBench)], KIT.crimper), me = mine(s);
+  const idle = (kit, change, line) => {
+    const found = toolWork({ ...s, ...change }, scenery, { ...me, kit });
+    assert.equal(found.line, line);
+    assert.equal(found.spots.length, 0);
+    assert.ok(waymarks({ ...s, ...change }, scenery, { ...me, kit }).every((m) => !m.tool));
+  };
+  idle(KIT.crimper, { shop: { ...s.shop, kits: KIT_RACK } }, 'The rack is full of kits');
+  idle(KIT.crimper, { shop: { ...s.shop, press: { broken: true } } }, 'The kit bench is broken');
+  idle(KIT.drill, { ore: s.quota }, 'The lift has all its richium');
+  idle(KIT.drill, { veins: s.veins.map(() => 0) }, 'Every seam is cut out');
+  idle(KIT.harness, { me: { ...s.me, core: true } }, 'Full speed with this load');
+  idle(KIT.wrench, { regions: s.regions.map((r) => ({ ...r, needed: false })) }, 'Nothing needs the wrench');
+  game.free();
+});
+
+test('marks behind rock ride over the crosshair, and none covers another or leaves the screen', () => {
+  const mark = (px, d, more = {}) => ({ d, text: 'Excavation · Pump', short: 'Excavation', tool: false, lead: false, px, ...more });
+  const [width, height] = [1040, 640];
+  for (const seen of [0, 1]) {
+    const marks = [520, 530, 540, 700, 1000, 60, 2000].map((x, i) => mark(x, 20 + i));
+    marks.push(mark(3000, 50, { tool: true, lead: true }));
+    const out = arrange(marks, width, height, (m) => ({ p: { x: m.px, y: 330 }, seen, left: false }));
+    assert.equal(out.filter((m) => m.lead).length, 1);
+    assert.equal(out.find((m) => m.lead).side, 'right', 'the one your tool is for waits at the edge');
+    assert.ok(!out.some((m) => m.px === 2000), 'and nothing else does');
+    assert.equal(out.filter((m) => m.named && !m.lead).length, 1, 'only the one you face says more than its name');
+    for (const a of out) {
+      assert.ok(a.from > -20 && a.to < width + 20, `${a.from} to ${a.to}`);
+      if (!seen && !a.lead) assert.ok(a.py <= 0.31 * height, `clear of the crosshair at ${a.py}`);
+      for (const b of out) if (a !== b) assert.ok(a.from >= b.to || b.from >= a.to || Math.abs(a.py - b.py) >= 25, `${a.px} covers ${b.px}`);
+    }
+  }
+});

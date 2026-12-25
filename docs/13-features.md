@@ -39,6 +39,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Procedural mine layouts | Built. New passages, machinery and cave routes each shift | [14.4](14.4-lift-and-objectives.md#finding-a-route), [22.6](22.6-mine-and-light.md#the-mine) |
 | Editable art for characters, tools, props and the mine | Built. The game loads the exported assets | [22.4.2](22.4.2-assets.md) |
 | Team map and bearings to the console, resupply and gate | Built | [14.4](14.4-lift-and-objectives.md) |
+| Waymarks to every place worth walking to, and to what your tool is for | Built. No player has judged them yet | [14.4](14.4-lift-and-objectives.md#waymarks) |
 | Mimics hinder the miners' work | Built. Break a machine or a bench by hand, or let spores eat them | [14.2](14.2-mimics.md#sabotage) |
 | A mini-game for a mimic keeping up its disguise | Built. Steer the needle and hold still through a scan | [14.2](14.2-mimics.md#holding-its-breath) |
 | Repairing sabotaged equipment as a task | Built. Bring the wrench and a repair kit | [14.6](14.6-workshop.md#mending) |

@@ -30,6 +30,7 @@
     <div class="row"><label>Tank</label><span id="stock"></span></div>
     <div class="row"><label>Flares</label><span id="flares"></span></div>
     <div class="row" id="specialist"></div>
+    <div class="row" id="tool-use"></div>
     <div id="fumes"></div>
     <div class="row" id="carry"></div>
   </div>
@@ -55,6 +56,7 @@
     <u></u>
     <strong></strong>
   </div>
+  <div id="ways"></div>
   <div id="marks"></div>
   <div id="after"><h2>Eaten</h2><p id="after-note"></p><p class="keys"></p><p id="after-watch"></p></div>
   <canvas id="map" width="960" height="856" aria-label="Mine map"></canvas>
@@ -154,9 +156,10 @@
       <div class="cards">
         <article><h3>Get the lift away</h3><p>The lift waits on three things, counted at the top of the screen: machines that have finished their work, power cells and richium. Hold E at the yellow console to load cells, bank richium and call it.</p></article>
         <article><h3>Run the deep machines</h3><p>Hold Tab to see which machines the lift needs. Each has a cradle beside it for a power cell. Seat a cell, then hold E at the dial to start it. It lights its region and works for about a minute. If it stops, it picks up where it left off. The working cells start near the lift, so carry them in.</p></article>
+        <article><h3>Find your way</h3><p>Small marks point through the rock to the Shaft and to each region’s machine. Face one to read what it is and how far. Tools, taps and seams get a mark when you’re close. A mark never points at a prop, so it can’t lie to you, and it can’t warn you either.</p></article>
         <article><h3>Bring the cells home</h3><p>When a machine is done, pull its cell and take it to the lift. That region goes dark behind you. The lift needs more cells than the machines hold, and the rest are shut in boxes. Release E after a pull, then hold it again to put a cell back.</p></article>
         <article><h3>Use your hands</h3><p>Hold E and use the mouse or arrow keys. Slide the bolt to search. Aim at each gold crystal to mine it. Guide each wire to its number. At a dial, steady the needle in green. Release E to pull back. Your spray is away while you work, so listen for legs.</p></article>
-        <article><h3>Take a tool</h3><p>Tap E at the tool wall in the Shaft. You wear one at a time, and some jobs need the right one. The wrench mends what breaks. The crimper makes repair kits. The harness lets you run with a full load. The drill cuts two richium at a time, but first somebody has to find it. If you die, your tool goes back on the wall.</p></article>
+        <article><h3>Take a tool</h3><p>Tap E at the tool wall in the Shaft. You wear one at a time, and some jobs need the right one. The wrench mends what breaks. The crimper makes repair kits. The harness lets you run with a full load. The drill cuts two richium at a time, but first somebody has to find it. Whatever your tool works on is marked in the tool’s colour, and the line under its name says what’s next. If you die, your tool goes back on the wall.</p></article>
         <article><h3>Make a repair kit</h3><p>Only the crimper can. Hold E at the kit bench beside it and join the wires. The rack holds three, and anyone can tap E to take one. A kit fills both hands. Drawing your spray drops it, so walk with a friend.</p></article>
         <article><h3>Mend what breaks</h3><p>Gas and claws break machines, and a broken one goes dark and drains the grid. The string lights in Excavation can be cut while the pump runs on. Bring the wrench and a kit. The two benches in the Shaft need only the wrench. Gas also eats every tool but the wrench. Any miner can mend one at the repair bench, with no tool at all.</p></article>
         <article><h3>Look after the pump</h3><p>The pump in Excavation makes your spray. It runs down a pipe through every region to the tank by the lift. Each orange wheel on the way is a tap with a little in it. No pump, or a pipe burst on the way, and the tank stops filling.</p></article>
@@ -169,7 +172,7 @@
         <article><h3>Pull a friend free</h3><p>No spray? Tap E beside a pinned friend to take hold. A needle swings across a dial. Tap E while it crosses the gold, as near the middle as you can. You get one go each swing, and a bad one tightens the grip. Light on the hunter turns more of the dial gold, so use your lamp or a flare. Two of you pull better than one. Watch your backs, because the hunter hasn’t been sprayed and will be after you again.</p></article>
         <article><h3>Use the light</h3><p>Lamps, flares and your headlamp sear a mimic’s bare skin. The more light on it, the slower it crawls, changes shape and feeds, so keep your lamp on one that has a friend. Press F to switch on. The beam is narrow, so aim it at the body. The lamp burns the fuel you run on. Switch it off and walk to recover a little, or refill at the cabinet. The lamp stutters when fuel runs low. A lit room can still bite.</p></article>
         <article><h3>Know what each machine gives</h3><p>Processing’s press sends richium to the lift. Refinery’s still tops up the spray tank. Maintenance’s winch brings the lift down sooner. The batteries in Quarters restore grid charge. You can run one the lift isn’t waiting for, if you can spare a cell.</p></article>
-        <article><h3>Get back to the Shaft</h3><p>Hold Tab to find the trunk. Call the lift as soon as it has everything. The call shuts nothing down. While the grid holds you can wait in the light, refill and mend. If the grid dies, you wait in the dark. Cover the open gate until the cage lands.</p></article>
+        <article><h3>Get back to the Shaft</h3><p>Follow the yellow lift mark and the boards along the trunk. Call the lift as soon as it has everything. The call shuts nothing down. While the grid holds you can wait in the light, refill and mend. If the grid dies, you wait in the dark. Cover the open gate until the cage lands.</p></article>
         <article><h3>Don’t lose the grid</h3><p>When the charge runs out, every lamp dies and stays dead. The lift won’t come for you. It still needs its machines run, its cells and its richium. The machines work on, each on its own cell. In the dark, hunters run faster, feed faster and get over spray sooner, and it gets worse every minute. A light on them still holds them back. Dials take an extra contact, and the cabinet gives one spray at a time.</p></article>
         <article><h3>If you’re eaten</h3><p>You’ll see what did it and how long it had been waiting. Click to watch the others, press 1 to take over a free miner or 2 to join the hive when a place is available.</p></article>
       </div>

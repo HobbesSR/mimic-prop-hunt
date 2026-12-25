@@ -6,6 +6,7 @@ import { dispatchLine, unfound, welcome } from './dispatch.js';
 import { MACHINES, SECTORS, list, sectorAt } from './regions.js';
 import { drawMap } from './map.js';
 import { Mechanism } from './mechanism.js';
+import { Waymarks, arrange, toolWork, waymarks } from './waymarks.js';
 import { CALL_PERIOD, atCall, bayPrompt, callAge, foundTool, gear, missing, peg } from './workshop.js';
 
 const CRADLE = KINDS.findIndex((k) => k.name === 'cell cradle');
@@ -28,6 +29,7 @@ export class Hud {
     this.mechanism = new Mechanism($('#work canvas'));
     this.text = new Map();
     this.marks = [];
+    this.ways = new Waymarks($('#ways'));
     this.mapOn = false;
     this.trace = { t: 9, result: null };
   }
@@ -52,6 +54,7 @@ export class Hud {
     this.valves = scenery.stations.filter((st) => st.what === STATION.valve);
     this.gate = { x: LIFT.x, z: LIFT.z + LIFT.half };
     this.trace = { t: 9, result: null };
+    this.sight = new Map();
     $('#feed').replaceChildren();
     this.radio = { lines: [], t: 0, hello: true };
     $('#dispatch').classList.remove('on');
@@ -597,6 +600,7 @@ export class Hud {
       this.#say('#flares', String(m.flares));
       this.#say('#specialist', me.kit === KIT.wrench ? gear[me.kit].name : me.kit ? `${gear[me.kit].name} · ${Math.ceil((1 - m.wear) * 100)}%` : '');
       $('#specialist').style.color = gear[me.kit]?.ink ?? '';
+      this.#say('#tool-use', me.kit ? toolWork(s, this.scenery, me).line : '');
       this.#say('#fumes', m.gas > 0.02 ? (me.kit && me.kit !== KIT.wrench ? 'Gas corroding your tool' : 'Gas · Suit sealed') : '');
       this.#say('#carry', m.core ? 'Carrying a power cell' : m.parts ? 'Carrying a repair kit' : m.ore ? `Carrying ${m.ore} richium` : '');
       this.#class('#breath', 'on', false);
@@ -605,6 +609,7 @@ export class Hud {
     this.#tug(dt, s, me, alive, view.lead);
     this.#scanner(dt, s, me);
     this.#labels(s, me, actors, renderer, target);
+    this.#waymarks(dt, s, me, renderer, target);
 
     this.#class('#after', 'watching', watch?.name);
     this.#class('#after', 'on', !me.alive && !me.mimic);
@@ -840,6 +845,20 @@ export class Hud {
     });
   }
 
+  /** What lies which way. They clear off for anything that needs your eyes or both your hands. */
+  #waymarks(dt, s, me, renderer, target) {
+    const m = s.me;
+    if (me.mimic || !me.alive || s.outcome || this.mapOn || m.held || m.work || m.guarding || m.contest || s.lift === LIFT_STATE.open) return this.ways.draw();
+    const marks = waymarks(s, this.scenery, me).filter(({ at }) => at !== target && !(m.focus === FOCUS.station && this.scenery.stations[m.focusId] === at));
+    this.ways.draw(arrange(marks, innerWidth, innerHeight, ({ x, y, z, d }) => {
+      // Settle onto a thing as it comes into view, and lift off it again behind rock.
+      const now = d < 14 && renderer.game.reach(me.x, me.z, x, z) > 0.95 ? 1 : 0, key = `${x},${z}`, was = this.sight.get(key) ?? now;
+      const seen = was + Math.max(-4 * dt, Math.min(4 * dt, now - was));
+      this.sight.set(key, seen);
+      return { p: renderer.project(x, y, z), seen, left: (x - me.x) * Math.cos(me.yaw) - (z - me.z) * Math.sin(me.yaw) < 0 };
+    }));
+  }
+
   /** The gate and desk are separated by a cage wall. Aim at the usable one. */
   #goal(target, s, me, renderer) {
     if (!target || s.outcome || this.mapOn) return null;
@@ -849,7 +868,7 @@ export class Hud {
     if (target === this.gate && d < (s.lift === LIFT_STATE.called ? 6 : 2)) return null;
     let label, style = '';
     if (target === this.gate) label = 'Lift gate';
-    else if (target === this.refill) label = `Resupply · ${s.stock}`;
+    else if (target === this.refill) label = `Resupply · ${sprays(s.stock)} ·`;
     else if (target === this.press) label = 'Kit bench';
     else if (target.kit === true) label = 'Repair kit';
     else if (target.slot !== undefined) label = this.name(target);

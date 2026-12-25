@@ -78,3 +78,29 @@ test('a miner can walk, look, search, draw and spray', async () => {
   await page.keyboard.up('Tab');
   await page.close();
 });
+
+test('regions are marked by name, a tool marks its work, and the plan and the hive go without', async () => {
+  const page = await ready('&seed=21');
+  await page.click('[data-play=miner]');
+  await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view);
+  const shown = () => page.evaluate(() => [...document.querySelectorAll('#ways div:not([hidden])')].map((e) => ({ text: e.textContent, tool: e.classList.contains('tool'), ...e.getBoundingClientRect().toJSON() })));
+  // Towards the way out, which every region lies beyond.
+  await page.evaluate(() => { mh.input.yaw = Math.PI; });
+  await page.waitForFunction(() => /Excavation/.test(document.querySelector('#ways').textContent));
+  assert.ok((await shown()).every((m) => !m.tool), 'bare hands light nothing up');
+  await page.evaluate(() => { const { session, view } = mh.game; session.game.gear(view.snap.slot, 3); });
+  await page.waitForFunction(() => document.querySelector('#ways .tool') && /^Drill the seam · \d+ m$/.test(document.querySelector('#tool-use').textContent));
+  for (const m of await shown()) assert.ok(m.left > -30 && m.right < page.viewportSize().width + 30, `${m.text}: ${m.left} to ${m.right}`);
+  await page.keyboard.down('Tab');
+  await page.waitForFunction(() => !document.querySelector('#ways div:not([hidden])'));
+  await page.keyboard.up('Tab');
+  await page.waitForFunction(() => document.querySelector('#ways div:not([hidden])'));
+  await page.close();
+
+  const hive = await ready('&seed=21');
+  await hive.click('[data-play=mimic]');
+  await hive.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view?.actors.get(mh.game.view.snap.slot).mimic);
+  await hive.waitForTimeout(500);
+  assert.equal(await hive.evaluate(() => document.querySelectorAll('#ways div:not([hidden])').length), 0);
+  await hive.close();
+});
