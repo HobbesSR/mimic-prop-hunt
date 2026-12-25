@@ -32,7 +32,7 @@ export class MinerKit extends Group {
     const scanning = job === JOB.scan;
     const spraying = job === JOB.spray;
     const drill = me.kit === KIT.drill;
-    const mining = job === JOB.mine;
+    const mining = job === JOB.mine || job === JOB.uproot;
     const patch = inUse({ job, kit: me.kit });
     const ready = me.tool === TOOL.spray && !work;
     const pick = me.tool === TOOL.pick && (!work || drill && mining);

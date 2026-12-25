@@ -151,6 +151,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         Focus::Core(c) => (4.0, c as f32),
         Focus::Kit(c) => (5.0, c as f32),
         Focus::Heap(c) => (6.0, c as f32),
+        // How many have been planted is the hive's business.
+        Focus::Root(id) => (7.0, sim.gas.spores.iter().position(|s| s.id == id).map_or(-1.0, |k| k as f32)),
     };
     let miner = !hive && me.alive;
     let offer = if let Some(v) = sim.can_pull(slot) { Job::Pull(v).code() } else if me.alive { sim.offer(slot, me.focus).map_or(0.0, Job::code) } else { 0.0 };
@@ -237,7 +239,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         // A miner's tool, a repair kit, a torn harness and a second cell, in the bits a hunter uses for its body and
         // for a new skin. Rotate the three hatchling bodies between matches without drawing from
         // the gameplay RNG.
-        let variant = if a.team == Team::Mimic { (sim.seed % 3 + a.name as u32) % 3 } else { a.kit as u32 | (a.parts as u32) << 3 | (a.torn() as u32) << 4 | ((a.cells > 1) as u32) << 5 };
+        let variant = if a.team == Team::Mimic { sim.strain(j) as u32 } else { a.kit as u32 | (a.parts as u32) << 3 | (a.torn() as u32) << 4 | ((a.cells > 1) as u32) << 5 };
         // Only the surface actually growing on a visible actor. Never send
         // a target handle or the prop the hunter is looking at before a copy.
         let growing = if let Job::Morph(h) = a.job {

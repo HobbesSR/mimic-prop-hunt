@@ -18,6 +18,8 @@ pub struct Witness {
     job: String,
     dark: bool,
     scared: bool,
+    /// Whether it had its head up from its work a moment ago.
+    up: bool,
     grid: i32,
     last: u32,
     hands: (i32, bool, i32, i32, Kit),
@@ -26,7 +28,7 @@ pub struct Witness {
 
 impl Witness {
     pub fn new(sim: &Sim, i: usize, miners: usize) -> Self {
-        Self { i, miners, place: 99, near: vec![None; sim.actors.len()], company: Some(0), goal: String::new(), job: String::new(), dark: false, scared: false,
+        Self { i, miners, place: 99, near: vec![None; sim.actors.len()], company: Some(0), goal: String::new(), job: String::new(), dark: false, scared: false, up: false,
             grid: 10, last: 0, hands: (0, false, 0, 2, Kit::None), alone_since: 0.0 }
     }
 
@@ -91,6 +93,9 @@ impl Witness {
         let to = a.brain.goal_station().map_or(String::new(), |s| format!(" the {:?} in {}", sim.map.stations[s].what, REGIONS[sim.map.stations[s].sector]));
         let whole = format!("{goal}{to}");
         if whole != self.goal { say(format!("  > {whole}")); self.goal = whole; }
+        let up = a.brain.glance.0 > sim.time;
+        if up && !self.up { say("  looks up from its work".into()); }
+        self.up = up;
         let job = format!("{:?}", a.job).split(['(', ' ']).next().unwrap().to_string();
         if job != self.job && job != "None" && !matches!(job.as_str(), "Draw" | "Mine") { say(format!("  starts to {}", job.to_lowercase())); }
         self.job = job;

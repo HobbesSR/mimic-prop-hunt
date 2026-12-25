@@ -50,6 +50,12 @@ impl Brain {
         }
     }
 
+    /// A noise close by in the last moment, and how close, from a half to one.
+    pub(super) fn just_heard(&self, from: V2, now: f32) -> Option<(V2, f32)> {
+        self.hunches.iter().filter(|h| now - h.when < 0.12 && h.at.dist(from) < LOOK_NEAR && h.sure > 0.5)
+            .map(|h| (h.at, 1.0 - 0.5 * h.at.dist(from) / LOOK_NEAR)).max_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
     /// A scan came back clear, or a lid was only a lid. It says something about this spot and little about the room.
     fn relax(&mut self, at: V2) {
         for h in self.hunches.iter_mut().filter(|h| h.at.dist(at) < 1.5) { h.sure *= 0.4; }

@@ -2,7 +2,7 @@
 //
 // Everything here is a fixture, a seam, or something the crew put down, and all of it is on the Tab
 // plan already. Nothing that can be a disguise gets a mark. Nor does a cradle, which has a red ring of its own.
-import { KIT, KIT_RACK, LIFT, ORE_CAP, STATION } from './core.js';
+import { KIT, KIT_RACK, LIFT, ORE_CAP, STATION, yields } from './core.js';
 import { SECTOR_PAINT } from './gfx/renderer.js';
 import { MACHINES, SECTORS, banks, sectorAt } from './regions.js';
 import { gear, haul, oreRoom } from './workshop.js';
@@ -19,8 +19,8 @@ const nearest = (list, me) => list.toSorted((a, b) => away(a, me) - away(b, me))
 /** Whether what is in the cart, on the floor and in your own arms is all that the lift wants. */
 const allCut = (s) => s.ore + s.me.ore + s.heaps.reduce((n, h) => n + h.lumps, 0) >= s.quota;
 
-/** Seams with something left in them, while there is more to cut. */
-const seams = (s, scenery) => (allCut(s) ? [] : scenery.veins.filter((_, i) => s.veins[i] > 0));
+/** Seams with something in them that this tool can reach, while there is more to cut. */
+const seams = (s, scenery, me) => (allCut(s) ? [] : scenery.veins.filter((_, i) => yields(s.veins[i], me.kit === KIT.drill) > 0));
 
 /** Richium that somebody has cut or put down, while the lift still wants any. */
 const heaps = (s) => (s.ore >= s.quota ? [] : s.heaps);
@@ -53,8 +53,8 @@ export function toolWork(s, scenery, me) {
     idle = s.shop.press.broken ? 'The kit bench is broken' : 'The rack is full of kits';
     if (!s.shop.press.broken && s.shop.kits < KIT_RACK) add(0, press, 'Make a repair kit');
   } else if (me.kit === KIT.drill) {
-    idle = s.ore >= s.quota ? 'The lift has all its richium' : allCut(s) ? 'Enough is cut. It needs carrying' : 'Every seam is cut out';
-    for (const v of seams(s, scenery)) add(0, v, 'Drill the seam');
+    idle = s.ore >= s.quota ? 'Dig out the roots in the fog' : allCut(s) ? 'Enough is cut. It needs carrying' : 'Every seam is cut out';
+    for (const v of seams(s, scenery, me)) add(0, v, 'Drill the seam');
   } else if (me.kit === KIT.harness) {
     const { wear } = s.me, load = haul(s.me), bench = scenery.stations.find((st) => st.what === STATION.bench);
     idle = wear >= 1 ? 'Torn, and the repair bench is broken' : !load ? 'Two hooks, for cells and richium' : oreRoom(s.me) >= ORE_CAP ? 'One hook free' : 'Both hooks full';
@@ -99,7 +99,7 @@ export function waymarks(s, scenery, me) {
   const empty = s.coresNeeded - s.cores;
   if (home && empty > 0) for (const b of banks(scenery)) add('cell', b, `Lift sockets · ${empty} empty`, '#6cc4ff', s.me.core || b.x < LIFT.x === me.x < LIFT.x, 1.9);
   // One for each region's seams, or a rock face would be a row of them.
-  const left = seams(s, scenery);
+  const left = seams(s, scenery, me);
   for (let i = 0; i < SECTORS.length; i++) {
     const seam = nearest(left.filter((v) => sectorAt(scenery, v.x + Math.sin(v.yaw), v.z + Math.cos(v.yaw)) === i), me);
     if (seam) add('seam', seam, 'Richium', '#ffae3d', away(seam, me) < NEARBY, 1.5);

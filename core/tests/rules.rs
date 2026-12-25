@@ -502,9 +502,10 @@ fn a_search_needs_distinct_pulls_and_can_be_abandoned() {
     sim.steer(miner, aim);
     sim.step();
     assert_eq!(sim.actors[miner].job, Job::None);
+    // It stays where it was left, for the one who left it.
     sim.steer(miner, Input { buttons: btn::USE, ..aim });
     sim.step();
-    assert_eq!(sim.actors[miner].work.hand, latch.hand);
+    assert_eq!(sim.actors[miner].work.stop, 1);
     assert_eq!(sim.actors[miner].work.track, latch.track);
     sim.snare(hunter, miner);
     assert_eq!(sim.actors[miner].job, Job::None);

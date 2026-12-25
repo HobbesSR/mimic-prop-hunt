@@ -6,31 +6,49 @@ use crate::tuning::*;
 
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Work {
-    pub track: [V2; 6],
+    pub track: [V2; PULLS + 1],
     pub hand: V2,
     pub stop: usize,
     pub last: usize,
     pub bite: f32,
 }
 
+/// Pulls it takes to slide a bolt from one end of its keyway to the other. `PULLS` in web/src/core.js.
+pub const PULLS: usize = 7;
+/// Quarter turns in shutting a valve, leads in a patch bay and blows to a lump of rock. `QUARTERS` and `BLOWS` are in
+/// web/src/core.js too.
+const QUARTERS: usize = 6;
+const LEADS: usize = 4;
+pub const BLOWS: usize = 4;
+/// How far apart the sockets of a patch bay lie. `LEAD_GAP` in web/src/mechanism.js.
+const LEAD_GAP: f32 = 0.19;
+
 impl Work {
+    /// Whether this is the same piece of work, however far either has got.
+    pub fn same(&self, other: &Self) -> bool {
+        self.last == other.last && self.track == other.track
+    }
+
     /// Cut the same keyway every time somebody tries this lid. Never consume match randomness.
     pub fn latch(handle: usize, pos: V2) -> Self {
         let cut = handle + pos.x as usize + 3 * pos.z as usize;
         let x = if cut & 1 == 0 { 1.0 } else { -1.0 };
         let z = if cut & 2 == 0 { 1.0 } else { -1.0 };
-        let (a, b, middle, end) = match (cut / 4) % 3 {
-            0 => (0.44, -0.44, 0.0, -0.32),
-            1 => (-0.36, 0.36, -0.32, 0.32),
-            _ => (-0.36, 0.36, 0.0, -0.32),
+        // Up and down across the lid in three columns.
+        let [a, b, c] = match (cut / 4) % 3 {
+            0 => [-0.41, 0.0, 0.41],
+            1 => [-0.46, 0.05, 0.44],
+            _ => [-0.44, -0.05, 0.46],
         };
         let track = [
             v2(-0.82 * x, 0.32 * z),
             v2(a * x, 0.32 * z),
-            v2(a * x, middle * z),
-            v2(b * x, middle * z),
-            v2(b * x, end * z),
-            v2(0.82 * x, end * z),
+            v2(a * x, -0.32 * z),
+            v2(b * x, -0.32 * z),
+            v2(b * x, 0.32 * z),
+            v2(c * x, 0.32 * z),
+            v2(c * x, -0.32 * z),
+            v2(0.82 * x, -0.32 * z),
         ];
         Self { track, hand: track[0], last: track.len() - 1, ..Self::default() }
     }
@@ -66,10 +84,10 @@ impl Work {
     }
 
     /// A quarter turn is one cardinal pull. The ratchet catches at
-    /// each corner. A wrench gives enough purchase in half a revolution.
+    /// each corner. A wrench gives enough purchase to do it in half the turns.
     pub fn valve(start: usize, wrench: bool) -> Self {
         let corners = [v2(-0.45, 0.45), v2(0.45, 0.45), v2(0.45, -0.45), v2(-0.45, -0.45)];
-        let mut work = Self { last: if wrench { 2 } else { 4 }, ..Self::default() };
+        let mut work = Self { last: if wrench { QUARTERS / 2 } else { QUARTERS }, ..Self::default() };
         for i in 0..=work.last {
             work.track[i] = corners[(start + i) % 4];
         }
@@ -108,13 +126,13 @@ impl Work {
     /// The leads on the left are in order. Match them to the numbered
     /// sockets on the right. A line wrench bridges the whole bank.
     pub fn splice(pattern: usize, wrench: bool) -> Self {
-        let mut work = Self { last: if wrench { 1 } else { 3 }, ..Self::default() };
+        let mut work = Self { last: if wrench { 1 } else { LEADS }, ..Self::default() };
         if wrench {
             work.track[1] = v2(0.67, 0.0);
         } else {
-            let mut sockets = [0.27, 0.0, -0.27];
-            sockets.rotate_left(pattern % 3);
-            if pattern % 6 >= 3 {
+            let mut sockets: [f32; LEADS] = std::array::from_fn(Self::lead);
+            sockets.rotate_left(pattern % LEADS);
+            if pattern % (2 * LEADS) >= LEADS {
                 sockets.swap(0, 1);
             }
             for (i, z) in sockets.into_iter().enumerate() {
@@ -125,8 +143,13 @@ impl Work {
         work
     }
 
+    /// How high a lead hangs, from the top one down.
+    fn lead(i: usize) -> f32 {
+        ((LEADS - 1) as f32 * 0.5 - i as f32) * LEAD_GAP
+    }
+
     fn next_lead(&self) -> V2 {
-        v2(-0.67, if self.last == 1 { 0.0 } else { (1.0 - self.stop as f32) * 0.27 })
+        v2(-0.67, if self.last == 1 { 0.0 } else { Self::lead(self.stop) })
     }
 
     pub fn connect(&mut self, motion: V2) -> bool {
@@ -143,10 +166,11 @@ impl Work {
         let cut = vein * 5 + left as usize * 11 + pos.x as usize + pos.z as usize;
         let x = if cut & 1 == 0 { 1.0 } else { -1.0 };
         let z = if cut & 2 == 0 { 1.0 } else { -1.0 };
-        let mut work = Self { last: 3, ..Self::default() };
+        let mut work = Self { last: BLOWS, ..Self::default() };
         work.track[1] = v2(x * (0.54 + 0.06 * ((cut / 4) % 3) as f32), z * 0.21);
         work.track[2] = v2(x * (0.09 - 0.09 * ((cut / 12) % 3) as f32), -z * 0.19);
         work.track[3] = v2(-x * 0.62, z * (0.10 + 0.05 * ((cut / 8) % 3) as f32));
+        work.track[4] = v2(-x * (0.10 + 0.05 * ((cut / 6) % 3) as f32), z * 0.27);
         work
     }
 
@@ -176,7 +200,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_keyway_opens_with_five_pulls_even_at_a_shallow_angle() {
+    fn every_keyway_opens_pull_by_pull_even_at_a_shallow_angle() {
         let mut layouts = Vec::new();
         for id in 0..256 {
             let pos = v2(1.0, 1.0);

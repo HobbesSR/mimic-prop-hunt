@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Box3, Mesh, PerspectiveCamera, Quaternion, Raycaster, Vector3 } from 'three';
 import '../tools/load-models.mjs';
-import { HELD, JOB, KIT, STATION, TICK, TOOL } from '../web/src/core.js';
+import { BLOWS, GAS, HELD, JOB, KIT, QUARTERS, STATION, TICK, TOOL } from '../web/src/core.js';
 import { MinerBody } from '../web/src/gfx/creatures.js';
 import { CRADLE, Transfers } from '../web/src/gfx/cell.js';
 import { atHandle } from '../web/src/gfx/crew.js';
@@ -261,12 +261,12 @@ test('each blow reaches the seam, including the one that ends the job', () => {
   const scenery = { veins: [{ x: 0, z: -1.24, yaw: 0.2 }] };
   const edge = new Vector3();
   const targets = [];
-  for (let strike = 1; strike <= 3; strike++) {
+  for (let strike = 1; strike <= BLOWS; strike++) {
     let high = 0;
     for (let frame = 1; frame <= 60; frame++) {
-      pose.jobT = (strike - 1 + Math.max(0, frame - 42) / 18) / 3;
+      pose.jobT = (strike - 1 + Math.max(0, frame - 42) / 18) / BLOWS;
       const hit = frame === 60 ? { b: strike } : null;
-      if (hit && strike === 3) pose.job = JOB.none;
+      if (hit && strike === BLOWS) pose.job = JOB.none;
       suit.update(TICK, strike + frame * TICK, pose, { scenery, hit });
       suit.pick.localToWorld(edge.copy(suit.pick.geometry.userData.tip));
       high = Math.max(high, edge.y);
@@ -278,6 +278,21 @@ test('each blow reaches the seam, including the one that ends the job', () => {
   }
   assert.ok(targets[0].distanceTo(targets[1]) > 0.08);
   suit.dispose();
+});
+
+test('a root is drilled at its foot, by somebody leaning over it', () => {
+  const suit = new MinerBody(1), standing = new MinerBody(1);
+  const root = { kind: GAS.spore, stage: 2, x: 0, z: -1.1 }, edge = new Vector3(), head = new Vector3();
+  const pose = { ...miner, job: JOB.uproot, tool: TOOL.pick, kit: KIT.drill, jobT: 0.5 };
+  for (let i = 0; i < 90; i++) {
+    suit.update(TICK, i * TICK, pose, { scenery: {}, snap: { clouds: [root], actors: [] } });
+    standing.update(TICK, i * TICK, { ...pose, job: JOB.none }, { scenery: {} });
+  }
+  suit.pick.localToWorld(edge.copy(suit.pick.geometry.userData.tip));
+  assert.ok(Math.hypot(edge.x - root.x, edge.z - root.z) < 0.05 && edge.y < 0.3);
+  const top = (body) => body.head.getWorldPosition(head).y;
+  assert.ok(top(suit) < top(standing) - 0.15);
+  for (const body of [suit, standing]) body.dispose();
 });
 
 test('the last strike keeps the cut end of the sleeve out of the widest view', () => {
@@ -339,9 +354,9 @@ test('valve work turns the wheel from public progress and reaches its rim', () =
       const pose = { ...miner, job: JOB.seal, jobT: i / 90, kit };
       wheels.clear();
       suit.update(TICK, i * TICK, pose, context);
-      assert.equal(wheels.get(valve), -pose.jobT * Math.PI * (kit === KIT.wrench ? 1 : 2));
+      assert.equal(wheels.get(valve), -pose.jobT * Math.PI / 2 * (kit === KIT.wrench ? QUARTERS / 2 : QUARTERS));
       const mark = suit.work.marks.control;
-      const phase = (pose.jobT * (kit === KIT.wrench ? 2 : 4)) % 1;
+      const phase = (pose.jobT * (kit === KIT.wrench ? QUARTERS / 2 : QUARTERS)) % 1;
       if (phase <= 0.8) assert.ok(Math.abs(mark.distanceTo(suit.work.marks.wheel.centre) - 0.246) < 1e-6);
       if (i < 24) continue;
       if (kit === KIT.wrench) {

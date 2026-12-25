@@ -1,7 +1,7 @@
 // A spectator sees the job and the aim on approach. The operator alone
 // knows the exact mechanism. Use the same footprint for every lookalike.
 import { Box3, Ray, Vector3 } from 'three';
-import { HELD, JOB, KINDS, STATION } from '../core.js';
+import { BLOWS, GAS, HELD, JOB, KINDS, STATION } from '../core.js';
 import { model, stationGeometry } from './models.js';
 
 const stations = {
@@ -22,8 +22,9 @@ export function worksite(pose, scenery, snap) {
   }
   const prop = pose.job === JOB.search || pose.job === JOB.seat;
   const mine = pose.job === JOB.mine;
+  const root = pose.job === JOB.uproot;
   const fixtures = stations[pose.job];
-  if (!prop && !mine && !fixtures) return null;
+  if (!prop && !mine && !root && !fixtures) return null;
   const fx = -Math.sin(pose.yaw), fz = -Math.cos(pose.yaw);
   let best = Infinity, site = null;
   function consider(p) {
@@ -55,6 +56,7 @@ export function worksite(pose, scenery, snap) {
     scenery.props.forEach(consider);
     snap.disguised.forEach(consider);
   } else if (mine) scenery.veins.forEach(consider);
+  else if (root) snap?.clouds.filter((c) => c.kind === GAS.spore && c.stage).forEach(consider);
   else scenery.stations.forEach(consider);
   return site;
 }
@@ -84,12 +86,12 @@ function surface(site, geometry, yaw, x, height, slope) {
   return point.applyAxisAngle(up, site.yaw).add(a.set(site.x, 0, site.z));
 }
 
-// Pick a different glint for each of the three blows. Prefer the near
+// Pick a different glint for each of the blows. Prefer the near
 // face of the ore, high enough to swing at it from this side of the seam.
 function crystals(site, geometry, yaw, distance) {
   const { position, mat } = geometry.attributes;
   const points = [];
-  for (const [x, y] of [[0.21, 1.2], [0.07, 0.95], [0.34, 1.04]]) {
+  for (const [x, y] of [[0.21, 1.2], [0.07, 0.95], [0.34, 1.04], [0.16, 1.07]]) {
     let best = Infinity;
     const point = new Vector3();
     for (let i = 0; i < position.count; i++) {
@@ -158,6 +160,11 @@ export function contacts(job, site, scenery, position, helping) {
       support: surface(site, geometry, yaw, -0.23, 1.15 + raise, 0),
       control: surface(site, geometry, yaw, 0.24, 1.07 + raise, 0),
     };
+  }
+  if (job === JOB.uproot) {
+    // The drill goes in at the foot of it.
+    const foot = new Vector3(site.x, 0.14, site.z);
+    return { yaw, strikes: Array(BLOWS).fill(foot), support: foot };
   }
   if (job === JOB.mine) {
     const vein = scenery.veins.indexOf(site);

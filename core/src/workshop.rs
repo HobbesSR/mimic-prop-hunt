@@ -70,12 +70,10 @@ impl Workshop {
     pub fn deal(map: &mut Map, seed: u32, crew: usize, cells: usize, awake: Awake) -> Self {
         // Keep the lottery out of the match random stream.
         let mut rolls = Rng::new(seed ^ 0x7483_2b0d);
-        let copies = crew.div_ceil(CREW_PER_SET);
         let mut lids: Vec<usize> = (0..map.props.len()).filter(|&h| map.props[h].can_be_case()).collect();
         rolls.shuffle(&mut lids);
         let mut finds = vec![Loot::Core; cells];
-        finds.extend(std::iter::repeat_n(Loot::Drill, copies));
-        finds.extend([Loot::Wrench, Loot::Crimper, Loot::Harness]);
+        finds.extend([Loot::Drill, Loot::Wrench, Loot::Crimper, Loot::Harness]);
         while finds.len() < lids.len() {
             finds.push(if awake.has(Awake::SPARE_CANS) && finds.len().is_multiple_of(2) { Loot::Can } else { Loot::Collar });
         }
@@ -87,8 +85,8 @@ impl Workshop {
             }
         }
         cases.sort_unstable();
-        let n = copies as u8;
-        Self { rack: [n, crew.div_ceil(CREW_PER_HARNESS) as u8, 0, n], returned: Default::default(), broken: vec![], kits: KIT_START, collars: 0, cases }
+        let (light, heavy) = (crew.div_ceil(CREW_PER_SET) as u8, crew.div_ceil(CREW_PER_HEAVY) as u8);
+        Self { rack: [light, heavy, heavy, light], returned: Default::default(), broken: vec![], kits: KIT_START, collars: 0, cases }
     }
 
     pub fn available(&self, kit: Kit) -> u8 {

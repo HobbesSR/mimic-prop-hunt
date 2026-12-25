@@ -61,7 +61,7 @@ pub const LEAK_RATE: f32 = 0.06;
 /// How fast that cloud fills, and how thick it must be before a hunter reels.
 pub const BURST_FILL: f32 = 7.0;
 pub const BURST_BITE: f32 = 0.35;
-pub const SEAL: f32 = 2.8;
+pub const SEAL: f32 = 4.4;
 /// Longest trip through connected air, including the bends.
 pub const CLOUD_REACH: f32 = 13.0;
 pub const CLOUD_CLEAR: f32 = 5.0;
@@ -99,17 +99,21 @@ pub const NIGHT_LONG: f32 = 4.0;
 
 // The tool wall, the two benches and field cases.
 pub const CREW_PER_SET: usize = 3;
-/// There are fewer harnesses, so that everybody knows whose back theirs is on.
-pub const CREW_PER_HARNESS: usize = 4;
+/// There are fewer harnesses and rock drills, so that everybody knows whose back theirs is on.
+pub const CREW_PER_HEAVY: usize = 4;
 /// Seconds the drill takes over a lump. There is nothing to aim.
 pub const DRILL: f32 = 0.6;
+/// Seconds it takes to grind a spore out of the floor, root and all, however big it has grown.
+pub const UPROOT: f32 = 1.5;
+/// Lumps that stand out of a seam far enough for a pick. The drill cuts all `ORE_CAP`.
+pub const LOOSE: i32 = 2;
 pub const CASE_RANGE: f32 = 18.0;
-pub const SPLICE: f32 = 3.6;
+pub const SPLICE: f32 = 5.0;
 /// Repair kits the rack holds, and how many the last shift left on it.
 pub const KIT_RACK: u8 = 3;
 pub const KIT_START: u8 = 1;
 /// Time a practised bot budgets to make one.
-pub const ASSEMBLE: f32 = 4.4;
+pub const ASSEMBLE: f32 = 5.6;
 
 // The mine: a trunk from the lift to the diggings, and rooms hung off either side of it.
 /// The most rough cuts between rooms that happen to lie close. A mine has any number up to this, or none.
@@ -223,9 +227,9 @@ pub const HARNESS_RUN: f32 = 30.0;
 /// How strained it has to be before there is anything to do for it at the repair bench. Short of tearing, one lead will do.
 pub const HARNESS_SLACK: f32 = 0.2;
 /// Time a practised bot budgets to slide a lock through its stops.
-pub const SEARCH: f32 = 2.2;
+pub const SEARCH: f32 = 3.5;
 /// Maximum travel across a mechanism in board units per second.
-pub const HAND_SPEED: f32 = 4.2;
+pub const HAND_SPEED: f32 = 3.4;
 /// Station needle travel per second, and the fraction that remains inside the notch.
 pub const DIAL_SPEED: f32 = 2.8;
 pub const DIAL_DRAG: f32 = 0.36;
@@ -285,6 +289,49 @@ pub const BAD_ERRAND: f32 = 0.3;
 pub const COVER_RANGE: f32 = 5.5;
 /// A hunter will chase the last footfall this long after a miner goes quiet.
 pub const TRACK_FOR: f32 = 3.0;
+/// The cosine of how far off the middle of a miner's view a mini game hides. Only what is further out shows round it.
+pub const HEAD_DOWN: f32 = 0.72;
+/// How likely a bot is to look up from its work at a noise close behind it, for how long, and how often.
+pub const LOOK_UP: f32 = 0.4;
+pub const LOOK_NEAR: f32 = 9.0;
+pub const LOOK_FOR: f32 = 0.9;
+pub const LOOK_AGAIN: f32 = 2.5;
+/// How much readier a hunter is to come for somebody at work if it is dark there.
+pub const DARK_NERVE: f32 = 1.5;
+/// Metres from somebody at work where it slows to a creep, so that they hear it coming and then hear nothing.
+pub const CREEP_UP: f32 = 6.0;
+/// How a bot hunts in each of the three bodies.
+pub struct Nature {
+    /// The odds that it springs from cover at a back in reach: one with its head down, one with its arms full, and one
+    /// that is only walking by. It makes up its mind once for each of them.
+    pub spring: [f32; 3],
+    /// How ready it is to come out after somebody at work, and after anybody else.
+    pub stalk: [f32; 2],
+    /// How long it will sit in one place, against the usual.
+    pub wait: f32,
+    /// What a lid is worth to it in a shape, what each unopened lid nearby is, and how much it cares to be where people
+    /// stand and work.
+    pub lid: f32,
+    pub room: f32,
+    pub work: f32,
+}
+
+/// In the order of `STRAINS` in web/src/core.js.
+pub const NATURES: [Nature; 3] = [
+    // Veil, the trapper. It sits in a shut box until somebody puts a hand in, whatever else goes by.
+    Nature { spring: [0.0, 0.0, 0.0], stalk: [0.4, 0.0], wait: 5.0, lid: 30.0, room: 4.0, work: 0.6 },
+    // Spindle, the chaser. It goes for whoever passes, and above all for whoever is carrying.
+    Nature { spring: [0.6, 1.0, 0.6], stalk: [1.0, 0.8], wait: 0.6, lid: 9.0, room: 1.8, work: 0.6 },
+    // Bell, the stalker. It lets people walk by, and comes when their heads are down.
+    Nature { spring: [1.0, 0.5, 0.0], stalk: [2.1, 0.0], wait: 1.0, lid: 6.0, room: 1.8, work: 1.8 },
+];
+/// How much further off a chaser will notice somebody carrying a load.
+pub const SCENT: f32 = 1.4;
+/// How much likelier a bot is to hold its breath through a scan once it has sat for `STILL_AFTER`.
+pub const STILL_NERVE: f32 = 4.0;
+/// How badly a bot with the drill wants to dig out a root it knows of, and what each stage adds.
+pub const ROOT_WORTH: f32 = 70.0;
+pub const ROOT_STAGE: f32 = 4.0;
 /// How badly a bot wants to walk a cell home beside whoever carries it.
 pub const ESCORT: f32 = 58.0;
 /// How much readier a miner in a harness is to go for a cell or a heap of richium.
@@ -311,7 +358,7 @@ pub const RESCUE_RANGE: f32 = 34.0;
 /// Tipping an armful into the cart.
 pub const DEPOSIT: f32 = 0.6;
 pub const CALL_LIFT: f32 = 1.5;
-pub const MINE: f32 = 3.0;
+pub const MINE: f32 = 4.4;
 pub const RESUPPLY: f32 = 1.6;
 pub const REACH: f32 = 2.3;
 pub const SCAN_RANGE: f32 = 6.5;

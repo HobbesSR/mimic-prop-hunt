@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { AWAKE, JOB, KIT, KIT_RACK, ORE_CAP, STATION, decode, loadCore } from '../web/src/core.js';
+import { AWAKE, JOB, KIT, KIT_RACK, LOOSE, ORE_CAP, STATION, decode, loadCore } from '../web/src/core.js';
 import { banks } from '../web/src/regions.js';
 import { arrange, toolWork, waymarks } from '../web/src/waymarks.js';
 
@@ -91,6 +91,16 @@ test('richium on the floor is marked for whoever can carry it, until enough has 
   game.free();
 });
 
+test('a pick is only sent to seams with something loose in them', () => {
+  const { game, scenery, at } = bench();
+  const s = at(scenery.veins[0], KIT.none), me = mine(s);
+  const deep = { ...s, veins: s.veins.map(() => ORE_CAP - LOOSE) };
+  assert.ok(waymarks(s, scenery, me).some((m) => m.icon === 'seam'));
+  assert.ok(!waymarks(deep, scenery, me).some((m) => m.icon === 'seam'));
+  assert.ok(waymarks(deep, scenery, { ...me, kit: KIT.drill }).some((m) => m.icon === 'seam'));
+  game.free();
+});
+
 test('an armful is as many lumps as one pair of arms will take', () => {
   const { game, scenery, at } = bench();
   const seam = scenery.veins[0];
@@ -112,7 +122,7 @@ test('a tool with nothing to do says so, and lights nothing', () => {
   };
   idle(KIT.crimper, { shop: { ...s.shop, kits: KIT_RACK } }, 'The rack is full of kits');
   idle(KIT.crimper, { shop: { ...s.shop, press: { broken: true } } }, 'The kit bench is broken');
-  idle(KIT.drill, { ore: s.quota }, 'The lift has all its richium');
+  idle(KIT.drill, { ore: s.quota }, 'Dig out the roots in the fog');
   idle(KIT.drill, { veins: s.veins.map(() => 0) }, 'Every seam is cut out');
   const worn = { ...s.me, harnessed: true };
   idle(KIT.harness, { me: worn }, 'Two hooks, for cells and richium');

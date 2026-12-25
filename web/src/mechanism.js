@@ -119,7 +119,7 @@ function housing(g, title, part, seed, controls, draw) {
   type(g, 'E', 120, 523, 21, '#291b0b', 'center');
   type(g, 'Hold', 149, 523, 20, '#ffe7b6');
   type(g, controls, 236, 523, 20, '#f4f2df');
-  type(g, draw ? 'Release E to back out   ·   R  Draw spray' : 'Release E to back out', 891, 523, 18, draw ? '#ffe7b6' : '#babcb5', 'right');
+  type(g, draw ? 'Release E to look up   ·   R  Draw spray' : 'Release E to look up', 891, 523, 18, draw ? '#ffe7b6' : '#babcb5', 'right');
 }
 
 function rail(g, points, thickness, stroke, offset = 0) {
@@ -321,10 +321,14 @@ function drawNeedle(g, work) {
   }
 }
 
+/** Where a loose lead hangs. `LEAD_GAP` in core/src/work.rs. */
+const LEAD_GAP = 0.19;
+const lead = (i, n) => ({ x: -0.67, z: ((n - 1) / 2 - i) * LEAD_GAP });
+
 // A service patch bay. Socket numbers carry the routing even in low light.
 function patchBay(g, work) {
   const targets = work.track.slice(1);
-  const bypass = targets.length === 1;
+  const n = targets.length, bypass = n === 1;
   plate(g, 116, 120, 768, 342, 14, '#171d1c');
   plate(g, 121, 124, 758, 332, 12, wash(g, 0, 124, 0, 456, '#4b5550', '#242c2b', '#3e4540'));
   plate(g, 138, 137, 724, 306, 9, '#171e1d');
@@ -332,7 +336,7 @@ function patchBay(g, work) {
   type(g, bypass ? 'WRENCH BYPASS' : 'PATCH LEADS', 500, 151, 17, '#d9d3b9', 'center');
   type(g, bypass ? 'ONE CONNECTION' : 'MATCH THE NUMBERS', 500, 430, 16, '#aebbb0', 'center');
   for (let i = 0; i < targets.length; i++) {
-    const source = { x: -0.67, z: bypass ? 0 : 0.27 - i * 0.27 };
+    const source = lead(i, n);
     const target = targets[i];
     const y1 = py(source), y2 = py(target);
     const complete = i < work.stop;
@@ -370,15 +374,13 @@ function patchSocket(g, x, y, number, complete, active) {
     g.strokeStyle = amber;
     g.stroke();
     g.setLineDash([]);
-    type(g, 'CONNECT', x, y - 57, 14, '#ffe3a3', 'center');
   }
 }
 
 function drawPatchLead(g, work, hand, powered, bite) {
   const targets = work.track.slice(1);
   if (work.stop >= targets.length) return;
-  const bypass = targets.length === 1;
-  const source = { x: -0.67, z: bypass ? 0 : 0.27 - work.stop * 0.27 };
+  const source = lead(work.stop, targets.length);
   const x = px(work), y = py(work);
   patchCable(g, px(source), py(source), x, y, '#c2964c');
   patchSocket(g, px(source), py(source), work.stop + 1, false, false);

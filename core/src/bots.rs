@@ -32,6 +32,8 @@ pub enum Goal {
     Survey(usize),
     Search(V2),
     Mine(usize),
+    /// Drill out the spore with this number.
+    Uproot(usize),
     Take(V2),
     Visit(usize),
     Rescue(usize),
@@ -70,6 +72,10 @@ pub struct Brain {
     pub hunches: Vec<Hunch>,
     /// When it may next ask somebody to come along.
     asked: f32,
+    /// Until when it has its head up from its work, and at what.
+    pub glance: (f32, V2),
+    /// Who has come into this hunter's reach, what they were doing, and whether it means to spring at them for it.
+    passer: Option<(usize, usize, bool)>,
     lids: Vec<Lid>,
     visited: Vec<f32>,
     sweep: f32,
@@ -424,6 +430,15 @@ impl Sim {
             b.think = now + 0.5;
         }
 
+        // Something moved behind them while they had their head down. Nothing is lost by looking but the time.
+        if now < b.glance.0 {
+            self.look(i, &mut input, b.glance.1, 1.2, 9.0);
+            return input;
+        }
+        if me.head_down() && now > b.glance.0 + LOOK_AGAIN && let Some((at, close)) = b.just_heard(me.pos, now) {
+            let up = self.rng.chance(LOOK_UP * (0.5 + b.caution) * close);
+            b.glance = (now + if up { LOOK_FOR } else { -0.6 * LOOK_AGAIN }, at);
+        }
         if threat.is_none() && self.clear_spore(i, b, &me, &mut input) {
             return input;
         }
@@ -547,6 +562,7 @@ impl Sim {
             Goal::Survey(v) => self.nav.survey[v],
             Goal::Search(at) => at,
             Goal::Mine(v) => self.map.veins[v].pos,
+            Goal::Uproot(id) => self.gas.living(id).map_or(a.pos, |s| s.gas.pos),
             Goal::Visit(s) => self.map.stations[s].pos,
             Goal::Take(p) => p,
             Goal::Reach(s) => self.map.stations[s].pos,
@@ -561,7 +577,8 @@ impl Sim {
             Goal::Search(at) => b.lid(at).is_some_and(|p| a.cells > 0 && p.socket() && self.takes_cell(self.map.sector_at(at))
                 || (if p.cradle() { a.cell_room() } else { !a.laden() }) && p.wanted(self)),
             // Finish the armful, whatever somebody else has started on since.
-            Goal::Mine(v) => !a.laden() && self.map.veins[v].left > 0 && self.to_haul(i) > self.lying() && (a.kit == Kit::Drill || self.cut_at(v) < ORE_CAP),
+            Goal::Mine(v) => !a.laden() && self.map.veins[v].yields(a.kit == Kit::Drill) > 0 && self.to_haul(i) > self.lying() && (a.kit == Kit::Drill || self.cut_at(v) < ORE_CAP),
+            Goal::Uproot(id) => !a.laden() && a.kit == Kit::Drill && self.gas.living(id).is_some(),
             Goal::Take(p) => a.cell_room() && self.cores.iter().any(|c| c.dist(p) < 0.5)
                 || !a.carrying() && self.parts.iter().any(|c| c.dist(p) < 0.5)
                 || a.ore_room() > 0 && self.to_haul(i) > a.ore && self.heaps.iter().any(|h| h.0.dist(p) < 0.5),
@@ -617,7 +634,7 @@ impl Sim {
         let coming: i32 = self.actors.iter().enumerate()
             .filter(|(j, a)| *j != i && a.free_miner())
             .filter_map(|(_, a)| match a.brain.goal {
-                Goal::Mine(v) => Some(self.map.veins[v].left.min(ORE_CAP)),
+                Goal::Mine(v) => Some(self.map.veins[v].yields(a.kit == Kit::Drill)),
                 _ => None,
             }).sum();
         let press = if self.running(PROCESSING) { (PRESS_ORE - self.pressed).min((PRESS_WAIT / PRESS_EVERY) as i32) } else { 0 };
@@ -756,9 +773,16 @@ impl Sim {
             }
         }
         if to_cut > 0 {
-            for (v, vein) in self.map.veins.iter().enumerate().filter(|(_, v)| v.left > 0) {
+            for (v, vein) in self.map.veins.iter().enumerate().filter(|(_, v)| v.yields(me.kit == Kit::Drill) > 0) {
                 let more = if me.kit == Kit::Drill { 29.0 } else { 0.0 };
                 consider(41.0 + more - far(vein.pos) * 0.8, Goal::Mine(v), claimed.contains(&Goal::Mine(v)), &mut rng);
+            }
+        }
+        // Whoever has the drill goes after the roots, the grown ones first.
+        if me.kit == Kit::Drill {
+            for s in self.gas.spores.iter().filter(|s| s.stage > 0 && s.seen) {
+                let goal = Goal::Uproot(s.id);
+                consider(ROOT_WORTH + ROOT_STAGE * s.stage as f32 - far(s.gas.pos) * 0.8, goal, claimed.contains(&goal), &mut rng);
             }
         }
         // Stop the crew's spray running away, put a collar on, or fill up in passing.
@@ -799,6 +823,10 @@ impl Sim {
                 None => return,
             },
             Goal::Mine(v) => (self.map.veins[v].pos, 1.0, 1.35),
+            Goal::Uproot(id) => match self.gas.living(id) {
+                Some(s) => (s.gas.pos, 0.25, 1.3),
+                None => return,
+            },
             Goal::Take(p) => (p, 0.25, 1.2),
             Goal::Visit(s) if self.map.stations[s].what == Station::Valve => {
                 let valve = &self.map.stations[s];
@@ -888,7 +916,7 @@ impl Sim {
                     Self::walk(input, (face - me.pos).norm() * 0.5);
                 }
             }
-            Goal::Mine(_) => input.buttons |= btn::USE,
+            Goal::Mine(_) | Goal::Uproot(_) => input.buttons |= btn::USE,
             Goal::Visit(s) if self.map.stations[s].bay().is_some() && me.focus != Focus::Station(s) => b.stuck += DT,
             Goal::Visit(_) => input.buttons |= btn::USE,
             Goal::Take(_) if matches!(me.focus, Focus::Core(_) | Focus::Kit(_) | Focus::Heap(_)) => {
@@ -1062,7 +1090,7 @@ impl Sim {
                 let to = self.spray_cover(&me).unwrap_or_else(|| self.refuge(b, me.pos));
                 b.go(Goal::Slink(to), now + 9.0);
             }
-        } else if let Some(v) = self.prey(i) {
+        } else if let Some(v) = self.prey(i).filter(|&v| self.worth_a_spring(i, b, &me, v)) {
             if self.wants_to_strike(b, &me) {
                 self.look(i, &mut input, self.actors[v].pos, 1.0, 30.0);
                 input.yaw = (self.actors[v].pos - me.pos).yaw();
@@ -1073,6 +1101,7 @@ impl Sim {
             }
         } else {
             b.react = 0.0;
+            if self.prey(i).is_none() { b.passer = None; }
             if !me.setting && me.set <= 0.0 && me.job == Job::None && self.flank(i, b, &mut input, &me) {
                 return input;
             }
@@ -1106,8 +1135,8 @@ impl Sim {
             if hidden && self.sow(i, &me, &mut input) {
                 return input;
             }
-            if hidden && !me.seen && !repair && self.tick % 60 == i as u32
-                && let Some(hunt) = self.stalk(b, me.pos)
+            if hidden && !me.seen && !repair && !self.baiting(i, &me) && self.tick % 60 == i as u32
+                && let Some(hunt) = self.stalk(i, b, me.pos)
             {
                 b.go(hunt, now + 11.0);
                 input.buttons |= btn::SET;
@@ -1129,7 +1158,7 @@ impl Sim {
             return input;
         }
         if matches!(b.goal, Goal::Lurk { .. }) && self.tick % 60 == i as u32 && !me.seized()
-            && let Some(hunt) = self.stalk(b, me.pos)
+            && let Some(hunt) = self.stalk(i, b, me.pos)
         {
             b.go(hunt, now + 11.0);
         }
@@ -1199,13 +1228,14 @@ impl Sim {
                                 return input;
                             }
                             // Nobody reaches into a box that has been emptied. Nobody looks twice at one either.
-                            if !me.used && self.has_lid(i) && self.rng.chance(0.25) {
+                            let trapper = self.nature(i).spring == [0.0; 3];
+                            if !me.used && self.has_lid(i) && !trapper && self.rng.chance(0.25) {
                                 input.buttons |= btn::LAMP;
                                 return input;
                             }
                             input.buttons |= btn::SET;
                             // Rooms nobody has searched yet are worth a long wait, while the lights still allow one.
-                            b.patience = now + self.rng.range(20.0, 45.0) * [1.0, 0.75, 0.5][self.act];
+                            b.patience = now + self.rng.range(20.0, 45.0) * [1.0, 0.75, 0.5][self.act] * self.nature(i).wait;
                             b.goal = Goal::Wait;
                         }
                     }
@@ -1219,6 +1249,8 @@ impl Sim {
                     if let Some(dir) = self.route(i, b, c.at, 1.2) {
                         input.yaw = turn(me.yaw, dir.yaw(), 8.0);
                         Self::walk(&mut input, dir);
+                        // They will not see it. They might hear it.
+                        if c.working && c.at.dist(me.pos) < CREEP_UP { input.buttons |= btn::CROUCH; }
                     } else if now > c.when + 0.5 {
                         b.heard[v] = None;
                         b.go(Goal::Idle, 0.0);
@@ -1350,7 +1382,7 @@ impl Sim {
         }
         self.look(i, input, miner.pos, 1.0, 9.0);
         let front = V2::facing(miner.yaw);
-        if front.dot(to) > 0.0 {
+        if front.dot(to) > 0.0 || miner.head_down() {
             return true;
         }
         let forward = to.norm();
@@ -1481,6 +1513,30 @@ impl Sim {
         self.time >= b.react
     }
 
+    /// How this body hunts when nobody is playing it.
+    fn nature(&self, i: usize) -> &'static Nature {
+        &NATURES[self.strain(i)]
+    }
+
+    /// Sitting in a shut box, waiting for somebody to reach in. Nothing that goes by gets it out again.
+    fn baiting(&self, i: usize, me: &Actor) -> bool {
+        self.nature(i).spring == [0.0; 3] && me.hidden() && me.disguise().tempting()
+    }
+
+    /// From cover it can afford to choose. Out in the open, or once the lift is on its way, it takes what it can get.
+    fn worth_a_spring(&mut self, i: usize, b: &mut Brain, me: &Actor, v: usize) -> bool {
+        let quarry = &self.actors[v];
+        if !me.hidden() || self.lift != Lift::Waiting {
+            return true;
+        }
+        let doing = if quarry.head_down() { 0 } else if quarry.laden() { 1 } else { 2 };
+        if b.passer.is_none_or(|p| (p.0, p.1) != (v, doing)) {
+            let odds = self.nature(i).spring[doing];
+            b.passer = Some((v, doing, self.rng.chance(odds)));
+        }
+        b.passer.is_some_and(|p| p.2)
+    }
+
     /// Something to open in this room, or something of the crew's to break or to mend.
     fn worth_waiting(&self, p: V2) -> bool {
         self.map.props.iter().any(|q| q.pos.dist(p) < 8.0 && Self::tempting(q))
@@ -1513,16 +1569,23 @@ impl Sim {
     }
 
     /// Someone close, alone or busy, and looking the other way? Go and get them.
-    fn stalk(&mut self, b: &Brain, from: V2) -> Option<Goal> {
+    fn stalk(&mut self, i: usize, b: &Brain, from: V2) -> Option<Goal> {
         if self.prowling() {
             let (v, c) = self.closest_heard(b, from, 60.0)?;
             let taken = self.actors.iter().any(|a| a.victim() == Some(v));
             return (!taken && self.lamps_on(c.at) < SEAR && self.rng.chance(0.6)).then_some(Goal::Hunt(v));
         }
-        let (v, c) = self.closest_heard(b, from, [10.0, 13.0, 18.0][self.act])?;
+        let nature = self.nature(i);
+        let near = [10.0, 13.0, 18.0][self.act];
+        // A chaser that can see a load will go further for it than for anybody nearer.
+        let load = b.recent(self.time).filter(|_| nature.stalk[1] > 0.0)
+            .find(|(v, c)| c.facing.is_some() && self.actors[*v].hauling() && c.at.dist(from) < near * SCENT);
+        let (v, c) = load.or_else(|| self.closest_heard(b, from, near))?;
         let alone = !b.recent(self.time).any(|(j, other)| j != v && other.at.dist(c.at) < 6.0);
-        let turned = c.facing.is_none_or(|f| f.dot((from - c.at).norm()) < 0.3);
-        let nerve = [0.3, 0.45, 0.7][self.act] * if c.working { 1.0 } else { 0.4 } * if alone { 1.0 } else { 0.5 };
+        // With their head down it makes no odds which way they face.
+        let turned = c.working || c.facing.is_none_or(|f| f.dot((from - c.at).norm()) < 0.3);
+        let nerve = [0.3, 0.45, 0.7][self.act] * nature.stalk[!c.working as usize]
+            * if c.working && self.light_at(c.at) < DARK { DARK_NERVE } else { 1.0 } * if alone { 1.0 } else { 0.5 };
         let taken = self.actors.iter().any(|a| a.victim() == Some(v));
         (!taken && turned && self.lamps_on(c.at) < SEAR && self.rng.chance(nerve)).then_some(Goal::Hunt(v))
     }
@@ -1550,7 +1613,7 @@ impl Sim {
     /// Choose the next ambush: a gap beside a real prop, near something a miner will want.
     fn plot(&mut self, i: usize, b: &mut Brain, me: &Actor) -> Goal {
         if !me.seized() && me.tag <= 0.0 {
-            if let Some(hunt) = self.stalk(b, me.pos) {
+            if let Some(hunt) = self.stalk(i, b, me.pos) {
                 return hunt;
             }
             // Nobody to be heard. They all have to come back to the lift.
@@ -1569,6 +1632,7 @@ impl Sim {
         if !people.is_empty() && self.rng.chance(0.5) {
             miners = people;
         }
+        let nature = self.nature(i);
         let mut best = (f32::MIN, Goal::Idle);
         let bait: Vec<V2> = self.map.props.iter().filter(|p| self.wanted(p)).map(|p| p.pos).collect();
         let cells: Vec<V2> = self.map.props.iter().filter(|p| p.kind == CRADLE && self.wanted(p)).map(|p| p.pos).collect();
@@ -1588,19 +1652,21 @@ impl Sim {
                 continue;
             }
             // Bait: things worth opening, and the places people stand while busy.
-            let mut score = if Self::tempting(&p) { 13.0 } else { 0.0 };
+            let mut score = if Self::tempting(&p) { nature.lid } else { 0.0 };
             // Somebody has to come and mend this. Anything whole can be worn out by a root beside it.
+            let mut busy = 0.0;
             for (s, at) in self.map.stations.iter().enumerate().filter(|(_, at)| at.what.breaks()) {
                 let d = at.pos.dist(spot);
-                score += if self.works[s].broken { (9.0 - d).max(0.0) * 0.7 } else { (8.0 - d).max(0.0) * 0.6 };
+                busy += if self.works[s].broken { (9.0 - d).max(0.0) * 0.7 } else { (8.0 - d).max(0.0) * 0.6 };
             }
             // A room still worth searching is a room someone will come to.
-            score += bait.iter().filter(|q| q.dist(spot) < 7.0).count().min(6) as f32 * 1.8;
+            score += bait.iter().filter(|q| q.dist(spot) < 7.0).count().min(6) as f32 * nature.room;
             // Somebody will stand with their back to the room while they pull this one out.
-            score += if cells.iter().any(|c| c.dist(spot) < 3.5) { 6.0 } else { 0.0 };
+            busy += if cells.iter().any(|c| c.dist(spot) < 3.5) { 6.0 } else { 0.0 };
             for v in self.map.veins.iter().filter(|v| v.left > 0) {
-                score += (3.5 - v.pos.dist(spot)).max(0.0) * 2.0;
+                busy += (3.5 - v.pos.dist(spot)).max(0.0) * 2.0;
             }
+            score += busy * nature.work;
             // Somebody has to come back for these.
             for h in &self.heaps {
                 score += (6.0 - h.0.dist(spot)).max(0.0) * 1.5;
@@ -1635,6 +1701,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_trapper_lets_everybody_by_and_a_stalker_waits_for_a_head_to_go_down() {
+        let mut sim = Sim::new(42, 4, 3);
+        let bodies: Vec<usize> = (4..7).map(|i| sim.strain(i)).collect();
+        assert!((0..3).all(|s| bodies.contains(&s)), "one of each");
+        for i in 4..7 {
+            let m = &mut sim.actors[i];
+            (m.native, m.set, m.setting, m.kind, m.used) = (false, 1.0, true, CRATE, false);
+            let me = sim.actors[i].clone();
+            let mut takes = |sim: &mut Sim, job: Job| {
+                (sim.actors[0].job, sim.actors[0].tool) = (job, Tool::Hands);
+                sim.worth_a_spring(i, &mut Brain::default(), &me, 0)
+            };
+            match sim.strain(i) {
+                0 => assert!(sim.baiting(i, &me) && !takes(&mut sim, Job::Mine(0)) && !takes(&mut sim, Job::None)),
+                2 => assert!(!sim.baiting(i, &me) && takes(&mut sim, Job::Mine(0)) && !takes(&mut sim, Job::None)),
+                _ => assert!((0..40).any(|_| takes(&mut sim, Job::None))),
+            }
+        }
+        // Once the lift is on its way nobody can afford to wait.
+        sim.lift = Lift::Called(20.0);
+        let me = sim.actors[4].clone();
+        assert!((4..7).all(|i| sim.worth_a_spring(i, &mut Brain::default(), &me, 0)));
+    }
+
+    #[test]
     fn one_miner_escorts_the_last_load_while_another_watches_the_route() {
         let mut sim = Sim::new(42, 3, 1);
         sim.dark.fill(true);
@@ -1644,11 +1735,12 @@ mod tests {
         sim.ore = sim.quota - 2;
         sim.actors[0].pos = sim.map.mouths[EXCAVATION];
         sim.actors[0].brain.goal = Goal::Mine(0);
-        sim.map.veins[0].left = 1;
+        // What only a drill gets does not count: nobody here has one.
+        sim.map.veins[0].left = ORE_CAP - LOOSE + 1;
         let mut b = Brain::default();
         assert!(matches!(sim.choose(1, &mut b), Goal::Mine(_)));
 
-        sim.map.veins[0].left = 2;
+        sim.map.veins[0].left = ORE_CAP - LOOSE + 2;
         assert_eq!(sim.choose(1, &mut b), Goal::Follow(0));
         sim.actors[1].brain.goal = Goal::Follow(0);
         assert_eq!(sim.choose(2, &mut b), Goal::Board);

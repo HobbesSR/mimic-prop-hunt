@@ -116,20 +116,21 @@ fn stock_scales_and_equipment_can_be_swapped_and_returned() {
     for crew in 1..=8 {
         let sim = stage(crew);
         let copies = crew.div_ceil(CREW_PER_SET) as u8;
-        assert_eq!(sim.shop.rack, [copies, crew.div_ceil(CREW_PER_HARNESS) as u8, 0, copies], "drills are out in the mine");
-        assert_eq!(sim.drills_hidden(), copies as usize);
+        let heavy = crew.div_ceil(CREW_PER_HEAVY) as u8;
+        assert_eq!(sim.shop.rack, [copies, heavy, heavy, copies]);
+        assert_eq!(sim.drills_hidden(), 1, "one more is out in the mine");
         assert_eq!(sim.shop.kits, KIT_START);
     }
     let mut sim = stage(3);
     equip(&mut sim, 0, Station::Wrench);
     assert_eq!(sim.actors[0].kit, Kit::Wrench);
-    assert_eq!(sim.shop.rack, [0, 1, 0, 1]);
+    assert_eq!(sim.shop.rack, [0, 1, 1, 1]);
     equip(&mut sim, 0, Station::Crimper);
     assert_eq!(sim.actors[0].kit, Kit::Crimper);
-    assert_eq!(sim.shop.rack, [1, 1, 0, 0]);
+    assert_eq!(sim.shop.rack, [1, 1, 1, 0]);
     equip(&mut sim, 0, Station::Crimper);
     assert_eq!(sim.actors[0].kit, Kit::None);
-    assert_eq!(sim.shop.rack, [1, 1, 0, 1]);
+    assert_eq!(sim.shop.rack, [1, 1, 1, 1]);
 }
 
 #[test]
@@ -376,7 +377,7 @@ fn a_burst_dries_the_line_shelters_the_crew_and_takes_two_visits() {
         let aim = aim_at(&mut sim, 0, target);
         sim.steer(0, Input { buttons: btn::USE, ..aim });
         for _ in 0..60 { sim.step(); }
-        assert_eq!(sim.actors[0].work.last, if wrench { 2 } else { 4 });
+        assert_eq!(sim.actors[0].work.last, if wrench { 3 } else { 6 });
         work_at(&mut sim, 0, target);
         assert!(!sim.gas.pipes[s].leaking && sim.works[valve].broken);
         for _ in 0..(CLOUD_CLEAR / DT) as usize + 2 { sim.step(); }
@@ -545,7 +546,7 @@ fn a_found_tool_fits_empty_hands_or_goes_up_on_the_wall() {
     let find = |sim: &Sim, loot: Loot| sim.map.props.iter().position(|p| p.loot == loot && !p.used).unwrap();
     let drill = find(&sim, Loot::Drill);
     work_at(&mut sim, 0, Focus::Prop(drill));
-    assert_eq!((sim.actors[0].kit, sim.shop.rack[Kit::Drill as usize - 1]), (Kit::Drill, 0));
+    assert_eq!((sim.actors[0].kit, sim.shop.rack[Kit::Drill as usize - 1]), (Kit::Drill, 1));
     let wrench = find(&sim, Loot::Wrench);
     work_at(&mut sim, 0, Focus::Prop(wrench));
     assert_eq!((sim.actors[0].kit, sim.shop.rack[Kit::Wrench as usize - 1]), (Kit::Drill, 2));
@@ -581,6 +582,75 @@ fn an_armful_weighs_what_a_cell_does_and_a_drill_cuts_one_in_a_breath() {
     assert_eq!(sim.map.veins[vein].left, 0);
     assert_eq!(sim.heaps.iter().map(|h| h.1).collect::<Vec<_>>(), [ORE_CAP], "one seam, one armful");
     assert_eq!(sim.offer(0, Focus::Vein(vein)), None);
+}
+
+#[test]
+fn a_pick_gets_the_loose_lumps_and_leaves_the_rest_for_the_drill() {
+    let mut sim = stage(3);
+    let seam = Focus::Vein(0);
+    // One long go at it, until nothing more comes.
+    work_at(&mut sim, 0, seam);
+    assert_eq!(sim.heaps.iter().map(|h| h.1).sum::<i32>(), LOOSE);
+    assert_eq!(sim.map.veins[0].left, ORE_CAP - LOOSE);
+    assert_eq!(sim.offer(0, seam), None, "the rest is too deep");
+    sim.actors[0].kit = Kit::Drill;
+    assert_eq!(sim.offer(0, seam), Some(Job::Mine(0)));
+}
+
+/// A grown root on open floor, with a miner looking down at it from arm's length.
+fn at_a_root(sim: &mut Sim) -> (usize, Input) {
+    let spot = (0..sim.map.veins.len()).map(|v| sim.nav.nearest(sim.map.veins[v].pos + V2::facing(sim.map.veins[v].yaw) * -3.0))
+        .find(|&p| sim.map.sd(p) > 1.6 && sim.map.sees(p, p + v2(0.0, 1.3))).expect("open floor");
+    bloom(sim, spot);
+    let (id, at) = (sim.gas.spores[0].id, sim.gas.spores[0].gas.pos);
+    let mut aim = Input::default();
+    let found = (0..96).any(|k| {
+        let p = at + V2::facing((k / 3) as f32 * 0.196) * 1.2;
+        (aim.yaw, aim.pitch) = ((at - p).yaw(), [-0.9, -0.75, -0.6][k % 3]);
+        let a = &mut sim.actors[0];
+        (a.pos, a.yaw, a.pitch, a.kit) = (p, aim.yaw, aim.pitch, Kit::Drill);
+        sim.aim(0, REACH) == Focus::Root(id)
+    });
+    assert!(found, "no way to look at the root");
+    (id, aim)
+}
+
+#[test]
+fn the_drill_grinds_a_root_out_without_a_spray() {
+    let mut sim = stage(3);
+    let (id, aim) = at_a_root(&mut sim);
+    let sprays = sim.actors[0].charges;
+    assert_eq!(sim.offer(0, Focus::Root(id)), Some(Job::Uproot(id)));
+    sim.actors[0].kit = Kit::Wrench;
+    assert_eq!(sim.offer(0, Focus::Root(id)), None);
+    sim.actors[0].kit = Kit::Drill;
+    sim.steer(0, aim);
+    sim.step();
+    sim.steer(0, Input { buttons: btn::USE, ..aim });
+    sim.step();
+    assert!(matches!(sim.actors[0].job, Job::Uproot(_)) && !sim.actors[0].head_down());
+    for _ in 0..(UPROOT / DT) as usize + 2 { sim.step(); }
+    assert!(sim.gas.living(id).is_none());
+    assert_eq!(sim.actors[0].charges, sprays);
+}
+
+#[test]
+fn a_miner_at_a_lock_can_be_taken_from_the_front_but_not_one_with_the_drill() {
+    for (kit, job, taken) in [(Kit::None, Job::Mine(0), true), (Kit::Drill, Job::Mine(0), false), (Kit::None, Job::None, false)] {
+        let mut sim = stage(3);
+        let aim = aim_at(&mut sim, 0, Focus::Vein(0));
+        let mimic = 3;
+        let a = &mut sim.actors[0];
+        (a.kit, a.job, a.job_len) = (kit, job, 9.0);
+        let at = a.pos;
+        // Off to one side, but well within what they would see if they looked up.
+        let front = (0..40).map(|k| at + V2::facing(aim.yaw + 0.03 * k as f32 - 0.6) * 1.0)
+            .find(|&p| sim.map.sd(p) > 0.3 && sim.map.sees(p, at)).expect("room in front");
+        let m = &mut sim.actors[mimic];
+        (m.pos, m.yaw, m.set, m.native) = (front, (at - front).yaw(), 0.0, true);
+        let contact = sim.contact(mimic);
+        assert_eq!((contact.prey == Some(0), contact.guarded), (taken, !taken), "{kit:?} {job:?}");
+    }
 }
 
 #[test]
@@ -645,7 +715,7 @@ fn wrench_reduces_splice_and_dial_work() {
         sim.steer(0, Input { buttons: btn::USE, ..aim });
         sim.step();
     }
-    assert_eq!(plain.actors[0].work.last, 3);
+    assert_eq!(plain.actors[0].work.last, 4);
     assert_eq!(equipped.actors[0].work.last, 1);
     assert!(equipped.actors[0].job_len < plain.actors[0].job_len);
     for sim in [&mut plain, &mut equipped] {
@@ -677,7 +747,7 @@ fn a_bot_releases_the_bench_between_identical_repairs() {
         sim.step();
         if sim.shop.broken.is_empty() { break; }
     }
-    assert_eq!(sim.shop.available(Kit::Drill), 2);
+    assert_eq!(sim.shop.available(Kit::Drill), 3);
     assert!(sim.shop.broken.is_empty());
 }
 
@@ -707,7 +777,7 @@ fn simultaneous_bench_workers_only_rebuild_the_item_in_the_vise() {
     }
     sim.step();
     assert_eq!(sim.shop.broken, vec![Kit::Drill]);
-    assert_eq!(sim.shop.available(Kit::Drill), 1);
+    assert_eq!(sim.shop.available(Kit::Drill), 2);
     assert!(sim.actors.iter().all(|actor| !matches!(actor.job, Job::Rebuild(_, _))));
 }
 

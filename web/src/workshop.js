@@ -8,7 +8,7 @@ import { KIT, KIT_RACK, LOOT, ORE_CAP, STATION } from './core.js';
 export const gear = {
   [KIT.wrench]: { name: 'Line wrench', short: 'Wrench', perk: 'Mends whatever breaks', ink: '#ff9966' },
   [KIT.harness]: { name: 'Haul harness', short: 'Harness', perk: 'Two loads, at a run', ink: '#74f7cf' },
-  [KIT.drill]: { name: 'Rock drill', short: 'Drill', perk: 'Cuts richium while you hold', ink: '#ffd563' },
+  [KIT.drill]: { name: 'Rock drill', short: 'Drill', perk: 'Cuts whole seams, digs out roots', ink: '#ffd563' },
   [KIT.crimper]: { name: 'Crimper', short: 'Crimper', perk: 'Makes repair kits', ink: '#8fb8ff' },
 };
 export const peg = { [STATION.wrench]: KIT.wrench, [STATION.harness]: KIT.harness, [STATION.drill]: KIT.drill, [STATION.crimper]: KIT.crimper };

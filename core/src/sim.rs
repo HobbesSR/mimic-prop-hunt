@@ -10,7 +10,7 @@ use crate::math::*;
 use crate::nav::Nav;
 use crate::pull::Tug;
 use crate::tuning::*;
-use crate::work::Work;
+use crate::work::{BLOWS, Work};
 use crate::workshop::{Kit, Works, Workshop};
 
 pub const DT: f32 = 1.0 / 60.0;
@@ -79,6 +79,8 @@ pub enum Focus {
     Kit(usize),
     /// Richium on the floor.
     Heap(usize),
+    /// The root of a spore, by its number.
+    Root(usize),
 }
 
 /// The right hand stays as the last action left it until the miner draws or starts new work.
@@ -124,6 +126,8 @@ pub enum Job {
     Fit(usize),
     /// Hold on to a pinned crewmate and haul.
     Pull(usize),
+    /// Drill a spore out of the floor.
+    Uproot(usize),
 }
 
 impl Job {
@@ -174,6 +178,7 @@ impl Job {
             Job::Kit(_) => 21.0,
             Job::Fit(_) => 22.0,
             Job::Pull(_) => 23.0,
+            Job::Uproot(_) => 24.0,
         }
     }
 
@@ -182,6 +187,7 @@ impl Job {
         match self {
             Job::Search(h) | Job::Seat(h) => Focus::Prop(h),
             Job::Mine(v) => Focus::Vein(v),
+            Job::Uproot(id) => Focus::Root(id),
             Job::Repair(s) | Job::Rebuild(s, _) | Job::Seal(s) | Job::Assemble(s) | Job::Fit(s) => Focus::Station(s),
             Job::Resupply(s) | Job::Deposit(s) | Job::CallLift(s) => Focus::Station(s),
             _ => Focus::None,
@@ -319,6 +325,8 @@ pub struct Actor {
     pub job: Job,
     pub job_t: f32,
     pub work: Work,
+    /// What they last let go of before it was done. Both hands off it, it stays where it was.
+    pub left: Option<(Job, Work, f32)>,
     pub job_len: f32,
     pub stride: f32,
     pub input: Input,
@@ -468,7 +476,12 @@ impl Actor {
     }
     /// Nothing to steer in this job: they only have to hold on until it is done.
     pub fn just_holding(&self) -> bool {
-        matches!(self.job, Job::Deposit(_)) || matches!(self.job, Job::Mine(_)) && self.kit == Kit::Drill
+        matches!(self.job, Job::Deposit(_) | Job::Uproot(_)) || matches!(self.job, Job::Mine(_)) && self.kit == Kit::Drill
+    }
+    /// Both hands and the whole visor full of a lock, a panel or a rock face. They see no more than its edges, and
+    /// have nothing free to fend a hunter off with, whichever way they face.
+    pub fn head_down(&self) -> bool {
+        self.team == Team::Miner && self.job.mechanism() != Focus::None && !self.just_holding()
     }
     pub fn disguise(&self) -> Prop {
         Prop { kind: self.kind, tint: self.tint, pos: self.pos, yaw: self.body, loot: Loot::Empty, used: self.used }
@@ -685,6 +698,7 @@ impl Sim {
             job: Job::None,
             job_t: 0.0,
             work: Work::default(),
+            left: None,
             job_len: 0.0,
             stride: 0.0,
             input: Input { yaw, ..Input::default() },
@@ -1240,7 +1254,9 @@ impl Sim {
         let to = o.pos - a.pos;
         let d = to.len();
         let lit = o.light > 0.14 || (self.shining(a) && d < LAMP_SIGHT);
-        d < 24.0 && lit && (d < 1.2 || to.norm().dot(V2::facing(a.yaw)) > 0.45)
+        let ahead = to.norm().dot(V2::facing(a.yaw));
+        let shown = if a.head_down() { (0.45..HEAD_DOWN).contains(&ahead) } else { d < 1.2 || ahead > 0.45 };
+        d < 24.0 && lit && shown
             && self.map.sees(a.pos, o.pos) && self.gas.clear_sight(a.pos, o.pos)
     }
 
@@ -1333,6 +1349,11 @@ impl Sim {
             for (j, &(c, _)) in self.heaps.iter().enumerate() {
                 offer(ball(c, 0.25, 0.55), Focus::Heap(j));
             }
+            if a.kit == Kit::Drill {
+                for s in self.gas.spores.iter().filter(|s| s.stage > 0) {
+                    offer(ball(s.gas.pos, 0.25, 0.6), Focus::Root(s.id));
+                }
+            }
             // Lumps lie close by the seam they came out of. Whoever looks down at them means them.
             if !matches!(best.1, Focus::Core(_) | Focus::Kit(_) | Focus::Heap(_)) {
                 for (j, v) in self.map.veins.iter().enumerate().filter(|(_, v)| v.left > 0) {
@@ -1380,7 +1401,8 @@ impl Sim {
                     a.cell_room().then_some(Job::Search(h))
                 }
             }),
-            Focus::Vein(v) => (!a.laden() && self.map.veins[v].left > 0).then_some(Job::Mine(v)),
+            Focus::Vein(v) => (!a.laden() && self.map.veins[v].yields(a.kit == Kit::Drill) > 0).then_some(Job::Mine(v)),
+            Focus::Root(id) => (!a.laden() && a.kit == Kit::Drill && self.gas.living(id).is_some()).then_some(Job::Uproot(id)),
             Focus::Core(_) | Focus::Kit(_) | Focus::Heap(_) => None,
             Focus::Station(s) => {
                 let at = &self.map.stations[s];
@@ -1602,6 +1624,11 @@ impl Sim {
                 self.actors[i].work = Work::default();
                 DRILL
             }
+            Job::Uproot(_) => {
+                self.actors[i].tool = Tool::Pick;
+                self.actors[i].work = Work::default();
+                UPROOT
+            }
             Job::Mine(v) => {
                 let vein = &self.map.veins[v];
                 self.actors[i].tool = Tool::Pick;
@@ -1628,6 +1655,10 @@ impl Sim {
             self.start(i, job, budget);
         } else {
             self.start(i, job, len);
+        }
+        let a = &mut self.actors[i];
+        if a.head_down() && let Some((_, work, t)) = a.left.take_if(|(was, work, _)| *was == job && work.same(&a.work)) {
+            (a.work, a.job_t) = (work, t);
         }
         let pos = self.actors[i].pos;
         self.emit(What::Rummage, To::All, i as f32, job.code(), pos);
@@ -1744,6 +1775,8 @@ impl Sim {
         if !matches!(job, Job::Mine(_)) && (before / 0.45) as i32 != (t / 0.45) as i32 {
             self.emit(What::Rummage, To::All, i as f32, job.code(), pos);
         }
+        let a = &mut self.actors[i];
+        a.left = (!complete && a.head_down()).then_some((job, a.work, a.job_t));
         if !complete {
             return;
         }
@@ -1794,9 +1827,13 @@ impl Sim {
                 self.heap(seam.pos - V2::facing(seam.yaw) * SEAM_FOOT, 1);
                 if held {
                     // The drill is quick, and the whole region knows about it.
-                    self.emit(What::Pick, To::All, i as f32, 3.0, pos);
+                    self.emit(What::Pick, To::All, i as f32, BLOWS as f32, pos);
                 }
                 self.emit(What::Ore, To::All, i as f32, v as f32, self.map.veins[v].pos);
+            }
+            Job::Uproot(id) => {
+                self.emit(What::Pick, To::All, i as f32, BLOWS as f32, pos);
+                self.uproot(i, id);
             }
             Job::Resupply(s) => {
                 let full = self.tune().charges;
@@ -1991,6 +2028,12 @@ impl Sim {
         self.false_steps(i, 1);
     }
 
+    /// Which of the three bodies it hatched in. They take turns from one match to the next, and in a hive of three there
+    /// is one of each.
+    pub fn strain(&self, i: usize) -> usize {
+        (self.seed as usize % 3 + self.actors[i].name as usize) % 3
+    }
+
     /// Whether this hunter wears something that opens.
     pub fn has_lid(&self, i: usize) -> bool {
         let a = &self.actors[i];
@@ -2043,7 +2086,8 @@ impl Sim {
         if h >= DISGUISED {
             let m = h - DISGUISED;
             let act = self.tune();
-            let roll = self.rng.chance(act.bot_bluff);
+            let nerve = if self.actors[m].still() { STILL_NERVE } else { 1.0 };
+            let roll = self.rng.chance(act.bot_bluff * nerve);
             let o = &mut self.actors[m];
             let held_breath = o.set >= 1.0 && if o.human { o.needle.abs() < 1.0 } else { roll };
             if !held_breath {
@@ -2537,7 +2581,7 @@ impl Sim {
             if distance >= GRAB || !self.clear_grab(m, miner.pos, 0.0) {
                 continue;
             }
-            if V2::facing(miner.yaw).dot(to) <= 0.0 {
+            if V2::facing(miner.yaw).dot(to) <= 0.0 && !miner.head_down() {
                 result.guarded = true;
                 continue;
             }

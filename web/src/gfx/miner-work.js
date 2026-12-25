@@ -1,7 +1,7 @@
 // Set the stance before planting the boots. Once the ribs have turned,
 // solve the hands from their marks on the object, in chest coordinates.
 import { Euler, MathUtils, Quaternion, Vector3 } from 'three';
-import { HELD, JOB, KIT, TOOL } from '../core.js';
+import { BLOWS, HELD, JOB, KIT, QUARTERS, TOOL } from '../core.js';
 import { clamp, ease, wrap } from '../session.js';
 import { atHandle, curl, reach } from './crew.js';
 import { contacts } from './worksite.js';
@@ -53,7 +53,7 @@ export class MinerWork {
   }
 
   prepare(dt, pose, position, scenery, site, hit, wheels) {
-    const mining = pose.job === JOB.mine;
+    const mining = pose.job === JOB.mine || pose.job === JOB.uproot;
     this.age = hit ? 0 : this.age + dt;
     // The last chip can end the job on the strike itself. Keep the
     // contact through the recoil unless a catch or a tool switch wins.
@@ -87,9 +87,9 @@ export class MinerWork {
     const aim = clamp(this.yaw, -0.82, 0.82);
     let step, drop, bend, roll, twist, across = 0;
     if (this.mining) {
-      const progress = pose.jobT * 3;
+      const progress = pose.jobT * BLOWS;
       if (hit) this.index = hit.b - 1;
-      else if (!recoil) this.index = Math.min(2, Math.floor(progress + 0.0001));
+      else if (!recoil) this.index = Math.min(BLOWS - 1, Math.floor(progress + 0.0001));
       const bite = clamp(progress - this.index, 0, 1);
       // A short backswing leads a fast, late cut. Let the pick stay put
       // for the first frames of the blow, then kick up out of the cut.
@@ -115,6 +115,11 @@ export class MinerWork {
         step = clamp(depth - 0.86 + low * 0.065, -0.17, 0.62);
         drop = 0.065 + low * 0.062;
         bend = 0.22;
+        // A root is at their feet, so they lean over the drill.
+        if (mark?.y < 0.4) {
+          drop += 0.17;
+          bend += 0.42;
+        }
         twist = aim;
         roll = 0.025;
       }
@@ -133,12 +138,12 @@ export class MinerWork {
       this.progress += (pose.jobT - this.progress) * blend;
       const { control, wheel, support } = this.marks;
       if (pose.job === JOB.seal && !helping) {
-        wheels?.set(site, -pose.jobT * Math.PI * (pose.kit === KIT.wrench ? 1 : 2));
+        wheels?.set(site, -pose.jobT * Math.PI / 2 * (pose.kit === KIT.wrench ? QUARTERS / 2 : QUARTERS));
       }
       if (wheel) {
         if (wheel.valve) {
           // Regrip once per ratchet while the symmetric rim keeps turning.
-          const strokes = pose.kit === KIT.wrench ? 2 : 4;
+          const strokes = pose.kit === KIT.wrench ? QUARTERS / 2 : QUARTERS;
           const phase = (pose.jobT * strokes) % 1;
           const release = smoothstep(phase, 0.8, 1);
           this.open = smoothstep(phase, 0, 0.8) * (1 - release);

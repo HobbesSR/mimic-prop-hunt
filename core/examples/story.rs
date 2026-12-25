@@ -97,7 +97,7 @@ impl Story {
         tags
     }
 
-    fn step(&mut self, sim: &Sim, before: &[(bool, bool)]) {
+    fn step(&mut self, sim: &Sim, before: &[(bool, bool, bool)]) {
         let now = sim.time;
         let burst = |s: usize| { let p = &sim.gas.pipes[s]; p.leaking || sim.works[p.station].broken };
         let flowing = sim.running(EXCAVATION) && !sim.gas.line.iter().any(|&s| burst(s));
@@ -177,7 +177,7 @@ impl Story {
         }
     }
 
-    fn event(&mut self, sim: &Sim, e: &Event, before: &[(bool, bool)]) {
+    fn event(&mut self, sim: &Sim, e: &Event, before: &[(bool, bool, bool)]) {
         let (now, a, b) = (sim.time, e.a as usize, e.b as usize);
         let place = REGIONS[sim.map.sector_at(e.pos)];
         match e.what {
@@ -188,7 +188,8 @@ impl Story {
                     return;
                 }
                 let cover = before.get(m).is_some_and(|b| b.0 || b.1);
-                let tags = self.context(sim, a, m, lid, cover);
+                let mut tags = self.context(sim, a, m, lid, cover);
+                if !lid && before[a].2 { tags.push("with their head down"); }
                 let help = sim.actors[..self.miners].iter().enumerate().filter(|(i, o)| *i != a && o.alive && !o.escaped && o.held == Held::No)
                     .map(|(i, o)| (sim.map.walk(o.pos, sim.actors[a].pos), i)).min_by(|x, y| x.0.total_cmp(&y.0));
                 let help = help.map_or("nobody left to help".into(), |(d, i)| format!("{} is {d:.0} m away", self.who(i)));
@@ -269,7 +270,7 @@ fn tell(index: u32, miners: usize, mimics: usize, clumsy: Option<usize>) -> (Sim
     let mut sim = Sim::new(index * 7919 + 13, miners, mimics);
     let mut story = Story::new(&sim, miners);
     while sim.outcome == Outcome::Playing && sim.time < 1200.0 {
-        let before: Vec<(bool, bool)> = sim.actors.iter().map(|a| (a.hidden(), matches!(a.job, Job::Spring { .. }))).collect();
+        let before: Vec<(bool, bool, bool)> = sim.actors.iter().map(|a| (a.hidden(), matches!(a.job, Job::Spring { .. }), a.head_down())).collect();
         if let Some(i) = clumsy { fumble(&mut sim, i); }
         sim.step();
         story.step(&sim, &before);
@@ -300,6 +301,8 @@ fn main() {
     if !chains {
         let (from, until) = (get(3, 0) as f32, get(4, 1200) as f32);
         let (sim, story) = tell(get(0, 0) as u32, get(1, 4), get(2, 3), clumsy);
+        let bodies: Vec<_> = (0..get(2, 3)).map(|k| format!("H{} is a {}", k + 1, ["Veil, a trapper", "Spindle, a chaser", "Bell, a stalker"][sim.strain(sim.actors.iter().position(|a| a.team == Team::Mimic).unwrap() + k)])).collect();
+        println!("{}", bodies.join(". "));
         for line in story.lines.iter().filter(|l| l[..6].trim().parse::<f32>().is_ok_and(|t| t >= from && t <= until)) { println!("{line}"); }
         let out = sim.actors.iter().filter(|a| a.escaped).count();
         println!("{:?} at {:.0} s: {out} out, charge {:.0}, cells {}/{}, richium {}/{}", sim.outcome, sim.time, sim.clock, sim.cells_in(), sim.cells_wanted(), sim.ore, sim.quota);

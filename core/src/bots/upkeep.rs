@@ -234,10 +234,14 @@ impl Sim {
             if !self.worn(i, Kit::Wrench) { choices.push(Station::Wrench); }
             if !self.worn(i, Kit::Crimper) && !self.running(MAINTENANCE) { choices.push(Station::Crimper); }
             if self.harness_worth() { choices.push(Station::Harness); }
-            if digging { choices.push(Station::Drill); }
+            // It cuts rock, and after that it digs out roots.
+            choices.push(Station::Drill);
+        } else if me.kit == Kit::Crimper && self.running(MAINTENANCE) && !self.worn(i, Kit::Drill) {
+            // The machine makes the kits now.
+            choices.push(Station::Drill);
         } else if self.harness_worth() && match me.kit {
-            Kit::Drill => !digging,
             // Nobody hauls, and there is nothing to mend or to make. `duty` has already looked.
+            Kit::Drill => !digging && self.crew() <= CREW_PER_SET && !self.actors.iter().any(|a| a.alive && !a.escaped && a.kit == Kit::Harness),
             Kit::Wrench | Kit::Crimper => !self.actors.iter().any(|a| a.alive && !a.escaped && a.kit == Kit::Harness),
             Kit::Harness => me.torn() && self.shop.next_wear(Kit::Harness as usize - 1) < 1.0,
             Kit::None => false,

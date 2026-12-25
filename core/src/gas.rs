@@ -106,10 +106,14 @@ pub struct Pipe {
 }
 
 pub struct Spore {
+    /// Its own number for as long as the match lasts, so that work on it survives the others dying.
+    pub id: usize,
     pub owner: usize,
     pub stage: usize,
     pub age: f32,
     pub gas: Cloud,
+    /// Somebody in the crew has seen it, and said where.
+    pub seen: bool,
 }
 
 /// Extra reserve spent in the last step, in seconds of charge per second.
@@ -132,6 +136,7 @@ pub struct Gas {
     pub line: [usize; SECTORS],
     pub spores: Vec<Spore>,
     pub drain: Drain,
+    planted: usize,
 }
 
 impl Gas {
@@ -144,13 +149,23 @@ impl Gas {
             let (tap, holds) = if sector == BASE { (crew as f32 * SPRAY_STOCK, crew as f32 * TANK_PER_MINER) } else { (0.0, TAP_HOLD) };
             Pipe { station, leaking: false, collar: false, tap, holds, cloud: Cloud::new(outlet) }
         }).collect();
-        Self { pipes, line: map.line(), spores: vec![], drain: Drain::default() }
+        Self { pipes, line: map.line(), spores: vec![], drain: Drain::default(), planted: 0 }
     }
 
     /// Set a full-grown root down with its gas already out, for scenes and tests.
     pub fn sprout(&mut self, map: &Map, owner: usize, pos: V2) {
         let stage = SPORE_LEVEL.len() - 1;
-        self.spores.push(Spore { owner, stage, age: 0.0, gas: Cloud { pos, level: SPORE_LEVEL[stage], field: distances(map, pos) } });
+        self.root(owner, stage, Cloud { pos, level: SPORE_LEVEL[stage], field: distances(map, pos) });
+    }
+
+    fn root(&mut self, owner: usize, stage: usize, gas: Cloud) {
+        self.planted += 1;
+        self.spores.push(Spore { id: self.planted, owner, stage, age: 0.0, gas, seen: false });
+    }
+
+    /// A spore by its number, while there is a root to it.
+    pub fn living(&self, id: usize) -> Option<&Spore> {
+        self.spores.iter().find(|s| s.id == id && s.stage > 0)
     }
 
     /// Adjacent hunters can cover more ground but cannot multiply the
@@ -213,7 +228,7 @@ impl Sim {
     pub(crate) fn plant(&mut self, i: usize) {
         let Some(pos) = self.plant_site(i) else { return };
         self.actors[i].incubation = 0.0;
-        self.gas.spores.push(Spore { owner: i, stage: 1, age: 0.0, gas: Cloud::new(pos) });
+        self.gas.root(i, 1, Cloud::new(pos));
         self.emit(What::Planted, To::All, 0.0, 0.0, pos);
     }
 
@@ -233,6 +248,14 @@ impl Sim {
                 self.emit(What::SporeHit, To::All, by as f32, stage as f32, pos);
             }
         }
+    }
+
+    /// The drill goes in beside the stem and takes the root out whole, whatever stage it had reached.
+    pub(crate) fn uproot(&mut self, i: usize, id: usize) {
+        let Some(s) = self.gas.spores.iter_mut().find(|s| s.id == id) else { return };
+        (s.stage, s.age) = (0, 0.0);
+        let pos = s.gas.pos;
+        self.emit(What::SporeHit, To::All, i as f32, 0.0, pos);
     }
 
     pub(crate) fn seal(&mut self, i: usize, station: usize) {
@@ -305,6 +328,16 @@ impl Sim {
             }
         }
         self.gas.spores.retain(|s| s.stage > 0 || s.gas.level > 0.0);
+        // Fog fills a room and says that there is a root in it. Anybody who looks in can tell the others.
+        if self.tick.is_multiple_of(6) {
+            for s in self.gas.spores.iter_mut().filter(|s| !s.seen) {
+                s.seen = self.actors.iter().any(|a| {
+                    let to = s.gas.pos - a.pos;
+                    a.free_miner() && !a.head_down() && to.len() < LOOK_RANGE
+                        && to.norm().dot(V2::facing(a.yaw)) > 0.45 && self.map.sees(a.pos, s.gas.pos)
+                });
+            }
+        }
         drain.spores = SPORE_DRAIN * bloom.iter().sum::<f32>();
 
         self.gas.drain = drain;

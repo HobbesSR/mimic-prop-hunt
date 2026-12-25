@@ -1,5 +1,5 @@
 // What the player reads: needs, prompts, warnings, the scanner's trace and the map.
-import { AWAKE, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LIFT_STATE, LOOT, ORE_CAP, SEAR, STATION, STRAINS, TOOL, changingShape } from './core.js';
+import { AWAKE, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LIFT_STATE, LOOT, ORE_CAP, SEAR, STATION, STRAINS, TOOL, changingShape, yields } from './core.js';
 import { HIVE, SUITS } from './gfx/models.js';
 import { fateLine } from './honours.js';
 import { dispatchLine, unfound, welcome } from './dispatch.js';
@@ -262,10 +262,10 @@ export class Hud {
     }
     if (nearShaft && !me.kit && s.time < 18) return ['Take a tool from the wall', 'The crimper makes repair kits. The wrench uses them. Somebody should have each.', this.wall];
     if (nearShaft && s.shop.rack[KIT.drill - 1] && s.ore < s.quota && me.kit !== KIT.drill) {
-      return ['A rock drill is ready', 'Take it at the wall. It cuts richium for as long as you hold E.', this.wall];
+      return ['A rock drill is ready', 'Take it at the wall. It cuts a whole seam while you hold E, and your eyes stay up. A pick only gets half.', this.wall];
     }
     const short = s.ore < s.quota, heap = short && s.heaps.toSorted((a, b) => away(a, me) - away(b, me))[0];
-    const seam = short && this.scenery.veins.find((v, i) => s.veins[i] > 0 && away(v, me) < 3);
+    const seam = short && this.scenery.veins.find((v, i) => yields(s.veins[i], me.kit === KIT.drill) > 0 && away(v, me) < 3);
     if (seam && (!heap || away(heap, me) > 3 || heap.lumps < ORE_CAP)) {
       return ['Cut the richium', heap && away(heap, me) < 3 ? `${heap.lumps} on the floor. ${ORE_CAP} make a full armful, or take what you have.` : `The lumps fall at your feet. ${ORE_CAP} make a full armful.`];
     }
@@ -386,7 +386,7 @@ export class Hud {
       return m.focus === FOCUS.prop && this.scenery.props[m.focusId]?.kind === CRADLE ? ['', 'You can’t copy a cradle', 0] : null;
     }
     if (m.job === JOB.scan) return ['Right mouse', 'Keep facing it', m.jobT];
-    const busy = { [JOB.search]: this.#prop(s, m.work?.id)?.kind === CRADLE ? 'Pulling the cell' : 'Searching', [JOB.seat]: 'Seating the cell', [JOB.assemble]: 'Making a repair kit', [JOB.repair]: 'Mending', [JOB.fit]: 'Fitting the collar', [JOB.mine]: me.kit === KIT.drill ? 'Drilling' : 'Mining', [JOB.resupply]: 'Refilling', [JOB.deposit]: 'Loading the cart', [JOB.callLift]: 'Calling the lift' }[m.job];
+    const busy = { [JOB.search]: this.#prop(s, m.work?.id)?.kind === CRADLE ? 'Pulling the cell' : 'Searching', [JOB.seat]: 'Seating the cell', [JOB.assemble]: 'Making a repair kit', [JOB.repair]: 'Mending', [JOB.fit]: 'Fitting the collar', [JOB.mine]: me.kit === KIT.drill ? 'Drilling' : 'Mining', [JOB.uproot]: 'Digging out the root', [JOB.resupply]: 'Refilling', [JOB.deposit]: 'Loading the cart', [JOB.callLift]: 'Calling the lift' }[m.job];
     if (busy) return ['E', busy, m.jobT];
     if (m.job === JOB.draw) return ['', 'Drawing · Hold left mouse to spray', m.jobT];
     if (bud && m.job === JOB.spray) return ['', 'Spray cycling', m.jobT];
@@ -441,7 +441,8 @@ export class Hud {
       if (!KINDS[p.kind].opens) return null;
       return ['', used ? 'Already empty' : `Your hands are full${canScan ? ' · Right mouse to scan' : ''}`, 0];
     }
-    if (m.focus === FOCUS.vein) return m.offer ? ['E', me.kit === KIT.drill ? 'Hold to drill' : 'Hold to mine', 0] : ['', 'Your hands are full', 0];
+    if (m.focus === FOCUS.vein) return m.offer ? ['E', me.kit === KIT.drill ? 'Hold to drill' : 'Hold to mine', 0] : m.laden ? ['', 'Your hands are full', 0] : ['', 'Too deep for a pick · Needs the rock drill', 0];
+    if (m.focus === FOCUS.root) return m.offer ? ['E', 'Hold to dig out the root', 0] : null;
     if (m.focus === FOCUS.station) {
       const st = this.scenery.stations[m.focusId];
       if (st.what === STATION.valve) {
@@ -641,7 +642,7 @@ export class Hud {
   #workName(s) {
     const m = s.me;
     if (m.job === JOB.search || m.job === JOB.seat) return KINDS[this.#prop(s, m.work.id).kind].says;
-    if (m.job === JOB.mine) return `Richium · ${s.veins[m.work.id]} left here`;
+    if (m.job === JOB.mine) return `Richium · ${yields(s.veins[m.work.id], false)} loose`;
     if (m.job === JOB.resupply) return 'Resupply';
     if (m.job === JOB.callLift) return 'Call lift';
     if (m.job === JOB.rebuild) return gear[s.shop.bench]?.name ?? 'Repair bench';

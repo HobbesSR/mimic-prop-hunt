@@ -78,7 +78,7 @@ impl Sample {
                 Kit::Wrench => miner.parts || miner.job.turning() || miner.job.splicing() || matches!(miner.job, Job::Resupply(_) | Job::CallLift(_)),
                 Kit::Crimper => matches!(miner.job, Job::Assemble(_)),
                 Kit::Harness => miner.hauling() && miner.harnessed(),
-                Kit::Drill => matches!(miner.job, Job::Mine(_)),
+                Kit::Drill => matches!(miner.job, Job::Mine(_) | Job::Uproot(_)),
                 Kit::None => false,
             };
             if used { stats.use_ticks[kit] += 1; }

@@ -1,6 +1,6 @@
 // Sounds in the mine are placed in 3D and muffled by the rock in the way.
 import { clamp } from './session.js';
-import { GAS, JOB, KINDS, LIFT, LIFT_STATE, LOOT } from './core.js';
+import { BLOWS, GAS, JOB, KINDS, LIFT, LIFT_STATE, LOOT, PULLS } from './core.js';
 import { Score } from './score.js';
 
 export class Audio {
@@ -327,11 +327,11 @@ export class Audio {
       case 'pick': {
         const o = mine ? flat(0.6, 0.5) : near(1.2, 0.8);
         // Each blow rings higher. The last one shakes loose a little rock.
-        const pitch = [0, 1319, 1568, 1976][e.b];
+        const pitch = [0, 1175, 1319, 1568, 1976][e.b];
         this.#voice(o, { dur: 0.28, type: 'triangle', from: pitch * 1.08, to: pitch, gain: 0.16 });
         this.#voice(o, { dur: 0.2, from: 2900, to: 2700, gain: 0.06 });
         this.#noise(o, { dur: 0.07, from: 2400, to: 700, gain: 0.7 });
-        if (e.b === 3) this.#noise(o, { t: 0.03, dur: 0.23, type: 'lowpass', from: 950, to: 100, gain: 0.55, brown: true });
+        if (e.b === BLOWS) this.#noise(o, { t: 0.03, dur: 0.23, type: 'lowpass', from: 950, to: 100, gain: 0.55, brown: true });
         break;
       }
       case 'ratchet': {
@@ -455,7 +455,7 @@ export class Audio {
     this.#molt(me);
     this.#pipe(snap);
     // A muffled knock inside the shell at each turn, felt only by its owner.
-    const latch = snap.me.latch >= 0 ? Math.floor(snap.me.latch * 5) : -1;
+    const latch = snap.me.latch >= 0 ? Math.floor(snap.me.latch * PULLS) : -1;
     if (latch >= 0 && latch !== this.latch) {
       const o = this.#out(null, 0.86, 0.22);
       this.#noise(o, { dur: 0.09, from: 1500, to: 340, q: 3, gain: 0.42 });

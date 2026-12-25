@@ -350,6 +350,13 @@ pub struct Vein {
     pub left: i32,
 }
 
+impl Vein {
+    /// Lumps that somebody can get out of it, with the drill or only a pick.
+    pub fn yields(&self, drill: bool) -> i32 {
+        if drill { self.left } else { (self.left - ORE_CAP + LOOSE).max(0) }
+    }
+}
+
 /// A lamp. `sector` is a light channel: 0..6 follow their sector's power, 6 is the emergency circuit.
 #[derive(Clone, Copy, Debug)]
 pub struct Lamp {
