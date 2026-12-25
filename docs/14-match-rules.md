@@ -11,6 +11,7 @@ A guide. Each child owns one topic. **Numbers are not repeated here**: rules nam
 | [14.5](14.5-seats-and-death.md) | Team sizes, joining, dying and coming back |
 | [14.6](14.6-workshop.md) | Tools, repair kits, what breaks and how to mend it, what is under the lids |
 | [14.7](14.7-gas.md) | Spores, what they wear out, the spray line and the dead grid |
+| [14.8](14.8-pulling-free.md) | Pulling a pinned teammate out by hand |
 
 ## The match in five lines
 

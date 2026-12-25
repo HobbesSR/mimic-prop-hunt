@@ -73,6 +73,13 @@ impl Sim {
         (miner.kit, miner.wear, miner.core, miner.parts) = (kit, 0.0, core, parts && !core);
     }
 
+    /// Leave a miner nothing to spray.
+    pub fn testbed_spend(&mut self, slot: usize) {
+        if let Some(miner) = self.actors.get_mut(slot) {
+            miner.charges = 0;
+        }
+    }
+
     /// Break a region's machine or its length of pipe, or in the Shaft one of the benches.
     pub fn testbed_break(&mut self, station: usize) {
         if self.map.stations.get(station).is_some_and(|s| s.what.breaks()) {

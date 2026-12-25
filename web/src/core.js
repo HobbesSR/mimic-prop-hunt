@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 32;
+export const VERSION = 33;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
@@ -16,9 +16,9 @@ export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanSt
   'snare', 'grapple', 'eaten', 'freed', 'rummage', 'loot', 'pick', 'ore', 'coreTaken', 'coreFed', 'oreBanked', 'blackout', 'relight',
   'act', 'liftCalled', 'liftHere', 'liftGone', 'flareThrown', 'twitch', 'phantom', 'heartbeat', 'resupplied', 'sabotage', 'over',
   'morph', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'seared', 'recovered', 'misted', 'draw', 'ready', 'mirage', 'started', 'operated', 'jolted',
-  'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared'];
+  'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared', 'tookHold', 'strike'];
 export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, feed: 5, deposit: 6, callLift: 7, spray: 8, draw: 9, sabotage: 10, morph: 11, seat: 12, operate: 13, shed: 14, spring: 15,
-  equip: 16, repair: 17, rebuild: 18, seal: 19, assemble: 20, kit: 21, fit: 22 };
+  equip: 16, repair: 17, rebuild: 18, seal: 19, assemble: 20, kit: 21, fit: 22, pull: 23 };
 export const changingShape = (job) => job === JOB.morph || job === JOB.shed;
 export const TOOL = { hands: 0, spray: 1, pick: 2 };
 export const FOCUS = { none: 0, prop: 1, vein: 2, station: 3, core: 4, kit: 5 };
@@ -122,6 +122,8 @@ export class Game {
   lastCell(slot) { this.wasm.testbed_last_cell(this.ptr, slot); }
   /** Hand a miner a tool, with a cell or a repair kit in their arms. */
   gear(slot, kit, { core = false, parts = false } = {}) { this.wasm.testbed_gear(this.ptr, slot, kit, core ? 1 : parts ? 2 : 0); }
+  /** Empty a miner's can. */
+  spend(slot) { this.wasm.testbed_spend(this.ptr, slot); }
   /** Break the fixture at this index in the list of stations. A pipe starts to leak. */
   break(station) { this.wasm.testbed_break(this.ptr, station); }
   /** Say outright whether a fixture is whole. `leak` is how thick a burst pipe's cloud hangs, from 0 to 1. */
@@ -167,7 +169,7 @@ export class Game {
 }
 
 const HEAD = 91;
-const SELF = 54;
+const SELF = 62;
 const ACTOR = 30;
 
 /** What caught a miner, or `null`. The report carries one for each of the dead. */
@@ -181,10 +183,11 @@ export function decode(f) {
     cores: f[6], coresNeeded: f[7], ore: f[8], quota: f[9], lift: f[10], liftT: f[11],
     slot: f[12], ack: f[13], sabotage: f[14], stowaway: f[15] === 1,
     power: Array.from(f.subarray(16, 24)),
-    // `cell` to `broken` are the region's machine and `cut` its string lights. The rest is its length of the spray line.
+    // `cell` to `broken` are the region's machine, which runs on its own cell with or without a grid. `cut` is its
+    // string lights, which need both. The rest is its length of the spray line.
     regions: Array.from(f.subarray(38, 44), (b, i) => ({
       cell: !!(b & 1), needed: !!(b & 2), begun: !!(b & 4), ran: !!(b & 8), broken: !!(b & 16),
-      running: !!(b & 1) && !(b & 16) && f[4] > 0, done: f[44 + i], wear: f[50 + i],
+      running: !!(b & 1) && !(b & 16), strung: !!(b & 1) && !(b & 16) && f[4] > 0, done: f[44 + i], wear: f[50 + i],
       leaking: !!(b & 32), burst: !!(b & 64), collar: !!(b & 128), cut: !!(b & 256), rust: f[56 + i], tap: f[62 + i],
     })),
     shop: {
@@ -211,6 +214,9 @@ export function decode(f) {
     lowFuel: !!(m[35] & 256), belowSpare: !!(m[35] & 512),
     latch: m[36], ringing: m[37], breakaway: m[38], daze: m[39], fate: readFate(m.subarray(40, 49)),
   };
+  const [needle, rate, rest, from, to, hold, struck, hands] = m.subarray(49, 57);
+  // Every other swing comes back the way it went. `needle` runs 0 to 1 whichever way that is.
+  s.me.contest = needle < 0 ? null : { needle, rate: Math.abs(rate), back: rate < 0, rest, from, to, hold, struck: struck === 1, hands };
   let o = HEAD + SELF;
   const take = (n, size, read) => Array.from({ length: n }, () => {
     const row = f.subarray(o, o + size);

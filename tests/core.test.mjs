@@ -116,7 +116,7 @@ test('a snapshot decodes to exactly its own length, whoever it is for', () => {
     assert.ok(flat.every(Number.isFinite), 'every float is a number');
     assert.ok(s.actors.every((a) => a.x > 0 && a.x < SIZE.width && a.z > 0 && a.z < SIZE.depth));
     const work = s.me.work ? 4 + s.me.work.track.length * 2 : 0;
-    const floats = 145 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
+    const floats = 153 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
     assert.equal(flat.length, floats);
   }
   game.free();
@@ -710,4 +710,15 @@ test('the test bed poses a mine by the rules, and leaves nobody else in it', () 
   } finally {
     game.free();
   }
+});
+
+test('machines run on their own cells in a dead grid, and the string lights do not', () => {
+  const game = core.newGame(7, 3, 1);
+  const f = game.snapshot(0);
+  const lit = decode(f).regions.map(r => [r.running, r.strung]);
+  assert.ok(lit.some(([running]) => running));
+  // The charge left on the clock.
+  f[4] = 0;
+  decode(f).regions.forEach((r, i) => assert.deepEqual([r.running, r.strung], [lit[i][0], false]));
+  game.free();
 });

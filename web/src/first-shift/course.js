@@ -23,6 +23,10 @@ const cutter = hunter(press.x, press.z, press.yaw, { native: true });
 const spare = miner(48, 14, 0, 0);
 const quarry = miner(44, 14.23, 0, -0.1);
 const captor = hunter(44, 15.4, 0, { kind: 0 });
+// No lamp reaches this corner, so a headlamp makes all the difference.
+const den = hunter(31, 49.5, 0, { kind: 0 });
+const caught = miner(den.x, den.z - 1.17, 0, -0.1);
+const helper = { ...miner(den.x - 0.95, den.z - 2.05, -2.7, -0.3), lamp: false };
 const escort = { ...miner(41.3, 11.3, Math.PI + 0.58, -0.24), lamp: true };
 const shade = { x: 39.1, z: 19.1 };
 // Enter deep shade first. Allow the last few involuntary steps to
@@ -146,6 +150,23 @@ function savePartner(r) {
     const close = r.partner().actors.some(a => a.sprayRescue);
     r.cue(1, close ? BTN.fire : { mz: 1 });
   } else r.cue(1, 0);
+}
+
+// Strike as the needle crosses the middle of your own part. A press counts once a swing.
+const strike = r => {
+  const c = r.now.me.contest ?? r.partner().me.contest;
+  return c ? heave(c, r.body.mimic) : 0;
+};
+const heave = (c, hive) => {
+  const [a, b] = !hive ? [c.from, c.to] : c.from - c.rest > 1 - c.to ? [c.rest, c.from] : [c.to, 1];
+  return !c.struck && c.needle >= (a + b) / 2 ? BTN.use : 0;
+};
+// The rescuer in the dark. They have the timing, but every other swing they are late.
+function pullPartner(r) {
+  const { me } = r.partner(), c = me.contest;
+  if (r.index !== 1 && r.index !== 2 || r.now.me.grip !== GRIP.grapple) return r.cue(1, 0);
+  if (me.job !== JOB.pull) return r.cue(1, r.since > 50 && r.since % 2 ? BTN.use : 0);
+  r.cue(1, c && !c.back ? heave(c, false) : 0);
 }
 
 function flee(r) {
@@ -349,6 +370,26 @@ const crew = [
     end: 'Your spray forced the hunter back. Stay together and move while the mist covers the way out.',
   },
   {
+    id: 'haul', title: 'Bare hands', skill: 'Pull a friend free without spray', opposite: 'clutch',
+    intro: 'Your partner is caught and your can is empty. You still have two hands and a lamp.',
+    cast: [helper, caught, den], shot: [33.2, 1.14, 50, 31, 1.06, 48.85],
+    prepare(r) {
+      r.game.spend(r.slot);
+      r.rehearse(1, 0, 0, BTN.fire);
+      r.settle(s => s.now.me.offer === JOB.pull);
+    },
+    steps: [
+      { key: 'E', title: 'Take hold', hint: 'Tap E beside your partner. It takes both hands, and your back is open while you pull.',
+        demo: BTN.use, passed: r => r.now.me.job === JOB.pull },
+      { key: 'F', title: 'Light the hunter', hint: 'Put your lamp on it. The more light on the hunter, the more of the dial is gold.',
+        demo: BTN.lamp, passed: r => r.body.lamp },
+      { key: 'E', title: 'Heave in the gold', hint: 'Tap E as the needle crosses the gold. The middle counts most. You get one go each swing, and a bad one costs you.',
+        demo: strike, passed: r => r.now.events.some(e => e.what === 'freed' && e.b === r.slot) },
+    ],
+    failed: r => r.now.events.some(e => e.what === 'eaten') ? 'The hunter held on. Keep the lamp on it and wait for the gold. Hammering the key only helps the hunter.' : '',
+    end: 'A pull costs nothing but time. In good light it usually works. In the dark it seldom does, unless somebody pulls with you.',
+  },
+  {
     id: 'decoy', title: 'A bad signal', skill: 'Expose an ambush', opposite: 'call',
     intro: 'An amber call promises a cell or a drill. Scan before committing your hands.',
     cast: [passer, locker], shot: [49.65, 1.6, 58.05, 48, 1.14, 60.65],
@@ -510,6 +551,23 @@ const hive = [
       return '';
     },
     end: 'Bare hunters move fastest in the dark. Copy a prop with E before your next ambush. Going back into green mist renews the spray.',
+  },
+  {
+    id: 'clutch', title: 'Mine', skill: 'Hold a catch against a rescuer', opposite: 'haul',
+    intro: 'They’ve run out of spray, but one of them won’t leave the other. Hold on in the dark.',
+    cast: [den, helper, caught], shot: [33.29, 1.58, 50.57, 30.61, 0.88, 48.62],
+    prepare(r) { r.game.spend(r.slots[1]); r.game.spend(r.slots[2]); },
+    direct: pullPartner,
+    steps: [
+      { key: 'Left mouse', title: 'Catch the miner', hint: 'Click to snare the miner facing away from you.',
+        demo: BTN.fire, passed: r => r.now.me.grip === GRIP.grapple, guide: r => lookBack(r, caught) },
+      { title: 'Somebody takes hold', hint: 'They have no spray, so they’ll use their hands. You feed at half your pace while they pull.',
+        demo: 0, passed: r => !!r.now.me.contest },
+      { key: 'E', title: 'Clench in the violet', hint: 'Tap E as the needle crosses the violet. Light turns more of it gold, and a clench in the gold burns you.',
+        demo: strike, passed: event('eaten') },
+    ],
+    failed: r => r.index && event('freed')(r) ? 'They pulled your catch out. Tap once a swing, near the middle of the widest violet.' : '',
+    end: 'The dark is on your side. Drag your fights out of the light, and break what feeds the lamps.',
   },
   {
     id: 'call', title: 'The last pull', skill: 'Lure a miner and bluff a scan', opposite: 'decoy',

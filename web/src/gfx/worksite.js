@@ -1,7 +1,7 @@
 // A spectator sees the job and the aim on approach. The operator alone
 // knows the exact mechanism. Use the same footprint for every lookalike.
 import { Box3, Ray, Vector3 } from 'three';
-import { JOB, KINDS, STATION } from '../core.js';
+import { HELD, JOB, KINDS, STATION } from '../core.js';
 import { model, stationGeometry } from './models.js';
 
 const stations = {
@@ -15,6 +15,11 @@ const box = new Box3();
 
 export function worksite(pose, scenery, snap) {
   if (!scenery) return null;
+  if (pose.job === JOB.pull) {
+    const caught = snap?.actors.filter((a) => a.held === HELD.grappled && a.slot !== pose.slot) ?? [];
+    const away = (a) => Math.hypot(a.x - pose.x, a.z - pose.z);
+    return caught.length ? caught.reduce((a, b) => (away(b) < away(a) ? b : a)) : null;
+  }
   const prop = pose.job === JOB.search || pose.job === JOB.seat;
   const mine = pose.job === JOB.mine;
   const fixtures = stations[pose.job];
@@ -123,6 +128,11 @@ function regulator(site, position) {
 export function contacts(job, site, scenery, position, helping) {
   const dx = position.x - site.x, dz = position.z - site.z;
   const yaw = Math.atan2(dx, dz);
+  if (job === JOB.pull) {
+    // Under the arms of somebody on their knees.
+    const [support, control] = [-0.19, 0.19].map((x) => new Vector3(x, 0.98, 0.17).applyAxisAngle(up, yaw).add(new Vector3(site.x, 0, site.z)));
+    return { yaw, haul: site.slot, support, control };
+  }
   if (site.what != null) {
     if (!helping && job === JOB.seal) {
       const local = a.set(dx, 0, dz).applyAxisAngle(up, -site.yaw);

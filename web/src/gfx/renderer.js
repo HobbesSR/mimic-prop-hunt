@@ -73,7 +73,6 @@ export class Renderer {
     prepareShells(this.shapes);
     this.casting = new Casting(this.gl, this.shapes, this.depthOnly);
     bakeTextures(this.gl, surfaces);
-    this.alarm = 0;
     LAMP_LIGHT.forEach((c, i) => shared.uLampColor.value[i].setRGB(...c, THREE.LinearSRGBColorSpace));
     this.setQuality(quality);
   }
@@ -417,12 +416,12 @@ export class Renderer {
     });
   }
 
-  #drawBays({ shop, regions }) {
+  #drawBays({ shop }) {
     for (const bay of this.bays) {
       const { kit, kits, tool, art: { g, texture } } = bay;
       const n = kits ? shop.kits : kit ? shop.rack[kit - 1] : shop.queued;
       const broken = kits ? shop.press.broken : !kit && shop.vise.broken;
-      const online = regions[0].cell && !broken;
+      const online = !broken;
       const wear = kit ? shop.wear[kit - 1] : 0;
       const key = [n, online, broken, shop.bench, shop.drills, wear].join();
       if (key === bay.key) continue;
@@ -739,10 +738,6 @@ export class Renderer {
   }
 
   #lamps(dt, snap) {
-    // Once the winch has the Shaft's cells, the lamp at the lift is an emergency one, until the lift brings its own.
-    const alarm = snap.lift === LIFT_STATE.called ? clamp(1 - snap.power[0] / 0.25, 0, 1) : 0;
-    this.alarm += (alarm - this.alarm) * ease(5, dt);
-    LAMP_LIGHT[7].forEach((c, i) => { shared.uLampColor.value[7]['rgb'[i]] = lerp(c, LAMP_LIGHT[6][i], this.alarm); });
     for (let s = 0; s < 8; s++) {
       const p = snap.power[s];
       // Failing lamps stutter: always on the way down, and now and then once the grid is weak.
@@ -751,7 +746,7 @@ export class Renderer {
       const weak = snap.act >= 1 && Math.sin(this.time * 0.37 + s * 2.4) > 0.93;
       const want = s < 6 && ((dying && n > -0.4) || (weak && n > 1.1)) ? 0.25 : 1;
       this.flicker[s] += (want - this.flicker[s]) * ease(38, dt);
-      shared.uPower.value[s] = p * this.flicker[s] * (s === 6 ? 0.8 + 0.2 * Math.sin(this.time * 2.2) : s === 7 ? 1 - 0.3 * this.alarm * (0.5 + 0.5 * Math.sin(this.time * 2.6)) : 1);
+      shared.uPower.value[s] = p * this.flicker[s] * (s === 6 ? 0.8 + 0.2 * Math.sin(this.time * 2.2) : 1);
     }
     for (const { sector, power, dead, glow } of this.lampSkins.values()) glow.value = dead + shared.uPower.value[sector] * power;
   }
@@ -931,7 +926,7 @@ export class Renderer {
         if (Math.random() < dt * 22 * Math.max(0, a.exposure - 0.35) * bare) this.particles.burst(1, { x: a.x, y, z: a.z, spread: 1, vy: 0.9, color: [2.4, 0.6, 0.12], size: 0.028, life: 0.75, jitter: 0.3 });
       } else {
         const pinned = a.held === HELD.grappled;
-        const sleeves = pinned && firstPerson && a.slot === snap.slot;
+        const sleeves = (pinned || a.job === JOB.pull) && firstPerson && a.slot === snap.slot;
         const threat = pinned && [...actors.values()].find(o => o.mimic && o.partner === a.slot);
         body.root.visible = sleeves || !!look.free || a.slot !== snap.slot;
         const take = this.cells.taken.get(a.slot) ?? this.kits.taken.get(a.slot);
@@ -1027,8 +1022,7 @@ export class Renderer {
   #fixtures(dt, s, stage) {
     this.#drawBoard(s);
     this.#drawBays(s);
-    const cabinetOn = s.regions[0].cell;
-    this.#drawShelf(cabinetOn ? s.stock : null);
+    this.#drawShelf(s.stock);
     this.#cage(s, stage, ease(4, dt));
     this.veins.forEach((v, i) => {
       const left = s.veins[i];
@@ -1051,14 +1045,14 @@ export class Renderer {
         lit = region.running ? region.begun && !region.ran ? 1.05 + 0.25 * Math.sin(s.time * 4) : 0.7 : 0.08;
         if (region.broken) lit = this.#sputter(s, st, i, dt);
       } else if (st.what === STATION.resupply) {
-        lit = cabinetOn ? Math.max(0.22, 0.85 * s.power[0]) : 0;
+        lit = Math.max(0.22, 0.85 * s.power[0]);
       } else if (st.what === STATION.valve) {
         lit = region.leaking ? 1.1 + 0.7 * Math.cos(6 * s.time) : region.burst ? 0.08 : 0.25;
         st.collar.visible = region.collar;
       } else if (st.what === STATION.strings) {
-        lit = region.cut ? this.#sputter(s, st, i, dt) : region.running ? 0.5 + 0.6 * s.power[st.sector] : 0.05;
+        lit = region.cut ? this.#sputter(s, st, i, dt) : region.strung ? 0.5 + 0.6 * s.power[st.sector] : 0.05;
       } else if (st.what !== STATION.lift) {
-        lit = cabinetOn ? Math.max(0.22, 0.9 * s.power[0]) : 0;
+        lit = Math.max(0.22, 0.9 * s.power[0]);
         const broken = st.what === STATION.bench && s.shop.vise.broken || st.what === STATION.kitBench && s.shop.press.broken;
         if (broken) lit = this.#sputter(s, st, i, dt);
       }

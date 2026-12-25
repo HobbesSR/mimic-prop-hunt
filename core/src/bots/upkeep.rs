@@ -96,14 +96,14 @@ impl Sim {
     pub(super) fn duty(&self, i: usize, b: &Brain, me: &Actor) -> Option<Goal> {
         let taken = |g: Goal| self.actors.iter().enumerate().any(|(j, a)| j != i && a.free_miner() && a.brain.goal == g);
         let bench = self.map.station(Station::KitBench);
-        let works = !self.works[bench].broken && !self.dark[BASE];
+        let works = !self.works[bench].broken;
         let worst = (0..self.map.stations.len())
             .filter(|&s| self.missed(s) > 0.0 && !b.shuns(self.map.stations[s].pos, 2.0) && !taken(Goal::Visit(s)))
             .map(|s| (self.missed(s) - 0.35 * self.map.walk(me.pos, self.map.stations[s].pos), s));
         let bare = |s: usize| matches!(self.map.stations[s].what, Station::Bench | Station::KitBench);
         let pick = |kits: bool| worst.clone().filter(|&(_, s)| bare(s) != kits).max_by(|a, b| a.0.total_cmp(&b.0));
         let peg = |what: Station| self.map.station(what);
-        let swap = |kit: Kit, what: Station| (self.shop.available(kit) > 0 && !self.dark[BASE] && !taken(Goal::Visit(peg(what)))).then(|| Goal::Visit(peg(what)));
+        let swap = |kit: Kit, what: Station| (self.shop.available(kit) > 0 && !taken(Goal::Visit(peg(what)))).then(|| Goal::Visit(peg(what)));
 
         if me.parts {
             let Some((_, s)) = pick(true).filter(|_| me.kit == Kit::Wrench) else {
@@ -154,7 +154,6 @@ impl Sim {
     /// Take a tool on the way out: somebody to mend, somebody to make the kits, then whatever
     /// helps with the job in hand. Leave the last copy for a human crewmate.
     pub(super) fn outfit(&self, i: usize, me: &Actor, b: &Brain, digging: bool) -> Option<Goal> {
-        if self.dark[BASE] { return None; }
         let busy = |s| self.actors.iter().any(|a| a.free_miner() && a.brain.goal == Goal::Visit(s));
         let useful = |s: usize| !b.shuns(self.map.stations[s].pos, 2.0) && !busy(s);
         let vise = self.map.station(Station::Bench);
@@ -179,7 +178,7 @@ impl Sim {
     pub(super) fn nearest_spray(&self, me: &Actor) -> Option<(f32, usize)> {
         let cabinet = self.map.station(Station::Resupply);
         self.gas.pipes.iter().enumerate()
-            .filter(|(s, p)| p.tap >= 1.0 && if *s == BASE { !self.dark[BASE] } else { !self.works[p.station].broken })
+            .filter(|(s, p)| p.tap >= 1.0 && (*s == BASE || !self.works[p.station].broken))
             .map(|(s, p)| if s == BASE { cabinet } else { p.station })
             .map(|s| (self.map.walk(me.pos, self.map.stations[s].pos), s))
             .min_by(|a, b| a.0.total_cmp(&b.0))

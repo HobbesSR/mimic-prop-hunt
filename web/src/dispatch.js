@@ -44,7 +44,7 @@ export function dispatchLine(e, { snap, actors, stations }, name) {
     case 'rupture':
       return hive ? null : `The line’s burst in ${SECTORS[e.a]}. Get that valve shut before the tank runs dry.`;
     case 'sealed':
-      return hive || snap.lift || !snap.regions[e.b].burst ? null : `That’s the leak. ${tank(snap)}, and no more till that pipe’s mended.`;
+      return hive || !snap.regions[e.b].burst ? null : `That’s the leak. ${tank(snap)}, and no more till that pipe’s mended.`;
     case 'operated': {
       const left = snap.regions.filter((r) => r.needed && !r.ran).length;
       if (hive || !snap.regions[e.b].needed || snap.lift) return null;
@@ -68,7 +68,7 @@ export function dispatchLine(e, { snap, actors, stations }, name) {
       return hive ? 'It’s almost dark.' : 'That’s nearly all the power we have. Finish up.';
     case 'liftCalled':
       if (snap.grid === 0) return hive ? 'They’ve called the lift. Cut them off at the gate.' : 'Lift’s on its way. Hold the gate until it lands.';
-      return hive ? 'They’ve called the lift. The last lights are dying. Go to the shaft.' : 'Lift’s on its way. It’s drawing on the Shaft’s own lights, and they won’t last.';
+      return hive ? 'They’ve called the lift, and they still have lights. Go to the shaft.' : 'Lift’s on its way. Fill your cans and hold the gate until it lands.';
     case 'liftHere': return hive ? 'It’s open. Don’t let them leave.' : 'It’s down. Get in.';
     default: return null;
   }

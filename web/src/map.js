@@ -151,14 +151,14 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
       continue;
     }
     if (st.what === STATION.strings) {
-      const { cut, running: online } = s.regions[st.sector], tempting = me.mimic && online && !cut && s.sabotage <= 0 && !s.lift;
+      const { cut, strung: online } = s.regions[st.sector], tempting = me.mimic && online && !cut && s.sabotage <= 0;
       if (cut) node(st.x, st.z, '#ff7141'); else dot(st.x, st.z, 5, online ? '#ffd27d' : '#5b574e');
       if (cut || tempting) label(cut ? 'Cut · String lights' : 'Cut the string lights', st.x + Math.sin(st.yaw) * 5.2, st.z + Math.cos(st.yaw) * 2.6 - 0.7, cut ? '#ff9876' : '#d8b8ff', 15);
       continue;
     }
     if (st.what === STATION.machine) {
       const { needed, begun, ran, broken: fault, running: online, done } = s.regions[st.sector];
-      const cut = me.mimic && online && s.sabotage <= 0 && !s.lift;
+      const cut = me.mimic && online && s.sabotage <= 0;
       const { name } = MACHINES[st.sector];
       node(st.x, st.z, fault ? '#ff7141' : online ? SECTOR_PAINT[st.sector] : '#5b574e');
       const job = ran ? ' · Done' : begun ? ` · ${Math.floor(done * 100)}%` : needed ? ' · To run' : '';
@@ -171,14 +171,13 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
     const [text, ink, x, z] = fixtures[st.what];
     const cabinet = st.what === STATION.resupply;
     const bench = BENCHES[st.what], broken = bench && s.shop[bench].broken;
-    const offline = (bench || cabinet) && !s.regions[0].cell;
-    const color = offline ? '#a39a90' : broken ? '#ff7141' : ink;
+    const color = broken ? '#ff7141' : ink;
     g.lineWidth = 1.5; g.strokeStyle = color;
     g.beginPath(); g.moveTo(...at(st.x, st.z)); g.lineTo(...at(x, z + 1.8)); g.stroke();
     dot(st.x, st.z, 7, color);
     const name = cabinet && !me.mimic ? `${text} · ${s.stock}` : text;
-    label(offline ? 'No power' : broken ? `${text} · Broken` : name, x, z, color);
-    if (offline || broken || me.mimic) continue;
+    label(broken ? `${text} · Broken` : name, x, z, color);
+    if (broken || me.mimic) continue;
     if (st.what === STATION.bench && s.shop.bench) label(`Mend the ${gear[s.shop.bench].short.toLowerCase()}`, x, z - 2.2, '#ffc372', 15);
     if (st.what === STATION.kitBench) label(`${s.shop.kits} kit${s.shop.kits === 1 ? '' : 's'} on the rack`, x, z - 2.2, '#b9d0ff', 15);
   }

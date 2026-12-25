@@ -188,8 +188,7 @@ impl Sim {
     pub fn plant_site(&self, i: usize) -> Option<V2> {
         let a = &self.actors[i];
         if !a.hidden() || a.incubation < 1.0 || a.grip != Grip::Open
-            || a.seized() || a.job != Job::None || self.latch_progress(i).is_some()
-            || self.lift != Lift::Waiting || self.clock <= 0.0 {
+            || a.seized() || a.job != Job::None || self.latch_progress(i).is_some() {
             return None;
         }
         let dir = V2::facing(a.yaw);
@@ -251,8 +250,7 @@ impl Sim {
     /// stops at the first burst. A leak also drains whatever stands in the line beyond it, back
     /// from the tank, as far as the next burst.
     fn step_line(&mut self) {
-        let live = self.lift == Lift::Waiting;
-        let mut flow = if live && self.running(EXCAVATION) { PUMP_RATE * DT } else { 0.0 };
+        let mut flow = if self.running(EXCAVATION) { PUMP_RATE * DT } else { 0.0 };
         let line = self.gas.line;
         for (k, &s) in line.iter().enumerate() {
             let broken = self.works[self.gas.pipes[s].station].broken;
@@ -314,7 +312,7 @@ impl Sim {
 
         // Machines, pipes, benches and the tools on people's suits all stand in the exact
         // footprint rendered on the floor. Suits keep the crew safe.
-        if self.tick.is_multiple_of(6) && self.lift == Lift::Waiting {
+        if self.tick.is_multiple_of(6) {
             let strain = 1.0 + STRAIN * (1.0 - self.clock / CLOCK).max(0.0);
             for s in 0..self.map.stations.len() {
                 let at = &self.map.stations[s];

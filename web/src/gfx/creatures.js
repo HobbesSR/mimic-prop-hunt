@@ -287,10 +287,14 @@ export class MinerBody {
     this.fall += ((pose.held === HELD.grappled ? 1 : 0) - this.fall) * ease(6, dt);
     this.knees += ((threat ? kneel(threat, pose) : 0) - this.knees) * ease(7, dt);
     this.root.position.set(position.x, pose.y ?? 0, position.z);
-    if (this.job !== pose.job) this.site = worksite(pose, scenery, snap);
+    const hauling = pose.job === JOB.pull;
+    // Leaning in to pull puts your own shoulders in front of your eyes. Forearms and gloves are enough.
+    // Layer 0 is the eye's. They still cast a shadow.
+    for (const { upper } of this.arms) upper.layers[sleeves && hauling ? 'disable' : 'enable'](0);
+    if (this.job !== pose.job || hauling) this.site = worksite(pose, scenery, snap);
     this.job = pose.job;
     const { cell, work } = this;
-    cell.prepare(dt, pose, position, this.site, take);
+    cell.prepare(dt, pose, position, hauling ? null : this.site, take);
     const site = cell.socket || pose.job === JOB.feed ? null : this.site;
     work.prepare(dt, pose, position, scenery, site, hit, wheels);
     const lifting = cell.active && pose.held !== HELD.grappled;

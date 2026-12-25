@@ -9,6 +9,7 @@ use mimic_core::tuning::*;
 
 /// Floats at the end of the viewer's block about what caught them.
 const FATE: usize = 9;
+use mimic_core::snapshot::CONTEST;
 
 /// A match with everyone but the named slots parked far away and driven by hand.
 fn stage() -> (Sim, usize, usize) {
@@ -554,7 +555,7 @@ fn a_false_lid_waits_for_the_last_pull_and_can_be_abandoned() {
         let mut snapshot = vec![];
         for slot in 0..sim.actors.len() {
             mimic_core::snapshot::write(&sim, slot, 0, &mut snapshot);
-            let progress = snapshot[mimic_core::snapshot::FIXED_FIELDS - FATE - 4];
+            let progress = snapshot[mimic_core::snapshot::FIXED_FIELDS - CONTEST - FATE - 4];
             if slot == hunter {
                 assert!(progress > 0.0 && progress < 1.0);
             } else {
@@ -955,7 +956,7 @@ fn a_second_hunter_cannot_set_over_a_pinned_miner() {
     let mut snapshot = vec![];
     for slot in 0..4 {
         mimic_core::snapshot::write(&sim, slot, 0, &mut snapshot);
-        let flags = snapshot[mimic_core::snapshot::FIXED_FIELDS - FATE - 5] as u32;
+        let flags = snapshot[mimic_core::snapshot::FIXED_FIELDS - CONTEST - FATE - 5] as u32;
         assert_eq!(flags & 32 != 0, slot == 3);
     }
     press(&mut sim, 3, btn::SET);
@@ -1051,7 +1052,7 @@ fn a_spray_breaks_the_pincer_for_one_step_but_the_rescuer_is_fair_game() {
     let mut snapshot = vec![];
     for slot in 0..4 {
         mimic_core::snapshot::write(&sim, slot, 0, &mut snapshot);
-        let wait = snapshot[mimic_core::snapshot::FIXED_FIELDS - 2 - FATE];
+        let wait = snapshot[mimic_core::snapshot::FIXED_FIELDS - CONTEST - 2 - FATE];
         assert_eq!(wait > 0.0, slot == 0 || slot == 3);
     }
     let lift = sim.actors[1].pos;
@@ -1541,32 +1542,44 @@ fn lamps_hold_until_gas_gets_into_the_machine_that_feeds_them() {
 }
 
 #[test]
-fn raising_the_lift_drains_the_shaft() {
+fn calling_the_lift_only_brings_the_lift() {
+    let (mut sim, a, m) = stage();
+    let (mut other, ..) = stage();
+    let cabinet = sim.map.stations.iter().position(|s| s.what == Station::Resupply).unwrap();
+    for sim in [&mut sim, &mut other] {
+        sim.actors[a].pos = LIFT + v2(0.0, LIFT_HALF + 2.0);
+        sim.actors[m].pos = v2(8.0, 8.0);
+        (sim.gas.pipes[BASE].tap, sim.actors[a].charges) = (4.0, 0);
+        run(sim, 3.0);
+    }
+    sim.lift = Lift::Called(sim.eta());
+    for _ in 0..(20.0 / DT) as usize {
+        sim.step();
+        other.step();
+        assert_eq!((sim.clock, sim.power, sim.act, sim.dark), (other.clock, other.power, other.act, other.dark));
+        assert_eq!(sim.gas.pipes[BASE].tap, other.gas.pipes[BASE].tap);
+        assert_eq!(sim.offer(a, Focus::Station(cabinet)), Some(Job::Resupply(cabinet)));
+    }
+    assert!(matches!(sim.lift, Lift::Called(_)) && sim.power[BASE] > 0.5, "they wait in the light");
+}
+
+#[test]
+fn the_grid_can_die_while_the_crew_waits_for_the_lift() {
     let (mut sim, a, m) = stage();
     sim.actors[a].pos = LIFT + v2(0.0, LIFT_HALF + 2.0);
-    sim.actors[m].pos = v2(8.0, 8.0);
-    (sim.gas.pipes[BASE].tap, sim.actors[a].charges) = (4.0, 0);
-    // Every other region gave its cell to get this far.
-    sim.dark = std::array::from_fn(|s| s != BASE);
-    run(&mut sim, 3.0);
-    sim.lift = Lift::Called(sim.eta());
-    let cabinet = sim.map.stations.iter().position(|s| s.what == Station::Resupply).unwrap();
-    let (before, mut last) = (sim.power[BASE], sim.power[BASE]);
-    while !sim.dark[BASE] {
-        assert!(sim.offer(a, Focus::Station(cabinet)).is_some());
-        sim.step();
-        assert!(sim.power[BASE] <= last + 0.001, "they only fade");
-        last = sim.power[BASE];
-    }
-    assert!(matches!(sim.lift, Lift::Called(t) if (t - (LIFT_ETA - LIFT_DRAIN)).abs() < 0.1));
-    assert!(last < before * 0.6, "a sag to see coming");
-    assert_eq!(sim.offer(a, Focus::Station(cabinet)), None);
-    run(&mut sim, 1.0);
-    assert!(sim.power[..SECTORS].iter().all(|&p| p == 0.0));
-    // One lamp is left at the lift, too weak to hold a hunter off.
     sim.actors[a].lamp = false;
+    sim.actors[m].pos = v2(8.0, 8.0);
+    sim.lift = Lift::Called(sim.eta());
+    sim.clock = 0.5;
+    let from = sim.event_seq;
+    run(&mut sim, 2.0);
+    assert!(sim.events.iter().any(|e| e.seq > from && e.what == What::GridLost));
+    assert!(sim.clock == 0.0 && sim.night > 1.0 && sim.power.iter().all(|&p| p == 0.0));
+    // The cage brings a light of its own.
+    sim.lift = Lift::Open(LIFT_HOLD);
+    run(&mut sim, 2.0);
     let gate = LIFT + v2(0.0, LIFT_HALF + 1.5);
-    assert!(sim.light_at(gate) > sim.light_at(v2(12.0, 18.0)) && sim.glare_at(gate) < SOOTHE, "{}", sim.glare_at(gate));
+    assert!(sim.light_at(gate) > sim.light_at(v2(12.0, 18.0)));
 }
 
 #[test]
@@ -1892,9 +1905,9 @@ fn ringing_creates_only_private_echoes_and_no_prey() {
     assert_eq!(sim.actors[hunter].ringing, RINGING);
     let mut out = vec![];
     mimic_core::snapshot::write(&sim, hunter, 0, &mut out);
-    assert_eq!(out[mimic_core::snapshot::FIXED_FIELDS - FATE - 3], sim.actors[hunter].ringing);
+    assert_eq!(out[mimic_core::snapshot::FIXED_FIELDS - CONTEST - FATE - 3], sim.actors[hunter].ringing);
     mimic_core::snapshot::write(&sim, miner, 0, &mut out);
-    assert_eq!(out[mimic_core::snapshot::FIXED_FIELDS - FATE - 3], 0.0);
+    assert_eq!(out[mimic_core::snapshot::FIXED_FIELDS - CONTEST - FATE - 3], 0.0);
 
     sim.actors[hunter].repelled = 0.0;
     sim.actors[hunter].vel = V2::default();
@@ -1986,7 +1999,7 @@ fn a_victim_learns_how_long_the_furniture_had_been_waiting() {
     let fate = |sim: &Sim, slot: usize| {
         let mut out = vec![];
         mimic_core::snapshot::write(sim, slot, 0, &mut out);
-        let end = mimic_core::snapshot::FIXED_FIELDS;
+        let end = mimic_core::snapshot::FIXED_FIELDS - CONTEST;
         out[end - FATE..end].to_vec()
     };
     aim_and(&mut sim, a, btn::USE);

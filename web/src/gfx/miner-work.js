@@ -59,7 +59,13 @@ export class MinerWork {
     // contact through the recoil unless a catch or a tool switch wins.
     const recoil = this.age < 0.22 && pose.tool === TOOL.pick && pose.held !== HELD.grappled && !!this.marks?.strikes;
     const helping = !!wheels?.has(site);
-    if ((site !== this.site || this.helping !== helping) && !recoil) {
+    const hauling = pose.job === JOB.pull;
+    if (hauling && site) {
+      // Whoever is caught is dragged about, so look again every frame.
+      if (this.marks?.haul !== site.slot) this.progress = 0;
+      this.marks = contacts(pose.job, site, scenery, position);
+      this.site = site;
+    } else if ((site !== this.site || this.helping !== helping) && !recoil) {
       this.site = site;
       this.helping = helping;
       this.marks = site && contacts(pose.job, site, scenery, position, helping);
@@ -112,6 +118,17 @@ export class MinerWork {
         twist = aim;
         roll = 0.025;
       }
+    } else if (hauling) {
+      // Weight back on the heels, with a heave in every breath.
+      this.progress += dt;
+      this.pull = Math.sin(this.progress * 4.6);
+      const { control, support } = this.marks;
+      const depth = Math.max(...[control, support].map((p) => Math.hypot(position.x - p.x, position.z - p.z)));
+      step = clamp(depth - 0.5 - 0.07 * this.pull, -0.2, 0.42);
+      drop = 0.17 + 0.03 * this.pull;
+      bend = 0.05 - 0.15 * this.pull;
+      twist = aim + 0.05 * this.pull;
+      roll = 0.03 * this.pull;
     } else {
       this.progress += (pose.jobT - this.progress) * blend;
       const { control, wheel, support } = this.marks;

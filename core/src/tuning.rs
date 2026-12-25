@@ -140,12 +140,7 @@ pub const SPARE_PER_MINER: i32 = 2;
 /// Sprays in the tank for each miner as the shift starts.
 pub const SPRAY_STOCK: f32 = 2.5;
 pub const LIFT_ETA: f32 = 75.0;
-/// By then every region has given up its cell. Seconds from the call until the winch has drained the Shaft's too.
-pub const LIFT_DRAIN: f32 = 12.0;
-/// What that leaves: one red lamp at the lift, and a glimmer in the emergency lamps everywhere else.
-pub const LIFT_EMERGENCY: f32 = 0.34;
-pub const LAST_CHARGE: f32 = 0.08;
-/// The light the lift brings down with it.
+/// The light the lift brings down with it, for a crew that has none of its own.
 pub const LIFT_LIGHT: f32 = 0.55;
 pub const LIFT_HOLD: f32 = 24.0;
 // What each region's machine gives the crew when its job is done. The pump has its own numbers above.
@@ -320,6 +315,38 @@ pub const SNARE_DRAG: f32 = 0.35;
 pub const HAUL_GAP: f32 = 0.95;
 pub const HAUL_SPEED: f32 = 2.5;
 pub const GRAB_COOLDOWN: f32 = 3.0;
+
+// Pulling a friend free by hand. Both sides strike on one dial, once a swing each.
+pub const PULL_REACH: f32 = 1.9;
+/// The part of the dial that is the crew's with no light on the hunter, and with all the light there is.
+pub const LIT_IN_DARK: f32 = 0.14;
+pub const LIT_IN_LIGHT: f32 = 0.7;
+/// What a swing can make of that, for better or worse, and the limits whatever the deal.
+pub const LUCK_LEAST: f32 = 0.5;
+pub const LUCK_MOST: f32 = 1.6;
+pub const LIT_LEAST: f32 = 0.07;
+pub const LIT_MOST: f32 = 0.85;
+/// Seconds for the needle to cross, dealt anew each time. The first part of each swing is nobody's.
+pub const SWING_LEAST: f32 = 1.15;
+pub const SWING_MOST: f32 = 1.75;
+pub const SWING_REST: f32 = 0.1;
+/// How much of the hold a perfect heave opens and a perfect clench closes, and what either is worth at the edge.
+pub const HEAVE: f32 = 0.36;
+pub const CLENCH: f32 = 0.2;
+pub const STRIKE_EDGE: f32 = 0.45;
+/// Several people hauling get in each other's way. Each heave is worth this much of itself for every other pair of hands.
+pub const CROWDED_HANDS: f32 = 0.6;
+/// What a strike in the other side's part costs a miner, and a hunter.
+pub const SLIP: f32 = 0.12;
+pub const SCALD: f32 = 0.1;
+/// How fast the arms shut again once nobody is pulling, and how long losing somebody leaves a hunter off its feet.
+pub const HOLD_BACK: f32 = 0.25;
+/// How fast a hunter feeds with somebody hauling the other way, against its usual pace.
+pub const FEED_PULLED: f32 = 0.5;
+/// How far off the middle of its part a bot strikes, in dials, and how far one with nothing to spray will run to pull.
+pub const BOT_SWING: f32 = 0.1;
+pub const PULL_RANGE: f32 = 18.0;
+pub const PULL_SHOVE: f32 = 0.6;
 /// The straight step a hunter can take as it springs from a settled shell.
 pub const SPRING_STEP: f32 = 1.20;
 /// Fold still left when the feet start to push.

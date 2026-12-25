@@ -24,7 +24,7 @@ export class MinerKit extends Group {
   }
 
   update(dt, time, camera, kick, reduced, me, state, body) {
-    this.visible = state.held !== HELD.grappled;
+    this.visible = state.held !== HELD.grappled && state.job !== JOB.pull;
     this.position.copy(camera.position);
     this.quaternion.copy(camera.quaternion);
     const { job, jobT, work } = state;

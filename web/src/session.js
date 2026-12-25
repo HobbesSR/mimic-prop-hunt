@@ -70,7 +70,7 @@ export class LocalSession {
     const actors = poses(this.before, this.now, this.owed / TICK);
     const events = this.events;
     this.events = [];
-    return { snap: this.now, actors, events, harm: this.harm };
+    return { snap: this.now, actors, events, harm: this.harm, lead: this.owed };
   }
   possess(hive) {
     const slot = this.game.possess(this.slot, hive);
@@ -170,7 +170,7 @@ export class NetSession {
     }
     const rooted = mine.mimic
       ? m.set > 0.05 || m.grip !== GRIP.open || m.job === JOB.sabotage
-      : m.held === HELD.grappled || (input.buttons & BTN.hand) || !!m.work;
+      : m.held === HELD.grappled || (input.buttons & BTN.hand) || !!m.work || m.job === JOB.pull;
     const sprint = !mine.mimic && (input.buttons & BTN.sprint) && !(input.buttons & BTN.crouch)
       && input.mz > 0.3 && m.job === JOB.none && m.held === HELD.no;
     let speed = sprint ? m.sprint : m.walk;
@@ -231,7 +231,8 @@ export class NetSession {
     }
     const events = this.events;
     this.events = [];
-    return { snap: last, actors, events, harm: this.harm };
+    // What you press now lands on the server this much after the snapshot.
+    return { snap: last, actors, events, harm: this.harm, lead: this.pending.length * TICK };
   }
   possess(hive) {
     this.socket.send(JSON.stringify({ t: 'possess', hive }));

@@ -309,6 +309,25 @@ export class Audio {
         break;
       }
       case 'freed': { const o = near(0.9); this.#noise(o, { dur: 0.2, from: 1800, to: 400, q: 1.5, gain: 0.7 }); if (mine || e.b === slot) chime([523, 784], 0.12); break; }
+      case 'tookHold': {
+        const o = mine ? flat(0.7, 0.3) : near(1, 0.6);
+        this.#noise(o, { dur: 0.1, type: 'lowpass', from: 1500, to: 300, gain: 0.9 });
+        this.#voice(o, { t: 0.05, dur: 0.22, type: 'sawtooth', from: 190, to: 130, gain: 0.12, wobble: 9, rate: 19 });
+        break;
+      }
+      case 'strike': {
+        const o = mine ? flat(0.8, 0.35) : near(1.1, 0.6);
+        if (e.b > 0) {
+          // The nearer the middle, the deeper the heave and the clearer the note over it.
+          this.#noise(o, { dur: 0.19, type: 'lowpass', from: 700 + 500 * e.b, to: 110, gain: 0.7 + 0.6 * e.b });
+          this.#voice(o, { dur: 0.2, type: 'triangle', from: 130 + 70 * e.b, to: 70, gain: 0.32 });
+          if (mine) this.#voice(o, { t: 0.02, dur: 0.16, type: 'triangle', from: 330 + 550 * e.b, gain: 0.12 });
+        } else {
+          this.#noise(o, { dur: 0.14, from: 2300, to: 900, q: 5, gain: 0.6 });
+          this.#voice(o, { dur: 0.16, type: 'sawtooth', from: 170, to: 96, gain: 0.16, wobble: 14, rate: 31 });
+        }
+        break;
+      }
       case 'rummage': { const o = mine ? flat(0.4, 0.2) : near(0.8, 0.4); this.#noise(o, { dur: 0.08, from: 700 + r() * 900, q: 2, gain: 0.6 }); this.#noise(o, { t: 0.09, dur: 0.05, from: 1500 + r() * 1500, q: 4, gain: 0.35 }); break; }
       case 'pick': {
         const o = mine ? flat(0.6, 0.5) : near(1.2, 0.8);

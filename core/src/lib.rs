@@ -13,6 +13,7 @@ pub mod map;
 pub mod math;
 pub mod mesh;
 pub mod nav;
+pub mod pull;
 pub mod sim;
 pub mod snapshot;
 pub mod testbed;
@@ -26,7 +27,7 @@ use sim::*;
 use workshop::Kit;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 32;
+pub const VERSION: u32 = 33;
 
 pub struct Game {
     sim: Sim,
@@ -305,6 +306,13 @@ pub unsafe extern "C" fn testbed_gear(game: *mut Game, slot: u32, kit: u32, load
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn testbed_break(game: *mut Game, station: u32) {
     game!(game).sim.testbed_break(station as usize);
+}
+
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn testbed_spend(game: *mut Game, slot: u32) {
+    game!(game).sim.testbed_spend(slot as usize);
 }
 
 /// # Safety

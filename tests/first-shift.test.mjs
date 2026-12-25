@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { BTN, OUTCOME, loadCore } from '../web/src/core.js';
+import { BTN, OUTCOME, decode, loadCore } from '../web/src/core.js';
 import { lessons } from '../web/src/first-shift/course.js';
 import { demonstrate, Film } from '../web/src/first-shift/film.js';
 import { hand } from '../web/src/first-shift/hand.js';
@@ -62,6 +62,7 @@ test('every lesson records a film and can be completed through live inputs', () 
         assert.equal(solved.body.escaped, true);
       }
       if (item.id === 'ore') assert.ok(solved.now.ore > 0);
+      if (item.id === 'haul') assert.ok(!solved.now.me.contest && !solved.now.me.charges && solved.now.actors.every(a => a.alive && !a.held));
       if (item.id === 'machine') assert.ok(solved.now.regions[5].running && solved.now.regions[5].begun);
       if (item.id === 'kit') assert.equal(solved.now.shop.kits, 2);
       if (item.id === 'repair') assert.ok(solved.now.regions[1].running && !solved.now.me.parts);
@@ -158,5 +159,22 @@ test('a call silenced between beats draws nobody to the locker', () => {
     assert.equal(r.failure, '');
     drive(r, demonstrate);
     assert.ok(r.passed, r.failure);
+  } finally { r.close(); }
+});
+
+test('a headlamp turns violet to gold in the middle of a swing, and all three see the same dial', () => {
+  const r = new Practice(core, lesson('haul'));
+  try {
+    const until = (sample, ready) => { for (let i = 0; i < 900 && !ready(); i++) r.frame(1 / 60, { sample: () => ({ ...idle(r), ...sample }) }); assert.ok(ready()); };
+    until({ buttons: BTN.use }, () => r.now.me.contest);
+    until({}, () => r.now.me.contest.needle < 0.1);
+    const dark = r.now.me.contest;
+    until({ buttons: BTN.lamp }, () => r.now.me.contest.needle > 0.6);
+    const lit = r.now.me.contest;
+    assert.equal(lit.back, dark.back, 'still the same swing');
+    assert.ok(lit.to - lit.from > (dark.to - dark.from) * 1.4, `${dark.to - dark.from} to ${lit.to - lit.from}`);
+    const dials = r.slots.map(slot => decode(r.game.snapshot(slot)).me.contest);
+    for (const dial of dials) for (const k of ['needle', 'rate', 'from', 'to', 'hold', 'hands']) assert.equal(dial[k], dials[0][k]);
+    assert.equal(dials[0].hands, 1);
   } finally { r.close(); }
 });

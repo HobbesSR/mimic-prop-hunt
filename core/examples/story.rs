@@ -42,12 +42,16 @@ pub struct Story {
     /// Whether the pump still reaches the tank, and what each miner carried a moment ago.
     flowing: bool,
     cans: Vec<i32>,
+    /// Contests still going: the victim, when it began, and light on the hunter added up over its steps.
+    tugs: BTreeMap<usize, (f32, f32, f32, usize)>,
+    /// Finished ones: mean light, most hands on it, seconds, and how it ended.
+    contests: Vec<(f32, usize, f32, &'static str)>,
 }
 
 impl Story {
     fn new(sim: &Sim, miners: usize) -> Self {
         Self { lines: vec![], chains: BTreeMap::new(), goals: vec![String::new(); sim.actors.len()], hid: vec![None; sim.actors.len()],
-            memory: Memory::default(), miners, last: 0, flowing: true, cans: vec![0; miners] }
+            memory: Memory::default(), miners, last: 0, flowing: true, cans: vec![0; miners], tugs: BTreeMap::new(), contests: vec![] }
     }
     fn who(&self, i: usize) -> String { if i < self.miners { format!("M{}", i + 1) } else { format!("H{}", i + 1 - self.miners) } }
     fn say(&mut self, sim: &Sim, text: String) { self.lines.push(format!("{:6.1}  {text}", sim.time)); }
@@ -101,6 +105,13 @@ impl Story {
             self.say(sim, format!("~~ spray {} the tank{why}. {:.0} left in it", if flowing { "reaches" } else { "stops reaching" }, sim.stock()));
             self.flowing = flowing;
         }
+        for i in self.miners..sim.actors.len() {
+            let h = &sim.actors[i];
+            if let (Some(_), Some(v)) = (h.tug, h.victim()) {
+                let t = self.tugs.entry(v).or_insert((now, 0.0, 0.0, 0));
+                (t.1, t.2, t.3) = (t.1 + h.exposure, t.2 + 1.0, t.3.max(sim.pullers(v)));
+            }
+        }
         for i in 0..self.miners {
             let a = &sim.actors[i];
             if a.charges < self.cans[i] && a.alive {
@@ -152,6 +163,14 @@ impl Story {
         mem.scanned.retain(|f| now - f.0 < 60.0);
     }
 
+    fn finish(&mut self, now: f32, v: usize, how: &'static str) {
+        if let Some((from, light, steps, hands)) = self.tugs.remove(&v) {
+            self.contests.push((light / steps, hands, now - from, how));
+            self.chain(match how { "pulled out" => "pulled out by hand", "sprayed" => "sprayed off during a pull", _ => "eaten out of a friend's hands" });
+            if how == "pulled out" { self.lines.push(format!("{now:6.1}     {} is pulled out by hand after {:.1} s, light {:.0}%", self.who(v), now - from, 100.0 * light / steps)); }
+        }
+    }
+
     fn event(&mut self, sim: &Sim, e: &Event, before: &[(bool, bool)]) {
         let (now, a, b) = (sim.time, e.a as usize, e.b as usize);
         let place = REGIONS[sim.map.sector_at(e.pos)];
@@ -173,7 +192,13 @@ impl Story {
                 self.memory.caught.push((now, a, m));
                 self.memory.holds.insert(a, (now, m, tags));
             }
+            What::TookHold => {
+                let Held::Grappled(m) = sim.actors[b].held else { return };
+                self.say(sim, format!("   {} has nothing to spray and takes hold of {} in {place}, light on {} {:.0}%", self.who(a), self.who(b), self.who(m), sim.actors[m].exposure * 100.0));
+            }
             What::Freed => {
+                let sprayed = self.memory.holds.get(&a).is_some_and(|h| sim.actors[h.1].repelled > 0.0);
+                self.finish(now, a, if sprayed { "sprayed" } else { "pulled out" });
                 let held = self.memory.holds.remove(&a);
                 let m = held.as_ref().map_or(99, |h| h.1);
                 if a == b { self.say(sim, format!("   {} gets loose", self.who(a))); }
@@ -181,6 +206,7 @@ impl Story {
                 self.memory.freed.push((now, a, b, m));
             }
             What::Eaten => {
+                self.finish(now, a, "eaten");
                 if let Some((_, _, tags)) = self.memory.holds.remove(&a) {
                     self.chain("DEATHS");
                     if tags.contains(&"on the way to a rescue") || tags.contains(&"had just saved somebody") { self.chain("a rescuer dies"); }
@@ -251,17 +277,28 @@ fn main() {
     }
     let (n, miners, mimics, start) = (get(0, 100), get(1, 4), get(2, 3), get(3, 0));
     let next = std::sync::atomic::AtomicUsize::new(0);
-    let total = std::sync::Mutex::new((BTreeMap::<&str, usize>::new(), BTreeMap::<&str, usize>::new()));
+    let total = std::sync::Mutex::new((BTreeMap::<&str, usize>::new(), BTreeMap::<&str, usize>::new(), vec![]));
     let threads = std::thread::available_parallelism().map_or(4, |c| (c.get() / 2).max(1));
     std::thread::scope(|s| for _ in 0..threads { s.spawn(|| loop {
         let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if k >= n { return; }
         let (_, story) = tell((start + k) as u32, miners, mimics);
         let mut all = total.lock().unwrap();
+        all.2.extend(story.contests);
         for (name, count) in story.chains { *all.0.entry(name).or_default() += count; *all.1.entry(name).or_default() += 1; }
     }); });
-    let (sum, shifts) = total.into_inner().unwrap();
+    let (sum, shifts, contests) = total.into_inner().unwrap();
     let mut rows: Vec<_> = sum.into_iter().collect();
     rows.sort_by_key(|r| std::cmp::Reverse(r.1));
     for (name, count) in rows { println!("{:40} {:6.2} a shift, in {:3.0}% of shifts", name, count as f32 / n as f32, 100.0 * shifts[name] as f32 / n as f32); }
+    println!("\nPulls, by the light on the hunter and the hands on the victim");
+    for (name, from, to) in [("dark", 0.0, 0.2), ("dim", 0.2, 0.5), ("lit", 0.5, 1.1)] {
+        for hands in 1..=3 {
+            let these: Vec<_> = contests.iter().filter(|c| c.0 >= from && c.0 < to && c.1.min(3) == hands).collect();
+            if these.is_empty() { continue; }
+            let of = |how: &str| these.iter().filter(|c| c.3 == how).count();
+            let time = these.iter().map(|c| c.2).sum::<f32>() / these.len() as f32;
+            println!("{name:5} {hands}{} {:4} pulls: {:3} out by hand, {:3} sprayed, {:3} eaten, {time:.1} s", if hands == 3 { "+" } else { " " }, these.len(), of("pulled out"), of("sprayed"), of("eaten"));
+        }
+    }
 }

@@ -2,7 +2,7 @@
 //! A tool occupies one peg, one suit or one place in the repair queue.
 use crate::map::{BASE, Loot, Map, SECTORS, Station};
 use crate::math::{Rng, V2};
-use crate::sim::{DISGUISED, Job, Lift, Sim, To, What};
+use crate::sim::{DISGUISED, Job, Sim, To, What};
 use crate::tuning::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -181,7 +181,7 @@ impl Sim {
     /// Whether claws would do anything here: a machine that runs, or a bench that works.
     pub fn live(&self, station: usize) -> bool {
         let at = &self.map.stations[station];
-        self.lift == Lift::Waiting && self.sabotage <= 0.0 && match at.what {
+        self.sabotage <= 0.0 && match at.what {
             Station::Machine => self.running(at.sector),
             Station::Bench | Station::KitBench => !self.works[station].broken,
             // Nobody gains by cutting a cable with nothing in it.
@@ -237,9 +237,6 @@ impl Sim {
     pub(crate) fn offer_works(&self, i: usize, s: usize) -> Option<Job> {
         let (a, at) = (&self.actors[i], &self.map.stations[s]);
         let bench = matches!(at.what, Station::Bench | Station::KitBench);
-        if bench && self.dark[BASE] || self.lift != Lift::Waiting && !bench {
-            return None;
-        }
         if self.works[s].broken {
             if at.what == Station::Valve && self.gas.pipes[at.sector].leaking {
                 return (!a.core).then_some(Job::Seal(s));

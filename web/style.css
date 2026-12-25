@@ -331,6 +331,27 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #breath strong { color: var(--amber); }
 #breath.steady strong { color: var(--mist); }
 #breath.steady b { background: #298965; }
+
+/* One dial, two sides. Gold is the crew's part and violet the hunter's. */
+#tug { display: none; z-index: 1; left: 50%; bottom: 7%; translate: -50%; text-align: center; width: min(27rem, 88vw); padding: 0.55rem 1rem; background: linear-gradient(90deg, transparent, #0d071bee 15% 85%, transparent); }
+#tug.on { display: block; }
+.training.watching #hud #tug { bottom: 4.6rem; }
+@media (max-width: 58rem) { #tug, .training.watching #hud #tug { bottom: 34%; } }
+#tug p { font-size: 1.25rem; font-weight: 600; }
+#tug div { display: flex; gap: 0.85rem; align-items: center; margin: 0.4rem 0 0.3rem; }
+#tug kbd { font-size: 1.25rem; background: #120c21; color: var(--dust); }
+#tug.now kbd { background: var(--amber); color: #160d09; text-shadow: none; border-color: var(--amber); box-shadow: 0 0 15px #ffae3d80; }
+#tug.hive.now kbd { background: var(--bruise); border-color: var(--bruise); box-shadow: 0 0 15px #a06bff80; }
+#tug.caught kbd { display: none; }
+#tug span { position: relative; flex: 1; height: 1.5rem; background: #5b3a8c; overflow: hidden; }
+#tug em { position: absolute; inset: 0 auto; background: repeating-linear-gradient(135deg, #1a1328 0 5px, #2a2140 5px 10px); }
+#tug b { position: absolute; inset: 0 auto; background: linear-gradient(90deg, #a86c18, #ffc14f 50%, #a86c18); }
+#tug i { position: absolute; top: 0; bottom: 0; width: 4px; margin-left: -2px; background: white; box-shadow: 0 0 8px white, 0 0 2px #000; }
+#tug.struck span { filter: saturate(0.45) brightness(0.75); }
+#tug u { display: block; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--amber) var(--free), #5b3a8c var(--free)); text-decoration: none; }
+#tug strong { display: block; margin-top: 0.3rem; color: var(--dust); }
+#tug.good strong { color: var(--mist); }
+#tug.bad strong { color: #ff8a6a; }
 #marks { inset: 0; }
 #marks span { position: absolute; translate: -50% -100%; white-space: nowrap; font-size: 0.95rem; color: #cfc6b1; }
 #marks span.help { color: #fff; font-weight: 700; font-size: 1.15rem; background: rgb(170 25 15 / 0.85); padding: 0.1rem 0.6rem; border-radius: 3px; text-shadow: none; }

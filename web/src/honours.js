@@ -94,7 +94,7 @@ export function moments(report, name) {
   const say = {
     coreFed: (b) => `${name(b.a)} loads a cell into the lift`,
     eaten: (b) => { const f = report.fates[b.a]; return `${name(b.b)} eats ${name(b.a)}${f && !f.native ? `, ${f.waited >= 3 ? `after ${clock(f.waited)} as` : 'from inside'} ${shape(f)}` : ''}`; },
-    freed: (b) => (b.a === b.b ? `${name(b.a)} gets loose` : `${name(b.b)} sprays ${name(b.a)} free`),
+    freed: (b) => (b.a === b.b ? `${name(b.a)} gets loose` : `${name(b.b)} gets ${name(b.a)} free`),
     bluffed: (b) => `${name(b.a)} scans ${name(b.b)} and reads it as clear`,
     scanMimic: (b) => `${name(b.a)} finds ${name(b.b)} with the scanner`,
     act: (b) => (b.a === 1 ? 'The grid starts to fail' : 'The grid is almost gone'),

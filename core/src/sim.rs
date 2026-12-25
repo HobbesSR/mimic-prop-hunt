@@ -7,6 +7,7 @@ use crate::light::{CHANNELS, EMERGENCY, Light, SHAFT, look};
 use crate::map::*;
 use crate::math::*;
 use crate::nav::Nav;
+use crate::pull::Tug;
 use crate::tuning::*;
 use crate::work::Work;
 use crate::workshop::{Kit, Works, Workshop};
@@ -121,6 +122,8 @@ pub enum Job {
     Kit(usize),
     /// Bolt a collar round a pipe.
     Fit(usize),
+    /// Hold on to a pinned crewmate and haul.
+    Pull(usize),
 }
 
 impl Job {
@@ -136,6 +139,10 @@ impl Job {
     /// Over at the press of a key.
     fn at_once(self) -> bool {
         matches!(self, Job::Equip(_) | Job::Kit(_))
+    }
+
+    pub fn pulling(self) -> bool {
+        matches!(self, Job::Pull(_))
     }
 
     pub fn changing(self) -> bool {
@@ -167,6 +174,7 @@ impl Job {
             Job::Assemble(_) => 20.0,
             Job::Kit(_) => 21.0,
             Job::Fit(_) => 22.0,
+            Job::Pull(_) => 23.0,
         }
     }
 
@@ -271,6 +279,9 @@ pub enum What {
     KitTaken,
     KitDropped,
     Collared,
+    /// Hands on somebody pinned, and one side's strike in the contest that follows.
+    TookHold,
+    Strike,
 }
 
 /// Who gets to know.
@@ -359,6 +370,8 @@ pub struct Actor {
     /// Thrown by the jet, with no footing at all.
     pub stagger: f32,
     pub grip: Grip,
+    /// Somebody is pulling its victim the other way.
+    pub tug: Option<Tug>,
     pub cooldown: f32,
     pub sonar: f32,
     pub tell: f32,
@@ -659,6 +672,7 @@ impl Sim {
             seared: false,
             stagger: 0.0,
             grip: Grip::Open,
+            tug: None,
             cooldown: 0.0,
             sonar: 0.0,
             tell: 5.0,
@@ -1007,21 +1021,19 @@ impl Sim {
     }
 
     fn run_clock(&mut self) {
-        if self.lift == Lift::Waiting {
-            let was = self.clock;
-            self.clock = (self.clock - DT * self.gas.drain.total()).max(0.0);
-            if self.clock == 0.0 { self.night += DT; }
-            if self.clock == 0.0 && was > 0.0 {
-                // Every lamp in the mine dies at once. The machines run on, each on its own cell,
-                // and the lift still wants everything it wanted before.
-                self.power = [0.0; CHANNELS];
-                self.ambient = 0.0;
-                self.emit(What::GridLost, To::All, 0.0, 0.0, LIFT);
-            }
+        // Calling the lift brings the lift. It costs the grid nothing and spares it nothing.
+        let was = self.clock;
+        self.clock = (self.clock - DT * self.gas.drain.total()).max(0.0);
+        if self.clock == 0.0 { self.night += DT; }
+        if self.clock == 0.0 && was > 0.0 {
+            // Every lamp in the mine dies at once. The machines run on, each on its own cell,
+            // and the lift still wants everything it wanted before.
+            self.power = [0.0; CHANNELS];
+            self.ambient = 0.0;
+            self.emit(What::GridLost, To::All, 0.0, 0.0, LIFT);
         }
         // Progress wakes the hive as surely as the clock does.
-        let called = self.lift != Lift::Waiting;
-        let act = if self.clock <= ACT3_AT || called {
+        let act = if self.clock <= ACT3_AT {
             2
         } else if self.clock <= ACT2_AT || self.jobs_done() * 2 > self.jobs_done() + self.jobs_left() {
             1
@@ -1032,25 +1044,14 @@ impl Sim {
             self.act = act;
             self.emit(What::Act, To::All, act as f32, 0.0, LIFT);
         }
-        // The regions have given their cells by now, so the winch runs on the Shaft's. Its lamps sag, then go.
-        let spent = match self.lift {
-            Lift::Waiting => 0.0,
-            Lift::Called(left) => ((self.eta() - left) / LIFT_DRAIN).min(1.0),
-            _ => 1.0,
-        };
-        if spent >= 1.0 && !self.dark[BASE] {
-            self.dark[BASE] = true;
-            self.emit(What::Blackout, To::All, BASE as f32, 1.0, LIFT);
-        }
-        let sag = 1.0 - 0.65 * spent;
         let failed = self.clock == 0.0;
-        let target = if failed { 0.0 } else { sag };
+        let target = if failed { 0.0 } else { 1.0 };
         self.ambient += clamp(target - self.ambient, -DT * 0.1, DT * 0.1);
         for s in 0..SECTORS {
             // Lamps fade as gas gets into whatever feeds them, and die with it.
             let wear = self.map.machine(s).into_iter().chain(self.map.strings(s)).map(|f| self.works[f].wear).fold(0.0, f32::max);
             let want = if self.lamps_fed(s) { self.ambient * (1.0 - FLICKER * wear) } else { 0.0 };
-            if self.begun[s] && !self.ran[s] && self.lift == Lift::Waiting && self.running(s) {
+            if self.begun[s] && !self.ran[s] && self.running(s) {
                 self.left[s] = (self.left[s] - DT).max(0.0);
                 if self.left[s] == 0.0 {
                     self.finish_job(s);
@@ -1061,12 +1062,9 @@ impl Sim {
             self.power[s] += clamp(want - self.power[s], -rate * DT, rate * DT);
         }
         let (emergency, shaft) = match self.lift {
-            Lift::Open(_) if failed => (0.0, LIFT_LIGHT),
-            _ if failed => (0.0, 0.0),
-            Lift::Waiting => (EMERGENCY_LOW + (1.0 - EMERGENCY_LOW) * (self.clock / ACT3_AT).min(1.0), 0.25 + 0.12 * self.lift_cores as f32),
-            Lift::Called(_) if !self.dark[0] => (1.0, 0.9 * sag),
-            Lift::Called(_) => (LAST_CHARGE, LIFT_EMERGENCY),
-            _ => (LAST_CHARGE, LIFT_LIGHT),
+            Lift::Waiting | Lift::Called(_) if failed => (0.0, 0.0),
+            _ if failed => (0.0, LIFT_LIGHT),
+            _ => (EMERGENCY_LOW + (1.0 - EMERGENCY_LOW) * (self.clock / ACT3_AT).min(1.0), 0.25 + 0.12 * self.lift_cores as f32),
         };
         for (channel, want) in [(EMERGENCY, emergency), (SHAFT, shaft)] {
             self.power[channel] += clamp(want - self.power[channel], -1.2 * DT, 1.2 * DT);
@@ -1298,7 +1296,7 @@ impl Sim {
                 if p.kind != CRADLE {
                     Self::tempting(&p).then_some(Job::Search(h))
                 } else if p.used {
-                    (a.core && self.lift == Lift::Waiting).then_some(Job::Seat(h))
+                    a.core.then_some(Job::Seat(h))
                 } else {
                     (!a.laden()).then_some(Job::Search(h))
                 }
@@ -1312,9 +1310,8 @@ impl Sim {
                     Station::Lift if a.ore > 0 && self.lift == Lift::Waiting => Some(Job::Deposit(s)),
                     Station::Lift if self.can_call() => Some(Job::CallLift(s)),
                     what if what.breaks() => self.offer_works(i, s),
-                    Station::Resupply if self.dark[BASE] => None,
                     Station::Resupply if a.fuel < FUEL_MAX - 2.0 || a.charges < self.tune().charges && self.stock() >= 1.0 || a.flares < 1 => Some(Job::Resupply(s)),
-                    _ if at.what.kit() != Kit::None && !a.laden() && !self.dark[BASE] => {
+                    _ if at.what.kit() != Kit::None && !a.laden() => {
                         let kit = at.what.kit();
                         (a.kit == kit || self.shop.available(kit) > 0).then_some(Job::Equip(s))
                     }
@@ -1325,7 +1322,7 @@ impl Sim {
         }
     }
 
-    fn start(&mut self, i: usize, job: Job, len: f32) {
+    pub(crate) fn start(&mut self, i: usize, job: Job, len: f32) {
         let a = &mut self.actors[i];
         (a.job, a.job_t, a.job_len) = (job, 0.0, len);
     }
@@ -1357,18 +1354,11 @@ impl Sim {
         self.actors[i].focus = self.aim(i, REACH);
         let held = self.actors[i].held;
 
-        // Held fast. Only a teammate's spray gets anyone out of this.
+        // Held fast. Only a teammate gets anyone out of this, with a spray or with both hands.
         if let Held::Grappled(m) = held {
             let pos = self.actors[i].pos;
-            let toward = self.actors[m].pos - pos;
-            if toward.len() > HAUL_GAP {
-                let step = HAUL_SPEED * DT;
-                let walls = self.solids(i).walls;
-                let next = self.map.resolve(pos + toward.norm() * step, WALK_RADIUS, &walls);
-                // Stop at the last sound footing if the path pinches shut.
-                if next.dist(pos) <= step + 1e-4 && self.map.can_stand(next, WALK_RADIUS - 1e-4, &walls) {
-                    self.actors[i].pos = next;
-                }
+            if pos.dist(self.actors[m].pos) > HAUL_GAP {
+                self.draw_in(i, self.actors[m].pos);
             }
             let a = &mut self.actors[i];
             a.vel = V2::default();
@@ -1400,6 +1390,12 @@ impl Sim {
             self.emit(What::Draw, To::All, i as f32, 0.0, self.actors[i].pos);
         } else if hit(btn::FIRE) && a.tool == Tool::Spray && a.charges > 0 && a.job != Job::Spray {
             self.start(i, Job::Spray, SPRAY_CAST);
+        }
+
+        if hit(btn::USE) && self.actors[i].job.pulling() {
+            self.strike(i);
+        } else if hit(btn::USE) && let Some(v) = self.can_pull(i) {
+            self.take_hold(i, v);
         }
 
         let job = self.actors[i].job;
@@ -1447,7 +1443,7 @@ impl Sim {
         // Walking.
         let (walk, sprint) = self.speeds(i);
         let a = &mut self.actors[i];
-        let rooted = down(btn::HAND) || a.job.mechanism() != Focus::None;
+        let rooted = down(btn::HAND) || a.job.mechanism() != Focus::None || a.job.pulling();
         a.sprint = down(btn::SPRINT) && !a.crouch && input.mz > 0.3 && !a.winded && !rooted && a.job == Job::None && held == Held::No;
         if a.sprint && a.vel.len() > 2.0 {
             a.fuel -= SPRINT_FUEL * DT * if a.light < DARK { 1.1 } else { 1.0 };
@@ -1556,6 +1552,17 @@ impl Sim {
         self.emit(What::Rummage, To::All, i as f32, job.code(), pos);
     }
 
+    /// One step towards something on boots that are not walking there by themselves.
+    fn draw_in(&mut self, i: usize, to: V2) {
+        let (pos, step) = (self.actors[i].pos, HAUL_SPEED * DT);
+        let walls = self.solids(i).walls;
+        let next = self.map.resolve(pos + (to - pos).norm() * step, WALK_RADIUS, &walls);
+        // Stop at the last sound footing if the path pinches shut.
+        if next.dist(pos) <= step + 1e-4 && self.map.can_stand(next, WALK_RADIUS - 1e-4, &walls) {
+            self.actors[i].pos = next;
+        }
+    }
+
     fn run_job(&mut self, i: usize, using: bool, scanning: bool) {
         let job = self.actors[i].job;
         let before = self.actors[i].job_t;
@@ -1570,6 +1577,21 @@ impl Sim {
         let t = self.actors[i].job_t;
         let pos = self.actors[i].pos;
         match job {
+            Job::Pull(v) => {
+                // Backing off lets go. So does whatever ended the hold.
+                let wish = wish(&self.actors[i].input);
+                let off = wish.dot((pos - self.actors[v].pos).norm()) > 0.5;
+                if off || !matches!(self.actors[v].held, Held::Grappled(_)) || !self.pull_reaches(i, v) {
+                    self.actors[i].job = Job::None;
+                    self.actors[i].wait_release = true;
+                } else {
+                    self.actors[i].job_t = before;
+                    if pos.dist(self.actors[v].pos) > HAUL_GAP {
+                        self.draw_in(i, self.actors[v].pos);
+                    }
+                }
+                return;
+            }
             Job::Draw => {
                 if done {
                     self.actors[i].tool = Tool::Spray;
@@ -1914,6 +1936,13 @@ impl Sim {
     }
 
     fn coat(&mut self, m: usize, by: usize, hit: What) {
+        self.let_go(m, by);
+        self.actors[by].stats[3] += 1.0;
+        self.drench(m, by as f32, hit);
+    }
+
+    /// Whoever it holds is out, by somebody's hand.
+    pub(crate) fn let_go(&mut self, m: usize, by: usize) {
         self.uncover(m);
         if let Some(v) = self.release(m) {
             // Start here so even a second hunter acting later in this step has to wait.
@@ -1926,8 +1955,6 @@ impl Sim {
                 self.actors[by].stats[2] += 1.0;
             }
         }
-        self.actors[by].stats[3] += 1.0;
-        self.drench(m, by as f32, hit);
     }
 
     /// Spray on a hunter that has let go of whoever it held. Nobody gets the credit for a pipe.
@@ -1950,6 +1977,7 @@ impl Sim {
     fn release(&mut self, m: usize) -> Option<usize> {
         let v = self.actors[m].victim();
         self.actors[m].grip = Grip::Open;
+        self.actors[m].tug = None;
         self.actors[m].cooldown = GRAB_COOLDOWN;
         if let Some(v) = v {
             self.actors[v].held = Held::No;
@@ -2055,7 +2083,7 @@ impl Sim {
                 *t = (*t - DT).max(0.0);
             }
             a.crouch = down(btn::CROUCH) && !a.reeling();
-            if a.hidden() && self.lift == Lift::Waiting {
+            if a.hidden() {
                 a.incubation = (a.incubation + DT / INCUBATE).min(1.0);
             }
             if scanned {
@@ -2065,6 +2093,7 @@ impl Sim {
             }
         }
         if hit(btn::FLARE) { self.plant(i); }
+        if hit(btn::USE) && matches!(self.actors[i].grip, Grip::Grapple { .. }) { self.strike(i); }
         let actor = &self.actors[i];
         let busy = actor.grip != Grip::Open || actor.reeling() || actor.job.changing() || matches!(actor.job, Job::Spring { .. });
         let strike = hit(btn::FIRE) && !busy && actor.cooldown <= 0.0;
@@ -2398,6 +2427,9 @@ impl Sim {
         // Light loosens every coil. A friend's headlamp buys the victim time.
         let exposure = self.actors[m].exposure;
         let pull = DT * (1.0 + self.might(exposure)) / (1.0 + LIGHT_GRIP * exposure);
+        // It can hold on or it can eat, and it does neither well at once.
+        let pulled = self.actors[m].victim().is_some_and(|v| self.pullers(v) > 0);
+        let pull = if pulled { pull * FEED_PULLED } else { pull };
         match self.actors[m].grip {
             Grip::Open => {}
             Grip::Snare { victim, t, len } => {
@@ -2414,8 +2446,10 @@ impl Sim {
             Grip::Grapple { victim, t, len } => {
                 if t + pull < len {
                     self.actors[m].grip = Grip::Grapple { victim, t: t + pull, len };
+                    self.step_tug(m, victim);
                     return;
                 }
+                self.actors[m].tug = None;
                 let v = &mut self.actors[victim];
                 // The tool is back on its hook at once, as worn as it was. A death costs the crew
                 // a pair of hands and never a job that only one tool can do.

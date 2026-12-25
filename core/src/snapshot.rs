@@ -14,7 +14,9 @@ use crate::workshop::TOOLS;
 /// Header and viewer, up to the optional close-up of a task.
 /// Header and viewer apart: web/src/core.js calls them HEAD and SELF.
 pub const HEAD: usize = 91;
-pub const FIXED_FIELDS: usize = HEAD + 54;
+/// A contest over somebody caught, the last of the fields that are always there.
+pub const CONTEST: usize = 8;
+pub const FIXED_FIELDS: usize = HEAD + 54 + CONTEST;
 
 pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     out.clear();
@@ -147,7 +149,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         Focus::Kit(c) => (5.0, c as f32),
     };
     let miner = !hive && me.alive;
-    let offer = if me.alive { sim.offer(slot, me.focus).map_or(0.0, Job::code) } else { 0.0 };
+    let offer = if let Some(v) = sim.can_pull(slot) { Job::Pull(v).code() } else if me.alive { sim.offer(slot, me.focus).map_or(0.0, Job::code) } else { 0.0 };
     let scan = match if miner && me.fuel >= sim.tune().scan_fuel { sim.aim(slot, SCAN_RANGE) } else { Focus::None } {
         Focus::Prop(h) => h as f32,
         _ => -1.0,
@@ -211,6 +213,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     ]);
     // What got you is yours to know once it has. Until then it would give the hunter away.
     write_fate(sim.chronicle.fates.get(slot).copied().flatten().filter(|_| !hive && !me.alive), out);
+    write_contest(sim, slot, out);
     debug_assert_eq!(out.len(), FIXED_FIELDS);
 
     if let Some(id) = work {
@@ -331,6 +334,20 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
 
 fn flag(b: bool) -> f32 {
     b as u8 as f32
+}
+
+/// The dial as its three parties see it: the needle and its speed, negative on the way back, where
+/// anybody's part begins, the lit patch, how tight the hold is, whether this player has struck and how many are pulling.
+fn write_contest(sim: &Sim, slot: usize, out: &mut Vec<f32>) {
+    let Some((m, tug)) = sim.contest(slot).and_then(|m| sim.actors[m].tug.map(|t| (m, t))) else {
+        out.push(-1.0);
+        out.extend([0.0; CONTEST - 1]);
+        return;
+    };
+    let (from, to) = tug.patch(sim.actors[m].exposure);
+    let way = if tug.swing.is_multiple_of(2) { -1.0 } else { 1.0 };
+    let pullers = sim.actors[m].victim().map_or(0, |v| sim.pullers(v));
+    out.extend_from_slice(&[tug.needle(), way / tug.len, SWING_REST, from, to, tug.hold, flag(tug.struck & 1 << slot != 0), pullers as f32]);
 }
 
 fn progress(a: &Actor) -> f32 {
