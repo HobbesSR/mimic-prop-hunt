@@ -85,12 +85,13 @@ impl Sim {
         match at.what {
             Station::KitBench => 96.0,
             Station::Bench => if self.shop.broken.is_empty() { 58.0 } else { 80.0 },
-            // Nothing depends on a machine, but the crew that gets the pump going early has spray to spend later.
+            // Nothing depends on a machine, but the crew that gets the pump going early has spray to spend later. The
+            // still comes next: no burst pipe can cut it off. Then whatever saves a trip.
             Station::Machine => match at.sector {
                 EXCAVATION => 92.0,
-                QUARTERS if self.clock > ACT3_AT => 64.0,
-                PROCESSING if self.quota - self.ore > 3 => 60.0,
-                REFINERY if self.stock() < self.thirst() + 4.0 => 58.0,
+                REFINERY => if self.stock() < self.thirst() + 4.0 { 84.0 } else { 62.0 },
+                PROCESSING if self.quota - self.ore > 3 => 68.0,
+                QUARTERS if self.clock < ACT2_AT && self.clock > ACT3_AT * 0.5 => 56.0,
                 MAINTENANCE if self.clock > ACT2_AT => 44.0,
                 _ => 0.0,
             },
@@ -108,7 +109,9 @@ impl Sim {
         let works = !self.works[bench].broken;
         let worst = (0..self.map.stations.len())
             .filter(|&s| self.missed(s) > 0.0 && !b.shuns(self.map.stations[s].pos, 2.0) && !taken(Goal::Visit(s)))
-            .map(|s| (self.missed(s) - 0.35 * self.map.walk(me.pos, self.map.stations[s].pos), s));
+            .map(|s| (self.missed(s) - 0.35 * self.map.walk(me.pos, self.map.stations[s].pos) - self.dread(i, b, self.map.stations[s].pos), s))
+            // It can wait until the place cools down, or somebody comes along. With the kit already in hand it can't.
+            .filter(|(worth, _)| me.parts || *worth > ERRAND_LEAST);
         let bare = |s: usize| matches!(self.map.stations[s].what, Station::Bench | Station::KitBench);
         let pick = |kits: bool| worst.clone().filter(|&(_, s)| bare(s) != kits).max_by(|a, b| a.0.total_cmp(&b.0));
         let peg = |what: Station| self.map.station(what);

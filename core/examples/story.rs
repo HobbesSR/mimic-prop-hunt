@@ -131,6 +131,10 @@ impl Story {
                 let place = REGIONS[sim.map.sector_at(a.pos)];
                 let to = a.brain.goal_station().map(|s| format!(" {:?} in {}", sim.map.stations[s].what, REGIONS[sim.map.stations[s].sector])).unwrap_or_default();
                 let old = self.goals[i].split(['(', ' ']).next().unwrap_or("").to_string();
+                // What they expect to meet there. It is a belief, and it can be wrong.
+                let fear = if a.team == Team::Miner { sim.bound_for(a).map_or(0.0, |p| a.brain.odds(p, sim.time, sim.hive())) } else { 0.0 };
+                let really = sim.bound_for(a).is_some_and(|p| sim.actors.iter().any(|m| m.team == Team::Mimic && m.alive && m.pos.dist(p) < SIGN_NEAR));
+                let to = if fear > 0.35 { format!("{to}, {:.0}% sure of a hunter there{}", fear * 100.0, if really { "" } else { ". There is none" }) } else { to };
                 if short != old || !to.is_empty() {
                     if !matches!(short.as_str(), "Idle" | "Wait" | "Slink") {
                         let what = if i < self.miners { Self::state(sim, i) } else { Self::shape(a) };
@@ -235,7 +239,7 @@ impl Story {
                 self.say(sim, format!("   {who} {} {}. {}/{} in", if e.what == What::CoreTaken { "takes a cell from" } else { "goes into" },
                     if lift { "a socket by the lift".into() } else { format!("{place} (lamps {})", if sim.dark[sim.map.sector_at(e.pos)] { "out" } else { "lit" }) }, sim.cells_in(), sim.cells_wanted()));
             }
-            What::OreBanked | What::Sealed | What::Collared | What::KitMade | What::KitTaken | What::FlareThrown | What::Rebuilt | What::KitLost | What::Relight =>
+            What::OreBanked | What::Sealed | What::Collared | What::KitMade | What::KitTaken | What::FlareThrown | What::Rebuilt | What::KitLost | What::Relight | What::Rally =>
                 self.say(sim, format!("   {} {:?} in {place}", self.who(a), e.what)),
             What::Made => self.say(sim, format!("   the machine in {} turns something out. Richium {}/{}, {} kits up", REGIONS[b], sim.ore, sim.quota, sim.shop.kits)),
             What::SetDown if a >= self.miners && self.hid[a].is_some_and(|t| now - t > 0.1) => self.say(sim, format!("   {} works its own lid: {}", self.who(a), if sim.actors[a].used { "open" } else { "shut" })),

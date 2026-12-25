@@ -62,6 +62,7 @@ impl Sim {
     pub(super) fn notice_lids(&self, b: &mut Brain, me: &Actor) {
         // Replace observations in sight. Keep a remembered target round a
         // bend until the miner returns, even if it got up and walked away.
+        let known: Vec<V2> = b.lids.iter().filter(|l| l.face.is_some() && self.in_view(me, l.at)).map(|l| l.at).collect();
         b.lids.retain_mut(|lid| {
             if self.in_view(me, lid.at) {
                 return false;
@@ -93,6 +94,11 @@ impl Sim {
         for hunter in self.actors.iter().filter(|a| a.tag > 0.0) {
             b.lids.retain(|lid| lid.at != hunter.pos);
         }
+        // There was a box here. Boxes do not walk.
+        for at in known {
+            let stands = self.map.props.iter().any(|p| p.pos == at) || self.actors.iter().any(|a| a.hidden() && a.pos == at);
+            if !stands { b.sign(at, self.time, BOX_GONE, false); }
+        }
         b.lids.sort_unstable_by(|a, b| a.at.x.total_cmp(&b.at.x).then(a.at.z.total_cmp(&b.at.z)));
     }
 
@@ -103,12 +109,14 @@ impl Sim {
         let sector = self.map.sector_at(lid.at);
         let crowded = b.lids.iter().any(|p| p.at != lid.at && self.map.sector_at(p.at) == sector
             && lid.ringing && p.ringing);
+        let odds = b.odds(lid.at, self.time, self.hive()) - SIGN_USUAL * self.hive() as f32;
         let cover = self.actors.iter().enumerate().any(|(j, a)| {
             j != i && a.free_miner() && a.pos.dist(lid.at) < SPRAY_RANGE && self.map.sees(a.pos, lid.at)
         });
         let mut chance = 0.10 + 0.56 * b.caution + me.fear * 0.002;
         if lid.ringing { chance += 0.10; }
-        if crowded || b.shuns(lid.at, 4.5) { chance += 0.22; }
+        if crowded { chance += 0.22; }
+        chance += SCAN_HUNCH * odds;
         if me.light < 0.4 { chance += 0.12; }
         if self.clock < ACT3_AT * 0.5 { chance -= 0.18; }
         chance + if cover { -0.16 } else { 0.05 }

@@ -43,7 +43,7 @@ The report shows every hiding place and everyone's path through the mine. The co
 
 ## Bots
 
-Bots play by what a person could know. A miner remembers lids by location. Turning away while a hunter gets up leaves a stale lead until the miner looks back. A case call gives a location through rock. Only looking gives the shape. Miners coordinate destinations and jobs as a team.
+Bots play by what a person could know. A miner remembers lids by location. Turning away while a hunter gets up leaves a stale lead until the miner looks back. A case call gives a location through rock. Only looking gives the shape. Miners coordinate destinations and jobs as a team. What a miner thinks about [where the hunters are](22.7.1-hunches.md) comes from its own eyes and ears and the crew's feed, and an imagined noise worries it as much as a real one.
 
 A hunter can see a helmet turning or infer a direction from two footsteps. Letting the miner go quiet and turn a corner leaves the hunter following the last sound. A hunter considers the charge in a can private even after it sees a worker draw. The hive shares catches and coordinates cuts. See [the bots](22.7-bots.md#perception-limits) for approximations.
 

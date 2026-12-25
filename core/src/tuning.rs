@@ -233,6 +233,38 @@ pub const LOOK_RANGE: f32 = 21.0;
 pub const SWEEP_GAP: f32 = 5.8;
 pub const LOOK_AROUND: f32 = 1.45;
 pub const SWEEP_MEMORY: f32 = 70.0;
+/// What a sign of a hunter is worth to a miner bot. `examples/signs.rs` measures these: how often one is within
+/// `SIGN_NEAR` of a place at any time, for each in the hive, and how that rises after a sign and falls again, in seconds.
+pub const SIGN_NEAR: f32 = 8.0;
+pub const SIGN_USUAL: f32 = 0.03;
+pub const SIGN_SITS: f32 = 30.0;
+pub const SIGN_MOVES: f32 = 13.0;
+/// Hunters go back to places that suited them, so a sign never quite wears off.
+pub const HAUNT: f32 = 0.22;
+pub const HAUNT_FADES: f32 = 400.0;
+/// Two signs closer than this are one place, and a hunter can have come this far a second between two of them.
+pub const SIGN_BLUR: f32 = 3.0;
+pub const HUNTER_PACE: f32 = 4.5;
+/// How many places a miner keeps in mind, and how much faster one is forgotten by standing in it unharmed.
+pub const HUNCHES: usize = 12;
+pub const NOTHING_THERE: f32 = 1.5;
+/// What a certain hunter is worth in extra metres of walking, and the odds at which the wariest and the boldest will not reach into a lid.
+pub const DREAD: f32 = 45.0;
+pub const WARY_LEAST: f32 = 0.55;
+pub const WARY_MOST: f32 = 0.95;
+/// What it is worth to find that a remembered box has gone. Whatever it was left some time ago.
+pub const BOX_GONE: f32 = 0.6;
+/// How much a certain hunter nearby adds to the chance of scanning a lid first.
+pub const SCAN_HUNCH: f32 = 0.6;
+/// How much a repair has to be worth, less the walk and the dread of it, before a bot sets out.
+pub const ERRAND_LEAST: f32 = 25.0;
+/// The odds of one close by at which a miner walks with the can out.
+pub const DRAW_ODDS: f32 = 0.55;
+/// How far off a bot will ask another to come along, and how long before it asks again.
+pub const RALLY_BOTS: f32 = 45.0;
+pub const ASK_AGAIN: f32 = 40.0;
+/// The odds of a hunter at the far end that make a kit worth walking beside.
+pub const BAD_ERRAND: f32 = 0.3;
 /// A nearby free miner covers a partner while their visor is occupied.
 pub const COVER_RANGE: f32 = 5.5;
 /// A hunter will chase the last footfall this long after a miner goes quiet.
