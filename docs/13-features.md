@@ -25,8 +25,9 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | The lift runs on the mine's power cells, so the crew waits in the dark | Built. Each cell takes its region's lights | [14.4](14.4-lift-and-objectives.md#cells) |
 | A machine in each region that a cell runs, with the deepest ones owing the lift a job | Built. A press, a still, a winch, batteries and the pump | [14.4](14.4-lift-and-objectives.md#the-machines) |
 | One tree for everything that breaks: a tool gates each repair, and only the crimper makes the kits | Built, not yet played by people. [The design](42.3.30-wires-and-pipes.md) | [14.6](14.6-workshop.md#mending) |
-| Searching is worth the risk early and never needed to escape | Built. Every shut lid holds something that lasts | [14.6](14.6-workshop.md#finds) |
-| Dug rooms lit by string lights that a hunter can cut | Not built | [42.3.30](42.3.30-wires-and-pipes.md) |
+| Searching is worth the risk, and the lift needs some of what it finds | Built. More cells lie under lids than the lift is short of | [14.6](14.6-workshop.md#finds) |
+| Dug rooms lit by string lights that a hunter can cut | Built | [14.7](14.7-gas.md#string-lights) |
+| A dead grid leaves the crew in the dark with the same work to do, and hunters stronger by the minute | Built, not yet played by people. [The trial](42.3.31-the-dark-and-the-lift.md) | [14.7](14.7-gas.md#when-the-grid-goes) |
 | One trunk from the lift, rooms hung off it, dim ends and optional cuts between them | Built | [14.4](14.4-lift-and-objectives.md#finding-a-route), [22.6](22.6-mine-and-light.md#the-mine) |
 | A way in and a way out: the ride down, and an ending for each outcome | Built. Each side sees its own | [22.3.1](22.3.1-stages.md) |
 | Watch an encounter, try it, then see the other side | Built. First shift has short films and live drills for both roles | [22.3.4](22.3.4-first-shift.md) |

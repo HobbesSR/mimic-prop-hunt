@@ -130,7 +130,7 @@ fn every_shift_deals_the_same_finds_and_no_lid_is_empty() {
             let mut finds: Vec<_> = lids.iter().map(|(_, p)| p.loot as u8).collect();
             finds.sort_unstable();
             assert!(!finds.contains(&(Loot::Empty as u8)));
-            assert_eq!(finds.iter().filter(|&&f| f == Loot::Core as u8).count(), SPARE_CELLS);
+            assert_eq!(finds.iter().filter(|&&f| f == Loot::Core as u8).count(), sim.to_find() as usize + SPARE_CELLS);
             // A cell and a drill call for help. Anything else is a surprise.
             for (h, p) in lids {
                 assert_eq!(sim.shop.cases.contains(&h), matches!(p.loot, Loot::Core | Loot::Drill));
@@ -379,36 +379,17 @@ fn a_job_pauses_with_its_machine_and_picks_up_where_it_stopped() {
 }
 
 #[test]
-fn catching_the_emergency_car_spends_the_time_already_used_in_the_dark() {
+fn a_lift_called_in_the_dark_takes_as_long_as_any_other() {
     let mut sim = stage(3);
     sim.clock = DT;
     let desk = Focus::Station(station(&sim, Station::Lift));
-    sim.lift_cores = LIFT_CORES;
-    sim.ore = sim.quota;
-    sim.step();
-    assert_eq!(sim.gas.descent, Some(sim.eta()));
-    assert!(sim.power.iter().all(|&p| p == 0.0));
-    for _ in 0..60 { sim.step(); }
-    let left = sim.gas.descent.unwrap();
+    (sim.lift_cores, sim.ore, sim.ran) = (LIFT_CORES, sim.quota, sim.needed);
+    for _ in 0..600 { sim.step(); }
+    assert_eq!((sim.clock, sim.lift), (0.0, Lift::Waiting));
     work_at(&mut sim, 0, desk);
-    assert!(matches!(sim.lift, Lift::Called(t) if t > 0.0 && t < left));
-    assert_eq!(sim.gas.descent, None);
-    for _ in 0..(left / DT) as usize + 1 { sim.step(); }
+    assert!(matches!(sim.lift, Lift::Called(t) if t > sim.eta() - 1.0));
+    for _ in 0..(sim.eta() / DT) as usize + 5 { sim.step(); }
     assert!(matches!(sim.lift, Lift::Open(_)));
-}
-
-#[test]
-fn servicing_the_winch_never_shortens_the_chance_to_catch_the_car() {
-    let mut sim = stage(3);
-    sim.clock = DT;
-    sim.ran[MAINTENANCE] = true;
-    sim.lift_cores = LIFT_CORES;
-    sim.ore = sim.quota;
-    sim.step();
-    assert_eq!(sim.gas.descent, Some(LIFT_ETA));
-    let desk = Focus::Station(station(&sim, Station::Lift));
-    work_at(&mut sim, 0, desk);
-    assert!(matches!(sim.lift, Lift::Called(t) if t > 0.0 && t <= sim.eta()));
 }
 
 #[test]

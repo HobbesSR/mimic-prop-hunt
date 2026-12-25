@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 31;
+export const VERSION = 32;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
@@ -192,7 +192,7 @@ export function decode(f) {
       drills: f[78], kits: f[79], collars: f[80],
       vise: { broken: !!(f[81] & 1), wear: f[89] }, press: { broken: !!(f[81] & 2), wear: f[90] },
     },
-    grid: f[84], drain: f[85], descent: f[86], cloudReach: f[88],
+    grid: f[84], drain: f[85], toFind: f[86], cloudReach: f[88],
     eta: f[32], canCall: f[33] === 1, eventSeq: f[34], stock: f[37],
   };
   const [actors, disguised, loose, flares, cleared, events, props, veins] = f.subarray(24, 32);

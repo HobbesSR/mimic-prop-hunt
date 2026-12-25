@@ -66,13 +66,13 @@ pub struct Workshop {
 impl Workshop {
     /// Deal the finds out among the shut lids. Every shift deals the same set, so luck decides
     /// where things are and never whether they exist.
-    pub fn deal(map: &mut Map, seed: u32, crew: usize) -> Self {
+    pub fn deal(map: &mut Map, seed: u32, crew: usize, cells: usize) -> Self {
         // Keep the lottery out of the match random stream.
         let mut rolls = Rng::new(seed ^ 0x7483_2b0d);
         let copies = crew.div_ceil(CREW_PER_SET);
         let mut lids: Vec<usize> = (0..map.props.len()).filter(|&h| map.props[h].can_be_case()).collect();
         rolls.shuffle(&mut lids);
-        let mut finds = vec![Loot::Core; SPARE_CELLS];
+        let mut finds = vec![Loot::Core; cells];
         finds.extend(std::iter::repeat_n(Loot::Drill, copies));
         finds.extend([Loot::Wrench, Loot::Crimper, Loot::Harness]);
         finds.resize(lids.len().max(finds.len()), Loot::Collar);
@@ -167,21 +167,21 @@ impl Sim {
         self.works[self.map.station(what)].broken
     }
 
-    /// Whether a region's machine has a cell in it, nothing wrong with it and a grid to run on.
-    /// The Shaft has no machine, and stays lit until the lift takes its cell.
+    /// Whether a region's machine has a cell in it and nothing wrong with it. It runs on that cell,
+    /// so it needs no grid. The Shaft has no machine, and its bench works until the lift is called.
     pub fn running(&self, sector: usize) -> bool {
-        self.clock > 0.0 && !self.dark[sector] && self.map.machine(sector).is_none_or(|s| !self.works[s].broken)
+        !self.dark[sector] && self.map.machine(sector).is_none_or(|s| !self.works[s].broken)
     }
 
-    /// Whether a region's lamps have power: its machine runs, and any strings of its own are whole.
+    /// Whether a region's lamps have power: the grid is up, its machine runs, and any strings of its own are whole.
     pub fn lamps_fed(&self, sector: usize) -> bool {
-        self.running(sector) && self.map.strings(sector).is_none_or(|s| !self.works[s].broken)
+        self.clock > 0.0 && self.running(sector) && self.map.strings(sector).is_none_or(|s| !self.works[s].broken)
     }
 
     /// Whether claws would do anything here: a machine that runs, or a bench that works.
     pub fn live(&self, station: usize) -> bool {
         let at = &self.map.stations[station];
-        self.lift == Lift::Waiting && self.clock > 0.0 && self.sabotage <= 0.0 && match at.what {
+        self.lift == Lift::Waiting && self.sabotage <= 0.0 && match at.what {
             Station::Machine => self.running(at.sector),
             Station::Bench | Station::KitBench => !self.works[station].broken,
             // Nobody gains by cutting a cable with nothing in it.

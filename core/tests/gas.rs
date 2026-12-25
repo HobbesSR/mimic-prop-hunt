@@ -186,15 +186,34 @@ fn planting_and_prospective_aim_never_identify_a_prop_to_the_crew() {
 }
 
 #[test]
-fn a_crew_that_does_nothing_loses_the_grid_and_then_the_car() {
+fn a_dead_grid_leaves_the_crew_in_the_dark_with_the_same_work_to_do() {
     let mut sim = shift();
     plant(&mut sim);
     while sim.clock > 0.0 && sim.time <= CLOCK { sim.step(); }
     assert!(sim.time < CLOCK, "one root left to grow costs them");
-    assert!((0..SECTORS).all(|s| !sim.running(s)));
-    assert_eq!(sim.gas.descent, Some(sim.eta()));
-    assert_eq!(sim.outcome, Outcome::Playing);
-    assert!(sim.actors.iter().all(|a| a.alive));
-    run(&mut sim, LIFT_ETA + 0.1);
-    assert_eq!(sim.outcome, Outcome::Dark);
+    assert!((0..SECTORS).all(|s| !sim.lamps_fed(s)) && sim.power.iter().all(|&p| p == 0.0), "every lamp is out");
+    assert_eq!(sim.eta(), LIFT_ETA);
+    run(&mut sim, LIFT_ETA + 5.0);
+    assert_eq!((sim.lift, sim.outcome), (Lift::Waiting, Outcome::Playing), "nothing comes down for them");
+    // A machine has its own cell to run on, so its job can still be finished.
+    let s = (1..SECTORS).find(|&s| sim.needed[s]).unwrap();
+    let machine = sim.map.machine(s).unwrap();
+    (sim.dark[s], sim.begun[s], sim.works[machine].broken) = (false, true, false);
+    let left = sim.left[s];
+    run(&mut sim, 1.0);
+    assert!(sim.left[s] < left && !sim.lamps_fed(s), "it runs, and lights nothing");
+}
+
+#[test]
+fn the_dark_makes_hunters_worse_by_the_minute_and_light_still_holds_them() {
+    let mut sim = shift();
+    assert_eq!(sim.might(0.0), 0.0, "a grid that is up gives them nothing");
+    let lit = sim.speeds(3).0;
+    sim.clock = DT;
+    run(&mut sim, 1.0);
+    let (first, pace) = (sim.might(0.0), sim.speeds(3).0);
+    assert!(first > 0.0 && pace > lit);
+    run(&mut sim, 60.0);
+    assert!(sim.might(0.0) > first);
+    assert_eq!(sim.might(1.0), 0.0, "none of it helps one standing in a light");
 }

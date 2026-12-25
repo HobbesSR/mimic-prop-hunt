@@ -132,8 +132,6 @@ pub struct Gas {
     pub line: [usize; SECTORS],
     pub spores: Vec<Spore>,
     pub drain: Drain,
-    /// Once the grid fails, the car drops on the emergency brake.
-    pub descent: Option<f32>,
 }
 
 impl Gas {
@@ -146,7 +144,7 @@ impl Gas {
             let (tap, holds) = if sector == BASE { (crew as f32 * SPRAY_STOCK, crew as f32 * TANK_PER_MINER) } else { (0.0, TAP_HOLD) };
             Pipe { station, leaking: false, collar: false, tap, holds, cloud: Cloud::new(outlet) }
         }).collect();
-        Self { pipes, line: map.line(), spores: vec![], drain: Drain::default(), descent: None }
+        Self { pipes, line: map.line(), spores: vec![], drain: Drain::default() }
     }
 
     /// Set a full-grown root down with its gas already out, for scenes and tests.
@@ -253,7 +251,7 @@ impl Sim {
     /// stops at the first burst. A leak also drains whatever stands in the line beyond it, back
     /// from the tank, as far as the next burst.
     fn step_line(&mut self) {
-        let live = self.clock > 0.0 && self.lift == Lift::Waiting;
+        let live = self.lift == Lift::Waiting;
         let mut flow = if live && self.running(EXCAVATION) { PUMP_RATE * DT } else { 0.0 };
         let line = self.gas.line;
         for (k, &s) in line.iter().enumerate() {
@@ -316,7 +314,7 @@ impl Sim {
 
         // Machines, pipes, benches and the tools on people's suits all stand in the exact
         // footprint rendered on the floor. Suits keep the crew safe.
-        if self.tick.is_multiple_of(6) && self.lift == Lift::Waiting && self.clock > 0.0 {
+        if self.tick.is_multiple_of(6) && self.lift == Lift::Waiting {
             let strain = 1.0 + STRAIN * (1.0 - self.clock / CLOCK).max(0.0);
             for s in 0..self.map.stations.len() {
                 let at = &self.map.stations[s];

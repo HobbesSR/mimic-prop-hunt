@@ -1,0 +1,267 @@
+//! Tell one bot match as a story: what each side was after, and what every catch came out of.
+//!
+//!     cargo run --release --example story -- [index] [miners] [mimics] [from] [until]
+//!
+//! With `--as m2` or `--as h1` after that, it follows one person: what they knew, and what was beside them.
+//! With `--chains [matches] [miners] [mimics] [start]` it counts how often one thing led to another.
+use mimic_core::map::*;
+use mimic_core::math::V2;
+use mimic_core::sim::*;
+use mimic_core::tuning::*;
+use mimic_core::workshop::Kit;
+use std::collections::BTreeMap;
+
+#[path = "story/witness.rs"]
+mod witness;
+
+const REGIONS: [&str; 6] = ["the Shaft", "Processing", "Refinery", "Maintenance", "Quarters", "Excavation"];
+
+const SHAPES: [&str; 14] = ["crate", "barrel", "locker", "toolbox", "cart", "cylinders", "generator", "chair", "vendor", "boulder", "stack", "cradle", "desk", "drum"];
+
+/// What the last few seconds were about, for whoever is caught next.
+#[derive(Default)]
+struct Memory {
+    /// Who broke each fixture, and when. None is gas.
+    broke: BTreeMap<usize, (f32, Option<usize>)>,
+    freed: Vec<(f32, usize, usize, usize)>,
+    caught: Vec<(f32, usize, usize)>,
+    scanned: Vec<(f32, usize, usize)>,
+    /// Hunters whose false call somebody may be walking towards.
+    calls: BTreeMap<usize, f32>,
+    holds: BTreeMap<usize, (f32, usize, Vec<&'static str>)>,
+}
+
+pub struct Story {
+    lines: Vec<String>,
+    chains: BTreeMap<&'static str, usize>,
+    goals: Vec<String>,
+    hid: Vec<Option<f32>>,
+    memory: Memory,
+    miners: usize,
+    last: u32,
+    /// Whether the pump still reaches the tank, and what each miner carried a moment ago.
+    flowing: bool,
+    cans: Vec<i32>,
+}
+
+impl Story {
+    fn new(sim: &Sim, miners: usize) -> Self {
+        Self { lines: vec![], chains: BTreeMap::new(), goals: vec![String::new(); sim.actors.len()], hid: vec![None; sim.actors.len()],
+            memory: Memory::default(), miners, last: 0, flowing: true, cans: vec![0; miners] }
+    }
+    fn who(&self, i: usize) -> String { if i < self.miners { format!("M{}", i + 1) } else { format!("H{}", i + 1 - self.miners) } }
+    fn say(&mut self, sim: &Sim, text: String) { self.lines.push(format!("{:6.1}  {text}", sim.time)); }
+    fn chain(&mut self, name: &'static str) { *self.chains.entry(name).or_default() += 1; }
+
+    fn shape(a: &Actor) -> String {
+        if a.native { "bare".into() } else { format!("{}{}", SHAPES[a.kind as usize], if a.used { " (opened)" } else { "" }) }
+    }
+
+    fn state(sim: &Sim, i: usize) -> String {
+        let a = &sim.actors[i];
+        let mut s = format!("{} spray", a.charges);
+        if a.core { s += ", carrying a cell"; }
+        if a.parts { s += ", carrying a kit"; }
+        if a.ore > 0 { s += &format!(", {} richium", a.ore); }
+        if a.kit != Kit::None { s += &format!(", {:?}", a.kit); }
+        if a.fuel < LAMP_LOW { s += ", lamp failing"; }
+        s
+    }
+
+    /// Everything about this moment that somebody might tell their friends afterwards.
+    fn context(&self, sim: &Sim, v: usize, m: usize, lid: bool, cover: bool) -> Vec<&'static str> {
+        let (a, h, now, mem) = (&sim.actors[v], &sim.actors[m], sim.time, &self.memory);
+        let mut tags = vec![];
+        if lid { tags.push("reached into it"); } else if cover { tags.push("sprung from cover"); }
+        if lid && mem.scanned.iter().any(|s| s.1 == v && s.2 == m && now - s.0 < 20.0) { tags.push("had scanned it and trusted it"); }
+        if mem.calls.get(&m).is_some_and(|t| now - t < 25.0) { tags.push("lured by a false call"); }
+        let at_wreck = mem.broke.iter().find(|(s, _)| sim.map.stations[**s].pos.dist(a.pos) < 9.0 && sim.works[**s].broken);
+        if let Some((_, (_, by))) = at_wreck {
+            if a.parts || a.kit == Kit::Wrench { tags.push(if *by == Some(m) { "came to mend what this hunter broke" } else if by.is_some() { "came to mend what the hive broke" } else { "came to mend what gas broke" }); }
+        }
+        if a.core { tags.push("carrying a cell"); }
+        if a.parts { tags.push("carrying a repair kit"); }
+        if self.goals[v].starts_with("Rescue") { tags.push("on the way to a rescue"); }
+        if mem.freed.iter().any(|f| f.2 == v && f.1 != v && now - f.0 < 6.0) { tags.push("had just saved somebody"); }
+        if mem.freed.iter().any(|f| f.1 == v && f.3 != m && now - f.0 < 6.0) { tags.push("had just got loose from another hunter"); }
+        if mem.holds.iter().any(|(o, (_, by, _))| *o != v && *by != m) { tags.push("while a teammate was being held"); }
+        if a.charges == 0 { tags.push("no spray left"); }
+        if h.pos.dist(LIFT) < 10.0 && sim.lift != Lift::Waiting { tags.push("at the lift"); }
+        if !sim.gas.clear_sight(a.pos, h.pos + V2::facing(0.3) * 3.0) { tags.push("in the fog"); }
+        tags
+    }
+
+    fn step(&mut self, sim: &Sim, before: &[(bool, bool)]) {
+        let now = sim.time;
+        let burst = |s: usize| { let p = &sim.gas.pipes[s]; p.leaking || sim.works[p.station].broken };
+        let flowing = sim.running(EXCAVATION) && !sim.gas.line.iter().any(|&s| burst(s));
+        if flowing != self.flowing && sim.lift == Lift::Waiting {
+            let why = if flowing { String::new() } else if !sim.running(EXCAVATION) { ": the pump has stopped".into() }
+                else { format!(": the pipe in {} is broken", REGIONS[*sim.gas.line.iter().find(|&&s| burst(s)).unwrap()]) };
+            self.say(sim, format!("~~ spray {} the tank{why}. {:.0} left in it", if flowing { "reaches" } else { "stops reaching" }, sim.stock()));
+            self.flowing = flowing;
+        }
+        for i in 0..self.miners {
+            let a = &sim.actors[i];
+            if a.charges < self.cans[i] && a.alive {
+                let held = sim.actors[..self.miners].iter().any(|o| o.alive && o.held != Held::No && o.pos.dist(a.pos) < 6.0);
+                let hunter = sim.actors[self.miners..].iter().map(|h| h.pos.dist(a.pos)).fold(99.0, f32::min);
+                let root = sim.gas.spores.iter().any(|s| s.stage > 0 && s.gas.pos.dist(a.pos) < 4.0);
+                self.say(sim, format!("   {} spends a spray {}. {} in hand", self.who(i), if held { "on a grab" } else if hunter < 7.0 { "to keep a hunter off" } else if root { "on a root" } else { "on nothing" }, a.charges));
+            }
+            self.cans[i] = a.charges;
+        }
+        for i in 0..sim.actors.len() {
+            let a = &sim.actors[i];
+            let goal = format!("{:?}", a.brain.goal);
+            let short = goal.split(['(', ' ']).next().unwrap().to_string();
+            if a.alive && !a.escaped && goal != self.goals[i] {
+                let place = REGIONS[sim.map.sector_at(a.pos)];
+                let to = a.brain.goal_station().map(|s| format!(" {:?} in {}", sim.map.stations[s].what, REGIONS[sim.map.stations[s].sector])).unwrap_or_default();
+                let old = self.goals[i].split(['(', ' ']).next().unwrap_or("").to_string();
+                if short != old || !to.is_empty() {
+                    if !matches!(short.as_str(), "Idle" | "Wait" | "Slink") {
+                        let what = if i < self.miners { Self::state(sim, i) } else { Self::shape(a) };
+                        self.say(sim, format!("  {} in {place} ({what}): {short}{to}", self.who(i)));
+                    }
+                }
+                self.goals[i] = goal;
+            }
+            if i >= self.miners {
+                match (self.hid[i], a.hidden()) {
+                    (None, true) => {
+                        self.hid[i] = Some(now);
+                        let near = sim.actors[..self.miners].iter().filter(|m| m.alive && !m.escaped).map(|m| m.pos.dist(a.pos)).fold(99.0, f32::min);
+                        self.say(sim, format!("{} settles as a {} in {}, nearest miner {near:.0} m", self.who(i), Self::shape(a), REGIONS[sim.map.sector_at(a.pos)]));
+                    }
+                    (Some(from), false) => {
+                        self.hid[i] = None;
+                        if a.grip == Grip::Open && !matches!(a.job, Job::Spring { .. }) { self.say(sim, format!("{} gets up after {:.0} s{}", self.who(i), now - from, if a.repelled > 0.0 { ", sprayed out" } else { "" })); }
+                    }
+                    _ => {}
+                }
+                if a.calling && a.hidden() { self.memory.calls.insert(i, now); }
+            }
+        }
+        let events: Vec<Event> = sim.events.iter().filter(|e| e.seq > self.last).copied().collect();
+        self.last = sim.event_seq;
+        for e in &events { self.event(sim, e, before); }
+        let mem = &mut self.memory;
+        mem.freed.retain(|f| now - f.0 < 30.0);
+        mem.caught.retain(|f| now - f.0 < 30.0);
+        mem.scanned.retain(|f| now - f.0 < 60.0);
+    }
+
+    fn event(&mut self, sim: &Sim, e: &Event, before: &[(bool, bool)]) {
+        let (now, a, b) = (sim.time, e.a as usize, e.b as usize);
+        let place = REGIONS[sim.map.sector_at(e.pos)];
+        match e.what {
+            What::Snare | What::Grapple => {
+                let (m, lid) = (b % 100, b >= 100);
+                if e.what == What::Grapple && !lid {
+                    self.say(sim, format!("  {} has {} pinned", self.who(m), self.who(a)));
+                    return;
+                }
+                let cover = before.get(m).is_some_and(|b| b.0 || b.1);
+                let tags = self.context(sim, a, m, lid, cover);
+                let help = sim.actors[..self.miners].iter().enumerate().filter(|(i, o)| *i != a && o.alive && !o.escaped && o.held == Held::No)
+                    .map(|(i, o)| (sim.map.walk(o.pos, sim.actors[a].pos), i)).min_by(|x, y| x.0.total_cmp(&y.0));
+                let help = help.map_or("nobody left to help".into(), |(d, i)| format!("{} is {d:.0} m away", self.who(i)));
+                self.say(sim, format!("** {} {} {} in {place} [{}] ({}); {help}", self.who(m), if lid { "had the lid: it holds" } else { "grabs" }, self.who(a), tags.join(", "), Self::state(sim, a)));
+                for t in &tags { self.chain(t); }
+                self.chain("CATCHES");
+                self.memory.caught.push((now, a, m));
+                self.memory.holds.insert(a, (now, m, tags));
+            }
+            What::Freed => {
+                let held = self.memory.holds.remove(&a);
+                let m = held.as_ref().map_or(99, |h| h.1);
+                if a == b { self.say(sim, format!("   {} gets loose", self.who(a))); }
+                else { self.say(sim, format!("   {} frees {} after {:.1} s", self.who(b), self.who(a), now - held.map_or(now, |h| h.0))); self.chain("saved by a teammate"); }
+                self.memory.freed.push((now, a, b, m));
+            }
+            What::Eaten => {
+                if let Some((_, _, tags)) = self.memory.holds.remove(&a) {
+                    self.chain("DEATHS");
+                    if tags.contains(&"on the way to a rescue") || tags.contains(&"had just saved somebody") { self.chain("a rescuer dies"); }
+                }
+                let left = sim.actors[..self.miners].iter().filter(|m| m.alive && !m.escaped).count();
+                self.say(sim, format!("†† {} is eaten by {} in {place}. {left} left", self.who(a), self.who(b)));
+            }
+            What::Sabotage | What::Rupture => {
+                let s = if e.what == What::Sabotage { a } else { sim.map.stations.iter().position(|s| s.what == Station::Valve && s.sector == a).unwrap() };
+                let by = (e.what == What::Sabotage && e.b >= 0.0).then_some(e.b as usize);
+                self.memory.broke.insert(s, (now, by));
+                let st = &sim.map.stations[s];
+                self.say(sim, format!("## {} breaks the {} in {place}", by.map_or("gas".into(), |i| self.who(i)), if st.what == Station::Valve { "spray pipe".into() } else { format!("{:?}", st.what) }));
+            }
+            What::Repaired => { self.memory.broke.remove(&b); self.say(sim, format!("   {} mends the {:?} in {place}", self.who(a), sim.map.stations[b].what)); }
+            What::ScanMimic => { self.say(sim, format!("   {} scans {} and finds it out", self.who(a), self.who(b))); self.chain("scan finds a hunter"); }
+            What::Bluffed => { self.memory.scanned.push((now, b, a)); self.say(sim, format!("   {} holds its breath through {}'s scan", self.who(a), self.who(b))); self.chain("bluffed a scan"); }
+            What::Repelled => {}
+            What::Misted => self.say(sim, format!("   {} walks into mist", self.who(a))),
+            What::Loot => if a != 0 { self.say(sim, format!("   {} opens a lid in {place}", match e.to { To::One(i) => self.who(i), _ => String::new() })) },
+            What::Planted => self.say(sim, format!("   a root is planted in {place}")),
+            What::CoreTaken | What::CoreFed | What::OreBanked | What::Started | What::Sealed | What::Collared | What::KitMade | What::KitTaken | What::FlareThrown | What::Rebuilt | What::KitLost | What::Relight =>
+                self.say(sim, format!("   {} {:?} in {place}", self.who(a), e.what)),
+            What::Operated => self.say(sim, format!("   the machine in {place} finishes its job, {} to go", sim.jobs_left())),
+            What::GridLost | What::Act | What::LiftCalled | What::LiftHere | What::LiftGone => {
+                let cans: Vec<String> = sim.actors[..self.miners].iter().filter(|m| m.alive).map(|m| m.charges.to_string()).collect();
+                self.say(sim, format!("== {:?}. Sprays in hand {}, {:.0} in the tank", e.what, cans.join(" "), sim.stock()));
+            }
+            _ => {}
+        }
+    }
+}
+
+fn tell(index: u32, miners: usize, mimics: usize) -> (Sim, Story) {
+    let mut sim = Sim::new(index * 7919 + 13, miners, mimics);
+    let mut story = Story::new(&sim, miners);
+    while sim.outcome == Outcome::Playing && sim.time < 1200.0 {
+        let before: Vec<(bool, bool)> = sim.actors.iter().map(|a| (a.hidden(), matches!(a.job, Job::Spring { .. }))).collect();
+        sim.step();
+        story.step(&sim, &before);
+    }
+    (sim, story)
+}
+
+fn main() {
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(k) = args.iter().position(|a| a == "--as") {
+        let name = args.remove(k + 1);
+        args.remove(k);
+        let get = |i: usize, d: usize| args.get(i).map_or(d, |a| a.parse().unwrap());
+        let (miners, n) = (get(1, 4), name[1..].parse::<usize>().unwrap() - 1);
+        let mut sim = Sim::new(get(0, 0) as u32 * 7919 + 13, miners, get(2, 3));
+        let mut one = witness::Witness::new(&sim, if name.starts_with('h') { miners + n } else { n }, miners);
+        while sim.outcome == Outcome::Playing && sim.time < 1200.0 { sim.step(); one.step(&sim); }
+        println!("{:?} at {:.0} s, {} out", sim.outcome, sim.time, sim.actors.iter().filter(|a| a.escaped).count());
+        return;
+    }
+    let chains = args.first().is_some_and(|a| a == "--chains");
+    if chains { args.remove(0); }
+    let get = |i: usize, d: usize| args.get(i).map_or(d, |a| a.parse().unwrap());
+    if !chains {
+        let (from, until) = (get(3, 0) as f32, get(4, 1200) as f32);
+        let (sim, story) = tell(get(0, 0) as u32, get(1, 4), get(2, 3));
+        for line in story.lines.iter().filter(|l| l[..6].trim().parse::<f32>().is_ok_and(|t| t >= from && t <= until)) { println!("{line}"); }
+        let out = sim.actors.iter().filter(|a| a.escaped).count();
+        println!("{:?} at {:.0} s: {out} out, charge {:.0}, cells {}, richium {}/{}, jobs left {}", sim.outcome, sim.time, sim.clock, sim.lift_cores, sim.ore, sim.quota, sim.jobs_left());
+        return;
+    }
+    let (n, miners, mimics, start) = (get(0, 100), get(1, 4), get(2, 3), get(3, 0));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let total = std::sync::Mutex::new((BTreeMap::<&str, usize>::new(), BTreeMap::<&str, usize>::new()));
+    let threads = std::thread::available_parallelism().map_or(4, |c| (c.get() / 2).max(1));
+    std::thread::scope(|s| for _ in 0..threads { s.spawn(|| loop {
+        let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if k >= n { return; }
+        let (_, story) = tell((start + k) as u32, miners, mimics);
+        let mut all = total.lock().unwrap();
+        for (name, count) in story.chains { *all.0.entry(name).or_default() += count; *all.1.entry(name).or_default() += 1; }
+    }); });
+    let (sum, shifts) = total.into_inner().unwrap();
+    let mut rows: Vec<_> = sum.into_iter().collect();
+    rows.sort_by_key(|r| std::cmp::Reverse(r.1));
+    for (name, count) in rows { println!("{:40} {:6.2} a shift, in {:3.0}% of shifts", name, count as f32 / n as f32, 100.0 * shifts[name] as f32 / n as f32); }
+}

@@ -49,15 +49,15 @@ To host, use `npm run lan` in place of `npm start`. Choose **Host a game**, shar
 | [![Six bays: a kit bench, a white crimper, an orange line wrench, a green haul harness, an empty drill hook and a repair bench.](media/wall.jpg)](media/wall.jpg) | [![A gloved hand carries the first of three numbered leads across the kit bench.](media/splice.jpg)](media/splice.jpg) |
 | Tap **E** to take a tool. The wrench mends, the crimper makes repair kits, the harness hauls and the drill digs. | Only the crimper can make a kit. Carry it to whatever broke, with both hands full and a friend watching. |
 
-Every shut box holds something that lasts: a spare cell, a drill, another tool or a collar for a pipe. A double click means a cell or a drill, or a mimic making the same call. [Tools and finds](docs/14.6-workshop.md)
+Every shut box holds something that lasts: a cell, a drill, another tool or a collar for a pipe. The lift needs some of those cells. A double click means a cell or a drill, or a mimic making the same call. [Tools and finds](docs/14.6-workshop.md)
 
-### The last descent
+### Lose the grid
 
 A folded mimic grows a spore. Aim at the floor and press **G**. Its amber fog eats machines, pipes and tools. Each spray kills one stage.
 
 The spray comes up a pipe from the pump in the deep. A burst pours it out in a green cloud that drives mimics off, for as long as it lasts.
 
-When the grid fails, the lift falls. Finish loading and catch the brake at the console. [The last descent](docs/14.7-gas.md)
+When the grid fails, every lamp dies and hunters get stronger by the minute. [The dead grid](docs/14.7-gas.md)
 
 ### Inside the toolbox
 

@@ -4,7 +4,7 @@
 //! The exports are plain functions over flat buffers in WASM memory, with no wasm-bindgen, so
 //! there is no generated glue to keep in step. web/src/core.js is the only caller.
 
-mod bots;
+pub mod bots;
 pub mod chronicle;
 pub mod gas;
 pub mod harm;
@@ -26,7 +26,7 @@ use sim::*;
 use workshop::Kit;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 31;
+pub const VERSION: u32 = 32;
 
 pub struct Game {
     sim: Sim,

@@ -4,7 +4,7 @@ use super::*;
 
 impl Sim {
     pub(super) fn clear_spore(&self, i: usize, b: &Brain, me: &Actor, input: &mut Input) -> bool {
-        if me.laden() || me.charges == 0 || self.clock == 0.0 || self.lift != Lift::Waiting
+        if me.laden() || me.charges == 0 || self.lift != Lift::Waiting
             || !matches!(me.job, Job::None | Job::Draw | Job::Spray)
             || matches!(b.goal, Goal::Flee(_) | Goal::Rescue(_) | Goal::Board) {
             return false;
@@ -38,7 +38,7 @@ impl Sim {
     }
 
     pub(super) fn sow(&self, i: usize, me: &Actor, input: &mut Input) -> bool {
-        if me.incubation < 1.0 || self.clock == 0.0 {
+        if me.incubation < 1.0 {
             return false;
         }
         // Always plant. A second root in a region drains nothing extra while the first is

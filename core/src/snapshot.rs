@@ -125,7 +125,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         calls.len() as f32,
         sim.clock / CLOCK_CAP,
         sim.gas.drain.total(),
-        sim.gas.descent.unwrap_or(-1.0),
+        sim.to_find() as f32,
         clouds as f32,
         CLOUD_REACH,
         vise.wear,

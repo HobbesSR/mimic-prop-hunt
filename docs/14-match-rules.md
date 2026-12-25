@@ -10,7 +10,7 @@ A guide. Each child owns one topic. **Numbers are not repeated here**: rules nam
 | [14.4](14.4-lift-and-objectives.md) | The way through the mine, jobs, cells, richium, the lift, and how a match ends |
 | [14.5](14.5-seats-and-death.md) | Team sizes, joining, dying and coming back |
 | [14.6](14.6-workshop.md) | Tools, repair kits, what breaks and how to mend it, what is under the lids |
-| [14.7](14.7-gas.md) | Spores, what they wear out, the spray line, the grid and the brake |
+| [14.7](14.7-gas.md) | Spores, what they wear out, the spray line and the dead grid |
 
 ## The match in five lines
 

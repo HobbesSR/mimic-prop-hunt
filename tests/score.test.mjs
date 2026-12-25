@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { OUTCOME, decode, loadCore } from '../web/src/core.js';
-import { dispatchLine, welcome } from '../web/src/dispatch.js';
+import { dispatchLine, unfound, welcome } from '../web/src/dispatch.js';
 import { SCENES, endingScene, reportScene } from '../web/src/score.js';
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
@@ -50,7 +50,7 @@ test('the radio makes sense all the way through a match, on both sides', () => {
       for (let i = 0; i < 6; i++) game.step();
       const over = [0, 4].map((slot, k) => {
         const snap = decode(game.snapshot(slot, after[k])), actors = new Map(snap.actors.map((a) => [a.slot, a]));
-        if (tick === 0) said.add(welcome({ snap, actors }));
+        if (tick === 0) for (const line of [welcome, unfound].map((f) => f({ snap, actors })).filter(Boolean)) said.add(line);
         for (const e of snap.events) { const line = dispatchLine(e, { snap, actors }, name); if (line) said.add(line); }
         after[k] = snap.events.at(-1)?.seq ?? after[k];
         return snap.outcome;

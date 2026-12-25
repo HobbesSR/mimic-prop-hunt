@@ -523,7 +523,7 @@ export class Renderer {
   #drawBoard(s) {
     const charge = Math.ceil(s.grid * 100);
     const jobs = s.regions.filter((r) => r.needed), done = jobs.filter((r) => r.ran).length;
-    const key = [s.cores, s.ore, s.lift, Math.ceil(s.liftT), charge, Math.ceil(s.descent), done].join();
+    const key = [s.cores, s.ore, s.lift, Math.ceil(s.liftT), charge, done].join();
     if (key === this.boardKey) return;
     this.boardKey = key;
     const { c, g, texture } = this.boardArt;
@@ -537,17 +537,16 @@ export class Renderer {
       g.fillStyle = '#c9c2b0'; font(44, 400); g.fillText(note, 36, 206);
     } else {
       g.fillStyle = '#c9c2b0'; font(34, 400); g.fillText('Power cells', 34, 52); g.fillText('Richium', 34, 168);
-      // The needed machines stand beside the cells while there is a grid to run them.
-      if (jobs.length && charge) g.fillText('Machines', 346, 52);
+      if (jobs.length) g.fillText('Machines', 346, 52);
       const pips = (x, n, lit, on, off) => { for (let i = 0; i < n; i++) { g.fillStyle = i < lit ? on : off; g.fillRect(x + i * 46, 68, 38, 40); } };
       pips(34, s.coresNeeded, s.cores, '#4fb8ff', '#1b2730');
-      if (charge) pips(346, jobs.length, done, '#7dffb0', '#17291f');
+      pips(346, jobs.length, done, '#7dffb0', '#17291f');
       g.fillStyle = '#2a2114'; g.fillRect(34, 184, 430, 40);
       g.fillStyle = '#ffae3d'; g.fillRect(34, 184, 430 * Math.min(1, s.ore / s.quota), 40);
       g.fillStyle = '#e9dfc7'; font(40); g.fillText(`${s.ore} of ${s.quota}`, 482, 218);
       g.fillStyle = charge < 25 ? '#ff5a3c' : '#e9dfc7';
-      font(34); g.fillText(charge ? 'GRID' : 'BRAKE', 560, 47);
-      font(74); g.fillText(charge ? `${charge}%` : clockText(s.descent), 560, 118);
+      font(34); g.fillText('GRID', 560, 47);
+      font(74); g.fillText(charge ? `${charge}%` : 'DOWN', 560, 118);
     }
     texture.needsUpdate = true;
   }
@@ -1003,9 +1002,8 @@ export class Renderer {
 
   #cage(s, stage, mix) {
     const open = s.lift === LIFT_STATE.open;
-    const descent = s.descent >= 0 ? s.descent : s.liftT;
-    const y = s.lift === LIFT_STATE.waiting && s.descent < 0 ? 9
-      : s.lift === LIFT_STATE.called || s.descent >= 0 ? clamp((descent - 0.6) * 0.95, 0, 9)
+    const y = s.lift === LIFT_STATE.waiting ? 9
+      : s.lift === LIFT_STATE.called ? clamp((s.liftT - 0.6) * 0.95, 0, 9)
       : s.lift === LIFT_STATE.gone ? 12 : 0;
     this.platform.position.y += (y - this.platform.position.y) * mix;
     this.gate.position.y += ((open ? 2.75 : 0) - this.gate.position.y) * mix;

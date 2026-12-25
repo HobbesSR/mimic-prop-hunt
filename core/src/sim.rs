@@ -387,7 +387,7 @@ impl Actor {
         }
         ((self.breakaway_until - tick) as f32 * DT / BREAKAWAY).min(1.0)
     }
-    pub(crate) fn free_miner(&self) -> bool {
+    pub fn free_miner(&self) -> bool {
         self.team == Team::Miner && self.alive && !self.escaped && self.free()
     }
     /// The worst of a spraying: its legs run backwards whatever it wants.
@@ -472,7 +472,7 @@ pub enum Outcome {
     Escaped = 1,
     /// Every miner was eaten.
     Eaten = 2,
-    /// The crew missed the emergency descent in the dark.
+    /// The crew missed the lift in the dark. No rule ends a shift this way now, but its ending is still here.
     Dark = 3,
     /// The lift left empty.
     Abandoned = 4,
@@ -506,6 +506,8 @@ pub struct Sim {
     pub ore: i32,
     pub quota: i32,
     pub shop: Workshop,
+    /// Seconds since the grid died with the lift still up. The hive grows bolder on them.
+    pub night: f32,
     /// Wear on each of the map's stations, in their order.
     pub works: Vec<Works>,
     pub gas: Gas,
@@ -525,16 +527,20 @@ pub struct Sim {
 
 impl Sim {
     pub fn new(seed: u32, miners: usize, mimics: usize) -> Sim {
+        let jobs = JOBS_BY_CREW[miners.min(JOBS_BY_CREW.len() - 1)];
+        let found = FOUND_CELLS.min(LIFT_CORES - jobs as i32);
         let mut rng = Rng::new(seed);
         let (mut map, nav) = Map::with_nav(&mut rng);
         // A bigger crew owes more, and finds more to dig.
         let quota = (miners as i32 * QUOTA_PER_MINER).clamp(8, 40);
         let veins = map.veins.len() as i32;
-        map.veins.iter_mut().for_each(|v| v.left = (quota + miners as i32 * SPARE_PER_MINER + veins - 1) / veins);
+        // A miner who is eaten takes a pack of it with them. Whoever is left can still fill the quota.
+        let spare = (miners as i32 * SPARE_PER_MINER).max((miners as i32 - 1) * ORE_CAP);
+        map.veins.iter_mut().for_each(|v| v.left = (quota + spare + veins - 1) / veins);
         let light = Light::bake(&map);
         let mut sim = Sim {
             seed,
-            shop: Workshop::deal(&mut map, seed, miners),
+            shop: Workshop::deal(&mut map, seed, miners, found as usize + SPARE_CELLS),
             gas: Gas::new(&map, miners),
             works: vec![Works::default(); map.stations.len()],
             map,
@@ -544,6 +550,7 @@ impl Sim {
             tick: 0,
             time: 0.0,
             clock: CLOCK,
+            night: 0.0,
             act: 0,
             ambient: 1.0,
             outcome: Outcome::Playing,
@@ -570,16 +577,16 @@ impl Sim {
             event_seq: 0,
             chronicle: Chronicle::default(),
         };
-        // The jobs are at the deep end and the cells at the other. What this crew is too small to
-        // fetch, the last shift had already brought in, and those regions start dark.
-        let jobs = JOBS_BY_CREW[miners.min(JOBS_BY_CREW.len() - 1)];
+        // The jobs are at the deep end and the cells at the other. The last shift had already loaded
+        // what this crew is too small to fetch, all but the ones nobody has found. The regions it took
+        // them from start dark.
         let line = sim.gas.line;
         line[..jobs].iter().for_each(|&s| sim.needed[s] = true);
         for &s in &line[..SECTORS - 1 - jobs] {
             sim.map.props[sim.map.cradles[s]].used = true;
             (sim.dark[s], sim.power[s]) = (true, 0.0);
         }
-        sim.loaded = LIFT_CORES - jobs as i32;
+        sim.loaded = LIFT_CORES - jobs as i32 - found;
         sim.lift_cores = sim.loaded;
         for i in 0..miners {
             let a = (i as f32 - (miners as f32 - 1.0) / 2.0) * 0.42;
@@ -857,10 +864,16 @@ impl Sim {
         LIFT_ETA - if self.ran[MAINTENANCE] { WINCH_SECONDS } else { 0.0 }
     }
 
+    /// Cells the lift still needs that nobody has found yet. The rest are in cradles, on the floor or in somebody's hands.
+    pub fn to_find(&self) -> i32 {
+        let seated = (1..SECTORS).filter(|&s| !self.dark[s]).count();
+        let carried = self.actors.iter().filter(|a| a.alive && !a.escaped && a.core).count();
+        (LIFT_CORES - self.lift_cores - (seated + carried + self.cores.len()) as i32).max(0)
+    }
+
     pub fn can_call(&self) -> bool {
         self.lift == Lift::Waiting && self.lift_cores >= LIFT_CORES && self.ore >= self.quota
-            // Once the car is falling on its brake, no machine can help it.
-            && (self.clock == 0.0 || self.jobs_left() == 0)
+            && self.jobs_left() == 0
     }
 
     pub fn aboard(p: V2) -> bool {
@@ -904,11 +917,23 @@ impl Sim {
         Solids { walls, players }
     }
 
+    /// Minutes the hive has had of the dark, as far as they count.
+    fn nights(&self) -> f32 {
+        (self.night / 60.0).min(NIGHT_LONG)
+    }
+
+    /// How much the dead grid gives a hunter standing in this much light: none in the light, and more
+    /// the longer the crew stays down here. It eats faster by this much and shakes off spray sooner.
+    pub fn might(&self, exposure: f32) -> f32 {
+        let dark = 1.0 - exposure;
+        if self.clock > 0.0 { 0.0 } else { dark * dark * (BLACKOUT_MIGHT + NIGHT_MIGHT * self.nights()) }
+    }
+
     /// Pace in steady light, before tags or repellent. Also used to compare routes.
     pub(crate) fn pace(&self, native: bool, exposure: f32) -> f32 {
         let dark = 1.0 - exposure;
         let gain = DARK_PACE + if native { BARE_PACE } else { 0.0 }
-            + if self.clock == 0.0 { BLACKOUT_PACE } else { 0.0 };
+            + if self.clock == 0.0 { BLACKOUT_PACE + NIGHT_PACE * self.nights() } else { 0.0 };
         self.tune().mimic_speed * (1.0 + gain * dark * dark) * (1.0 - LIGHT_DRAG * exposure)
     }
 
@@ -983,20 +1008,15 @@ impl Sim {
 
     fn run_clock(&mut self) {
         if self.lift == Lift::Waiting {
+            let was = self.clock;
             self.clock = (self.clock - DT * self.gas.drain.total()).max(0.0);
-            if let Some(left) = &mut self.gas.descent {
-                *left -= DT;
-                if *left <= 0.0 {
-                    self.finish(Outcome::Dark);
-                    return;
-                }
-            } else if self.clock == 0.0 {
-                // Losing the grid releases the car. The mechanical brake
-                // can still catch it if the crew finishes loading in time.
+            if self.clock == 0.0 { self.night += DT; }
+            if self.clock == 0.0 && was > 0.0 {
+                // Every lamp in the mine dies at once. The machines run on, each on its own cell,
+                // and the lift still wants everything it wanted before.
                 self.power = [0.0; CHANNELS];
                 self.ambient = 0.0;
-                self.gas.descent = Some(LIFT_ETA);
-                self.emit(What::GridLost, To::All, LIFT_ETA, 0.0, LIFT);
+                self.emit(What::GridLost, To::All, 0.0, 0.0, LIFT);
             }
         }
         // Progress wakes the hive as surely as the clock does.
@@ -1703,10 +1723,7 @@ impl Sim {
                 self.bank(i, n);
             }
             Job::CallLift(_) if self.can_call() => {
-                // Servicing the winch may shorten the ride. It never
-                // shortens the crew's chance to catch a falling car.
-                let left = self.gas.descent.take().unwrap_or(LIFT_ETA);
-                self.lift = Lift::Called(left.min(self.eta()));
+                self.lift = Lift::Called(self.eta());
                 self.emit(What::LiftCalled, To::All, i as f32, 0.0, LIFT);
             }
             _ => {}
@@ -1968,10 +1985,11 @@ impl Sim {
                 self.drench(i, -1.0, What::Misted);
             }
         }
+        let might = self.might(self.actors[i].exposure);
         let a = &mut self.actors[i];
         a.in_mist = mist.is_some() || burst;
         let seized = a.seized();
-        a.repelled = (a.repelled - DT).max(0.0);
+        a.repelled = (a.repelled - DT * (1.0 + might)).max(0.0);
         if a.repelled <= 0.0 {
             a.ringing = (a.ringing - DT).max(0.0);
         }
@@ -2037,7 +2055,7 @@ impl Sim {
                 *t = (*t - DT).max(0.0);
             }
             a.crouch = down(btn::CROUCH) && !a.reeling();
-            if a.hidden() && self.lift == Lift::Waiting && self.clock > 0.0 {
+            if a.hidden() && self.lift == Lift::Waiting {
                 a.incubation = (a.incubation + DT / INCUBATE).min(1.0);
             }
             if scanned {
@@ -2378,7 +2396,8 @@ impl Sim {
 
     fn step_grip(&mut self, m: usize) {
         // Light loosens every coil. A friend's headlamp buys the victim time.
-        let pull = DT / (1.0 + LIGHT_GRIP * self.actors[m].exposure);
+        let exposure = self.actors[m].exposure;
+        let pull = DT * (1.0 + self.might(exposure)) / (1.0 + LIGHT_GRIP * exposure);
         match self.actors[m].grip {
             Grip::Open => {}
             Grip::Snare { victim, t, len } => {

@@ -1,6 +1,6 @@
 //! Plays bot-only matches, several at a time, and reports how they went.
 //!
-//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--works] [--crew]
+//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--works] [--crew] [--pace] [--tension]
 
 #[path = "balance/crew.rs"]
 mod crew;
@@ -8,6 +8,10 @@ mod crew;
 mod gas;
 #[path = "balance/hive.rs"]
 mod hive;
+#[path = "balance/pace.rs"]
+mod pace;
+#[path = "balance/tension.rs"]
+mod tension;
 #[path = "balance/works.rs"]
 mod works;
 #[path = "balance/workshop.rs"]
@@ -37,6 +41,8 @@ struct Reports {
     gas: bool,
     works: bool,
     crew: bool,
+    pace: bool,
+    tension: bool,
 }
 
 struct Match {
@@ -58,6 +64,8 @@ struct Match {
     gas: gas::Gas,
     works: works::Works,
     crew: crew::Crew,
+    pace: pace::Pace,
+    tension: tension::Tension,
     setup: f64,
     steps: f64,
 }
@@ -421,7 +429,7 @@ impl Finale {
 }
 
 fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
-    let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, works, crew } = reports;
+    let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, works, crew, pace, tension } = reports;
     let t = Instant::now();
     let mut sim = Sim::new(seed * SEED_STRIDE + FIRST_SEED, miners, mimics);
     let setup = t.elapsed().as_secs_f64();
@@ -440,6 +448,8 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
     let mut gas_sample = if gas { Some(gas::Sample::new(miners)) } else { None };
     let mut works_stats = works::Works::default();
     let mut works_sample = works.then(|| works::Sample::new(&sim, &mut works_stats));
+    let mut pace_sample = pace.then(|| pace::Pace::new(&sim, miners));
+    let mut tension_sample = tension.then(|| tension::Tension::new(miners));
     let mut workshop_stats = workshop::Workshop::default();
     let mut workshop_sample = if workshop { Some(workshop::Sample::new(miners, mimics)) } else { None };
     let mut pairs = if pressure { vec![Pair::default(); miners * mimics] } else { vec![] };
@@ -465,10 +475,13 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
             sample.before(&sim, &mut workshop_stats);
         }
         if let Some(sample) = &mut gas_sample { sample.before(&sim, &mut gas_stats); }
+        if let Some(sample) = &mut pace_sample { sample.before(&sim); }
         sim.step();
         if let Some(sample) = &mut crew_sample { sample.after(&sim); }
         if let Some(sample) = &mut gas_sample { sample.after(&sim, &mut gas_stats); }
         if let Some(sample) = &mut works_sample { sample.after(&sim, &mut works_stats); }
+        if let Some(sample) = &mut pace_sample { sample.after(&sim); }
+        if let Some(sample) = &mut tension_sample { sample.after(&sim); }
         if let Some(sample) = &mut workshop_sample {
             sample.after(&sim, &mut workshop_stats);
         }
@@ -512,6 +525,8 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
         for e in sim.events.iter().filter(|e| e.seq > last) {
             if let Some(sample) = &mut gas_sample { sample.observe(&sim, e, &mut gas_stats); }
             if let Some(sample) = &mut works_sample { sample.observe(&sim, e, &mut works_stats); }
+            if let Some(sample) = &mut pace_sample { sample.observe(&sim, e); }
+            if let Some(sample) = &mut tension_sample { sample.observe(&sim, e); }
             *counts.entry(format!("{:?}", e.what)).or_default() += 1;
             if let Some(sample) = &mut workshop_sample {
                 sample.observe(&sim, e, &mut workshop_stats);
@@ -565,8 +580,11 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
     }
     if let Some(sample) = &mut gas_sample { sample.finish(&sim, &mut gas_stats); }
     if let Some(sample) = &mut works_sample { sample.finish(&sim, &mut works_stats); }
+    if let Some(sample) = &mut pace_sample { sample.finish(&sim); }
     Match {
         crew: crew_sample.map_or_else(crew::Crew::default, |sample| sample.finish()),
+        pace: pace_sample.unwrap_or_default(),
+        tension: tension_sample.unwrap_or_default(),
         gas: gas_stats,
         works: works_stats,
         workshop: workshop_stats,
@@ -605,6 +623,8 @@ fn main() {
             "--gas" => reports.gas = true,
             "--works" => reports.works = true,
             "--crew" => reports.crew = true,
+            "--pace" => reports.pace = true,
+            "--tension" => reports.tension = true,
             _ => values.push(arg.parse::<usize>().unwrap_or_else(|_| {
                 eprintln!("invalid argument: {arg}");
                 std::process::exit(2)
@@ -612,9 +632,9 @@ fn main() {
         }
     }
     reports.encounters |= reports.hive;
-    let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, works, crew } = reports;
+    let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, works, crew, pace, tension } = reports;
     if values.len() > 4 {
-        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--works] [--crew]");
+        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--works] [--crew] [--pace] [--tension]");
         std::process::exit(2);
     }
     let mut params = [40, 4, 2, 0];
@@ -715,6 +735,12 @@ fn main() {
     }
     if crew {
         crew::report(&all);
+    }
+    if tension {
+        tension::report(&all);
+    }
+    if pace {
+        pace::report(&all);
     }
     if exposure {
         let sum = |f: &dyn Fn(&Exposure) -> usize| all.iter().map(|m| f(&m.exposure)).sum::<usize>();

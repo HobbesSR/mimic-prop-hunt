@@ -232,7 +232,10 @@ fn the_cells_start_near_the_lift_and_the_jobs_are_at_the_far_end() {
     for miners in 1..=8 {
         let mut sim = Sim::new(9, miners, 1);
         let jobs = JOBS_BY_CREW[miners];
-        assert_eq!((LIFT_CORES - sim.lift_cores) as usize, jobs, "the lift is owed as many cells as there are jobs");
+        let found = sim.to_find();
+        assert_eq!(LIFT_CORES - sim.lift_cores, jobs as i32 + found, "the lift is owed a cell for each job, and some nobody has seen");
+        assert_eq!(found, FOUND_CELLS.min(LIFT_CORES - jobs as i32));
+        assert!(found > 0, "{miners} miners: nobody leaves without opening a lid");
         assert_eq!(sim.jobs_left(), jobs);
         let line = sim.gas.line;
         assert_eq!((line[0], line[SECTORS - 1]), (EXCAVATION, BASE), "the pump is at one end and the tank at the other");
@@ -247,7 +250,18 @@ fn the_cells_start_near_the_lift_and_the_jobs_are_at_the_far_end() {
         assert!(sim.can_call());
         sim.ran = [false; SECTORS];
         sim.clock = 0.0;
-        assert!(sim.can_call(), "on the brake it waits for nothing but its cells and its load");
+        assert!(!sim.can_call(), "a dead grid lets nobody off");
+        sim.ran = sim.needed;
+        assert!(sim.can_call(), "and it keeps nobody down here who has done the work");
+    }
+}
+
+#[test]
+fn the_dead_cannot_take_the_quota_with_them() {
+    for miners in 1..=8 {
+        let sim = Sim::new(5, miners, 1);
+        let dug: i32 = sim.map.veins.iter().map(|v| v.left).sum();
+        assert!(dug >= sim.quota + (miners as i32 - 1) * ORE_CAP, "{miners} miners: {dug} in the rock for a quota of {}", sim.quota);
     }
 }
 

@@ -12,7 +12,7 @@ impl Sim {
 
     /// Regions with a job to do and no cell to do it with.
     fn starved(&self, s: usize) -> bool {
-        self.needed[s] && !self.ran[s] && self.dark[s] && self.clock > 0.0
+        self.needed[s] && !self.ran[s] && self.dark[s]
     }
 
     /// Whether a cell in hand belongs here, and not back where it has just come from.
@@ -20,12 +20,19 @@ impl Sim {
         self.starved(s) || self.lift_cores >= LIFT_CORES
     }
 
-    /// Whether a region can give up its cell. The pump keeps its own until the other jobs are done.
+    /// Sprays it would take to fill every can.
+    fn thirst(&self) -> f32 {
+        self.actors.iter().filter(|a| a.free_miner()).map(|a| (self.tune().charges - a.charges).max(0)).sum::<i32>() as f32
+    }
+
+    /// Whether a region can give up its cell. The pump keeps its own until the lift wants nothing
+    /// else and there is enough in the tank to fill every can, or until the grid is nearly gone.
     pub(super) fn spare(&self, s: usize) -> bool {
-        if s == BASE || self.dark[s] || self.clock > 0.0 && self.needed[s] && !self.ran[s] {
+        if s == BASE || self.dark[s] || self.needed[s] && !self.ran[s] {
             return false;
         }
-        s != EXCAVATION || self.clock < ACT3_AT || (1..SECTORS).all(|o| o == s || !self.needed[o] || self.ran[o])
+        let carried = self.actors.iter().filter(|a| a.free_miner() && a.core).count() as i32;
+        s != EXCAVATION || self.clock < ACT3_AT || self.lift_cores + carried >= LIFT_CORES - 1 && self.stock() >= self.thirst()
     }
 
     /// Cells still to be found, over and above the ones already in somebody's hands.
@@ -77,8 +84,9 @@ impl Sim {
             Station::Bench => if self.shop.broken.is_empty() { 58.0 } else { 80.0 },
             Station::Machine if self.needed[at.sector] && !self.ran[at.sector] => 94.0,
             // Light to work by.
-            Station::Machine => if self.dark[at.sector] || self.spare(at.sector) { 0.0 } else { 62.0 },
-            Station::Valve if self.running(EXCAVATION) => 66.0,
+            Station::Machine => if self.dark[at.sector] || self.spare(at.sector) { 0.0 } else if at.sector == EXCAVATION { 88.0 } else { 62.0 },
+            // Nothing passes a broken pipe. With a full tank it can wait for something worse.
+            Station::Valve if self.running(EXCAVATION) => if self.stock() < self.thirst() + 4.0 { 86.0 } else { 66.0 },
             Station::Strings if self.running(at.sector) => 56.0,
             _ => 0.0,
         }

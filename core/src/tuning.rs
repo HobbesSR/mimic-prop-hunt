@@ -28,12 +28,12 @@ pub const ACTS: [Act; 3] = [
 ];
 
 // The clock is the charge left in the grid.
-pub const CLOCK: f32 = 450.0;
-pub const CLOCK_CAP: f32 = 510.0;
+pub const CLOCK: f32 = 600.0;
+pub const CLOCK_CAP: f32 = 680.0;
 /// The emergency lamps hold until the last act, then weaken to this.
 pub const EMERGENCY_LOW: f32 = 0.4;
-pub const ACT2_AT: f32 = 310.0;
-pub const ACT3_AT: f32 = 140.0;
+pub const ACT2_AT: f32 = 413.0;
+pub const ACT3_AT: f32 = 187.0;
 /// An exposed hunter must stay by the live machine through the cut.
 pub const SABOTAGE_HOLD: f32 = 1.6;
 pub const SABOTAGE_REACH: f32 = 2.2;
@@ -79,8 +79,14 @@ pub const SPORE_THROW: f32 = 4.8;
 pub const SPORE_GAP: f32 = 6.0;
 pub const SPORE_LEVEL: [f32; 4] = [0.0, 0.27, 0.58, 1.0];
 pub const SPORE_DRAIN: f32 = 0.16;
-/// The extra dark pace only after the last circuit dies.
+// Once the grid dies, all of this goes to a hunter with no light on it.
 pub const BLACKOUT_PACE: f32 = 0.23;
+/// How much sooner it finishes a hold and gets over a spray: 1 is twice as fast.
+pub const BLACKOUT_MIGHT: f32 = 0.2;
+/// What every further minute in the dark adds to both, and how many minutes that goes on for.
+pub const NIGHT_PACE: f32 = 0.04;
+pub const NIGHT_MIGHT: f32 = 0.2;
+pub const NIGHT_LONG: f32 = 4.0;
 
 // The tool wall, the two benches and field cases.
 pub const CREW_PER_SET: usize = 3;
@@ -124,7 +130,9 @@ pub const JOBS_BY_CREW: [usize; 9] = [1, 1, 1, 2, 3, 3, 4, 4, 4];
 pub const JOB_SECONDS: f32 = 60.0;
 /// Containers still shut in each region outside the Shaft. Each holds something that lasts.
 pub const LIDS: usize = 2;
-/// Cells among those finds. Nobody needs one to escape.
+/// Cells the crew has to find under those lids before the lift will move, or fewer when the jobs bring in the rest.
+pub const FOUND_CELLS: i32 = 2;
+/// How many more than that are down there, so that bad luck costs time and never the shift.
 pub const SPARE_CELLS: usize = 2;
 pub const QUOTA_PER_MINER: i32 = 3;
 /// Richium left in the rock beyond the quota, for each miner.
@@ -148,7 +156,7 @@ pub const STILL_SPRAYS: f32 = 5.0;
 /// Maintenance: seconds off the wait for the lift.
 pub const WINCH_SECONDS: f32 = 15.0;
 /// Quarters: seconds put back on the clock.
-pub const BATTERY_SECONDS: f32 = 60.0;
+pub const BATTERY_SECONDS: f32 = 80.0;
 // The hive's response to the lift call.
 /// When the lift is this close, a waiting hunter breaks cover and makes for the gate.
 pub const LAST_RUSH: f32 = 9.0;

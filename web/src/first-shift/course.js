@@ -212,7 +212,7 @@ const crew = [
       pull('Slide the bolt', 'Follow the lit path with the mouse or arrow keys. Let go of E to pull out.', event('loot')),
     ],
     failed: r => r.index === 0 && r.now.used[37] ? 'You reached inside before scanning. Check the crate first, while you can still see the room.' : '',
-    end: 'A spare cell. The crew can always escape without searching. But every find lasts the whole shift, so early ones pay off most.',
+    end: 'A power cell. The lift needs more of them than the machines hold, so somebody has to go looking. Every find lasts the whole shift, and early ones pay off most.',
   },
   {
     id: 'cell', title: 'Lights out', skill: 'Carry a cell by headlamp',

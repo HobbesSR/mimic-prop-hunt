@@ -151,7 +151,7 @@ impl Sim {
             let checking = cautious && b.pause > now && b.pause - now < b.caution * DRAW_AHEAD;
             let preparing = checking || matches!(b.goal, Goal::Rescue(_) | Goal::Flee(_) | Goal::Board);
             let idle = me.free() && me.job == Job::None && input.buttons & (btn::USE | btn::ALT) == 0;
-            if input.buttons & btn::FIRE != 0 || preparing && idle && !me.core {
+            if input.buttons & btn::FIRE != 0 || preparing && idle && !me.laden() {
                 input.buttons |= btn::DRAW;
             }
         }
@@ -402,8 +402,10 @@ impl Sim {
                 .map(|j| (me.pos.dist(self.actors[j].pos), j))
                 .filter(|(d, _)| *d < RESCUE_RANGE)
                 .min_by(|a, b| a.0.total_cmp(&b.0));
-            if let Some((_, j)) = caught {
-                let helpers = self.actors.iter().filter(|a| a.alive && !a.human && a.brain.goal == Goal::Rescue(j)).count();
+            if let Some((d, j)) = caught {
+                // Two on the way are enough, unless they have further to come than this one.
+                let at = self.actors[j].pos;
+                let helpers = self.actors.iter().filter(|a| a.alive && !a.human && a.brain.goal == Goal::Rescue(j) && a.pos.dist(at) < d).count();
                 // It takes a moment to place a scream, and not everyone runs toward it.
                 if helpers < 2 && self.rng.chance(0.75) {
                     b.go(Goal::Rescue(j), now + 9.0);
@@ -512,7 +514,7 @@ impl Sim {
 
     fn lid_wanted(&self, at: V2, cradle: bool) -> bool {
         let s = self.map.sector_at(at);
-        if cradle { self.spare(s) && self.cells_short() > 0 } else { s != BASE && self.lift == Lift::Waiting && self.clock > ACT3_AT * 0.5 }
+        if cradle { self.spare(s) && self.cells_short() > 0 } else { s != BASE && self.lift == Lift::Waiting && (self.to_find() > 0 || self.clock > ACT3_AT * 0.5) }
     }
 
     /// Where a miner's present job will take them.
@@ -543,6 +545,7 @@ impl Sim {
             Goal::Drop => a.laden(),
             Goal::Visit(s) => match self.offer(i, Focus::Station(s)) {
                 Some(Job::Equip(_)) => self.map.stations[s].what.kit() != a.kit,
+                Some(Job::CallLift(_)) => !self.filling(i),
                 // Take one to use it, or hang it up because nothing needs it.
                 Some(Job::Kit(_)) => a.kit != Kit::Crimper && (self.duty(i, b, a) == Some(b.goal)),
                 Some(_) => true,
@@ -554,7 +557,7 @@ impl Sim {
                 let other = &self.actors[j];
                 other.free_miner() && (other.human || self.last_load(other) || self.map.sector_at(other.pos) != BASE)
             }
-            Goal::Board => self.lift != Lift::Waiting || !self.can_call() && self.cores.is_empty(),
+            Goal::Board => self.lift != Lift::Waiting || if self.can_call() { self.filling(i) } else { self.cores.is_empty() },
             _ => false,
         }
     }
@@ -566,10 +569,23 @@ impl Sim {
             && self.running(at.sector) && self.lift == Lift::Waiting
     }
 
-    /// A crewmate bringing or gathering cargo the lift still needs.
+    /// A crewmate bringing or gathering cargo the lift still needs, or a cell for a machine it is waiting on.
     fn last_load(&self, a: &Actor) -> bool {
-        self.lift == Lift::Waiting && (self.lift_cores < LIFT_CORES && a.core
+        self.lift == Lift::Waiting && ((self.lift_cores < LIFT_CORES || self.jobs_left() > 0) && a.core
             || self.ore < self.quota && (a.ore > 0 || matches!(a.brain.goal, Goal::Mine(_))))
+    }
+
+    /// The lamps are about to go. A lift called now is a lift called in the light.
+    fn last_light(&self) -> bool {
+        self.clock > 0.0 && self.clock <= 12.0
+    }
+
+    /// Somebody else is at the cabinet with a can to fill. The call shuts it, so give them the moment.
+    fn filling(&self, i: usize) -> bool {
+        let at = self.map.stations[self.map.station(Station::Resupply)].pos;
+        self.stock() >= 1.0 && !self.dark[BASE] && !self.last_light() && self.actors.iter().enumerate().any(|(j, a)| {
+            j != i && a.free_miner() && a.charges < self.tune().charges && a.pos.dist(at) < if a.human { 3.0 } else { 12.0 }
+        })
     }
 
     /// Pick what to do next: a plain score for each thing worth doing, less how far away it is.
@@ -584,7 +600,10 @@ impl Sim {
         }
         if self.can_call() {
             // Nobody gets to go back for a spray once the winch is turning.
-            let thirsty = me.charges < self.tune().charges && self.stock() >= 1.0 && !self.dark[BASE] && self.clock > 12.0;
+            let thirsty = me.charges < self.tune().charges && self.stock() >= 1.0 && !self.dark[BASE] && !self.last_light();
+            if !thirsty && self.filling(i) {
+                return Goal::Board;
+            }
             return if me.parts { Goal::Drop } else { Goal::Visit(if thirsty { self.map.station(Station::Resupply) } else { lift }) };
         }
         let carried_ore: i32 = self.actors.iter().filter(|a| a.alive).map(|a| a.ore).sum();
@@ -656,6 +675,8 @@ impl Sim {
         let mut known = [false; SECTORS];
         // What a lid might hold is worth more the longer there is to use it.
         let early = 12.0 * self.clock / CLOCK;
+        // The lift is short of a cell that nobody has seen. Somewhere there is a lid with one in it.
+        let hunt = self.to_find() > 0;
         for p in &b.lids {
             if !p.wanted(self) { continue; }
             let s = self.map.sector_at(p.at);
@@ -663,7 +684,7 @@ impl Sim {
                 // The pump goes last. Whoever stops it stops the spray.
                 64.0 + if s == EXCAVATION { -20.0 } else if self.ran[s] { order(s) } else { 0.0 }
             } else {
-                36.0 + early + if p.ringing { 8.0 } else { 0.0 } - if self.dark[s] { 8.0 } else { 0.0 }
+                (if hunt { 60.0 } else { 36.0 + early }) + if p.ringing { 8.0 } else { 0.0 } - if self.dark[s] { 8.0 } else { 0.0 }
             };
             let goal = Goal::Search(p.at);
             let taken = claimed.contains(&goal);
@@ -675,10 +696,10 @@ impl Sim {
             // Find the cell in a region that can spare it, or somewhere with lids nobody has seen.
             let machine = self.map.machine(s).map(|m| self.map.stations[m].pos);
             let cell = need_cores > 0 && self.spare(s) && machine.is_some_and(|m| m.dist(p) < 7.0);
-            if known[s] || s == BASE || !cell && (urgent || self.dark[s]) { continue; }
+            if known[s] || s == BASE || !cell && !hunt && (urgent || self.dark[s]) { continue; }
             let recent = (b.visited[v] + SWEEP_MEMORY - self.time).max(0.0);
             let goal = Goal::Survey(v);
-            let base = if cell { 54.0 } else { 16.0 + early };
+            let base = if cell { 54.0 } else if hunt { 40.0 } else { 16.0 + early };
             consider(base - recent - far(p), goal, claimed.contains(&goal), &mut rng);
         }
         // Nobody should carry a cell home alone.
@@ -1111,7 +1132,8 @@ impl Sim {
             }
             Goal::Wait => b.goal = Goal::Idle,
             Goal::Hunt(v) => {
-                let target = b.heard[v].filter(|c| c.when > now - TRACK_FOR && c.at.dist(me.pos) <= 22.0);
+                let reach = if self.prowling() { 60.0 } else { 22.0 };
+                let target = b.heard[v].filter(|c| c.when > now - TRACK_FOR && c.at.dist(me.pos) <= reach);
                 if let Some(c) = target {
                     if let Some(dir) = self.route(i, b, c.at, 1.2) {
                         input.yaw = turn(me.yaw, dir.yaw(), 8.0);
@@ -1408,6 +1430,11 @@ impl Sim {
 
     /// Someone close, alone or busy, and looking the other way? Go and get them.
     fn stalk(&mut self, b: &Brain, from: V2) -> Option<Goal> {
+        if self.prowling() {
+            let (v, c) = self.closest_heard(b, from, 60.0)?;
+            let taken = self.actors.iter().any(|a| a.victim() == Some(v));
+            return (!taken && self.lamps_on(c.at) < SEAR && self.rng.chance(0.6)).then_some(Goal::Hunt(v));
+        }
         let (v, c) = self.closest_heard(b, from, [10.0, 13.0, 18.0][self.act])?;
         let alone = !b.recent(self.time).any(|(j, other)| j != v && other.at.dist(c.at) < 6.0);
         let turned = c.facing.is_none_or(|f| f.dot((from - c.at).norm()) < 0.3);
@@ -1416,11 +1443,21 @@ impl Sim {
         (!taken && turned && self.lamps_on(c.at) < SEAR && self.rng.chance(nerve)).then_some(Goal::Hunt(v))
     }
 
+    /// Nothing is lit, so there is nothing to hide from. The hive stops waiting and comes for the crew.
+    fn prowling(&self) -> bool {
+        self.clock == 0.0 && self.lift == Lift::Waiting
+    }
+
     /// Choose the next ambush: a gap beside a real prop, near something a miner will want.
     fn plot(&mut self, i: usize, b: &mut Brain, me: &Actor) -> Goal {
         if !me.seized() && me.tag <= 0.0 {
             if let Some(hunt) = self.stalk(b, me.pos) {
                 return hunt;
+            }
+            // Nobody to be heard. They all have to come back to the lift.
+            if self.prowling() && self.rng.chance(0.5) && me.pos.dist(LIFT) > 14.0 {
+                let t = self.rng.range(-1.2, 1.2);
+                return Goal::Slink(self.nav.nearest(LIFT + v2(t.sin(), t.cos()) * 9.0));
             }
             // One saboteur leaves the rest of the hive free to ambush.
             if !self.actors.iter().any(|a| matches!(a.brain.goal, Goal::Cut(_))) {
