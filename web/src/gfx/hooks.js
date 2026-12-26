@@ -25,7 +25,7 @@ function strapGeometry() {
 }
 
 /** The loads on a harness, as lumps of richium, with 0 for a cell. One that is going into its socket is in the arms. */
-export function slung({ harnessed, cells = 0, ore = 0, job }) {
+function slung({ harnessed, cells = 0, ore = 0, job }) {
   if (!harnessed) return [];
   const loads = Array(Math.max(0, cells - (job === JOB.seat ? 1 : 0))).fill(0);
   for (let left = ore; left > 0; left -= ORE_CAP) loads.push(Math.min(left, ORE_CAP));

@@ -56,7 +56,7 @@ fn shift(t: &mut Tally, m: u32, miners: usize, mimics: usize) {
             t.found += (e.what == What::ScanMimic && flushing.get(e.a as usize) == Some(&true)) as u32;
         }
         last = sim.event_seq;
-        if sim.tick % 60 != 0 || sim.lift != Lift::Waiting { continue; }
+        if !sim.tick.is_multiple_of(60) || sim.lift != Lift::Waiting { continue; }
         t.seconds += 1;
         let crew: Vec<usize> = (0..miners).filter(|&i| sim.actors[i].alive).collect();
         for &i in &crew {

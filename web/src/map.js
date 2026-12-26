@@ -1,9 +1,8 @@
 // The Tab map uses only public fixtures, depleted veins, loose cells and the viewer's own team.
 // It leaves out cradles until one breaks. An empty one has a red ring to find it by.
 import { AWAKE, GAS, LIFT, LIFT_STATE, SIZE, STATION } from './core.js';
-import { SECTOR_PAINT } from './gfx/renderer.js';
 import { BROKEN, paint } from './glyphs.js';
-import { MACHINES, SECTORS } from './regions.js';
+import { MACHINES, SECTORS, SECTOR_PAINT } from './regions.js';
 import { NEEDS, callAge, gear, peg } from './workshop.js';
 import { reaches, stoppage } from './spray-line.js';
 

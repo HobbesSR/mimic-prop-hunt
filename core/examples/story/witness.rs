@@ -58,7 +58,7 @@ impl Witness {
         let dark = a.light < DARK * 0.8 || self.dark && a.light < DARK * 1.3;
         let place = sim.map.sector_at(a.pos);
         if place != self.place { self.place = place; say(format!("walks into {} ({})", REGIONS[place], if sim.dark[place] || sim.clock == 0.0 { "lamps out" } else { "lit" })); }
-        if dark != self.dark { self.dark = dark; if i < self.miners { say(format!("{}", if dark { format!("is in the dark, headlamp {}, fuel {:.0}%", if a.lamp { "on" } else { "off" }, a.fuel) } else { "is back in the light".into() })); } }
+        if dark != self.dark { self.dark = dark; if i < self.miners { say(if dark { format!("is in the dark, headlamp {}, fuel {:.0}%", if a.lamp { "on" } else { "off" }, a.fuel) } else { "is back in the light".into() }); } }
         let scared = a.fear > FEAR_HEARTBEAT || self.scared && a.fear > FEAR_HEARTBEAT * 0.6;
         if scared && !self.scared { say(format!("hears its own heart (fear {:.0})", a.fear)); }
         self.scared = scared;

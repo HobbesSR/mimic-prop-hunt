@@ -1,9 +1,8 @@
 // The last length of the spray line, from the riser in the Shaft to the crew's tank, and the sign over the tank.
 import { STATION } from '../core.js';
-import { culprit } from '../card.js';
-import { paint } from '../glyphs.js';
+import { SPRAY, culprit } from '../card.js';
+import { BROKEN, paint } from '../glyphs.js';
 
-export const SPRAY = '#7dffb0', STOPPED = '#ff5a3c';
 const BACK = '#07130d';
 
 /** Along the wall that the riser and the tank share. `pipe(from, to)` puts one length in the mine. */
@@ -23,16 +22,16 @@ export function tankSign({ c, g, texture }, stock, stop) {
   const size = stop ? 108 : 150, y = stop ? 10 : (h - size) / 2;
   font(stop ? 112 : 150);
   const wide = size + 26 + g.measureText(String(stock)).width, x = (w - wide) / 2;
-  g.fillStyle = stock ? SPRAY : STOPPED;
+  g.fillStyle = stock ? SPRAY : BROKEN;
   paint(g, 'spray', x, y, size, g.fillStyle, BACK);
   g.fillText(String(stock), x + size + 26, y + size / 2 + 6);
   if (stop) {
     const { icon, place } = culprit(stop);
     font(50);
     const text = place.toUpperCase(), all = 66 + 62 + g.measureText(text).width, from = (w - all) / 2;
-    paint(g, 'broken', from, h - 68, 56, STOPPED, BACK);
+    paint(g, 'broken', from, h - 68, 56, BROKEN, BACK);
     paint(g, icon, from + 64, h - 68, 56, '#f0dcc2', BACK);
-    g.fillStyle = STOPPED; g.fillText(text, from + 134, h - 36);
+    g.fillStyle = BROKEN; g.fillText(text, from + 134, h - 36);
   }
   texture.needsUpdate = true;
 }

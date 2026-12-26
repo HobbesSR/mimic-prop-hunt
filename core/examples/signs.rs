@@ -57,7 +57,7 @@ fn main() {
                 for &p in sim.nav.survey.clone().iter().step_by(3) { open.push(("anywhere", p, sim.time, AGES.len() - 1)); }
             }
             let there = |p: V2| sim.actors.iter().any(|a| a.team == Team::Mimic && a.alive && a.pos.dist(p) < NEAR);
-            if sim.tick % 60 == 0 {
+            if sim.tick.is_multiple_of(60) {
                 for a in sim.actors.iter().filter(|a| a.free_miner()) {
                     let ask = |p: V2| ((a.brain.odds(p, sim.time, sim.hive()) * 10.0) as usize).min(9);
                     for &p in sim.nav.survey.iter().step_by(7) { beliefs[0][ask(p)][there(p) as usize] += 1; }

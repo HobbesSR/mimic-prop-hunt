@@ -16,7 +16,7 @@ import { Casting, LAMP_ANGLE } from './casting.js';
 import { Jets } from './jet.js';
 import { Air, Spores } from './gas.js';
 import { model, propGeometry, stationGeometry } from './models.js';
-import { MACHINES, SECTORS, banks } from '../regions.js';
+import { MACHINES, SECTORS, SECTOR_PAINT, banks } from '../regions.js';
 import { BROKEN, paint } from '../glyphs.js';
 import { NEEDS, callAge, fault, gear, peg } from '../workshop.js';
 import { kitGeometry, rackSlot, tornHarness } from './workshop.js';
@@ -33,14 +33,6 @@ import { MAX_BLOBS, MAX_PINGS, MAX_POINTS, MAX_SPOTS, bakeTextures, objectMateri
 const STRING_GLOW = 1.4;
 /** `Fitting` in core/src/map.rs, in order. */
 const FITTINGS = ['fan', 'voltage', 'berth', 'tray', 'trayend', 'duct', 'ductend', 'drain'];
-/** Paint, for wall bands, signs and the map. */
-export const SECTOR_PAINT = ['#d8d3c4', '#e0912a', '#3fae86', '#4f8fd0', '#c9627e', '#c8542a'];
-
-/** The lift board and the helmet show the last second until it has elapsed. */
-export function clockText(seconds) {
-  const left = Math.ceil(seconds);
-  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-}
 const LAMP_LIGHT = [[1, 0.84, 0.64], [1, 0.66, 0.34], [0.62, 1, 0.80], [0.70, 0.86, 1], [1, 0.76, 0.62], [1, 0.58, 0.26], [1, 0.07, 0.03], [0.5, 0.75, 1]];
 /** Haze is a number of steps through the air, never none: it hides what is far off, and must hide it from everyone. */
 const QUALITY = {

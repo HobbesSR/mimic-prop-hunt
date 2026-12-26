@@ -2,6 +2,8 @@
 import { CRADLES_LEAST, LIFT, SIZE } from './core.js';
 
 export const SECTORS = ['The Shaft', 'Processing', 'Refinery', 'Maintenance', 'Quarters', 'Excavation'];
+/** Paint, for wall bands, signs and the map. */
+export const SECTOR_PAINT = ['#d8d3c4', '#e0912a', '#3fae86', '#4f8fd0', '#c9627e', '#c8542a'];
 /** `sign` is the machine's own in glyphs.js, and `icon` that of what it makes. The machine in each region, and what the crew gets while it is whole: `run_machines` in core/src/workshop.rs. */
 export const MACHINES = {
   1: { name: 'Press', sign: 'press', icon: 'heap', does: 'Presses richium', gives: 'It sends one armful of richium to the lift’s cart, a lump at a time.', lost: 'No more richium from Processing' },

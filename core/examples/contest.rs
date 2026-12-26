@@ -22,7 +22,7 @@ const STILL: Hand = Hand { late: 9.0, off: 0.0, speed: 0.0 };
 struct Swing { until: f32, to: f32, lean: f32 }
 
 /// Seconds until the victim is out, or `None` if they are eaten first.
-fn pull(sim: &mut Sim, fresh: &[Actor], seed: u32, light: f32, hands: usize, crew: Hand, hive: Hand, night: bool) -> Option<f32> {
+fn pull(sim: &mut Sim, fresh: &[Actor], seed: u32, light: f32, (hands, crew, hive, night): (usize, Hand, Hand, bool)) -> Option<f32> {
     // Digging a mine takes far longer than a contest, so they share one.
     sim.actors = fresh.to_vec();
     sim.outcome = Outcome::Playing;
@@ -84,7 +84,7 @@ fn main() {
                 let mut sim = Sim::new(13, 4, 1);
                 let fresh = sim.actors.clone();
                 let cells = lights.map(|l| {
-                    let times: Vec<f32> = (0..tries).filter_map(|k| pull(&mut sim, &fresh, k, l, hands, crew, hive, night)).collect();
+                    let times: Vec<f32> = (0..tries).filter_map(|k| pull(&mut sim, &fresh, k, l, (hands, crew, hive, night))).collect();
                     format!("{:>12}", format!("{:.0}% {:.1}s", 100.0 * times.len() as f32 / tries as f32, times.iter().sum::<f32>() / times.len().max(1) as f32))
                 });
                 format!("{name:36}{}", cells.concat())

@@ -83,8 +83,8 @@ impl Story {
         if lid && mem.scanned.iter().any(|s| s.1 == v && s.2 == m && now - s.0 < 20.0) { tags.push("had scanned it and trusted it"); }
         if mem.calls.get(&m).is_some_and(|t| now - t < 25.0) { tags.push("lured by a false call"); }
         let at_wreck = mem.broke.iter().find(|(s, _)| sim.map.stations[**s].pos.dist(a.pos) < 9.0 && sim.works[**s].broken);
-        if let Some((_, (_, by))) = at_wreck {
-            if a.parts || a.kit == Kit::Wrench { tags.push(if *by == Some(m) { "came to mend what this hunter broke" } else if by.is_some() { "came to mend what the hive broke" } else { "came to mend what gas broke" }); }
+        if let Some((_, (_, by))) = at_wreck && (a.parts || a.kit == Kit::Wrench) {
+            tags.push(if *by == Some(m) { "came to mend what this hunter broke" } else if by.is_some() { "came to mend what the hive broke" } else { "came to mend what gas broke" });
         }
         if a.cells > 0 { tags.push("carrying a cell"); }
         if a.parts { tags.push("carrying a repair kit"); }
@@ -142,11 +142,9 @@ impl Story {
                 let fear = if a.team == Team::Miner { sim.bound_for(a).map_or(0.0, |p| a.brain.odds(p, sim.time, sim.hive())) } else { 0.0 };
                 let really = sim.bound_for(a).is_some_and(|p| sim.actors.iter().any(|m| m.team == Team::Mimic && m.alive && m.pos.dist(p) < SIGN_NEAR));
                 let to = if fear > 0.35 { format!("{to}, {:.0}% sure of a hunter there{}", fear * 100.0, if really { "" } else { ". There is none" }) } else { to };
-                if short != old || !to.is_empty() {
-                    if !matches!(short.as_str(), "Idle" | "Wait" | "Slink") {
-                        let what = if i < self.miners { Self::state(sim, i) } else { Self::shape(a) };
-                        self.say(sim, format!("  {} in {place} ({what}): {short}{to}", self.who(i)));
-                    }
+                if (short != old || !to.is_empty()) && !matches!(short.as_str(), "Idle" | "Wait" | "Slink") {
+                    let what = if i < self.miners { Self::state(sim, i) } else { Self::shape(a) };
+                    self.say(sim, format!("  {} in {place} ({what}): {short}{to}", self.who(i)));
                 }
                 self.goals[i] = goal;
             }

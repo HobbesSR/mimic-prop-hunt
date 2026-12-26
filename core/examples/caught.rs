@@ -44,7 +44,7 @@ fn play(index: u32, miners: usize, mimics: usize) -> Tally {
             was[i] = (doing(a), (a.light < DARK) as usize);
             if sim.lift == Lift::Waiting { tally.rows[was[i].0][was[i].1][0] += DT; }
         }
-        let still: Vec<Option<bool>> = sim.actors.iter().map(|a| (a.hidden() || matches!(a.job, Job::Spring { .. })).then(|| a.sat >= STILL_AFTER)).collect();
+        let still: Vec<Option<bool>> = sim.actors.iter().map(|a| (a.hidden() || matches!(a.job, Job::Spring { .. })).then_some(a.sat >= STILL_AFTER)).collect();
         sim.step();
         for e in sim.events.iter().filter(|e| e.seq > last) {
             let (i, b) = (e.a as usize, e.b as usize);

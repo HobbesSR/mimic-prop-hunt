@@ -142,7 +142,6 @@ impl Job {
         matches!(self, Job::Seal(_) | Job::Fit(_))
     }
 
-
     /// Over at the press of a key.
     fn at_once(self) -> bool {
         matches!(self, Job::Equip(_) | Job::Kit(_))

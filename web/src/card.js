@@ -1,9 +1,8 @@
 // One short card for every place in the mine: what it is, what it belongs to, how it is doing, and what it wants. The
 // marks open it when you look at them and the prompt when you stand there, always in that order and in the same signs.
 import { KIT_RACK, STATION, yields } from './core.js';
-import { SECTOR_PAINT } from './gfx/renderer.js';
 import { BROKEN, markup, svg } from './glyphs.js';
-import { MACHINES, SECTORS, sectorAt } from './regions.js';
+import { MACHINES, SECTORS, SECTOR_PAINT, sectorAt } from './regions.js';
 import { reaches, stoppage } from './spray-line.js';
 import { NEEDS, fault, gear, has, oreRoom } from './workshop.js';
 
