@@ -1,4 +1,4 @@
-// Screenshots of set scenes: node tools/shots.mjs [--seed=7] [--wake=flares,light-board] [scene ...]
+// Screenshots of set scenes: node tools/shots.mjs [--seed=7] [--size=1024x576] [--wake=flares,light-board] [scene ...]
 // A scene of a dormant rule wakes it: see docs/14.9-dormant.md.
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -350,7 +350,7 @@ const SCENES = {
     await ride(page, (a) => !a.mimic && a.alive && !a.held);
     await settle(page, 700);
   },
-  dark: async (page) => { await until(page, (s) => s.act === 2 && s.actors.some((a) => !a.mimic && a.alive && a.lamp && a.sprint)); await ride(page, (a) => !a.mimic && a.alive && a.sprint); await settle(page, 700); },
+  dark: async (page) => { await until(page, (s) => s.act === 2 && s.actors.some((a) => !a.mimic && a.alive && a.lamp && a.sprint), 900); await ride(page, (a) => !a.mimic && a.alive && a.sprint); await settle(page, 700); },
   flare: async (page) => { await until(page, (s) => s.flares.length > 0 && s.flares[0].left > 10 && s.flares[0].left < 22); await ride(page, (a) => !a.mimic && a.alive); await page.evaluate(() => { const f = mh.game.session.now.flares[0]; mh.game.shot = { x: f.x + 3.5, y: 1.6, z: f.z + 2, yaw: Math.atan2(3.5, 2), pitch: -0.25 }; }); await settle(page, 700); },
   lit: async (page) => {
     await page.evaluate(() => mh.solo('spectate', 7));
@@ -359,7 +359,6 @@ const SCENES = {
     await settle(page);
   },
   latch: async (page) => { await until(page, (s) => s.actors.some((a) => a.job === 1)); await ride(page, (a) => a.job === 1); await settle(page, 600); },
-  relay: async (page) => { await until(page, (s) => s.actors.some((a) => a.job === 5)); await ride(page, (a) => a.job === 5); await settle(page, 350); },
   seam: async (page) => { await until(page, (s) => s.actors.some((a) => a.job === 2)); await ride(page, (a) => a.job === 2); await settle(page, 800); },
   scan: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.job === 4 && a.jobT > 0.2)); await ride(page, (a) => !a.mimic && a.job === 4); await settle(page, 120); },
   carry: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.alive && a.core)); await ride(page, (a) => a.core); await settle(page, 700); },
@@ -414,18 +413,19 @@ const SCENES = {
 };
 
 const { values, positionals } = parseArgs({
-  options: { seed: { type: 'string', multiple: true }, wake: { type: 'string' } },
+  options: { seed: { type: 'string', multiple: true }, wake: { type: 'string' }, size: { type: 'string', default: '1600x900' } },
   allowPositionals: true,
 });
 if (values.seed?.length > 1) throw new Error('Specify only one seed per run');
 const seed = values.seed?.[0] ?? '7';
 if (!/^\d+$/.test(seed) || Number(seed) > 0xffffffff) throw new Error('Expected --seed= followed by a 32-bit unsigned integer');
-// The last pull replays an encounter in a mine from before wires and pipes. Ask for it by name, on 421b333.
-const names = positionals.length ? [...new Set(positionals)] : Object.keys(SCENES).filter((name) => !lastPull[name]);
-const { open, problems, close } = await launch();
+const names = positionals.length ? [...new Set(positionals)] : Object.keys(SCENES);
+if (!/^\d+x\d+$/.test(values.size)) throw new Error('Expected --size= followed by a width and height, as in 1024x576');
+const [width, height] = values.size.split('x').map(Number);
+const { open, problems, close } = await launch({ width, height });
 async function capture(name) {
   if (!Object.hasOwn(SCENES, name)) throw new Error('Unknown scene');
-  const wake = values.wake ?? { lightboard: 'light-board', cut: 'light-board', flare: 'flares' }[name];
+  const wake = values.wake ?? { lightboard: 'light-board', cut: 'light-board', flare: 'flares', broadcast: 'case-calls', lure: 'case-calls' }[name];
   const page = await open(`&seed=${seed}${wake ? `&wake=${wake}` : ''}`);
   try {
     await page.waitForFunction(() => globalThis.mh?.game.view, null, { timeout: 20000 });

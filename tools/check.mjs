@@ -37,7 +37,7 @@ const suites = {
   rules: (name) => rust(name, '--release'),
   // A second build with overflow checks and debug assertions on.
   'rules-debug': (name) => rust(name),
-  ...Object.fromEntries(['core', 'first-shift', 'stage', 'honours', 'score', 'record', 'pace', 'grounding', 'art', 'morph', 'crew', 'waymarks', 'struggle'].map((f) => [f, node(f)])),
+  ...Object.fromEntries(['core', 'first-shift', 'stage', 'honours', 'score', 'record', 'pace', 'grounding', 'art', 'morph', 'crew', 'waymarks', 'struggle', 'showcase'].map((f) => [f, node(f)])),
   browser,
   licences: [process.execPath, ['tools/notices.mjs', '--check']],
   docs: [process.execPath, ['tools/docs.mjs', '--check']],

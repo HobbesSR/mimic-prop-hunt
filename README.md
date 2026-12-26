@@ -32,7 +32,7 @@ To host, use `npm run lan` in place of `npm start`. Choose **Host a game**, shar
 
 ## Play both sides
 
-[![Two miners in Excavation. One heads to the gold seam. The other approaches two red toolboxes beside a blue work light.](media/excavation.jpg)](media/excavation.jpg)
+[![A miner in the dark of the Refinery. The headlamp falls on the nearer of two red toolboxes that stand side by side.](media/twins.jpg)](media/twins.jpg)
 
 *Lindqvist is looking for a spare power cell. Only one of those toolboxes was here when the lift arrived.*
 
@@ -65,10 +65,10 @@ A shut case waits in the dark. This one is listening.
 
 | 1 · The bluff | 2 · The scan |
 | :---: | :---: |
-| [![The mimic hears a miner approach and steadies the needle in the green band.](media/bluff.jpg)](media/bluff.jpg) | [![A headlamp picks an amber case out of the dark. The miner’s scanner marks it clear.](media/clear.jpg)](media/clear.jpg) |
+| [![In the purple of its own sonar, the mimic faces two miners and steadies a needle in the green band.](media/bluff.jpg)](media/bluff.jpg) | [![A headlamp picks a red toolbox out of the dark. The miner’s scanner marks it clear.](media/clear.jpg)](media/clear.jpg) |
 | The mimic steers with **A** or **D** and lets go in the green. | Lindqvist holds **right mouse** to scan. The display reads **Clear**. |
 | **3 · The lock** | **4 · The rescue** |
-| [![The lock fills the screen. One rightward pull will slide the bolt open.](media/bolt.jpg)](media/bolt.jpg) | [![By the light of a flare, a second miner sprays the unfolded mimic and frees Lindqvist.](media/save.jpg)](media/save.jpg) |
+| [![The lock fills the screen. One leftward pull will slide the bolt open.](media/bolt.jpg)](media/bolt.jpg) | [![By headlamp, a second miner sprays the unfolded mimic and frees Lindqvist.](media/save.jpg)](media/save.jpg) |
 | Hold **E** and slide the bolt with the mouse or arrow keys. Release **E** now to back out. | The last pull traps Lindqvist. A teammate draws spray with **R** and **left-clicks** to free them. |
 
 Searching and mining put your spray away. Drawing it again takes a moment and drops whatever you’re carrying. Keep a partner close.

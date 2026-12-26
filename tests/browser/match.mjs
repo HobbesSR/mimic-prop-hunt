@@ -1,4 +1,4 @@
-// A whole match on one side, sped up until seven minutes take a few seconds.
+// A whole match on one side, sped up as far as drawing allows. Two at once are most of what the browser suite costs.
 import assert from 'node:assert/strict';
 import { browser } from './page.mjs';
 
@@ -9,7 +9,7 @@ export async function wholeMatch(team) {
     const page = await ready('&seed=33');
     await page.click(`[data-play=${team}]`);
     await page.waitForFunction((t) => mh.game.mode === 'solo' && mh.game.team === t && mh.game.view, team);
-    // Six steps to a drawn frame, so that seven minutes take a few seconds.
+    // Six steps to a drawn frame.
     const end = await page.evaluate(async () => {
       const { game, input } = mh;
       for (let i = 0; i < 9000 && document.querySelector('#over').hidden; i++) {
