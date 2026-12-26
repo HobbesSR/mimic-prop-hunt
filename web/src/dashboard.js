@@ -1,14 +1,13 @@
 // What the whole crew shares, on a pane of glass at the top of the screen: what the lift wants, how the grid is, and what
 // is in the spray tank. Signs and gauges, in the same signs as the marks and the plates in the mine.
-import { LIFT_STATE } from './core.js';
+import { CRADLES_LEAST, LIFT_STATE } from './core.js';
 import { culprit } from './card.js';
 import { markup, svg } from './glyphs.js';
-import { SECTORS, lastLegs } from './regions.js';
+import { lastLegs, placeName } from './regions.js';
 import { cause, stoppage } from './spray-line.js';
 
 /** Below this the gauge is in the red, and below `UNEASY` in the amber, where the dips go all the way down. */
 const FAILING = 0.25, UNEASY = 0.45;
-const place = (i) => SECTORS[i].replace('The ', '');
 
 /** Everything on the glass, worked out from the snapshot. `tank` is null for the hive, which is never told. */
 export function readings(s, scenery, hive = false) {
@@ -19,9 +18,9 @@ export function readings(s, scenery, hive = false) {
   const grid = Math.max(0, Math.min(1, s.grid)), shorts = s.grid ? s.regions.flatMap((r, i) => (r.shorting ? [i] : [])) : [];
   const stop = hive ? null : stoppage(s, scenery), last = !!lastLegs(s);
   const lamps = [
-    ...shorts.map((i) => ({ icon: 'power', text: place(i), says: `Short in ${place(i)}` })),
-    ...(last ? [{ icon: 'power', text: 'Last 2 cradles', says: 'On its last two cradles' }] : []),
-    ...s.regions.flatMap((r, i) => (r.leaking ? [{ icon: 'valve', text: place(i), says: `Spray leaking in ${place(i)}` }] : [])),
+    ...shorts.map((i) => ({ icon: 'power', text: placeName(i), says: `Short in ${placeName(i)}` })),
+    ...(last ? [{ icon: 'power', text: `Last ${CRADLES_LEAST} cradles`, says: `On its last ${CRADLES_LEAST} cradles` }] : []),
+    ...s.regions.flatMap((r, i) => (r.leaking ? [{ icon: 'valve', text: placeName(i), says: `Spray leaking in ${placeName(i)}` }] : [])),
   ];
   const tank = hive ? null : { stock: s.stock, stop: stop && { ...culprit(stop), says: cause(stop) } };
   const seconds = Math.ceil(s.liftT);

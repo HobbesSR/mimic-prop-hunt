@@ -2,6 +2,8 @@
 import { CRADLES_LEAST, LIFT, SIZE } from './core.js';
 
 export const SECTORS = ['The Shaft', 'Processing', 'Refinery', 'Maintenance', 'Quarters', 'Excavation'];
+/** A region's name where there is no sentence round it. */
+export const placeName = (sector) => SECTORS[sector].replace('The ', '');
 /** Paint, for wall bands, signs and the map. */
 export const SECTOR_PAINT = ['#d8d3c4', '#e0912a', '#3fae86', '#4f8fd0', '#c9627e', '#c8542a'];
 /** `sign` is the machine's own in glyphs.js, and `icon` that of what it makes. The machine in each region, and what the crew gets while it is whole: `run_machines` in core/src/workshop.rs. */

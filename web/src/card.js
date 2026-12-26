@@ -2,13 +2,13 @@
 // marks open it when you look at them and the prompt when you stand there, always in that order and in the same signs.
 import { KIT_RACK, STATION, yields } from './core.js';
 import { BROKEN, markup, svg } from './glyphs.js';
-import { MACHINES, SECTORS, SECTOR_PAINT, sectorAt } from './regions.js';
+import { MACHINES, SECTORS, SECTOR_PAINT, placeName, sectorAt } from './regions.js';
 import { reaches, stoppage } from './spray-line.js';
 import { NEEDS, fault, gear, has, oreRoom } from './workshop.js';
 
 export const SPRAY = '#7dffb0', CELL = '#6cc4ff', ORE = '#ffae3d', LIFT_INK = '#ffc05a';
 
-const region = (sector) => ({ paint: SECTOR_PAINT[sector], text: SECTORS[sector].replace('The ', '') });
+const region = (sector) => ({ paint: SECTOR_PAINT[sector], text: placeName(sector) });
 const product = { heap: ['Richium', ORE], spray: ['Spray', SPRAY], kit: ['Repair kits', NEEDS.kit.ink], power: ['Grid', '#ffd27d'] };
 const gives = (icon) => ({ icon, text: product[icon][0], ink: product[icon][1] });
 const LIFT_OF = { icon: 'lift', text: 'Lift', ink: LIFT_INK };
@@ -16,7 +16,7 @@ const good = (text) => ({ tone: 'good', text }), idle = (text) => ({ tone: 'idle
 const lumps = (n) => `${n} lump${n === 1 ? '' : 's'}`;
 
 /** What stops the spray, as something that a dry pipe or the tank is waiting for. */
-export const culprit = (stop) => (stop.what === STATION.machine ? { icon: 'pump', name: 'Pump', broken: true, ink: BROKEN, place: SECTORS[5] } : { icon: 'valve', name: 'Pipe', broken: true, ink: BROKEN, place: SECTORS[stop.sector].replace('The ', '') });
+export const culprit = (stop) => (stop.what === STATION.machine ? { icon: 'pump', name: 'Pump', broken: true, ink: BROKEN, place: SECTORS[5] } : { icon: 'valve', name: 'Pipe', broken: true, ink: BROKEN, place: placeName(stop.sector) });
 
 /**
  * `at` is a fixture, or a loose thing if `kind` says which. The card has an `icon` with its `ink`, a `name`, up to two
