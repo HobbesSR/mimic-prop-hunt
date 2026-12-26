@@ -88,6 +88,8 @@ export class Renderer {
 
   resize() {
     const { clientWidth: w, clientHeight: h } = this.gl.domElement;
+    /** In CSS pixels. Asking the page again in the middle of a frame makes it lay itself out there and then. */
+    this.size = { w, h };
     const scale = this.quality.scale > 1 ? Math.min(this.quality.scale, Math.max(1, window.devicePixelRatio)) : this.quality.scale;
     this.gl.setPixelRatio(1);
     this.gl.setSize(Math.round(w * scale), Math.round(h * scale), false);
@@ -1451,7 +1453,7 @@ export class Renderer {
   project(x, y, z) {
     const v = new THREE.Vector3(x, y, z).project(this.camera);
     if (v.z > 1) return null;
-    const { clientWidth: w, clientHeight: h } = this.gl.domElement;
+    const { w, h } = this.size;
     return { x: (v.x * 0.5 + 0.5) * w, y: (0.5 - v.y * 0.5) * h };
   }
 }
