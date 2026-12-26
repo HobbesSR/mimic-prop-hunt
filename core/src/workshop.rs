@@ -1,7 +1,7 @@
 //! Tools, repair kits, and everything in the mine that breaks and is mended with them.
 //! A tool occupies one peg, one suit or one place in the repair queue.
 use crate::dormant::Awake;
-use crate::map::{BASE, Loot, MAINTENANCE, Map, PROCESSING, QUARTERS, REFINERY, Station};
+use crate::map::{BASE, Loot, MAINTENANCE, Map, PROCESSING, QUARTERS, REFINERY, SECTORS, Station};
 use crate::math::{Rng, V2};
 use crate::sim::{DISGUISED, DT, Job, Lift, Sim, To, What};
 use crate::tuning::*;
@@ -52,6 +52,14 @@ pub struct Works {
     pub broken: bool,
 }
 
+/// A tool on the floor. Nothing brings it home but somebody's hands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LeftTool {
+    pub kit: Kit,
+    pub at: V2,
+    pub wear: f32,
+}
+
 pub struct Workshop {
     pub rack: [u8; TOOLS],
     /// Only worn copies need a record. Hand out the freshest first.
@@ -65,28 +73,38 @@ pub struct Workshop {
 }
 
 impl Workshop {
-    /// Deal the finds out among the shut lids. Every shift deals the same set, so luck decides
-    /// where things are and never whether they exist.
+    /// Deal the finds out among the shut lids. Every shift deals the same set, so luck decides which box
+    /// has what and never whether it exists. How far in a box stands says what to hope for: tools where
+    /// somebody was digging, cells in the back rooms, and one cell that was missed near the trunk.
     pub fn deal(map: &mut Map, seed: u32, crew: usize, cells: usize, awake: Awake) -> Self {
         // Keep the lottery out of the match random stream.
         let mut rolls = Rng::new(seed ^ 0x7483_2b0d);
         let mut lids: Vec<usize> = (0..map.props.len()).filter(|&h| map.props[h].can_be_case()).collect();
         rolls.shuffle(&mut lids);
-        let mut finds = vec![Loot::Core; cells];
-        finds.extend([Loot::Drill, Loot::Wrench, Loot::Crimper, Loot::Harness]);
-        while finds.len() < lids.len() {
-            finds.push(if awake.has(Awake::SPARE_CANS) && finds.len().is_multiple_of(2) { Loot::Can } else { Loot::Collar });
+        let rungs: Vec<usize> = lids.iter().map(|&h| map.rung(map.props[h].front(0.5))).collect();
+        let mut finds = vec![None; lids.len()];
+        // The first box still shut in the first of these rooms that has one.
+        let mut put = |find: Loot, rooms: [usize; 3]| {
+            if let Some(k) = rooms.iter().find_map(|&r| (0..lids.len()).find(|&k| rungs[k] == r && finds[k].is_none())) { finds[k] = Some(find); }
+        };
+        let (light, heavy) = (crew.div_ceil(CREW_PER_SET) as u8, crew.div_ceil(CREW_PER_HEAVY) as u8);
+        // The last shift signed these out and never brought them back.
+        let hung = if awake.has(Awake::FULL_WALL) { heavy } else { 0 };
+        for _ in hung..heavy + LEFT_OUT {
+            for tool in [Loot::Drill, Loot::Harness] { put(tool, [3, 2, 1]); }
         }
+        if hung > 0 { for tool in [Loot::Wrench, Loot::Crimper] { put(tool, [3, 2, 1]); } }
+        for k in 0..cells { put(Loot::Core, if k == 0 { [1, 2, 3] } else { [2, 3, 1] }); }
+        for k in 0..lids.len() { put(if awake.has(Awake::SPARE_CANS) && k.is_multiple_of(2) { Loot::Can } else { Loot::Collar }, [1, 2, 3]); }
         let mut cases = vec![];
-        for (h, find) in lids.into_iter().zip(finds) {
+        for (h, find) in lids.iter().copied().zip(finds.into_iter().flatten()) {
             map.props[h].loot = find;
             if matches!(find, Loot::Core | Loot::Drill) {
                 cases.push(h);
             }
         }
         cases.sort_unstable();
-        let (light, heavy) = (crew.div_ceil(CREW_PER_SET) as u8, crew.div_ceil(CREW_PER_HEAVY) as u8);
-        Self { rack: [light, heavy, heavy, light], returned: Default::default(), broken: vec![], kits: KIT_START, collars: 0, cases }
+        Self { rack: [light, hung, hung, light], returned: Default::default(), broken: vec![], kits: KIT_START, collars: 0, cases }
     }
 
     pub fn available(&self, kit: Kit) -> u8 {
@@ -139,14 +157,14 @@ impl Sim {
     /// A shut container can imitate a field case anywhere one could really be.
     pub fn can_signal(&self, slot: usize) -> bool {
         let a = &self.actors[slot];
-        a.hidden() && a.disguise().can_be_case() && self.map.sector_at(a.pos) != BASE
+        self.awake.has(Awake::CASE_CALLS) && a.hidden() && a.disguise().can_be_case() && self.map.sector_at(a.pos) != BASE
     }
 
     pub fn calling(&self, h: usize) -> bool {
         if h >= DISGUISED {
             self.actors.get(h - DISGUISED).is_some_and(|a| a.hidden() && a.calling)
         } else {
-            self.shop.cases.contains(&h) && !self.map.props[h].used
+            self.awake.has(Awake::CASE_CALLS) && self.shop.cases.contains(&h) && !self.map.props[h].used
         }
     }
 
@@ -173,9 +191,19 @@ impl Sim {
         self.map.machine(sector).is_some_and(|s| !self.works[s].broken)
     }
 
-    /// Whether a region's lamps have power: the grid is up, there is a cell in its cradle, and any strings of its own are whole.
+    /// Whether a region's receptacle has been eaten through. The Shaft's never is.
+    pub fn cradle_broken(&self, sector: usize) -> bool {
+        self.map.receptacle(sector).is_some_and(|s| self.works[s].broken)
+    }
+
+    /// How many receptacles gas has left whole. An empty one still counts: it holds the grid up without lighting anything.
+    pub fn cradles_whole(&self) -> usize {
+        (0..SECTORS).filter(|&s| self.map.receptacle(s).is_some() && !self.cradle_broken(s)).count()
+    }
+
+    /// Whether a region's lamps have power: the grid is up, there is a cell in a whole cradle, and any strings of its own are whole.
     pub fn lamps_fed(&self, sector: usize) -> bool {
-        self.clock > 0.0 && !self.dark[sector] && self.map.strings(sector).is_none_or(|s| !self.works[s].broken)
+        !self.blackout() && !self.dark[sector] && !self.cradle_broken(sector) && self.map.strings(sector).is_none_or(|s| !self.works[s].broken)
     }
 
     /// Whether claws would do anything here. Only gas gets into a machine or a pipe, and the repair bench is a steel vise.
@@ -207,6 +235,12 @@ impl Sim {
         if what == Station::Valve {
             self.gas.pipes[sector].leaking = true;
             self.emit(What::Rupture, To::All, sector as f32, 0.0, pos);
+        } else if what == Station::Receptacle {
+            // With the grid down there is nothing left for it to drag on.
+            if !self.blackout() {
+                self.shorted[sector] = true;
+                self.emit(What::Shorted, To::All, sector as f32, 0.0, pos);
+            }
         } else {
             self.emit(What::Sabotage, To::All, station as f32, by.map_or(-1.0, |i| i as f32), pos);
         }
@@ -226,6 +260,9 @@ impl Sim {
                 if what == Station::Valve {
                     self.gas.pipes[sector].leaking = false;
                 }
+                if what == Station::Receptacle {
+                    self.shorted[sector] = false;
+                }
                 // It stopped with a kit all but made.
                 if what == Station::Machine && sector == MAINTENANCE {
                     self.made[sector] = 1.0;
@@ -242,6 +279,9 @@ impl Sim {
         let bench = matches!(at.what, Station::Bench | Station::KitBench);
         if self.works[s].broken {
             if at.what == Station::Valve && self.gas.pipes[at.sector].leaking {
+                return (!a.burdened()).then_some(Job::Seal(s));
+            }
+            if at.what == Station::Receptacle && self.shorted[at.sector] {
                 return (!a.burdened()).then_some(Job::Seal(s));
             }
             let ready = a.kit == Kit::Wrench && if bench { !a.laden() } else { a.parts };
@@ -262,10 +302,8 @@ impl Sim {
         }
     }
 
-    /// Whatever was in a lid: into empty hands if it fits them, or up on the wall for the crew.
+    /// Whatever was in a lid. A tool goes on a suit that has none, or on the floor for whoever wants to change.
     pub(crate) fn salvage(&mut self, i: usize, loot: Loot, at: V2) {
-        // The last shift packed its other harness away because it had come apart.
-        let wear = if loot == Loot::Harness { 1.0 } else { 0.0 };
         match loot {
             Loot::Empty | Loot::Core => {}
             Loot::Collar => self.shop.collars += 1,
@@ -274,16 +312,36 @@ impl Sim {
                 if self.actors[i].charges < full { self.actors[i].charges = full } else { self.gas.pipes[BASE].tap += 1.0 }
             }
             _ if self.actors[i].kit == Kit::None => {
-                (self.actors[i].kit, self.actors[i].wear) = (loot.kit(), wear);
+                (self.actors[i].kit, self.actors[i].wear) = (loot.kit(), 0.0);
             }
-            _ => self.shop.hang(loot.kit(), wear),
+            _ => {
+                let a = &self.actors[i];
+                let floor = self.map.resolve(a.pos + V2::facing(a.yaw) * 0.45, 0.25, &[]);
+                self.tools.push(LeftTool { kit: loot.kit(), at: floor, wear: 0.0 });
+            }
         }
         self.emit(What::Salvaged, To::All, i as f32, loot as u8 as f32, at);
     }
 
-    /// How many drills are still out there under a lid. Every shift hides the same number.
-    pub fn drills_hidden(&self) -> usize {
-        self.map.props.iter().filter(|p| p.loot == Loot::Drill && !p.used).count()
+    /// How many of a tool are still out there under a lid. Every shift hides the same number.
+    pub fn hidden_away(&self, tool: Loot) -> usize {
+        self.map.props.iter().filter(|p| p.loot == tool && !p.used).count()
+    }
+
+    /// Whether this miner could put a tool on now: hands and hooks empty, and not another of what they wear unless it is sounder.
+    pub(crate) fn fits(&self, i: usize, tool: &LeftTool) -> bool {
+        let a = &self.actors[i];
+        !a.carrying() && (a.kit != tool.kit || tool.wear < a.wear)
+    }
+
+    /// Put on a tool from the floor, and leave the old one in its place.
+    pub(crate) fn change_tools(&mut self, i: usize, t: usize) {
+        let LeftTool { kit, at, wear } = self.tools[t];
+        let a = &mut self.actors[i];
+        let old = LeftTool { kit: a.kit, at, wear: a.wear };
+        (a.kit, a.wear) = (kit, wear);
+        if old.kit == Kit::None { self.tools.swap_remove(t); } else { self.tools[t] = old; }
+        self.emit(What::Equipped, To::All, i as f32, kit as u8 as f32, at);
     }
 
     /// Every machine that is whole does its one thing for the crew, and goes on doing it. The pump is in `gas.rs`.

@@ -40,6 +40,7 @@ export class Stage {
 
   clear() {
     this.power = [0.7, 0.7, 0.7, 0.7, 0.7, 0.7, 0.4, 0.4];
+    this.grid = 1;
     // Whatever the last scene broke is whole again.
     for (const station of (this.wrecks ??= new Map()).keys()) this.game.works(station, false);
     this.wrecks.clear();
@@ -47,6 +48,7 @@ export class Stage {
     for (let region = 1; region < SECTORS.length; region++) this.game.cell(this.cradle(region).handle, true);
     this.fog(0);
     this.game.heap(0, 0, 0);
+    this.game.leaveTool(0, 0, KIT.none);
     /** The first is whoever is looking. */
     this.things = [];
     this.events = [];
@@ -96,7 +98,7 @@ export class Stage {
   room(x, z) {
     const { props, stations, sdf } = this.scenery, gap = (o, r) => Math.hypot(o.x - x, o.z - z) - r;
     const rock = props.reduce((d, p) => Math.min(d, gap(p, Math.max(KINDS[p.kind].hx, KINDS[p.kind].hz))), wallDistance(sdf, x, z));
-    return stations.reduce((d, s) => Math.min(d, gap(s, 0.5)), rock);
+    return stations.filter((s) => s.what !== STATION.receptacle).reduce((d, s) => Math.min(d, gap(s, 0.5)), rock);
   }
   roof(x, z) { return this.roofs[Math.floor(z * 2) * SIZE.tx + Math.floor(x * 2)] ?? Infinity; }
   /** How many props stand within `r`. */
@@ -172,7 +174,7 @@ export class Stage {
       [t.px, t.pz] = [t.x, t.z];
     }
     const actors = this.things.filter((t) => t.slot !== undefined).map((t) => ({ ...t, mimic: t.what === 'mimic' }));
-    this.game.pose({ power: this.power, flares: this.things.filter((t) => t.what === 'flare'), actors, tick: Math.floor(this.time / TICK) });
+    this.game.pose({ power: this.power, grid: this.grid, flares: this.things.filter((t) => t.what === 'flare'), actors, tick: Math.floor(this.time / TICK) });
     for (const t of this.things) if (t.what === 'miner') this.game.gear(t.slot, t.kit ?? KIT.none, t);
   }
 

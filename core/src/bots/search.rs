@@ -118,7 +118,7 @@ impl Sim {
         if crowded { chance += 0.22; }
         chance += SCAN_HUNCH * odds;
         if me.light < 0.4 { chance += 0.12; }
-        if self.clock < ACT3_AT * 0.5 { chance -= 0.18; }
+        if self.clock < ACT3_AT * 0.5 || self.blackout() { chance -= 0.18; }
         chance + if cover { -0.16 } else { 0.05 }
     }
 
@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     fn a_case_and_a_copy_leave_the_same_memory() {
-        let mut sim = Sim::new(14, 4, 1);
+        let mut sim = Sim::waking(14, 4, 1, crate::dormant::Awake::CASE_CALLS);
         let h = sim.shop.cases[0];
         let p = sim.map.props[h].clone();
         let mut me = sim.actors[0].clone();

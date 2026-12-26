@@ -97,7 +97,7 @@ impl Sim {
     /// The feed names whoever did it, on every screen in the crew.
     pub(crate) fn credit(&mut self, what: What, a: f32, b: f32) {
         let (who, role) = match what {
-            What::Repaired | What::Rebuilt | What::KitMade | What::Collared | What::Sealed => (a, Role::Mender),
+            What::Repaired | What::Rebuilt | What::KitMade | What::Collared | What::Sealed | What::CutOff => (a, Role::Mender),
             What::CoreFed | What::OreBanked if b > 0.0 => (a, Role::Loader),
             What::SporeHit => (a, Role::Sweeper),
             What::Freed if a != b => (b, Role::Minder),
@@ -162,7 +162,7 @@ impl Sim {
             }
             Role::Minder => {
                 let loads = self.mates(i).any(|(_, a)| a.hauling() && self.map.sector_at(a.pos) != BASE);
-                let dark = self.dark.iter().filter(|d| **d).count() as f32 / SECTORS as f32;
+                let dark = (0..SECTORS).filter(|&s| !self.lamps_fed(s)).count() as f32 / SECTORS as f32;
                 0.3 + if loads { 0.25 } else { 0.0 } + 0.35 * dark
             }
         }
@@ -224,6 +224,16 @@ impl Sim {
         a.pos + way * on.min(self.map.cast(a.pos, way, on))
     }
 
+    /// Anybody who has played a few shifts looks for cells in the back rooms, and for a tool that never came back
+    /// at the far end, where somebody was digging.
+    pub(super) fn hope(&self, i: usize, at: V2) -> f32 {
+        let deep = match self.map.rung(at) {
+            3 => self.to_find() > 0 || self.actors[i].kit == Kit::None && [Loot::Harness, Loot::Drill].iter().any(|&t| self.hidden_away(t) > 0),
+            rung => rung >= 2 && self.to_find() > 0,
+        };
+        if deep { DEEPER } else { 0.0 }
+    }
+
     /// Everything this miner knows of that wants doing, and what it is worth to the crew.
     fn chores(&self, i: usize, b: &Brain) -> Vec<(Goal, V2, f32)> {
         let mut all = vec![];
@@ -231,7 +241,7 @@ impl Sim {
         if self.cells_short() > 0 { all.extend(self.cores.iter().map(|&c| (Goal::Take(c), c, 62.0))); }
         // Whether a lid is worth lifting is the same for every one in a region.
         let worth: [[bool; 2]; SECTORS] = std::array::from_fn(|s| [false, true].map(|cradle| self.wanted_in(s, cradle)));
-        all.extend(b.lids.iter().filter(|l| !l.socket() && worth[self.map.sector_at(l.at)][l.cradle() as usize]).map(|l| (Goal::Search(l.at), l.at, if l.cradle() { 64.0 } else { 42.0 })));
+        all.extend(b.lids.iter().filter(|l| !l.socket() && worth[self.map.sector_at(l.at)][l.cradle() as usize]).map(|l| (Goal::Search(l.at), l.at, if l.cradle() { 64.0 } else { 42.0 + self.hope(i, l.at) })));
         if self.to_haul(i) > 0 {
             all.extend(self.heaps.iter().map(|&(p, n)| (Goal::Take(p), p, HEAP_WORTH + 2.0 * n as f32)));
             if self.to_haul(i) > self.lying() {
@@ -321,7 +331,7 @@ impl Sim {
     pub(super) fn charges_of(&self, i: usize, b: &Brain, me: &Actor) -> Vec<(f32, usize)> {
         if b.role != Some(Role::Minder) || me.charges == 0 || me.laden() { return vec![]; }
         self.mates(i).filter(|(_, a)| a.free_miner() && self.map.sector_at(a.pos) != BASE).map(|(j, a)| {
-            let risk = a.hauling() as i32 as f32 + if self.dark[self.map.sector_at(a.pos)] { 1.0 } else { 0.0 } + b.odds(a.pos, self.time, self.hive());
+            let risk = a.hauling() as i32 as f32 + if !self.lamps_fed(self.map.sector_at(a.pos)) { 1.0 } else { 0.0 } + b.odds(a.pos, self.time, self.hive());
             (MIND + MIND_RISK * risk, j)
         }).collect()
     }

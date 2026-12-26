@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { AWAKE, BTN, DISGUISED, GAS, GRIP, HELD, JOB, KINDS, KIT_RACK, LIFT, ORE_CAP, SEAR, SIZE, STATION, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
+import { AWAKE, BTN, CRADLES_LEAST, DISGUISED, GAS, GRIP, HELD, JOB, KINDS, KIT_RACK, LIFT, ORE_CAP, PULL_ARC, SEAR, SIZE, STATION, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
 import { shared } from '../web/src/gfx/shaders.js';
 import { Harm, isHarm } from '../web/src/harm.js';
 import { LocalSession, NetSession } from '../web/src/session.js';
@@ -108,7 +108,7 @@ test('names and numbers copied from Rust still match it', async () => {
   const rows = [...map.match(/pub const KINDS: \[Kind; \d+\] = \[([\s\S]*?)\n\];/)[1].matchAll(/kind\(([\d.]+), ([\d.]+), ([\d.]+),/g)].map((m) => m.slice(1).map(Number));
   assert.deepEqual(rows, KINDS.map((k) => [k.hx, k.hz, k.h]));
   const tuning = await rust('tuning.rs');
-  for (const [name, value] of Object.entries({ KIT_RACK, ORE_CAP, SEAR })) assert.equal(+tuning.match(new RegExp(`const ${name}: \\w+ = ([\\d.]+);`))[1], value, name);
+  for (const [name, value] of Object.entries({ CRADLES_LEAST, KIT_RACK, ORE_CAP, PULL_ARC, SEAR })) assert.equal(+tuning.match(new RegExp(`const ${name}: \\w+ = ([\\d.]+);`))[1], value, name);
 });
 
 test('a snapshot decodes to exactly its own length, whoever it is for', () => {
@@ -122,7 +122,7 @@ test('a snapshot decodes to exactly its own length, whoever it is for', () => {
     assert.ok(flat.every(Number.isFinite), 'every float is a number');
     assert.ok(s.actors.every((a) => a.x > 0 && a.x < SIZE.width && a.z > 0 && a.z < SIZE.depth));
     const work = s.me.work ? 4 + s.me.work.track.length * 2 : 0;
-    const floats = 154 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.heaps.length * 3 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
+    const floats = 155 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.heaps.length * 3 + s.tools.length * 4 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
     assert.equal(flat.length, floats);
   }
   game.free();
@@ -311,7 +311,7 @@ test('the light on screen slides to what was told, and new ground is there at on
     assert.deepEqual(harm.shown, harm.told);
     assert.equal(harm.slide(0.016), true, 'the first map has to be drawn');
     assert.equal(harm.slide(0.016), false);
-    const i = harm.told.findIndex((v) => v > 100);
+    const i = harm.told.indexOf(Math.max(...harm.told));
     harm.told[i] = 0;
     const was = harm.shown[i];
     assert.ok(harm.slide(0.016) && harm.shown[i] < was && harm.shown[i] > 0, 'part of the way');
@@ -407,7 +407,8 @@ test('remote miners show cell ownership from the newest snapshot on take and rel
 });
 
 test('a fold brakes on Space and prediction stops with the shell if packets stall', () => {
-  const seed = 3;
+  // Here it has to shift over to find room for its shell.
+  const seed = 30;
   const game = core.newGame(seed, 4, 3);
   const slot = game.join(1);
   const net = new NetSession(core, { readyState: 0 }, { seed, miners: 4, mimics: 3, slot });
@@ -583,6 +584,7 @@ test('a solo session joins either side, and a dead player can come back as a min
       while (!s.now.outcome && s.now.actors.find((a) => a.slot === s.slot).alive) {
         for (let i = 0; i < 5; i++) { s.game.input(s.slot, { ...south, seq: ++s.seq }); s.game.step(); }
         s.step(south);
+        assert.ok(s.now.time < 1800, `mine ${seed} never ends for a miner who only stands there`);
       }
       const freeMiner = s.now.actors.some((a) => !a.mimic && a.alive && !a.human && !a.held);
       if (!s.now.outcome && !hive && !freeMiner) {
@@ -726,8 +728,8 @@ test('a dead grid puts out every lamp and leaves the machines running', () => {
   for (const i of machines) game.works(i, false);
   const f = game.snapshot(0), before = decode(f).regions;
   assert.ok(before.some(r => r.lit) && before.slice(1).every(r => r.running));
-  // The charge left on the clock.
-  f[4] = 0;
+  // How steady the grid is.
+  f[84] = 0;
   decode(f).regions.forEach((r, i) => assert.deepEqual([r.running, r.lit], [before[i].running, false]));
   game.free();
 });

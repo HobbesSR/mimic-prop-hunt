@@ -1,6 +1,6 @@
 // Loose particles, suspended dust and the shadows under miners' boots.
 import * as THREE from 'three';
-import { LIGHT_GLSL, MAX_BLOBS, shared } from './shaders.js';
+import { LIGHT_GLSL, MAX_BLOBS, SPINNERS, shared } from './shaders.js';
 
 // The broad silhouette under a miner cannot follow the pressure at a
 // single ankle. Draw all the short, soft shadows in one floor pass.
@@ -161,6 +161,7 @@ export function dust(count = 900) {
         gl_PointSize = clamp(9.0 / max(-v.z, 0.2), 1.0, 7.0);
         vec3 c = lampLight(p) * 0.22;
         if (uHeadOn > 0.0) c += beam(uHead, uHeadDir, p) * uHeadOn * vec3(0.55, 0.5, 0.42);
+        for (int i = 0; i < ${SPINNERS}; i++) c += sweep(i, p) * uSpinColor * 0.34;
         float inside = texture(tSdf, p.xz / VOLUME.xz).r;
         vColor = vec4(c, (p.y > 0.0 && inside > 0.0 ? 1.0 : 0.0) * smoothstep(0.3, 1.0, -v.z) * (1.0 - uEcho) * 0.8);
       }`,

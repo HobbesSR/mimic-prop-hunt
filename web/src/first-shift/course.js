@@ -2,13 +2,16 @@
 // Each instruction is passed by a visible consequence in a real local game.
 import { BTN, FOCUS, GRIP, JOB, KIT, LIFT, LIFT_STATE, STATION, TOOL } from '../core.js';
 import { aboard } from '../stage.js';
-import { CALL_PERIOD, atCall, callAge, fieldCalls } from '../workshop.js';
+import { wrap } from '../session.js';
+import { swingTo, urge } from '../struggle.js';
 import { hand } from './hand.js';
 
 const miner = (x, z, yaw, pitch) => ({ x, z, yaw, pitch, mimic: false });
 const hunter = (x, z, yaw, look = {}) => ({ x, z, yaw, pitch: -0.21, mimic: true, ...look });
 const crate = miner(23.46, 18.57, 1.78, -0.54);
-const chest = 114;
+// At the back of a side working, where whoever dug it left their tools.
+const stash = miner(85.22, 15.2, -2.01, -0.54);
+const chest = 13;
 // Where cells go: one that is lit, one that is dark, and the last one by the lift.
 const full = { x: 75.95, z: 33.29, handle: 6 };
 const dark = { x: 48.45, z: 70.59, handle: 10 };
@@ -160,21 +163,26 @@ function savePartner(r) {
   } else r.cue(1, 0);
 }
 
-// Strike as the needle crosses the middle of your own part. A press counts once a swing.
-const strike = r => {
-  const c = r.now.me.contest ?? r.partner().me.contest;
-  return c ? heave(c, r.body.mimic) : 0;
+// Swing after the side that gives, or away from the pull. `quick` is how far round in one tick.
+const swing = (quick = 0.04) => r => {
+  const c = r.now.me.contest;
+  if (!c) return 0;
+  if (r.body.mimic) r.way = urge(c, true, r.way).way;
+  return pullTo(c, r.body, r.body.mimic ? r.way : c.side, quick);
 };
-const heave = (c, hive) => {
-  const [a, b] = !hive ? [c.from, c.to] : c.from - c.rest > 1 - c.to ? [c.rest, c.from] : [c.to, 1];
-  return !c.struck && c.needle >= (a + b) / 2 ? BTN.use : 0;
+const pullTo = (c, body, lean, quick) => {
+  const off = wrap(swingTo(c, lean) - body.yaw);
+  return { yaw: body.yaw + Math.max(-quick, Math.min(quick, off)), pitch: body.pitch };
 };
-// The rescuer in the dark. They have the timing, but every other swing they are late.
+// The rescuer in the dark. They look only now and then, so somebody who keeps moving loses them.
 function pullPartner(r) {
   const { me } = r.partner(), c = me.contest;
   if (r.index !== 1 && r.index !== 2 || r.now.me.grip !== GRIP.grapple) return r.cue(1, 0);
   if (me.job !== JOB.pull) return r.cue(1, r.since > 50 && r.since % 2 ? BTN.use : 0);
-  r.cue(1, c && !c.back ? heave(c, false) : 0);
+  if (!c) return r.cue(1, 0);
+  // `seen` is the session's own.
+  if (!(r.elapsed < r.rescuer?.until)) r.rescuer = { side: c.side, until: r.elapsed + 45 };
+  r.cue(1, pullTo(c, r.partner().actors.find(a => a.slot === r.slots[1]), r.rescuer.side, 0.015));
 }
 
 function flee(r) {
@@ -207,21 +215,10 @@ function bluffGuide(r) {
   return { key: needle > 0 ? 'A' : 'D', title: 'Steer into green', hint: 'Let go as the needle reaches the middle.' };
 }
 
-// Wait for the double click at this locker. Switching the transmitter
-// on and off between beats gives the listening miner nothing to follow.
-function heardCall(r) {
-  if (!r.now.me.calling) return false;
-  const beats = [];
-  fieldCalls({ snap: r.now, events: beats }, r.before);
-  const clicked = beats.some(e => e.b === 1 && e.x === r.body.x && e.z === r.body.z);
-  return clicked && !!atCall(r.partner(), r.body);
-}
-
 // Only a clear scan earns the final reach into the locker.
 function investigate(r) {
   const t = r.since;
-  if (!r.index) return;
-  if (r.index === 1) {
+  if (!r.index) {
     const yaw = Math.PI * (0.45 + 0.55 * Math.min(1, t / 38));
     const mz = t >= 38 && t < 73 ? 1 : 0;
     r.cue(1, { yaw, mz, buttons: t >= 135 ? BTN.alt : 0 });
@@ -235,13 +232,13 @@ const crew = [
   {
     id: 'search', title: 'Check the lid', skill: 'Scan and search',
     intro: 'Every shut lid holds something good. A shut lid could also have teeth.',
-    cast: [crate], shot: [23.78, 1.5, 16.86, 22.26, 0.7, 18.78],
+    cast: [stash], shot: [83.93, 1.5, 16.37, 86.3, 0.7, 15.75],
     steps: [
       scan('Read the crate', 'Keep the cross on the lid until the scan finishes.', r => r.now.events.some(e => e.what === 'scanClear' && e.a === chest)),
       pull('Slide the bolt', 'Follow the lit path with the mouse or arrow keys. Let go of E to pull out.', event('loot')),
     ],
     failed: r => r.index === 0 && r.now.used[chest] ? 'You reached inside before scanning. Check the crate first, while you can still see the room.' : '',
-    end: 'A power cell. The lift needs more of them than the lamps hold, so somebody has to go looking. Every find lasts the whole shift, and early ones pay off most.',
+    end: 'A haul harness. The hook for it on the tool wall is empty, because whoever dug this place never came back. The lift needs power cells that are shut in boxes too, so somebody has to go looking. Every find lasts the whole shift, and early ones pay off most.',
   },
   {
     id: 'cell', title: 'Lights out', skill: 'Carry a cell by headlamp',
@@ -333,7 +330,7 @@ const crew = [
   },
   {
     id: 'prune', title: 'Cut it back', skill: 'Kill a growing spore', opposite: 'root',
-    intro: 'This growth is two stages deep. Its gas eats machines and pipes, and drains the grid. Two direct shots can kill it.',
+    intro: 'This growth is two stages deep. Its gas eats machines, pipes and the cradles that feed the lamps. Two direct shots can kill it.',
     cast: [spare, { ...planter, set: 0.999 }], shot: [33.43, 1.25, 63.47, 31.5, 0.65, 64.84],
     ending: [34.71, 1.57, 65.31, 31.53, 0.64, 64.46], endingSpeed: 3,
     prepare(r) {
@@ -391,26 +388,24 @@ const crew = [
     steps: [
       { key: 'E', title: 'Take hold', hint: 'Tap E beside your partner. It takes both hands, and your back is open while you pull.',
         demo: BTN.use, passed: r => r.now.me.job === JOB.pull },
-      { key: 'F', title: 'Light the hunter', hint: 'Put your lamp on it. The more light on the hunter, the more of the dial is gold.',
+      { key: 'F', title: 'Light the hunter', hint: 'Put your lamp on it. The more light on the hunter, the looser its arms.',
         demo: BTN.lamp, passed: r => r.body.lamp },
-      { key: 'E', title: 'Heave in the gold', hint: 'Tap E as the needle crosses the gold. The middle counts most. You get one go each swing, and a bad one costs you.',
-        demo: strike, passed: r => r.now.events.some(e => e.what === 'freed' && e.b === r.slot) },
+      { key: 'Mouse', title: 'Swing with them', hint: 'Your partner is dragged from side to side. Swing the mouse to stay with them, and the arms come open.',
+        demo: swing(), passed: r => r.now.events.some(e => e.what === 'freed' && e.b === r.slot) },
     ],
-    failed: r => r.now.events.some(e => e.what === 'eaten') ? 'The hunter held on. Keep the lamp on it and wait for the gold. Hammering the key only helps the hunter.' : '',
+    failed: r => r.now.events.some(e => e.what === 'eaten') ? 'The hunter held on. Keep the lamp on it, and keep your partner in the middle of your view.' : '',
     end: 'A pull costs nothing but time. In good light it usually works. In the dark it seldom does, unless somebody pulls with you.',
   },
   {
-    id: 'decoy', title: 'A bad signal', skill: 'Expose an ambush', opposite: 'call',
-    intro: 'An amber call promises a cell or a drill. Scan before committing your hands.',
+    id: 'decoy', title: 'A bad box', skill: 'Expose an ambush', opposite: 'call',
+    intro: 'The lift’s missing cells are under shut lids, and so are its hunters. Scan before committing your hands.',
     cast: [passer, locker], shot: [49.65, 1.6, 58.05, 48, 1.14, 60.65],
     prepare(r) {
       r.cast[0].yaw = Math.PI;
-      r.rehearse(2, 0, BTN.use);
       r.cue(1, 0);
-      r.settle(s => CALL_PERIOD - callAge(s.now, locker) < 2);
     },
     steps: [
-      scan('Check the caller', 'Aim at the locker. Hold until you get a reading.', event('scanMimic')),
+      scan('Check the locker', 'Aim at the locker. Hold until you get a reading.', event('scanMimic')),
       { key: 'Left mouse', title: 'Drive it off', hint: 'The scan exposed a hunter. Spray it before the outline fades.',
         demo: BTN.fire, guide: r => lookBack(r, locker), passed: event('repelled') },
     ],
@@ -419,7 +414,7 @@ const crew = [
       if (!r.index && event('repelled')(r)) return 'You fired on a hunch. This time get a reading before spending spray.';
       return noCan(r);
     },
-    end: 'The call was bait. A hunter can also bluff a clear scan. Stand guard whenever a partner opens a lid.',
+    end: 'The locker was bait. A hunter can also bluff a clear scan. Stand guard whenever a partner opens a lid.',
   },
   {
     id: 'lift', title: 'Last cage out', skill: 'Call the lift and escape',
@@ -473,7 +468,7 @@ const hive = [
     direct: crossSeam,
     steps: [
       fold,
-      { key: 'Right mouse', title: 'Listen while the bud grows', hidden: true, hint: 'Pulse from cover. Standing up resets the entire spore bar.',
+      { key: 'Right mouse', title: 'Listen while the bud grows', hidden: true, hint: 'Pulse from cover. Standing up loses the bud.',
         demo: BTN.alt, passed: event('sonar') },
       { hidden: true, demo: 0, guide: budGuide, passed: r => r.now.me.incubation === 1,
         speed: r => r.now.me.incubation < 0.94 ? 3 : 1 },
@@ -573,22 +568,18 @@ const hive = [
         demo: BTN.fire, passed: r => r.now.me.grip === GRIP.grapple, guide: r => lookBack(r, caught) },
       { title: 'Somebody takes hold', hint: 'They have no spray, so they’ll use their hands. You feed at half your pace while they pull.',
         demo: 0, passed: r => !!r.now.me.contest },
-      { key: 'E', title: 'Clench in the violet', hint: 'Tap E as the needle crosses the violet. Light turns more of it gold, and a clench in the gold burns you.',
-        demo: strike, passed: event('eaten') },
+      { key: 'Mouse', title: 'Swing them away', hint: 'Swing the mouse away from the side they pull to. When they catch up, swing back the other way.',
+        demo: swing(), passed: event('eaten') },
     ],
-    failed: r => r.index && event('freed')(r) ? 'They pulled your catch out. Tap once a swing, near the middle of the widest violet.' : '',
+    failed: r => r.index && event('freed')(r) ? 'They pulled your catch out. Don’t hold still. Keep swinging away from the pull.' : '',
     end: 'The dark is on your side. Drag your fights out of the light, and break what feeds the lamps.',
   },
   {
-    id: 'call', title: 'The last pull', skill: 'Lure a miner and bluff a scan', opposite: 'decoy',
-    intro: 'This time you’re the locker. Draw a miner close, beat the scan and let them open you.',
+    id: 'call', title: 'The last pull', skill: 'Bluff a scan and take the hand', opposite: 'decoy',
+    intro: 'This time you’re the locker. They need what’s in the boxes. Beat the scan and let them open you.',
     cast: [locker, { ...passer, z: 56.95, yaw: Math.PI * 0.45 }], shot: [51.09, 1.5, 59.49, 48, 1.05, 59.1],
-    prepare(r) { r.settle(s => CALL_PERIOD - callAge(s.now, locker) < 4.6); },
     direct: investigate,
     steps: [
-      { key: 'E', title: 'Make the amber call', hint: 'Tap E to call a miner. Get ready to bluff their scan with A or D.',
-        demo: BTN.use, passed: heardCall,
-        guide: r => r.now.me.calling ? { title: 'Listen for the double click', hint: 'Stay folded. Leave the call running until the miner hears it.' } : null },
       { key: 'A or D', title: 'Bluff the scan', hint: 'When the needle appears, steer it into green and let go. Stay folded.',
         guide: bluffGuide, speed: r => r.now.me.scanned ? 0.5 : 1,
         demo(r) {

@@ -1,12 +1,12 @@
 //! Stage a scene for the test bed or the start of a local First Shift drill.
 //! The test bed holds the pose. In practice the normal rules take over from there.
 
-use crate::light::CHANNELS;
+use crate::light::{CHANNELS, EMERGENCY};
 use crate::map::{BASE, CRADLE, SECTORS, Station};
 use crate::math::*;
 use crate::sim::*;
 use crate::tuning::{ORE_CAP, SEAR, SONAR_RANGE};
-use crate::workshop::{Kit, Works};
+use crate::workshop::{Kit, LeftTool, Works};
 
 #[derive(Clone, Copy, Default)]
 pub struct Pose {
@@ -40,9 +40,20 @@ impl Sim {
             return;
         }
         self.power[channel] = clamp(power, 0.0, 1.0);
+        self.feed[channel] = self.power[channel];
         // A lamp far below the rest is drawn as one that is failing.
         if channel < SECTORS && power > 0.0 {
             self.ambient = self.ambient.min(power);
+        }
+    }
+
+    /// Shake the lamps as a grid this steady would. Say it after what they are fed.
+    pub fn testbed_grid(&mut self, grid: f32) {
+        self.grid = clamp(grid, 0.0, 1.0);
+        let sag = if self.blackout() { 0.0 } else { self.sag() };
+        self.ambient *= sag;
+        for channel in (0..CHANNELS).filter(|&c| c != EMERGENCY) {
+            self.power[channel] = self.feed[channel] * sag;
         }
     }
 
@@ -57,7 +68,7 @@ impl Sim {
             if sector == BASE { continue; }
             self.map.props[self.map.cradles[sector]].used = true;
             self.dark[sector] = true;
-            self.power[sector] = 0.0;
+            (self.feed[sector], self.power[sector]) = (0.0, 0.0);
         }
         self.ore = self.quota;
         // The empty one is beside the call box.
@@ -98,6 +109,11 @@ impl Sim {
         self.heaps = if lumps > 0 { vec![(pos, lumps.min(ORE_CAP))] } else { vec![] };
     }
 
+    /// Leave one more tool on the floor, or none at all.
+    pub fn testbed_tool(&mut self, at: V2, kit: Kit) {
+        if kit == Kit::None { self.tools.clear(); } else { self.tools.push(LeftTool { kit, at, wear: 0.0 }); }
+    }
+
     /// Leave a miner nothing to spray.
     pub fn testbed_spend(&mut self, slot: usize) {
         if let Some(miner) = self.actors.get_mut(slot) {
@@ -112,10 +128,13 @@ impl Sim {
         }
     }
 
-    /// Say whether a fixture is whole, and how thick the cloud from a burst pipe hangs there.
+    /// Say whether a fixture is whole, and how thick the cloud from a burst pipe hangs there. A broken cradle shorts with any at all.
     pub fn testbed_works(&mut self, station: usize, broken: bool, leak: f32) {
         let Some(at) = self.map.stations.get(station).filter(|s| s.what.breaks()) else { return };
         self.works[station] = Works { wear: if broken { 1.0 } else { 0.0 }, broken };
+        if at.what == Station::Receptacle {
+            self.shorted[at.sector] = broken && leak > 0.0;
+        }
         if at.what == Station::Valve {
             let sector = at.sector;
             self.gas.pipes[sector].leaking = broken && leak > 0.0;

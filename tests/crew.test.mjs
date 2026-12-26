@@ -139,8 +139,23 @@ test('a tool on the back and a cell out front tip the ribs in opposite direction
     return suit.chest.rotation.x;
   };
   const empty = stand({});
-  assert.ok(stand({ kit: KIT.drill }) < empty && empty < 0);
+  assert.ok(stand({ kit: KIT.harness }) < empty && empty < 0);
   assert.ok(stand({ cells: 1 }) > empty);
+});
+
+test('whatever a miner carries at rest is in the glove, by its own grip', () => {
+  const palm = new Vector3(), grip = new Vector3();
+  for (const kit of [KIT.none, KIT.wrench, KIT.crimper]) {
+    const suit = new MinerBody(1);
+    for (let i = 0; i < 90; i++) suit.update(TICK, i * TICK, { ...miner, kit, tool: TOOL.pick }, { seen: false });
+    suit.root.updateMatrixWorld(true);
+    assert.ok(suit.pick.visible && !suit.stowed.visible);
+    // The shaft runs through the closed hand, a little in front of the wrist and across it.
+    suit.pick.localToWorld(grip.copy(suit.pick.geometry.userData.handle));
+    suit.arms[1].hand.getWorldPosition(palm);
+    assert.ok(Math.abs(grip.distanceTo(palm) - Math.hypot(0.055, 0.092)) < 1e-3, `tool ${kit} is ${grip.distanceTo(palm)} m from the wrist`);
+    suit.dispose();
+  }
 });
 
 test('the waist follows the belt even on a pure shift, while the capture band stays rigid', () => {

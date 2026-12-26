@@ -308,12 +308,14 @@ pub enum Station {
     Strings = 10,
     /// The cart that takes the richium up.
     Cart = 11,
+    /// What feeds a region's lamps: the works inside its cradle, whether there is a cell in it or not.
+    Receptacle = 12,
 }
 
 impl Station {
     /// What gas and claws can break.
     pub fn breaks(self) -> bool {
-        matches!(self, Self::Machine | Self::Bench | Self::KitBench | Self::Valve | Self::Strings)
+        matches!(self, Self::Machine | Self::Bench | Self::KitBench | Self::Valve | Self::Strings | Self::Receptacle)
     }
 }
 
@@ -386,6 +388,8 @@ pub struct Map {
     pub mouths: [V2; SECTORS],
     /// The small workings at the ends of the branches.
     pub scrapes: Vec<(V2, f32)>,
+    /// The way into each, from just inside the room it was dug from to its middle.
+    crawls: Vec<(V2, V2)>,
     /// Regions that also join each other directly.
     pub cross: Vec<(usize, usize)>,
     /// Rooms to cross from the lift, for every tile.
@@ -419,6 +423,7 @@ impl Map {
             if map.accessible(&nav) && map.place_wall_gear(&nav) {
                 let nav = Nav::new(&map);
                 if map.accessible(&nav) {
+                    map.wire_cradles();
                     return (map, nav);
                 }
             }
@@ -440,6 +445,7 @@ impl Map {
         assert!(map.place_wall_gear(&nav), "reserve valve placement");
         let nav = Nav::new(&map);
         assert!(map.accessible(&nav), "reserve valve approaches");
+        map.wire_cradles();
         (map, nav)
     }
 
@@ -454,6 +460,7 @@ impl Map {
             mouths: layout.mouths,
             cross: layout.cross,
             scrapes: layout.scrapes,
+            crawls: layout.crawls,
             deep: vec![u8::MAX; TX * TZ],
             cradles: [usize::MAX; SECTORS],
             sockets: vec![],
@@ -526,6 +533,14 @@ impl Map {
         true
     }
 
+    /// Every region's cradle has works that can break. They take no room that the cradle does not.
+    fn wire_cradles(&mut self) {
+        for s in 1..SECTORS {
+            let cradle = &self.props[self.cradles[s]];
+            self.stations.push(Fixture { what: Station::Receptacle, pos: cradle.pos, yaw: cradle.yaw, sector: s });
+        }
+    }
+
     fn accessible(&self, nav: &Nav) -> bool {
         let in_reach = |approach, target, radius| {
             let stand = nav.nearest(approach);
@@ -553,6 +568,14 @@ impl Map {
         self.props.iter().filter(|p| p.can_be_case() && self.sector_at(p.pos) == sector).count()
     }
 
+    /// How far in a place lies: nothing for the Shaft and the trunk, 1 for a region's first room, 2 for the
+    /// rooms behind it and all of the diggings, and 3 for the small workings that go nowhere.
+    pub fn rung(&self, p: V2) -> usize {
+        let s = self.sector_at(p);
+        if s == BASE { 0 } else if self.scrapes.iter().any(|&(at, r)| at.dist(p) < r + 0.7) { 3 }
+        else if s != EXCAVATION && self.deep[Self::tile(p)] <= 2 { 1 } else { 2 }
+    }
+
     /// Every region from the deepest to the Shaft: the way the spray line runs.
     pub fn line(&self) -> [usize; SECTORS] {
         let mut line = [1, 2, 3, 4, 5, BASE];
@@ -563,6 +586,11 @@ impl Map {
     /// The machine in a region. The Shaft has none.
     pub fn machine(&self, sector: usize) -> Option<usize> {
         self.stations.iter().position(|s| s.what == Station::Machine && s.sector == sector)
+    }
+
+    /// The works of a region's cradle. The Shaft has none that can break.
+    pub fn receptacle(&self, sector: usize) -> Option<usize> {
+        self.stations.iter().position(|s| s.what == Station::Receptacle && s.sector == sector)
     }
 
     /// The board that a region's string lights hang from, if it has one of its own.
@@ -1105,6 +1133,10 @@ impl Map {
         if self.sd(lane) < 0.68 {
             return false;
         }
+        // The way into a small working is one person wide. Anything standing in it shuts the place off.
+        if self.crawls.iter().any(|&(from, to)| (0..=8).any(|k| me.push(from + (to - from) * (k as f32 / 8.0)).0 < WALK_RADIUS + 0.3)) {
+            return false;
+        }
         for other in &self.props {
             let gap = other.pos.dist(prop.pos);
             if gap > 3.0 {
@@ -1156,11 +1188,29 @@ impl Map {
                 }
             }
         }
+        // Whoever dug the small workings had a box of their things with them.
+        let mut boxes = [0; SECTORS];
+        for (at, r) in self.scrapes.clone() {
+            let s = self.sector_at(at);
+            let own: Vec<u8> = PALETTE[s].iter().copied().filter(|&k| KINDS[k as usize].container).collect();
+            for _ in 0..400 {
+                let kind = own[rng.below(own.len())];
+                let p = at + V2::facing(rng.range(-PI, PI)) * rng.range(r * 0.3, r);
+                if !(0.3..1.8).contains(&self.sd(p)) { continue; }
+                let (pos, yaw) = self.against_wall(p, KINDS[kind as usize].hz + rng.range(0.08, 0.2));
+                let prop = new(kind, pos, yaw, rng);
+                if self.rung(pos) == 3 && self.sector_at(pos) == s && self.fits(&prop, &lanes) {
+                    self.add_prop(prop, &mut lanes);
+                    boxes[s] += 1;
+                    break;
+                }
+            }
+        }
         // Then clusters, so that one more crate among crates looks like nothing at all.
         for s in 0..SECTORS {
             let mut placed = 0;
             // Anything that opens past this many would only be one more empty box standing open.
-            let mut room = OPEN_LIDS + if s == BASE { 0 } else { LIDS };
+            let mut room = OPEN_LIDS + if s == BASE { 0 } else { LIDS } - boxes[s];
             let shut: Vec<u8> = PALETTE[s].iter().copied().filter(|&k| !KINDS[k as usize].container).collect();
             for _ in 0..6000 {
                 if placed == CLUSTERS[s] {
@@ -1213,6 +1263,12 @@ impl Map {
         // nobody will think to reach into, until it shuts.
         let mut boxes: Vec<usize> = (0..self.props.len()).filter(|&i| self.props[i].kind != CRADLE && KINDS[self.props[i].kind as usize].container).collect();
         rng.shuffle(&mut boxes);
+        // They began at the trunk. One box in a first room was missed, and the rest that are shut lie as far in as there are any.
+        let mut missed = [false; SECTORS];
+        boxes.sort_by_cached_key(|&i| {
+            let (s, rung) = (self.sector_at(self.props[i].pos), self.rung(self.props[i].front(0.5)));
+            if rung == 1 && !std::mem::replace(&mut missed[s], true) { 0 } else { 4 - rung }
+        });
         let mut shut = [0; SECTORS];
         for &i in &boxes {
             let s = self.sector_at(self.props[i].pos);

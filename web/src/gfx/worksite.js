@@ -7,9 +7,9 @@ import { model, stationGeometry } from './models.js';
 const stations = {
   [JOB.deposit]: [STATION.cart], [JOB.callLift]: [STATION.lift],
   [JOB.resupply]: [STATION.resupply, STATION.valve],
-  [JOB.repair]: [STATION.machine, STATION.bench, STATION.kitBench, STATION.valve, STATION.strings],
+  [JOB.repair]: [STATION.machine, STATION.bench, STATION.kitBench, STATION.valve, STATION.strings, STATION.receptacle],
   [JOB.rebuild]: [STATION.bench], [JOB.assemble]: [STATION.kitBench],
-  [JOB.seal]: [STATION.valve], [JOB.fit]: [STATION.valve],
+  [JOB.seal]: [STATION.valve, STATION.receptacle], [JOB.fit]: [STATION.valve],
 };
 const box = new Box3();
 
@@ -136,7 +136,7 @@ export function contacts(job, site, scenery, position, helping) {
     return { yaw, haul: site.slot, support, control };
   }
   if (site.what != null) {
-    if (!helping && job === JOB.seal) {
+    if (!helping && job === JOB.seal && site.what === STATION.valve) {
       const local = a.set(dx, 0, dz).applyAxisAngle(up, -site.yaw);
       if (local.z > 0.285) {
         const centre = new Vector3(0, 1.18, 0.285).applyAxisAngle(up, site.yaw)
@@ -154,7 +154,7 @@ export function contacts(job, site, scenery, position, helping) {
     const geometry = stationGeometry(site);
     // A collar goes on above the wheel.
     // The rim of the cart is lower than a workbench.
-    const raise = job === JOB.fit ? 0.5 : site.what === STATION.cart ? -0.11 : 0;
+    const raise = job === JOB.fit ? 0.5 : site.what === STATION.cart ? -0.11 : site.what === STATION.receptacle ? KINDS.find((k) => k.name === 'cell cradle').h - 1.33 : 0;
     return {
       yaw,
       support: surface(site, geometry, yaw, -0.23, 1.15 + raise, 0),

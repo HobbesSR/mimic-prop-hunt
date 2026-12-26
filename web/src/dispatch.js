@@ -1,6 +1,6 @@
 // The voice on the radio, and the one the hive hears. They only say what both sides are already told.
 import { KIT, STATION } from './core.js';
-import { MACHINES, SECTORS } from './regions.js';
+import { MACHINES, SECTORS, lastLegs, list } from './regions.js';
 const NUMBER = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 const count = (n) => NUMBER[n] ?? String(n);
 const small = (n) => count(n).toLowerCase();
@@ -37,11 +37,22 @@ export function dispatchLine(e, { snap, actors, stations }, name) {
   switch (e.what) {
     case 'gridLost':
       return hive ? 'Their grid is dead. Go and get them.'
+        : e.a === 1 ? 'One cradle can’t hold the grid alone. It’s gone. The lift still wants its full load.'
         : 'We’ve lost the grid. The lift still won’t move without its full load.';
     case 'sabotage':
       return broken(stations?.[e.a], snap, hive);
     case 'rupture':
-      return hive ? null : `The line’s burst in ${SECTORS[e.a]}. Get that valve shut before the tank runs dry.`;
+      return hive ? null : `The spray pipe’s burst in ${SECTORS[e.a]}. Nothing gets past it. Shut that valve.`;
+    case 'shorted': {
+      if (snap.grid === 0) return null;
+      const more = snap.regions.filter((r) => r.shorting).length > 1, held = lastLegs(snap)?.map((r) => SECTORS[r]);
+      if (held) return hive ? `${list(held)} hold their grid up. Break either cradle and it’s gone.` : `Short in ${SECTORS[e.a]}. The grid’s on its last two cradles. Lose one more and it goes.`;
+      return hive ? `Their lights are failing in ${SECTORS[e.a]}. Keep them away from it.`
+        : more ? `Another short, in ${SECTORS[e.a]}. The grid won’t stand two for long.` : `There’s a short in ${SECTORS[e.a]}. It’ll take the whole grid. Somebody cut it off.`;
+    }
+    case 'cutOff':
+      if (snap.grid === 0) return null;
+      return hive ? null : snap.regions.some((r) => r.shorting) ? 'That’s one of them. There’s still a short out there.' : `Got it. The grid’s settling. ${SECTORS[e.b]} stays dark until that cradle’s mended.`;
     case 'sealed':
       return hive || !snap.regions[e.b].burst ? null : `That’s the leak. ${tank(snap)}, and no more till that pipe’s mended.`;
     case 'repaired':
@@ -65,9 +76,9 @@ export function dispatchLine(e, { snap, actors, stations }, name) {
       if (!actors.get(snap.slot)?.alive) return null;
       return left === 1 ? `We’ve lost ${name(e.a)}. You’re the only signal down there.` : `We’ve lost ${name(e.a)}’s signal.`;
     case 'act':
-      if (snap.lift) return null;
+      if (snap.lift || snap.grid === 0) return null;
       if (e.a === 1) return hive ? 'You’re learning how they move. Press them.' : 'They’re learning how you move. Stay close to each other.';
-      return hive ? 'It’s almost dark.' : 'That’s nearly all the power we have. Finish up.';
+      return hive ? 'They’re tiring, and our gas bites deeper. Finish it.' : 'That gas is getting into everything. Finish up while things still work.';
     case 'liftCalled':
       if (snap.grid === 0) return hive ? 'They’ve called the lift. Cut them off at the gate.' : 'Lift’s on its way. Hold the gate until it lands.';
       return hive ? 'They’ve called the lift, and they still have lights. Go to the shaft.' : 'Lift’s on its way. Fill your cans and hold the gate until it lands.';

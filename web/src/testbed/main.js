@@ -1,6 +1,8 @@
 // The test bed: one thing to look at, a question about it, and a few dials. docs/31.1.3-test-bed.md
 import * as THREE from 'three';
+import { Audio } from '../audio.js';
 import { loadCore } from '../core.js';
+import { Dashboard } from '../dashboard.js';
 import { loadModels } from '../gfx/models.js';
 import { Renderer } from '../gfx/renderer.js';
 import { loadSurfaces, shared } from '../gfx/shaders.js';
@@ -13,6 +15,7 @@ const $ = (s) => document.querySelector(s);
 const VIEWS = { eyes: 'Their own eyes', round: 'Round a point' };
 const LEVELS = ['low', 'laptop', 'medium', 'high'];
 const STEP = 0.01;
+const dash = new Dashboard($('#top')), audio = new Audio();
 
 const bench = { scene: SCENES[0], region: 0, values: {}, level: 'medium', stage: null, renderer: null, shared, eye: null, held: null, foot: null };
 let core;
@@ -43,7 +46,7 @@ function start(scene, { region = scene.region ?? 0, seed = bench.stage?.seed ?? 
   // The lamps come first, because a scene may look for light.
   for (const key of ['lamps', 'emergency']) if (key in bench.values) DIALS[key].turn(bench.values[key], bench);
   stage.pose();
-  const set = scene.set(stage, region);
+  const set = scene.set(stage, region, bench.values);
   stage.things = set.things;
   things?.forEach((t, i) => { if (stage.things[i]) [stage.things[i].x, stage.things[i].z, stage.things[i].yaw] = t; });
   stage.pose();
@@ -51,8 +54,15 @@ function start(scene, { region = scene.region ?? 0, seed = bench.stage?.seed ?? 
   // Whatever was ringing belonged to the last scene, and the eyes start as they mean to go on.
   bench.renderer.pings.length = 0;
   bench.renderer.lastSlot = null;
+  listen();
   panel();
 }
+/** Only a scene about sound makes any. A browser holds it back until something has been pressed. */
+function listen() {
+  if (bench.scene.sound && !document.hidden) audio.start();
+  else audio.ctx?.suspend();
+}
+for (const when of ['pointerdown', 'keydown', 'visibilitychange']) document.addEventListener(when, listen);
 
 // ---- The panel ----
 
@@ -75,14 +85,15 @@ function panel() {
   pick('#places', PLACES.map((p) => [p.region, p.name]), bench.region, (region) => start(scene, { region, values, view: eye.view }));
   pick('#levels', LEVELS.map((l) => [l, l[0].toUpperCase() + l.slice(1)]), bench.level, (level) => { bench.level = level; bench.renderer.setQuality(level); panel(); });
   const keys = Object.keys(scene.dials), slides = (key) => DIALS[key].max !== undefined;
-  $('#switches').replaceChildren(...keys.filter((key) => !slides(key)).map((key) => button(DIALS[key].label, values[key], (e) => {
-    values[key] = !values[key];
-    e.currentTarget.setAttribute('aria-pressed', values[key]);
-  })));
+  $('#switches').replaceChildren(...keys.filter((key) => !slides(key)).map((key) => {
+    const b = button(DIALS[key].label, values[key], () => { values[key] = !values[key]; readings(); });
+    b.dataset.switch = key;
+    return b;
+  }));
   $('#dials').replaceChildren(...keys.filter(slides).map((key) => {
     const dial = DIALS[key];
     const label = document.createElement('label'), out = document.createElement('output'), input = document.createElement('input');
-    Object.assign(input, { type: 'range', min: 0, max: dial.max, step: dial.step ?? STEP });
+    Object.assign(input, { type: 'range', min: dial.min ?? 0, max: dial.max, step: dial.step ?? STEP });
     input.dataset.dial = key;
     // The game's own setting is easy to find again.
     input.addEventListener('input', () => { values[key] = Math.abs(input.value - dial.game) < 0.04 ? dial.game : +input.value; });
@@ -91,8 +102,9 @@ function panel() {
   }));
   say('');
 }
-/** Sliders follow their values, which a scene may set for itself. */
+/** Sliders and switches follow their values, which a scene may set for itself. */
 function readings() {
+  for (const b of document.querySelectorAll('[data-switch]')) b.setAttribute('aria-pressed', bench.values[b.dataset.switch]);
   for (const input of document.querySelectorAll('[data-dial]')) {
     const dial = DIALS[input.dataset.dial], v = bench.values[input.dataset.dial];
     if (v === null) continue;
@@ -218,7 +230,13 @@ function draw(dt) {
   const look = eye.look(dt, { torch: !!values.torch });
   stage.pose(film);
   bench.view = stage.view(film, { told: values.told ?? true });
+  scene.tell?.(bench.view.snap, values);
   renderer.draw(film, bench.view, look);
+  $('#hud').hidden = !scene.dash;
+  if (scene.dash) dash.draw(scene.dash(values, bench.view.snap), stage.scenery, !!values.hive);
+  if (!scene.sound || !audio.ctx) return;
+  audio.update(film, bench.view, look, stage.game);
+  for (const e of bench.view.events) audio.play(e, stage.me.slot, stage.me.what === 'mimic');
 }
 
 let last = 0, frames = [];
@@ -250,4 +268,4 @@ try {
 }
 
 // A handle for the browser test and for scripts.
-if (new URLSearchParams(location.search).has('debug')) Object.assign(globalThis, { tb: { bench, hands, start, draw, link, SCENES } });
+if (new URLSearchParams(location.search).has('debug')) Object.assign(globalThis, { tb: { bench, audio, hands, start, draw, link, SCENES } });

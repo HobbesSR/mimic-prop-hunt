@@ -15,6 +15,7 @@ import { Report } from './report.js';
 import { endingScene, reportScene } from './score.js';
 import { RideDown, ending } from './stage.js';
 import { NEEDS, fieldCalls } from './workshop.js';
+import { Lock, grip } from './struggle.js';
 import { BROKEN, svg } from './glyphs.js';
 import { lessons } from './first-shift/course.js';
 import { Practice } from './first-shift/practice.js';
@@ -24,8 +25,13 @@ import { Coach } from './first-shift/coach.js';
 const $ = (s) => document.querySelector(s);
 const query = new URLSearchParams(location.search);
 
-const settings = { sensitivity: 1, volume: 0.8, music: 0.7, quality: 'medium', crew: 4, hive: 3, name: '', invert: false, fov: 74, ride: !matchMedia('(prefers-reduced-motion: reduce)').matches };
-try { Object.assign(settings, JSON.parse(localStorage.getItem('mimic-hunt') ?? '{}')); } catch { /* Private browsing: play with the defaults. */ }
+const settings = { sensitivity: 1, volume: 0.8, music: 0.7, quality: 'medium', crew: 4, hive: 3, name: '', invert: false, fov: 74, ride: true, calm: false };
+try {
+  const saved = JSON.parse(localStorage.getItem('mimic-hunt') ?? '{}');
+  // Before the game had a setting for motion, Windows with its animations off skipped the lift scenes for you.
+  if (!('calm' in saved) && matchMedia('(prefers-reduced-motion: reduce)').matches) delete saved.ride;
+  Object.assign(settings, saved);
+} catch { /* Private browsing: play with the defaults. */ }
 const remember = () => { try { localStorage.setItem('mimic-hunt', JSON.stringify(settings)); } catch { /* As above. */ } };
 
 const input = new Input($('#view'));
@@ -141,7 +147,7 @@ function practise(id, watch) {
   let session, film;
   try {
     session = new Practice(core, lesson);
-    if (watch) film = new Film(session, renderer.reducedMotion.matches);
+    if (watch) film = new Film(session, renderer.calm);
   } catch (error) {
     session?.close();
     console.error(error);
@@ -192,8 +198,8 @@ function pause() {
     input.guide(null);
     hud.mapOn = false;
     $('#coach').hidden = true;
-    audio.quiet();
   }
+  if (training || game.mode === 'solo') audio.quiet();
   show('pause');
 }
 function resume() {
@@ -354,6 +360,9 @@ bind('#quality', 'quality', (v) => renderer?.setQuality(v));
 $('#invert').value = settings.invert ? 'on' : 'off';
 input.invert = settings.invert;
 $('#invert').addEventListener('input', () => { input.invert = settings.invert = $('#invert').value === 'on'; remember(); });
+const still = () => { document.body.classList.toggle('calm', settings.calm); if (renderer) renderer.calm = settings.calm; };
+$('#calm').value = settings.calm ? 'on' : 'off';
+$('#calm').addEventListener('input', () => { settings.calm = $('#calm').value === 'on'; remember(); still(); });
 $('#ride').value = settings.ride ? 'on' : 'off';
 $('#ride').addEventListener('input', () => { settings.ride = $('#ride').value === 'on'; remember(); });
 bind('#crew', 'crew');
@@ -409,7 +418,7 @@ function cinema(view, dt) {
 }
 
 function witness(snap, hunter, miner) {
-  return renderer.chase.witness(snap, hunter, miner, renderer.reducedMotion.matches);
+  return renderer.chase.witness(snap, hunter, miner, renderer.calm);
 }
 
 /** After a catch: look at what did it, then over the shoulders of whoever is left. */
@@ -498,13 +507,26 @@ function faceBite(dt, { snap, actors }) {
     pull.aim += shift;
   }
   if (pull.t >= 1) return;
-  const t = renderer.reducedMotion.matches ? 1 : Math.min(1, pull.t + dt / 0.18);
+  const t = renderer.calm ? 1 : Math.min(1, pull.t + dt / 0.18);
   const smooth = (x) => x * x * (3 - 2 * x);
   const step = smooth(t) - smooth(pull.t);
   input.yaw += pull.yaw * step;
   input.pitch = clamp(input.pitch + pull.pitch * step, -1.45, 1.45);
   pull.t = t;
 }
+
+/** A grip leaves you only so far to look round, and in a pull that is what swings it. */
+const lock = new Lock();
+function holdView(dt, { snap, actors }) {
+  const me = actors.get(snap.slot);
+  // The bite turns you to face it first.
+  if (!me?.human || !me.alive || snap.outcome || game.pull?.t < 1) return lock.hold(dt, input, null);
+  const hunter = snap.me.held && actors.get(snap.me.heldBy);
+  if (snap.me.contest && !snap.me.held) input.yaw -= input.sideways * SWING * dt;
+  lock.hold(dt, input, grip(snap, me, hunter, hunter && renderer.bitePitch(hunter, me, snap.me.held)), renderer.calm);
+}
+/** How fast A and D swing a pull, for want of a mouse. */
+const SWING = 1.5;
 
 // Private trails live for one crossing. Keep them outside the actor list used for labels and aim.
 function falseEchoes(dt, view) {
@@ -622,6 +644,7 @@ function tick(dt) {
   game.seats.add(view.snap.slot);
   game.time += dt;
   faceBite(dt, view);
+  if (!frame) holdView(dt, view);
   const look = frame?.look ?? { yaw: input.yaw, pitch: input.pitch };
   if (game.shot) look.free = game.shot;
   else if (view.stage?.free) look.free = view.stage.free;
@@ -658,6 +681,7 @@ try {
   core = engine;
   renderer = new Renderer($('#view'), settings.quality, surfaces);
   renderer.fov = settings.fov;
+  still();
   attract();
   show('home');
   requestAnimationFrame(frame);

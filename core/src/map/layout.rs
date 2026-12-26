@@ -105,6 +105,8 @@ pub(super) struct Layout {
     pub(super) fittings: Vec<Fitting>,
     /// The hollows at the ends of the branches, each with a radius.
     pub(super) scrapes: Vec<(V2, f32)>,
+    /// The way into each, from just inside the room it was dug from to its middle.
+    pub(super) crawls: Vec<(V2, V2)>,
     chambers: Vec<Chamber>,
     /// Halls and cuts, which open floor has to stay clear of.
     ways: Vec<Plot>,
@@ -138,6 +140,7 @@ impl Layout {
             cross: vec![],
             fittings: vec![],
             scrapes: vec![],
+            crawls: vec![],
             chambers: vec![],
             ways: vec![],
         };
@@ -357,6 +360,9 @@ impl Layout {
             let j = self.chambers.len();
             self.chambers.push(Chamber { plot: Plot::around(at, r), sector, dug: true, from: Some(i) });
             self.scrapes.push((at, r));
+            let Chamber { plot, dug, .. } = self.chambers[i];
+            let inside = if dug { ((plot.x1 - plot.x0) * 0.5 - 1.2).max(0.0) } else { 0.0 };
+            self.crawls.push((from + (at - from).norm() * inside, at));
             if rng.chance(SCRAPE_THROUGH) {
                 let through = (0..j).filter(|&k| k != i).filter_map(|k| self.cut(k, j))
                     .min_by(|a, b| a.line.len().cmp(&b.line.len()));

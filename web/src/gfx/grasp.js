@@ -15,6 +15,8 @@ import { Wrap } from './wrap.js';
 
 const { smoothstep } = MathUtils;
 const throat = RING.arms;
+/** Pulled at, the arms come off one by one from the last. It hangs on by a wrist until the end. */
+const LETS_GO = [-1, 0.27, 0.52, 0.78];
 /** Where each of the four arms takes hold of a suit. */
 export const holds = [
   { part: suit => suit.arms[0].lower, height: -0.12, side: -1, arc: 2.46, pitch: -0.093, pore: 19, lift: 0.75, delay: 0, width: 0.95 },
@@ -24,7 +26,7 @@ export const holds = [
   { part: suit => suit.legs[0].thigh, height: -0.186, side: -1, arc: 2.11, pitch: -0.087, pore: 37, lift: -0.87, delay: 0.12, width: 0.82 },
 ];
 const vectors = count => Array.from({ length: count }, () => new Vector3());
-const offset = new Vector3();
+const offset = new Vector3(), right = new Vector3(), lean = new Vector3();
 
 function avoid(point, centre, radius) {
   offset.subVectors(point, centre);
@@ -51,7 +53,8 @@ class Arm {
 
   reset() {
     this.extension = this.curl = 0;
-    this.inked = false;
+    this.inked = this.off = false;
+    this.since = 0;
     this.twist = 0;
   }
 
@@ -209,7 +212,8 @@ export class Grasp {
     return this.meal;
   }
 
-  update(dt, pose, fold, suit) {
+  /** `hold` is how tightly it still has them while somebody pulls, 1 down to 0. */
+  update(dt, pose, fold, suit, hold = 1) {
     if (this.meal) {
       this.colony.recoil();
       this.meal.pose(this);
@@ -248,15 +252,22 @@ export class Grasp {
     }
     const tension = eating ? 0.75 + 0.23 * Math.cos(pulse) : 0.64 * smoothstep(this.age, 0.15, 0.52);
     let active = 0;
+    right.set(1, 0, 0).transformDirection(this.colony.mesh.matrixWorld);
     for (const [i, arm] of this.arms.entries()) {
       const { site } = arm;
       this.colony.rim(throat, site.pore, arm.root);
       arm.out.set(0, 0, 1).transformDirection(this.colony.mesh.matrixWorld);
       arm.pole.set(site.side, site.lift, 0.23).transformDirection(this.colony.mesh.matrixWorld);
-      const previous = arm.advance(dt, this.age, suit, fold);
+      const off = !!suit && hold < LETS_GO[i] + (arm.off ? 0.07 : 0);
+      // It has to strike again to take hold again.
+      if (arm.off && !off) { arm.reset(); arm.since = this.age; }
+      arm.off = off;
+      const previous = arm.advance(dt, this.age - arm.since, off ? null : suit, fold);
       if (arm.extension <= 0) continue;
       const beat = pulse + i * 1.7;
-      const length = arm.bend(dt, previous, beat, tension, this.constrain, this.space);
+      // Slack on the side they are dragged to, and stretched on the other.
+      const slack = suit ? site.side * lean.copy(suit.haul).dot(right) : 0;
+      const length = arm.bend(dt, previous, beat, clamp(tension - 1.5 * slack, -0.3, 1.3), this.constrain, this.space);
       // Shortening thickens a muscle. During extension the rest of its
       // volume still lies furled in the throat.
       const scale = site.width * smoothstep(arm.extension, 0, 0.4)

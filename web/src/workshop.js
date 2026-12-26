@@ -31,6 +31,7 @@ export function fault({ what, sector }, { regions, shop }) {
   const r = regions[sector];
   if (what === STATION.machine) return r.broken ? { state: 'Broken', needs: ['wrench', 'kit'] } : null;
   if (what === STATION.valve) return r.leaking ? { state: 'Leaking', needs: ['hand'] } : r.burst ? { state: 'Burst', needs: ['wrench', 'kit'] } : null;
+  if (what === STATION.receptacle) return r.shorting ? { state: 'Shorting', needs: ['hand'] } : r.dead ? { state: 'Burnt out', needs: ['wrench', 'kit'] } : null;
   if (what === STATION.strings) return r.cut ? { state: 'Cut', needs: ['wrench', 'kit'] } : null;
   // A broken bench must never stop the way back, so neither asks for a kit.
   if (what === STATION.bench) return shop.vise.broken ? { state: 'Broken', needs: ['wrench'] } : null;
@@ -72,11 +73,10 @@ export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
     return ['', kit === KIT.harness ? 'Repair bench · Your harness is sound' : 'Repair bench · For whoever wears the harness', 0];
   }
   if (what === STATION.kitBench) {
-    const rack = `${shop.kits} of ${KIT_RACK} on the rack`;
     if (shop.press.broken) return mend('Kit bench');
     if (parts) return shop.kits < KIT_RACK ? ['E', 'Hang the repair kit up', 0] : ['', 'The rack is full', 0];
-    if (kit === KIT.crimper && shop.kits < KIT_RACK) return ['E', `Hold to make a repair kit · ${rack}`, 0];
-    if (shop.kits) return ['E', `Take a repair kit · ${rack}`, 0];
+    if (kit === KIT.crimper && shop.kits < KIT_RACK) return ['E', 'Hold to make a repair kit', 0];
+    if (shop.kits) return ['E', 'Take a repair kit', 0];
     return ['', 'No repair kits on the rack', 0, { needs: ['crimper'] }];
   }
   const id = peg[what], item = gear[id];
@@ -89,7 +89,7 @@ export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
     return ['E', `${take}${wear ? ` · ${Math.ceil(100 * (1 - wear))}% left` : ''} · ${item.perk}`, 0, uses];
   }
   if (shop.bench === id) return ['', `${item.name} · Mend it at the bench`, 0];
-  if (id === KIT.drill && shop.drills) return ['', 'Rock drill · Out there in an amber case', 0];
+  if (shop.hidden[id]) return ['', `${item.name} · Signed out last shift. It never came back`, 0, { uses: id }];
   return ['', `${item.name} · Somebody has it`, 0, { uses: id }];
 }
 

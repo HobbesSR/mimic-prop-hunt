@@ -25,6 +25,7 @@ fn aim_at(sim: &mut Sim, i: usize, target: Focus) -> Input {
         Focus::Station(s) => (sim.map.stations[s].pos, [-0.36, -0.36]),
         Focus::Prop(h) => (sim.map.props[h].pos, [-0.74, -0.45]),
         Focus::Vein(v) => (sim.map.veins[v].pos, [-0.4, -0.4]),
+        Focus::Tool(t) => (sim.tools[t].at, [-0.86, -0.7]),
         _ => unreachable!(),
     };
     let mut aim = Input::default();
@@ -101,7 +102,14 @@ fn mended(sim: &mut Sim, sector: usize) -> usize {
 }
 
 fn equip(sim: &mut Sim, i: usize, what: Station) {
-    let target = Focus::Station(station(sim, what));
+    // Nobody is issued a harness or a drill. Say that somebody has found one and brought it home.
+    if matches!(what, Station::Harness | Station::Drill) && sim.actors[i].kit != what.kit() && sim.shop.available(what.kit()) == 0 {
+        sim.shop.rack[what.kit() as usize - 1] += 1;
+    }
+    tap(sim, i, Focus::Station(station(sim, what)));
+}
+
+fn tap(sim: &mut Sim, i: usize, target: Focus) {
     let aim = aim_at(sim, i, target);
     sim.steer(i, aim);
     sim.step();
@@ -117,20 +125,23 @@ fn stock_scales_and_equipment_can_be_swapped_and_returned() {
         let sim = stage(crew);
         let copies = crew.div_ceil(CREW_PER_SET) as u8;
         let heavy = crew.div_ceil(CREW_PER_HEAVY) as u8;
-        assert_eq!(sim.shop.rack, [copies, heavy, heavy, copies]);
-        assert_eq!(sim.drills_hidden(), 1, "one more is out in the mine");
+        assert_eq!(sim.shop.rack, [copies, 0, 0, copies], "the last shift never hung up the rest");
+        for tool in [Loot::Drill, Loot::Harness] { assert_eq!(sim.hidden_away(tool), (heavy + LEFT_OUT) as usize); }
         assert_eq!(sim.shop.kits, KIT_START);
+        let full = waking(crew, Awake::FULL_WALL);
+        assert_eq!(full.shop.rack, [copies, heavy, heavy, copies]);
+        for tool in [Loot::Drill, Loot::Harness, Loot::Wrench, Loot::Crimper] { assert_eq!(full.hidden_away(tool), 1); }
     }
     let mut sim = stage(3);
     equip(&mut sim, 0, Station::Wrench);
     assert_eq!(sim.actors[0].kit, Kit::Wrench);
-    assert_eq!(sim.shop.rack, [0, 1, 1, 1]);
+    assert_eq!(sim.shop.rack, [0, 0, 0, 1]);
     equip(&mut sim, 0, Station::Crimper);
     assert_eq!(sim.actors[0].kit, Kit::Crimper);
-    assert_eq!(sim.shop.rack, [1, 1, 1, 0]);
+    assert_eq!(sim.shop.rack, [1, 0, 0, 0]);
     equip(&mut sim, 0, Station::Crimper);
     assert_eq!(sim.actors[0].kit, Kit::None);
-    assert_eq!(sim.shop.rack, [1, 1, 1, 1]);
+    assert_eq!(sim.shop.rack, [1, 0, 0, 1]);
 }
 
 #[test]
@@ -154,6 +165,30 @@ fn every_shift_deals_the_same_finds_and_no_lid_is_empty() {
         dealt.dedup();
         assert_eq!(dealt.len(), 1, "{crew} miners");
     }
+}
+
+#[test]
+fn the_further_in_a_box_stands_the_better_what_it_holds() {
+    let (mut tools, mut tools_dug, mut cells, mut cells_in, mut near, mut near_cells) = (0, 0, 0, 0, 0, 0);
+    for seed in 0..60 {
+        let sim = Sim::new(seed, 4, 3);
+        for p in sim.map.props.iter().filter(|p| p.can_be_case()) {
+            let rung = sim.map.rung(p.front(0.5));
+            let tool = matches!(p.loot, Loot::Drill | Loot::Wrench | Loot::Crimper | Loot::Harness);
+            assert!(!tool || rung > 1, "seed {seed}: a tool in a first room");
+            tools += tool as i32;
+            tools_dug += (tool && rung == 3) as i32;
+            cells += (p.loot == Loot::Core) as i32;
+            cells_in += (p.loot == Loot::Core && rung > 1) as i32;
+            near += (rung == 1) as i32;
+            near_cells += (rung == 1 && p.loot == Loot::Core) as i32;
+        }
+        // Somebody always missed one, so that a first room is still worth a look.
+        assert!(sim.map.props.iter().any(|p| p.can_be_case() && p.loot == Loot::Core && sim.map.rung(p.front(0.5)) == 1), "seed {seed}");
+    }
+    assert!(tools_dug * 10 > tools * 7, "{tools_dug} of {tools} tools lie in small workings");
+    assert!(cells_in * 10 > cells * 7, "{cells_in} of {cells} cells lie past the first rooms");
+    assert!(near_cells * 2 < near, "{near_cells} of {near} boxes in first rooms hold a cell");
 }
 
 #[test]
@@ -330,10 +365,10 @@ fn whoever_is_caught_in_a_harness_has_it_torn_and_the_bench_puts_it_back() {
     // Claws have nothing to get hold of on a steel vise.
     sim.sabotage = 0.0;
     assert!(!sim.live(station(&sim, Station::Bench)) && sim.live(station(&sim, Station::KitBench)));
-    // The one under a lid was packed away because it had come apart, and a dead miner's hangs as it was.
+    // One from under a lid is as good as new.
     let lid = sim.map.props.iter().position(|p| p.loot == Loot::Harness).unwrap();
     work_at(&mut sim, 1, Focus::Prop(lid));
-    assert!(sim.actors[1].torn());
+    assert!(sim.actors[1].harnessed());
 }
 
 #[test]
@@ -528,12 +563,12 @@ fn a_broken_machine_keeps_its_place_and_picks_up_where_it_stopped() {
 #[test]
 fn a_lift_called_in_the_dark_takes_as_long_as_any_other() {
     let mut sim = stage(3);
-    sim.clock = DT;
+    sim.grid = 0.0;
     let call = Focus::Station(station(&sim, Station::Lift));
     for h in sim.map.sockets.clone() { sim.testbed_cell(h, true); }
     sim.ore = sim.quota;
     for _ in 0..600 { sim.step(); }
-    assert_eq!((sim.clock, sim.lift), (0.0, Lift::Waiting));
+    assert!(sim.blackout() && sim.lift == Lift::Waiting);
     work_at(&mut sim, 0, call);
     assert!(matches!(sim.lift, Lift::Called(t) if t > LIFT_ETA - 1.0));
     for _ in 0..(LIFT_ETA / DT) as usize + 5 { sim.step(); }
@@ -541,21 +576,54 @@ fn a_lift_called_in_the_dark_takes_as_long_as_any_other() {
 }
 
 #[test]
-fn a_found_tool_fits_empty_hands_or_goes_up_on_the_wall() {
+fn a_found_tool_goes_on_a_bare_suit_or_waits_on_the_floor() {
     let mut sim = stage(3);
     let find = |sim: &Sim, loot: Loot| sim.map.props.iter().position(|p| p.loot == loot && !p.used).unwrap();
     let drill = find(&sim, Loot::Drill);
     work_at(&mut sim, 0, Focus::Prop(drill));
-    assert_eq!((sim.actors[0].kit, sim.shop.rack[Kit::Drill as usize - 1]), (Kit::Drill, 1));
-    let wrench = find(&sim, Loot::Wrench);
-    work_at(&mut sim, 0, Focus::Prop(wrench));
-    assert_eq!((sim.actors[0].kit, sim.shop.rack[Kit::Wrench as usize - 1]), (Kit::Drill, 2));
+    assert_eq!((sim.actors[0].kit, sim.tools.len()), (Kit::Drill, 0));
+    let harness = find(&sim, Loot::Harness);
+    work_at(&mut sim, 0, Focus::Prop(harness));
+    let left = sim.tools[0];
+    assert_eq!((sim.actors[0].kit, left.kit, sim.shop.rack), (Kit::Drill, Kit::Harness, [1, 0, 0, 1]), "nothing crosses the mine by itself");
+    assert!(left.at.dist(sim.map.props[harness].pos) < 2.5 && sim.map.sd(left.at) > 0.2);
+    // Changing leaves the old one in its place, as worn as it was. Full hands can't.
+    sim.actors[0].wear = 0.4;
+    sim.actors[0].parts = true;
+    tap(&mut sim, 0, Focus::Tool(0));
+    assert_eq!(sim.actors[0].kit, Kit::Drill);
+    sim.actors[0].parts = false;
+    tap(&mut sim, 0, Focus::Tool(0));
+    assert_eq!((sim.actors[0].kit, sim.actors[0].wear), (Kit::Harness, 0.0));
+    assert_eq!((sim.tools[0].kit, sim.tools[0].wear, sim.tools[0].at), (Kit::Drill, 0.4, left.at));
+    // A bare suit clears the floor, and another of the same is no use to anybody.
+    tap(&mut sim, 1, Focus::Tool(0));
+    assert_eq!((sim.actors[1].kit, sim.tools.len()), (Kit::Drill, 0));
+    sim.testbed_tool(left.at, Kit::Drill);
+    tap(&mut sim, 1, Focus::Tool(0));
+    assert_eq!((sim.actors[1].wear, sim.tools.len(), sim.tools[0].wear), (0.0, 1, 0.4), "but a sounder one is");
     let collar = find(&sim, Loot::Collar);
     work_at(&mut sim, 0, Focus::Prop(collar));
     assert_eq!(sim.shop.collars, 1);
     let cell = find(&sim, Loot::Core);
     work_at(&mut sim, 0, Focus::Prop(cell));
     assert!(sim.actors[0].cells > 0);
+}
+
+#[test]
+fn a_bot_picks_up_a_better_tool_but_never_leaves_the_crew_without_a_wrench() {
+    for (kit, takes) in [(Kit::None, true), (Kit::Wrench, false)] {
+        let mut sim = Sim::new(42, 3, 1);
+        sim.actors[3].alive = false;
+        for (i, kit) in [(1, if kit == Kit::None { Kit::Wrench } else { Kit::None }), (2, Kit::Crimper)] {
+            (sim.actors[i].human, sim.actors[i].kit) = (true, kit);
+        }
+        sim.actors[0].kit = kit;
+        let floor = sim.nav.nearest(sim.actors[0].pos + v2(0.0, 4.0));
+        sim.testbed_tool(floor, Kit::Drill);
+        for _ in 0..60 * 20 { sim.step(); if sim.actors[0].kit == Kit::Drill { break; } }
+        assert_eq!(sim.actors[0].kit == Kit::Drill, takes, "{kit:?}");
+    }
 }
 
 #[test]
@@ -747,7 +815,7 @@ fn a_bot_releases_the_bench_between_identical_repairs() {
         sim.step();
         if sim.shop.broken.is_empty() { break; }
     }
-    assert_eq!(sim.shop.available(Kit::Drill), 3);
+    assert_eq!(sim.shop.available(Kit::Drill), 2);
     assert!(sim.shop.broken.is_empty());
 }
 
@@ -777,7 +845,7 @@ fn simultaneous_bench_workers_only_rebuild_the_item_in_the_vise() {
     }
     sim.step();
     assert_eq!(sim.shop.broken, vec![Kit::Drill]);
-    assert_eq!(sim.shop.available(Kit::Drill), 2);
+    assert_eq!(sim.shop.available(Kit::Drill), 1);
     assert!(sim.actors.iter().all(|actor| !matches!(actor.job, Job::Rebuild(_, _))));
 }
 
@@ -796,7 +864,7 @@ fn shut_lid(sim: &mut Sim, hunter: usize, h: usize) {
 
 #[test]
 fn exchanging_transmitters_cannot_change_a_miners_snapshot() {
-    let mut sim = stage(3);
+    let mut sim = waking(3, Awake::CASE_CALLS);
     let h = sim.shop.cases[0];
     let at = sim.map.props[h].pos;
     // Keep both props in place and change only which one is broadcasting.
@@ -817,7 +885,7 @@ fn exchanging_transmitters_cannot_change_a_miners_snapshot() {
 
 #[test]
 fn only_a_shut_loot_container_calls_and_sonar_or_standing_silences_it() {
-    let mut sim = stage(3);
+    let mut sim = waking(3, Awake::CASE_CALLS);
     let h = sim.shop.cases[0];
     shut_lid(&mut sim, 3, h);
     let press = |sim: &mut Sim, buttons| {

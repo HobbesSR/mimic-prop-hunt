@@ -28,7 +28,7 @@ use sim::*;
 use workshop::Kit;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 39;
+pub const VERSION: u32 = 42;
 
 pub struct Game {
     sim: Sim,
@@ -268,6 +268,13 @@ pub unsafe extern "C" fn testbed_power(game: *mut Game, channel: u32, power: f32
 /// # Safety
 /// See `game!`.
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn testbed_grid(game: *mut Game, grid: f32) {
+    game!(game).sim.testbed_grid(grid);
+}
+
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn testbed_flare(game: *mut Game, x: f32, z: f32, left: f32) {
     game!(game).sim.testbed_flare(v2(x, z), left);
 }
@@ -324,6 +331,16 @@ pub unsafe extern "C" fn testbed_ore(game: *mut Game, lumps: u32) {
 pub unsafe extern "C" fn testbed_gear(game: *mut Game, slot: u32, kit: u32, load: u32) {
     let kit = [Kit::None, Kit::Wrench, Kit::Harness, Kit::Drill, Kit::Crimper].get(kit as usize).copied().unwrap_or_default();
     game!(game).sim.testbed_gear(slot as usize, kit, load as i32);
+}
+
+/// `kit` as in `testbed_gear`, or 0 to clear the floor.
+///
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn testbed_tool(game: *mut Game, x: f32, z: f32, kit: u32) {
+    let kit = [Kit::None, Kit::Wrench, Kit::Harness, Kit::Drill, Kit::Crimper].get(kit as usize).copied().unwrap_or_default();
+    game!(game).sim.testbed_tool(v2(x, z), kit);
 }
 
 /// # Safety

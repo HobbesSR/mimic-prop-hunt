@@ -32,6 +32,8 @@
   #help { left: 1.2rem; bottom: 1rem; max-width: calc(100vw - 21rem); color: #cfc6b1; display: flex; flex-wrap: wrap; gap: 0.2rem 1.4rem; }
   #help b { color: var(--bone); }
   #facts { left: 1.2rem; top: 1rem; font-size: 1.05rem; white-space: pre-line; }
+  #hud { right: 19rem; }
+  .bare #hud { right: 0; }
   #tag { transform: translate(-50%, -140%); background: rgb(4 5 6 / 0.8); padding: 0.15rem 0.55rem; border-radius: 3px; white-space: nowrap; }
   #boot { position: fixed; inset: 0; display: grid; place-items: center; background: #000; }
   .bare :is(#panel, #help, #facts, #tag) { display: none; }
@@ -39,6 +41,7 @@
 </head>
 <body>
 <canvas id="view" aria-label="The scene"></canvas>
+<div id="hud" class="miner" hidden><div id="top"></div></div>
 <p id="facts"></p>
 <p id="tag" hidden></p>
 <p id="help">

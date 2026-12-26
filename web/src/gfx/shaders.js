@@ -19,6 +19,8 @@ export const MAX_BLOBS = 12;
 export const CAST = { span: 24, size: 512 };
 /** How many other headlamps have a shadow map, and how many flares and cells look round, along how many rays. */
 export const SPOT_MAPS = 2, GLOWS = 6, RAYS = 384;
+/** The turning lamps over the lift. Their shadow maps come after the headlamps' in the same texture. */
+export const SPINNERS = 2;
 
 const vec = (n, make) => Array.from({ length: n }, make);
 
@@ -46,6 +48,8 @@ export const shared = {
   tHarm: { value: null }, uHarm: { value: new THREE.Vector3() },
   uTry: { value: new THREE.Vector3(1, 1, 1) },
   uBeam: { value: new THREE.Vector3(0.59, 1, 0.71) },
+  uSpinPos: { value: vec(SPINNERS, () => new THREE.Vector4()) }, uSpinDir: { value: vec(SPINNERS, () => new THREE.Vector3(0, 0, 1)) },
+  uSpinColor: { value: new THREE.Vector3() }, uSpinMatrix: { value: vec(SPINNERS, () => new THREE.Matrix4()) },
   uPing: { value: vec(MAX_PINGS, () => new THREE.Vector4()) }, uPingColor: { value: vec(MAX_PINGS, () => new THREE.Vector4()) }, uPings: { value: 0 },
   uSelf: { value: new THREE.Vector3() },
   uSweep: { value: new THREE.Vector4() },
@@ -130,6 +134,22 @@ float beam(vec3 from, vec3 dir, vec3 p) {
   return uBeam.z * cone * fade / (1.0 + len * len * 0.035);
 }
 
+// The rotating beacons over the lift. The mirror in one throws an upright blade of light, narrow from side to side
+// and tall enough to run from the floor to the roof. In w, how far one is lit. A direction has its level part at length 1.
+uniform vec4 uSpinPos[${SPINNERS}];
+uniform vec3 uSpinDir[${SPINNERS}];
+uniform vec3 uSpinColor;
+uniform mat4 uSpinMatrix[${SPINNERS}];
+float sweep(int i, vec3 p) {
+  if (uSpinPos[i].w <= 0.0) return 0.0;
+  vec3 d = p - uSpinPos[i].xyz;
+  float len = length(d);
+  if (len > 27.0) return 0.0;
+  float level = max(length(d.xz), 1e-3), c = dot(d.xz, uSpinDir[i].xz) / level, rise = d.y / level - uSpinDir[i].y;
+  float blade = (smoothstep(0.925, 0.990, c) + 0.8 * smoothstep(0.988, 0.9994, c)) * exp(-1.5 * rise * rise);
+  return blade > 0.002 ? uSpinPos[i].w * blade * (1.0 - smoothstep(14.0, 27.0, len)) / (1.0 + len * len * 0.012) : 0.0;
+}
+
 float headShadow(vec3 p, float bias) {
   vec4 q = uHeadMatrix * vec4(p, 1.0);
   if (q.w <= 0.0) return 0.0;
@@ -210,15 +230,15 @@ float floorContact() {
   return ao;
 }
 
-float spotShadow(int i, vec3 p) {
-  vec4 q = uSpotMatrix[i] * vec4(p, 1.0);
+float mapShadow(mat4 seen, int i, vec3 p) {
+  vec4 q = seen * vec4(p, 1.0);
   if (q.w <= 0.0) return 1.0;
   vec3 s = q.xyz / q.w * 0.5 + 0.5;
   if (any(lessThan(s.xy, vec2(0.004))) || any(greaterThan(s.xy, vec2(0.996)))) return 1.0;
   float lit = 0.0;
   for (int k = 0; k < 4; k++) {
     vec2 at = s.xy + vec2(k & 1, k >> 1) / 400.0 - 0.00125;
-    lit += step(s.z - 0.0006, textureLod(tSpotShadow, vec2((at.x + float(i)) / ${f(SPOT_MAPS)}, at.y), 0.0).r);
+    lit += step(s.z - 0.0006, textureLod(tSpotShadow, vec2((at.x + float(i)) / ${f(SPOT_MAPS + SPINNERS)}, at.y), 0.0).r);
   }
   return lit * 0.25;
 }
@@ -285,7 +305,7 @@ vec3 shade(Surface s) {
     float b = beam(uSpotPos[i].xyz, uSpotDir[i], vWorld) * uSpotPos[i].w;
     if (b > 0.004 && (sees || dot(s.normal, uSpotPos[i].xyz - vWorld) > 0.0)) {
       b *= rockShadow(uSpotPos[i].xz, vWorld.xz);
-      if (i < uSpotMaps) b *= spotShadow(i, vWorld + s.normal * 0.03);
+      if (i < uSpotMaps) b *= mapShadow(uSpotMatrix[i], i, vWorld + s.normal * 0.03);
       harsh += 1.6 * b;
       plain += 2.3 * b * max(dot(s.normal, normalize(uSpotPos[i].xyz - vWorld)), 0.0);
       c += lit(s, V, normalize(uSpotPos[i].xyz - vWorld), vec3(0.92, 0.96, 1.0) * 2.3 * b) * s.ao;
@@ -322,6 +342,21 @@ vec3 shade(Surface s) {
     c *= min(1.0, most / max(dot(c, EYE), 1e-5));
   }
   return c + s.glow;
+}
+
+// What the turning lamps add. Kept apart from the rest, because it does no harm and must not look as if it did.
+vec3 spun(Surface s) {
+  vec3 c = vec3(0.0), V = normalize(uEye - vWorld);
+  for (int i = 0; i < ${SPINNERS}; i++) {
+    vec3 d = uSpinPos[i].xyz - vWorld;
+    if (dot(s.normal, d) <= 0.0) continue;
+    float b = sweep(i, vWorld);
+    if (b > 0.002) b *= mapShadow(uSpinMatrix[i], ${SPOT_MAPS} + i, vWorld + s.normal * 0.03);
+    // The whole dome glows, so whatever is round it is always a little red.
+    b += uSpinPos[i].w * 0.24 / (1.0 + 2.4 * dot(d, d));
+    if (b > 0.002) c += lit(s, V, normalize(d), uSpinColor * b * rockShadow(uSpinPos[i].xz, vWorld.xz)) * mix(1.0, s.ao, 0.5);
+  }
+  return c;
 }
 
 float line(float x) {
@@ -412,6 +447,7 @@ vec3 night(vec3 c, Surface s) {
 vec4 finish(Surface s) {
   vec3 c = uEcho < 0.999 ? shade(s) : vec3(0.0);
   if (uNight + uHarm.z > 0.004 && uEcho < 0.999) c = night(c, s);
+  if (uSpinPos[0].w > 0.0 && uEcho < 0.999) c += spun(s);
   if (uEcho > 0.001) c = mix(c, echo(s.normal), uEcho);
   return vec4(c, 1.0);
 }
@@ -638,6 +674,45 @@ void main() {
 }`;
 
 const OBJECT_FRAGMENT = FRAGMENT + /* glsl */ `
+#ifdef DOME
+// The red glass of a beacon. Nothing is modelled inside it. The line of sight is bent by the ribs of the glass and
+// followed to a curved mirror and off it again, to see whether it ends at the bulb. The mirror goes round behind the
+// bulb, which is the middle of the dome, so a bright patch runs across the glass and flares as it comes to face you.
+const float MIRROR = 0.136;
+void dome(inout Surface s) {
+  int i = distance(vWorld.xz, uSpinPos[0].xz) < distance(vWorld.xz, uSpinPos[1].xz) ? 0 : 1;
+  vec3 at = vWorld - uSpinPos[i].xyz, ray = normalize(vWorld - uEye), around = normalize(vec3(at.z, 0.0, -at.x) + 1e-5);
+  float turn = atan(at.x, at.z) * 30.0, wall = (1.0 - smoothstep(0.10, 0.14, at.y)) * smoothstep(-0.108, -0.10, at.y);
+  float rib = sin(turn) * wall * (1.0 - smoothstep(0.6, 2.2, fwidth(turn)));
+  vec2 way = uSpinDir[i].xz, o = at.xz;
+  ray = normalize(ray + around * rib * 0.20);
+  float slope = max(length(ray.xz), 1e-3);
+  vec2 d = ray.xz / slope, m = o - way * MIRROR * 0.5;
+  float b = dot(m, d), disc = b * b - dot(m, m) + MIRROR * MIRROR, shut = 1e3, seen = 0.0, back = 0.0;
+  if (disc > 0.0) for (int k = 0; k < 2; k++) {
+    float t = -b + (k == 0 ? -1.0 : 1.0) * sqrt(disc), y = at.y + t * ray.y / slope;
+    vec2 q = o + d * t, n = (q - way * MIRROR * 0.5) / MIRROR;
+    if (t <= 0.0 || shut < 1e3 || dot(q, way) > 0.012 || y < -0.10 || y > 0.115) continue;
+    shut = t;
+    if (dot(d, n) > 0.0) {
+      vec2 off = reflect(d, n);
+      float miss = (q.x * off.y - q.y * off.x) / 0.030;
+      seen = 0.10 + exp(-miss * miss);
+    } else back = 1.0;
+  }
+  // The bulb itself, unless the back of the mirror hides it.
+  float near = -dot(o, d), miss = (o.x * d.y - o.y * d.x) / 0.021, high = (at.y + near * ray.y / slope) / 0.050;
+  float bulb = near < shut ? exp(-miss * miss - high * high) : 0.0;
+  // How much of the light falls on this bit of glass from inside.
+  float ahead = dot(normalize(o + 1e-5), way), glass = 0.10 + 0.16 * smoothstep(-0.35, 0.2, ahead) + 0.75 * smoothstep(0.55, 1.0, ahead);
+  s.glow = uSpinColor * uSpinPos[i].w * (glass * (0.30 + 0.05 * rib) + (0.55 * seen + 0.8 * bulb) * (0.85 + 0.15 * rib)) * (1.0 - 0.75 * back * (1.0 - glass));
+  s.albedo = vec3(0.30, 0.012, 0.010) * (1.0 + 0.9 * min(seen, 0.4)) * (1.0 - 0.45 * back);
+  s.normal = normalize(s.normal + around * rib * 0.22);
+  s.metal = 0.0;
+  s.rough = 0.16;
+  s.ao = 1.0;
+}
+#endif
 in vec3 vObject;
 in vec3 vObjectNormal;
 centroid in vec3 vColor;
@@ -1010,6 +1085,9 @@ void main() {
   float rim = pow(1.0 - max(dot(N, normalize(uEye - vWorld)), 0.0), 2.0);
   s.glow += vec3(0.55, 0.75, 0.9) * max(0.0, vState.z) * (0.05 + 0.6 * rim) * (0.75 + 0.25 * sin(uTime * 5.0));
 #endif
+#ifdef DOME
+  dome(s);
+#endif
   warm = uWarm;
   outColor = finish(s);
 }`;
@@ -1057,13 +1135,14 @@ export function worldMaterial() {
   return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: WORLD_VERTEX, fragmentShader: WORLD_FRAGMENT, uniforms: { ...shared } });
 }
 
-export function objectMaterial({ hinged = false, instanced = false, inHand = false, twoSided = false, living = false, shell = false, deck = false } = {}) {
+export function objectMaterial({ hinged = false, instanced = false, inHand = false, twoSided = false, living = false, shell = false, deck = false, dome = false } = {}) {
   const defines = {};
   const uniforms = { ...shared, ...own() };
   if (hinged) defines.HINGED = '';
   if (instanced) defines.INSTANCED = '';
   if (inHand) defines.IN_HAND = '';
   if (deck) defines.DECK = '';
+  if (dome) defines.DOME = '';
   if (living || shell) uniforms.uImpact = { value: new THREE.Vector4(0, 0, 0, -1) };
   if (living) {
     defines.LIVING = '';

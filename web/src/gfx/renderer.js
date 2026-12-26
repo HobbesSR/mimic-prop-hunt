@@ -1,7 +1,8 @@
 // Turns a session's view into a picture.
 import * as THREE from 'three';
-import { CART_ROLL, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
+import { CART_ROLL, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KIT, KIT_RACK, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, ease, lerp, wrap } from '../session.js';
+import { Purchase, bout, urge } from '../struggle.js';
 import { MimicBody, MinerBody, bitePitch, kneel } from './creatures.js';
 import { CrewSpacing } from './crew-spacing.js';
 import { CRADLE, Transfers, sling } from './cell.js';
@@ -15,11 +16,15 @@ import { Casting, LAMP_ANGLE } from './casting.js';
 import { Jets } from './jet.js';
 import { Air, Spores } from './gas.js';
 import { model, propGeometry, stationGeometry } from './models.js';
-import { MACHINES, SECTORS, banks, sectorAt } from '../regions.js';
+import { MACHINES, SECTORS, banks } from '../regions.js';
 import { BROKEN, paint } from '../glyphs.js';
 import { NEEDS, callAge, fault, gear, peg } from '../workshop.js';
-import { rackSlot } from './workshop.js';
+import { kitGeometry, rackSlot, tornHarness } from './workshop.js';
 import { stringLights } from './strings.js';
+import { plumb, tankSign } from './spray-line.js';
+import { Spinners } from './spinners.js';
+import { reaches, stoppage } from '../spray-line.js';
+import { Find } from './find.js';
 import { Post } from './post.js';
 import { Outlines } from './outlines.js';
 import { MAX_BLOBS, MAX_PINGS, MAX_POINTS, MAX_SPOTS, bakeTextures, objectMaterial, shared, worldMaterial } from './shaders.js';
@@ -59,7 +64,9 @@ export class Renderer {
     this.fov = 74;
     /** How gloomy the mine is for miners. Only the test bed asks for anything but 1. */
     this.mood = 1;
-    this.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    this.find = new Find();
+    /** Less motion, by the game's own setting. It stills the view and never the mine. */
+    this.calm = false;
     this.lampCamera = new THREE.PerspectiveCamera(LAMP_ANGLE, 1, 0.09, 18);
     this.lampCamera.layers.set(1);
     this.depthOnly = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
@@ -124,6 +131,7 @@ export class Renderer {
     this.pings = [];
     this.echoBodies = [];
     this.panels = [];
+    this.find.clear();
     this.shakes = new Map();
     this.bodies = new Map();
     this.crew = new CrewSpacing(this.shapes);
@@ -136,6 +144,7 @@ export class Renderer {
     this.cam = { x: 48, y: 1.6, z: 45, bob: 0, crouch: 0, kick: 0, roll: 0, dead: 0 };
     this.headDir = new THREE.Vector3(0, 0, -1);
     this.flicker = Array(8).fill(1);
+    this.steady = Array(8).fill(0);
     this.#textures();
     const solid = (o) => { o.traverse((c) => { if (c.isMesh) c.layers.enable(1); }); this.scene.add(o); return o; };
 
@@ -192,7 +201,8 @@ export class Renderer {
       solid(mesh);
     });
     this.wheels = new Map();
-    this.stations = scenery.stations.map((s) => ({ ...s, mesh: add(stationGeometry(s), s.x, 0, s.z, s.yaw, objectMaterial({ hinged: true })) }));
+    // The works of a cradle are inside a prop that is drawn already, so all they need is somewhere to hang a plate.
+    this.stations = scenery.stations.map((s) => ({ ...s, mesh: s.what === STATION.receptacle ? this.#hanger(s) : add(stationGeometry(s), s.x, 0, s.z, s.yaw, objectMaterial({ hinged: true })) }));
     for (const st of this.stations.filter(s => s.what === STATION.valve)) {
       st.wheel = new THREE.Mesh(model('valve.wheel'), plain);
       st.wheel.position.set(0, 1.18, 0.285);
@@ -206,7 +216,10 @@ export class Renderer {
     this.#cabinetSign(this.stations.find((s) => s.what === STATION.resupply));
     this.#toolWall(plain);
     this.#servicePlates();
+    this.#sprayLine(add);
     this.beacons = [];
+    this.purchase = new Purchase();
+    this.caught = null;
     this.beaconArt = this.#callSign();
     // The first is made with the mine, so that its shader is too.
     this.#addBeacon();
@@ -243,6 +256,7 @@ export class Renderer {
     this.hoistway = Array.from({ length: 9 }, (_, i) => add(model('lift.hoistway'), LIFT.x, HOISTWAY.from + i * HOISTWAY.step, LIFT.z));
     for (const m of this.hoistway) m.layers.disable(1);
     this.gate = add(model('lift.gate'), LIFT.x, 0, LIFT.z + LIFT.half);
+    this.spinners = new Spinners(add);
     this.platform = add(model('lift.platform'), LIFT.x, 9, LIFT.z, 0, objectMaterial({ deck: true }));
     this.#board();
     this.#cart(add);
@@ -274,6 +288,7 @@ export class Renderer {
     this.heaps = new Transfers(Array.from({ length: 16 }, () => add(sling(1), 0, -9, 0)), {
       rest: ({ snap }) => snap.heaps, took: 'oreTaken', dropped: 'oreDropped', from: () => null, shape: (c) => sling(c.lumps),
     });
+    this.tools = Array.from({ length: 12 }, () => add(kitGeometry(KIT.wrench), 0, -9, 0));
     this.sticks = Array.from({ length: 10 }, () => add(model('flare'), 0, -9, 0, 0, objectMaterial()));
 
     this.hands = new MinerKit();
@@ -284,7 +299,7 @@ export class Renderer {
       if (node.material) this.mineResources.add(node.material);
     });
     this.scene.updateMatrixWorld();
-    this.casting.load(scenery, this.ground, this.stations.map((s) => s.mesh));
+    this.casting.load(scenery, this.ground, this.stations.filter((s) => s.what !== STATION.receptacle).map((s) => s.mesh));
     this.#warm();
   }
 
@@ -372,26 +387,36 @@ export class Renderer {
 
   /** Over the cabinet, how many sprays the line has put in the tank. */
   #cabinetSign(cabinet) {
-    this.shelfArt = this.#canvas(384, 120);
-    this.shelfStock = undefined;
+    this.shelfArt = this.#canvas(512, 200);
+    this.shelfArt.texture.colorSpace = THREE.SRGBColorSpace;
+    this.shelfKey = undefined;
     for (const side of [-1, 1]) {
-      const face = this.#panel(this.shelfArt.texture, 1, 0.31);
+      const face = this.#panel(this.shelfArt.texture, 1.54, 0.6);
       cabinet.mesh.add(face);
-      face.position.set(0, 2.3, side * 0.03);
+      face.position.set(0, 2.42, side * 0.06);
       face.rotation.y = side < 0 ? Math.PI : 0;
     }
   }
-  #drawShelf(stock) {
-    if (stock === this.shelfStock) return;
-    this.shelfStock = stock;
-    const { g, texture } = this.shelfArt;
-    g.fillStyle = '#07130d'; g.fillRect(0, 0, 384, 120);
-    g.fillStyle = stock === null ? '#968b80' : stock ? '#7dffb0' : '#ff7a5c';
-    g.font = 'bold 72px "Bahnschrift", sans-serif';
-    g.textAlign = 'center';
-    const message = stock === null ? 'NO POWER' : stock ? `SPRAY ${stock}` : 'NO SPRAY';
-    g.fillText(message, 192, 86, 350);
-    texture.needsUpdate = true;
+  #drawShelf(s) {
+    const stop = stoppage(s, this.scenery), key = `${s.stock} ${stop?.what} ${stop?.sector}`;
+    if (key === this.shelfKey) return;
+    this.shelfKey = key;
+    tankSign(this.shelfArt, s.stock, stop);
+  }
+
+  /** The pipe that takes the spray over to the tank. */
+  #sprayLine(add) {
+    // Painted as the risers are, whose own colour it takes.
+    const { color, mat } = model('station.7').attributes, own = Array.from({ length: color.count }, (_, i) => i).find((i) => color.getX(i) > 0.3 && color.getY(i) < 0.2 && color.getZ(i) < 0.1);
+    const pipe = (from, to) => {
+      const [a, b] = [new THREE.Vector3(...from), new THREE.Vector3(...to)], g = new THREE.CylinderGeometry(0.075, 0.075, a.distanceTo(b), 14, 1), n = g.attributes.position.count;
+      const all = (of) => new THREE.Float32BufferAttribute(Array.from({ length: n }, () => Array.from({ length: of.itemSize }, (_, k) => of.getComponent(own, k))).flat(), of.itemSize);
+      g.setAttribute('color', all(color)); g.setAttribute('mat', all(mat));
+      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()));
+      this.mineResources.add(g);
+      add(g, ...a.add(b).multiplyScalar(0.5).toArray());
+    };
+    plumb(this.stations, pipe);
   }
 
   #toolWall(material) {
@@ -433,11 +458,11 @@ export class Renderer {
    */
   #servicePlates() {
     this.plateArt = new Map();
-    this.plates = this.stations.filter(({ what }) => what === STATION.machine || what === STATION.valve).map(({ mesh, what, sector }) => {
+    this.plates = this.stations.filter(({ what }) => what === STATION.machine || what === STATION.valve || what === STATION.receptacle).map(({ mesh, what, sector }) => {
       const machine = what === STATION.machine, size = machine ? 0.38 : 0.3;
       const back = new THREE.Mesh(new THREE.BoxGeometry(size + 0.03, size + 0.03, 0.03), new THREE.MeshBasicMaterial({ color: '#050607' }));
       const face = this.#panel(this.#plate(''), size, size);
-      if (machine) back.position.set(-0.7, 1.32, -0.02); else back.position.set(-0.42, 1.52, 0.2);
+      if (machine) back.position.set(-0.7, 1.32, -0.02); else if (what === STATION.receptacle) back.position.set(0, 1.62, 0); else back.position.set(-0.42, 1.52, 0.2);
       face.position.z = 0.017;
       this.mineResources.add(back.geometry);
       this.panels.push(back);
@@ -456,19 +481,54 @@ export class Renderer {
       g.strokeStyle = BROKEN; g.lineWidth = 8; g.strokeRect(6, 6, 244, 244);
       paint(g, 'broken', 78, 20, 100, BROKEN);
       needs.forEach((need, i) => paint(g, need, 128 + (i - needs.length / 2) * 108 + 9, 138, 90, NEEDS[need].ink));
-    } else if (icon) needs.length ? [icon, ...needs].forEach((one, i) => paint(g, one, 28 + 104 * i, 80, 96, '#7dffb0')) : paint(g, icon, 68, 68, 120, '#7dffb0');
+    } else if (icon === 'dry') {
+      // Nothing wrong here. It is what lies between this and the pump.
+      paint(g, 'spray', 58, 26, 140, '#46524c');
+      paint(g, needs[0], 52, 176, 62, BROKEN); paint(g, 'broken', 142, 176, 62, BROKEN);
+    } else if (needs.length) {
+      paint(g, icon, 14, 80, 96, '#7dffb0'); paint(g, needs[0], 150, 80, 96, '#7dffb0');
+      g.strokeStyle = '#7dffb0'; g.lineWidth = 10; g.lineCap = g.lineJoin = 'round';
+      g.beginPath(); g.moveTo(120, 108); g.lineTo(138, 128); g.lineTo(120, 148); g.stroke();
+    } else if (icon) paint(g, icon, 48, 48, 160, '#7dffb0');
     this.mineResources.add(texture);
     this.plateArt.set(key, texture);
     return texture;
   }
+  #hanger({ x, z, yaw }) {
+    const at = new THREE.Group();
+    at.position.set(x, 0, z);
+    at.rotation.y = yaw;
+    this.scene.add(at);
+    return at;
+  }
   #drawPlates(s) {
+    const stop = stoppage(s, this.scenery);
     for (const plate of this.plates) {
       const wrong = fault(plate.at, s), { sector, what } = plate.at;
-      const key = wrong ? `broken ${wrong.needs.join(' ')}` : what === STATION.valve ? 'spray' : `machine ${MACHINES[sector].icon}`;
+      // A cradle says nothing until it breaks. It shows what it holds by itself.
+      if (what === STATION.receptacle) {
+        plate.back.visible = !!wrong;
+        if (!wrong) continue;
+        plate.back.rotation.y = Math.atan2(this.camera.position.x - plate.back.parent.position.x, this.camera.position.z - plate.back.parent.position.z) - plate.back.parent.rotation.y;
+      }
+      const key = wrong ? `broken ${wrong.needs.join(' ')}` : what === STATION.valve ? reaches(s, this.scenery, sector) ? 'spray' : `dry ${stop.what === STATION.machine ? 'pump' : 'valve'}` : `${MACHINES[sector].sign} ${MACHINES[sector].icon}`;
       if (key !== plate.key) { plate.key = key; plate.face.material.map = this.#plate(key); }
       // It beats slowly while there is something to do, and is only just lit while there is not.
-      plate.face.material.color.setScalar(wrong ? 0.72 + 0.28 * Math.sin(s.time * 3.2) : 0.32);
+      plate.face.material.color.setScalar(wrong ? 0.72 + 0.28 * Math.sin(s.time * 3.2) : what === STATION.valve ? 0.7 : 0.32);
     }
+  }
+
+  /** Tools on the floor, each flat on its back. */
+  #leftTools({ tools }) {
+    this.tools.forEach((mesh, i) => {
+      const t = tools[i];
+      mesh.visible = !!t;
+      if (!t) return;
+      mesh.geometry = t.wear >= 1 && t.kit === KIT.harness ? tornHarness() : kitGeometry(t.kit);
+      mesh.geometry.boundingBox ?? mesh.geometry.computeBoundingBox();
+      mesh.rotation.set(-Math.PI / 2, 0, 2.4 * t.x + t.z);
+      mesh.position.set(t.x, 0.015 - mesh.geometry.boundingBox.min.z, t.z);
+    });
   }
 
   #drawBays({ shop }) {
@@ -478,7 +538,7 @@ export class Renderer {
       const broken = kits ? shop.press.broken : !kit && shop.vise.broken;
       const online = !broken;
       const wear = kit ? shop.wear[kit - 1] : 0;
-      const key = [n, online, broken, shop.bench, shop.drills, wear].join();
+      const key = [n, online, broken, shop.bench, shop.hidden[kit], wear].join();
       if (key === bay.key) continue;
       bay.key = key;
       if (tool) tool.visible = n > 0;
@@ -493,7 +553,7 @@ export class Renderer {
       else if (n && wear >= 1) status = 'TORN';
       else if (n) status = wear ? `${n} READY · ${Math.ceil((1 - wear) * 100)}%` : `${n} LEFT`;
       else if (shop.bench === kit) status = 'AT BENCH';
-      else status = kit === KIT.drill && shop.drills ? 'SALVAGE' : 'IN USE';
+      else status = shop.hidden[kit] ? 'NOT RETURNED' : 'IN USE';
       const ink = broken ? BROKEN : color;
       g.fillStyle = '#091012'; g.fillRect(0, 0, 448, 128);
       paint(g, broken ? 'broken' : item?.icon ?? (kits ? 'kit' : 'bench'), 14, 20, 88, ink, '#091012');
@@ -506,7 +566,7 @@ export class Renderer {
       beside.forEach(([icon, tone], i) => paint(g, icon, 432 - 44 * (beside.length - i), 74, 38, tone, '#091012'));
       g.font = '600 33px Bahnschrift, sans-serif';
       g.fillStyle = online && n ? '#edfcf5' : '#adb4af';
-      g.fillText(status, 118, 106, 310 - 44 * beside.length);
+      g.fillText(status, 118, 106, 300 - 44 * beside.length);
       texture.needsUpdate = true;
     }
   }
@@ -737,9 +797,11 @@ export class Renderer {
     shared.uTime.value = this.time;
     for (const e of view.events) this.react(e, view);
     for (const loads of [this.cells, this.kits, this.heaps]) loads.update(dt, view, this.bodies, this.hands.visible ? this.hands.cell : null);
+    this.#leftTools(snap);
     this.#lamps(dt, snap);
     this.#aim(dt, view, me, look);
     this.#dressProps(dt, view, me);
+    this.purchase.update(dt, view);
     this.#people(dt, view, me, look);
     this.#falseCrew(dt, view);
     this.air.update(snap);
@@ -747,6 +809,7 @@ export class Renderer {
     const target = hive && !look.free && !view.stage && snap.me.site;
     shared.uPlant.value.set(target ? target.x : -1, target ? target.z : -1);
     this.#fixtures(dt, snap, view.stage);
+    this.spinners.update(dt, snap.lift !== LIFT_STATE.waiting, hive && !view.stage);
     this.#lights(view, me, hive, look);
     this.#echo(dt, me, snap, hive, view.stage);
     this.#night(dt, me, snap, hive, view.stage, look, !!history);
@@ -769,7 +832,7 @@ export class Renderer {
     lens.uDazzle.value += ((self ? me.exposure * (1 - me.set) : 0) - lens.uDazzle.value) * ease(10, dt);
     const ringing = snap.me.set * Math.min(snap.me.ringing, 1) * 0.5;
     // Without motion the double image stays, and holds still.
-    const still = this.reducedMotion.matches;
+    const still = this.calm;
     lens.uDaze.value = hive && !outside ? Math.max(lens.uSpray.value, still ? 0 : ringing) : 0;
     lens.uSwim.value = still ? 0 : this.time;
     lens.uGray.value += ((me && !me.alive && !view.stage ? (snap.me.fate && c.mourned > 5 ? 0.12 : 0.75) : 0) - lens.uGray.value) * ease(2, dt);
@@ -790,22 +853,33 @@ export class Renderer {
     gl.setClearColor(0x000000, 1);
     gl.clear();
     gl.render(this.scene, this.camera);
-    const marks = hive || view.stage ? null : this.outlines.collect(view, this.bodies, this.shapes, this.post.scene.depthTexture);
+    const marks = hive || view.stage ? null : this.outlines.collect(view, this.bodies, this.shapes, this.post.scene.depthTexture, this.caught);
+    this.#pullInk(hive);
     this.post.render(this.camera, snap.mists, marks);
+    this.find.draw(gl, dt, this.calm);
     // Keep shared shader programs alive until the next mine has drawn once.
     if (this.retiringMaterials.length) this.#releaseMaterials();
+  }
+
+  /** Amber round somebody you have hold of until you are pulling the right way, then green, and brighter the longer you stay. */
+  #pullInk(hive) {
+    const { on, stay, beat } = this.purchase, ink = this.post.lens.material.uniforms.uPull.value;
+    if (this.caught === null || hive) return void ink.set(0, 0, 0, 0);
+    const k = on * 0.35 * beat, mix = (a, b) => lerp(lerp(a, b, on), 1, k);
+    ink.set(mix(1, 0.3), mix(0.58, 1), mix(0.09, 0.6), lerp(0.55, 0.75 + 0.5 * stay + 0.6 * beat, on));
   }
 
   #lamps(dt, snap) {
     for (let s = 0; s < 8; s++) {
       const p = snap.power[s];
-      // Failing lamps stutter: always on the way down, and now and then once the grid is weak.
+      // A lamp stutters on its way down. How a shaken grid dips is the rules' business, and is in its power already.
       const n = Math.sin(this.time * 31 + s * 7) + Math.sin(this.time * 47.3 + s * 3) + Math.sin(this.time * 5.1 + s * 11);
       const dying = p > 0.02 && p < snap.ambient - 0.06;
-      const weak = snap.act >= 1 && Math.sin(this.time * 0.37 + s * 2.4) > 0.93;
-      const want = s < 6 && ((dying && n > -0.4) || (weak && n > 1.1)) ? 0.25 : 1;
+      const want = s < 6 && dying && n > -0.4 ? 0.25 : 1;
       this.flicker[s] += (want - this.flicker[s]) * ease(38, dt);
-      shared.uPower.value[s] = p * this.flicker[s] * (s === 6 ? 0.8 + 0.2 * Math.sin(this.time * 2.2) : 1);
+      // Whoever asked for less motion gets the same gloom without the dips.
+      this.steady[s] += (p - this.steady[s]) * (this.calm ? ease(0.8, dt) : 1);
+      shared.uPower.value[s] = this.steady[s] * this.flicker[s];
     }
     for (const { sector, power, dead, glow } of this.lampSkins.values()) glow.value = dead + shared.uPower.value[sector] * power;
   }
@@ -848,8 +922,8 @@ export class Renderer {
       const body = this.bodies.get(`${me.slot}`);
       const shape = body?.root.visible ? body.molt.form : formOf(me);
       c.cutaway = this.chase.follow(cam, dt, this.time, snap, me, view.actors.get(me.partner), shape.h,
-        yaw, pitch, this.reducedMotion.matches);
-      const rush = this.reducedMotion.matches ? 0 : shared.uNight.value * clamp(speed / 4, 0, 1);
+        yaw, pitch, this.calm, snap.me.contest);
+      const rush = this.calm ? 0 : shared.uNight.value * clamp(speed / 4, 0, 1);
       fov = this.fov + 6 + 7 * rush * (1 - me.set);
     } else {
       c.crouch += ((me.crouch ? 1 : 0) - c.crouch) * ease(11, dt);
@@ -867,18 +941,29 @@ export class Renderer {
         }
         shake = 0.018 + 0.03 * snap.me.squeeze;
       }
-      if (this.reducedMotion.matches) shake = 0;
+      if (this.calm) shake = 0;
       const wob = (f) => Math.sin(this.time * f) + Math.sin(this.time * f * 1.7 + 2);
       const eye = lerp(1.62, 1.05, c.crouch * (1 - c.sink / 0.55)) - c.sink + Math.sin(c.bob * 2) * 0.028 * stride;
       const side = Math.cos(c.bob) * 0.022 * stride;
       cam.position.set(me.x + Math.cos(yaw) * side, eye + (me.y ?? 0), me.z - Math.sin(yaw) * side);
       // The last solved brace moves the glass with the shoulders.
-      const sway = this.bodies.get(`${me.slot}`)?.sway;
+      const body = this.bodies.get(`${me.slot}`), sway = body?.sway;
       if (sway) cam.position.add(sway);
+      // In a pull, going with them is steady work. Going against them, the hunter drags you over.
+      const still = this.calm, struggle = snap.me.contest, strain = struggle && !snap.me.held ? urge(struggle, false) : null;
+      const over = still ? 0 : strain ? -0.075 * strain.way * strain.much : snap.me.held ? -0.3 * (body?.hauled.x ?? 0) : 0;
+      c.over = (c.over ?? 0) + (over - (c.over ?? 0)) * ease(6, dt);
+      c.gain = (c.gain ?? 0) + ((strain?.well ? 1 : 0) - (c.gain ?? 0)) * ease(5, dt);
+      if (strain && !still) {
+        shake += 0.005 * strain.much;
+        const back = 0.028 * c.gain * Math.sin(this.time * 4.6) + 0.05 * this.purchase.beat;
+        cam.position.x += Math.sin(yaw) * back;
+        cam.position.z += Math.cos(yaw) * back;
+      }
       const lean = clamp(-(me.vx * Math.cos(yaw) - me.vz * Math.sin(yaw)) * 0.006, -0.03, 0.03);
       c.roll += (lean - c.roll) * ease(8, dt);
-      cam.rotation.set(pitch + c.kick * 0.025 + wob(23) * shake, yaw + wob(19) * shake, c.roll + wob(17) * shake * 0.7);
-      fov = this.fov + (me.sprint ? 7 : 0) * stride;
+      cam.rotation.set(pitch + c.kick * 0.025 + wob(23) * shake, yaw + wob(19) * shake, c.roll + c.over + wob(17) * shake * 0.7);
+      fov = this.fov + (me.sprint ? 7 : 0) * stride - (still ? 0 : 5 * c.gain + (strain ? 2.5 * this.purchase.beat : 0));
     }
     // A new mine is a cut. Ease lens changes only after its first view.
     cam.fov = firstView ? fov : lerp(cam.fov, fov, ease(8, dt));
@@ -943,10 +1028,25 @@ export class Renderer {
     this.#shadows(snap.disguised);
   }
 
+  /** In your own pull, every heave that works brings them towards you and tears at the arms round them. */
+  #heave({ snap, actors }, me, bouts) {
+    this.caught = null;
+    if (!me || snap.me.job !== JOB.pull) return bouts;
+    const [slot, b] = [...bouts].find(([, b]) => b.mine) ?? [], v = actors.get(slot), hunter = [...actors.values()].find((a) => a.mimic && a.partner === slot);
+    if (!v || !hunter) return bouts;
+    this.caught = slot;
+    const [dx, dz] = [me.x - v.x, me.z - v.z], far = Math.hypot(dx, dz) || 1, { beat, tore } = this.purchase;
+    if (!this.calm) { b.x += dx / far * 0.17 * beat; b.z += dz / far * 0.17 * beat; }
+    if (tore) this.particles.burst(Math.round(8 + 14 * tore), { x: lerp(v.x, hunter.x, 0.4), y: 0.95, z: lerp(v.z, hunter.z, 0.4), vx: dx / far * 1.1, vz: dz / far * 1.1, vy: 1.5,
+      spread: 1.5, jitter: 0.22, color: [3.6, 1.25, 0.4], size: 0.02, life: 0.6, gravity: 5 });
+    return bouts;
+  }
+
   #people(dt, view, me, look) {
     const { snap, actors } = view, gone = new Set(this.bodies.keys());
     this.crew.place(dt, view, this.scenery, this.opened);
     this.wheels.clear();
+    const bouts = this.#heave(view, me, bout(view)), dragged = (slot) => this.bodies.get(String(slot))?.haul;
     this.sight.setFromProjectionMatrix(this.toLens.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
     const firstPerson = me?.alive && !me.mimic && !me.escaped && !snap.outcome && !look.free;
     for (const a of actors.values()) {
@@ -992,7 +1092,7 @@ export class Renderer {
         const take = this.cells.taken.get(a.slot) ?? this.kits.taken.get(a.slot) ?? this.heaps.taken.get(a.slot);
         const hit = view.events.find(e => e.what === 'pick' && e.a === a.slot);
         body.update(dt, this.time, a, {
-          cutaway: crowd, threat, sleeves, position, scenery: this.scenery, snap, take, hit, wheels: this.wheels,
+          cutaway: crowd, threat, sleeves, drag: bouts.get(a.slot), dragged, position, scenery: this.scenery, snap, take, hit, wheels: this.wheels,
           // Rubber takes time to bend. A suit out of the picture can keep its old folds.
           seen: this.sight.intersectsSphere(this.around.set(this.around.center.set(position.x, (a.y ?? 0) + 0.9, position.z), 1.5)),
         });
@@ -1007,7 +1107,7 @@ export class Renderer {
     }
     if (firstPerson && !view.stage) {
       const suit = this.bodies.get(String(me.slot));
-      this.hands.update(dt, this.time, this.camera, this.cam.kick, this.reducedMotion.matches, me, snap.me, suit);
+      this.hands.update(dt, this.time, this.camera, this.cam.kick, this.calm, me, snap.me, suit);
     }
     // A suit can come after its attacker in the snapshot. Solve the grip
     // only when both poses, including a first-person suit, are current.
@@ -1016,7 +1116,7 @@ export class Renderer {
       const body = this.bodies.get(`${a.slot}`), target = actors.get(a.partner);
       const holding = a.grip === GRIP.snare || a.grip === GRIP.grapple;
       const suit = holding && target?.alive && !target.escaped ? this.bodies.get(`${target.slot}`) : null;
-      body.grasp.update(dt, a, body.fold, suit);
+      body.grasp.update(dt, a, body.fold, suit, suit ? bouts.get(target.slot)?.hold : 1);
       const splash = body.colony.splash();
       if (splash) {
         const { x, y, z } = splash;
@@ -1089,11 +1189,19 @@ export class Renderer {
     return live ? 1.25 : 0.05;
   }
 
+  /** A short spits without a break, so that it can be told from what is only broken. */
+  #arc(s, { x, z }, dt) {
+    if (s.me.set > 0.5 || Math.random() > dt * 34) return;
+    const angle = Math.random() * Math.PI * 2, dx = Math.sin(angle), dz = Math.cos(angle);
+    this.particles.burst(4, { x: x + dx * 0.3, y: 0.95, z: z + dz * 0.3, vx: dx * 1.1, vz: dz * 1.1, vy: 1.7,
+      spread: 1.6, color: [2.2, 3.6, 6], size: 0.028, life: 0.7, gravity: 6 });
+  }
+
   #fixtures(dt, s, stage) {
     this.#drawBoard(s);
     this.#drawBays(s);
     this.#drawPlates(s);
-    this.#drawShelf(s.stock);
+    this.#drawShelf(s);
     this.#cage(s, stage, ease(4, dt), dt);
     this.veins.forEach((v, i) => {
       const left = s.veins[i];
@@ -1103,6 +1211,11 @@ export class Renderer {
       v.mesh.material.uniforms.uTint.value.setScalar(left > 0 ? 1 : 0.4);
     });
     this.stations.forEach((st, i) => {
+      if (st.what === STATION.receptacle) {
+        const { shorting, dead } = s.regions[st.sector];
+        if (shorting) this.#arc(s, st, dt); else if (dead) this.#sputter(s, st, i, dt);
+        return;
+      }
       const crank = st.mesh.material.uniforms.uOpen;
       const angle = this.wheels.get(this.scenery.stations[i]);
       if (st.wheel) {

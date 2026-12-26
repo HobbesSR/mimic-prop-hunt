@@ -4,7 +4,7 @@ import { browser } from './page.mjs';
 
 const { test, ready } = await browser();
 
-test('a bite clears the scanner, turns the view once and leaves aim under mouse control', async () => {
+test('a bite clears the scanner, turns the view once and holds the aim to the hunter until the grip opens', async () => {
   const page = await ready('&seed=7');
   const result = await page.evaluate(() => {
     mh.solo('miner', 7);
@@ -26,17 +26,27 @@ test('a bite clears the scanner, turns the view once and leaves aim under mouse 
     const snared = trace();
     for (let i = 1; i < 12; i++) tick(1 / 60);
     const turned = Math.cos(renderer.camera.rotation.y);
-    input.yaw += 0.75;
-    const aim = input.yaw;
     hunter.grip = view.snap.me.held = 2;
+    for (let i = 0; i < 40; i++) tick(1 / 60);
+    // Pinned, a small turn of the mouse stays where it was put. A big one stops at the edge of the grip.
+    input.yaw = Math.PI + 0.25;
+    const aim = input.yaw;
     for (let i = 0; i < 12; i++) tick(1 / 60);
+    const moved = input.yaw - aim;
+    input.yaw = Math.PI + 2;
+    for (let i = 0; i < 12; i++) tick(1 / 60);
+    const held = input.yaw - Math.PI;
     hunter.grip = view.snap.me.held = 0;
+    input.yaw += 0.75;
+    const free = input.yaw;
     tick(1 / 60);
-    return { traces: [clear, snared, trace()], turned, moved: input.yaw - aim, camera: renderer.camera.rotation.y - aim };
+    return { traces: [clear, snared, trace()], turned, moved, held, freed: input.yaw - free, camera: renderer.camera.rotation.y - free };
   });
   assert.deepEqual(result.traces, [true, false, false]);
   assert.ok(result.turned < -0.97);
   assert.equal(result.moved, 0);
+  assert.ok(result.held > 0.3 && result.held < 0.5, `held to the hunter: ${result.held}`);
+  assert.equal(result.freed, 0);
   assert.ok(Math.abs(result.camera) < 0.02);
   await page.close();
 });

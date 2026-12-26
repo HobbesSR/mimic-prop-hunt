@@ -97,7 +97,7 @@ export function moments(report, name) {
     freed: (b) => (b.a === b.b ? `${name(b.a)} gets loose` : `${name(b.b)} gets ${name(b.a)} free`),
     bluffed: (b) => `${name(b.a)} scans ${name(b.b)} and reads it as clear`,
     scanMimic: (b) => `${name(b.a)} finds ${name(b.b)} with the scanner`,
-    act: (b) => (b.a === 1 ? 'The grid starts to fail' : 'The grid is almost gone'),
+    act: (b) => (b.a === 1 ? 'The hive grows bolder' : 'The gas gets into everything'),
     liftCalled: () => 'The lift is called', liftHere: () => 'The lift is here', liftGone: () => 'The lift leaves',
   };
   return report.beats.filter((b) => say[b.what]).map((b) => ({ ...b, text: say[b.what](b) }));

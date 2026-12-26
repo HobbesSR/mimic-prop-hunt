@@ -116,26 +116,12 @@ pub struct Spore {
     pub seen: bool,
 }
 
-/// Extra reserve spent in the last step, in seconds of charge per second.
-/// The balance tool samples the same rates that drive the grid.
-#[derive(Default)]
-pub struct Drain {
-    pub spores: f32,
-}
-
-impl Drain {
-    pub fn total(&self) -> f32 {
-        1.0 + self.spores
-    }
-}
-
 pub struct Gas {
     /// By region.
     pub pipes: Vec<Pipe>,
     /// The regions in the order the pump fills them, ending at the Shaft.
     pub line: [usize; SECTORS],
     pub spores: Vec<Spore>,
-    pub drain: Drain,
     planted: usize,
 }
 
@@ -149,7 +135,7 @@ impl Gas {
             let (tap, holds) = if sector == BASE { (crew as f32 * SPRAY_STOCK, crew as f32 * TANK_PER_MINER) } else { (0.0, TAP_HOLD) };
             Pipe { station, leaking: false, collar: false, tap, holds, cloud: Cloud::new(outlet) }
         }).collect();
-        Self { pipes, line: map.line(), spores: vec![], drain: Drain::default(), planted: 0 }
+        Self { pipes, line: map.line(), spores: vec![], planted: 0 }
     }
 
     /// Set a full-grown root down with its gas already out, for scenes and tests.
@@ -259,9 +245,16 @@ impl Sim {
     }
 
     pub(crate) fn seal(&mut self, i: usize, station: usize) {
-        let valve = &self.map.stations[station];
-        self.gas.pipes[valve.sector].leaking = false;
-        self.emit(What::Sealed, To::All, i as f32, valve.sector as f32, valve.pos);
+        let at = &self.map.stations[station];
+        let (sector, pos) = (at.sector, at.pos);
+        let what = if at.what == Station::Receptacle {
+            self.shorted[sector] = false;
+            What::CutOff
+        } else {
+            self.gas.pipes[sector].leaking = false;
+            What::Sealed
+        };
+        self.emit(what, To::All, i as f32, sector as f32, pos);
     }
 
     /// Sprays in the tank by the lift, for whoever stands at the cabinet.
@@ -303,8 +296,6 @@ impl Sim {
 
     pub(crate) fn step_gas(&mut self) {
         self.step_line();
-        let mut drain = Drain::default();
-        let mut bloom = [0.0_f32; SECTORS];
         for j in 0..self.gas.spores.len() {
             // Spray from a pipe does to a root what a can does, short of killing it.
             let doused = self.gas.spray_at(self.gas.spores[j].gas.pos) > BURST_BITE;
@@ -320,8 +311,6 @@ impl Sim {
                 }
             }
             s.gas.spread(&self.map, SPORE_LEVEL[s.stage], CLOUD_CLEAR);
-            let sector = self.map.sector_at(s.gas.pos);
-            bloom[sector] = bloom[sector].max(s.gas.level);
             if s.stage != was {
                 let (stage, pos) = (s.stage, s.gas.pos);
                 self.emit(What::Bloom, To::All, 0.0, stage as f32, pos);
@@ -338,9 +327,6 @@ impl Sim {
                 });
             }
         }
-        drain.spores = SPORE_DRAIN * bloom.iter().sum::<f32>();
-
-        self.gas.drain = drain;
 
         // Machines, pipes, benches and the tools on people's suits all stand in the exact
         // footprint rendered on the floor. Suits keep the crew safe.

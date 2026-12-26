@@ -1,10 +1,11 @@
 // The Tab map uses only public fixtures, depleted veins, loose cells and the viewer's own team.
-// It leaves out cradles. An empty one has a red ring to find it by.
-import { GAS, LIFT, LIFT_STATE, SIZE, STATION } from './core.js';
+// It leaves out cradles until one breaks. An empty one has a red ring to find it by.
+import { AWAKE, GAS, LIFT, LIFT_STATE, SIZE, STATION } from './core.js';
 import { SECTOR_PAINT } from './gfx/renderer.js';
 import { BROKEN, paint } from './glyphs.js';
 import { MACHINES, SECTORS } from './regions.js';
 import { NEEDS, callAge, gear, peg } from './workshop.js';
+import { reaches, stoppage } from './spray-line.js';
 
 const BENCHES = { [STATION.bench]: 'vise', [STATION.kitBench]: 'press' };
 
@@ -135,11 +136,30 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
     g.setLineDash([5, 3]); g.strokeStyle = '#fff0a0';
     g.beginPath(); g.moveTo(left, top); g.lineTo(left + side, top); g.stroke(); g.setLineDash([]);
   }
+  // The spray line down the trunk to the tank, solid for as far as the spray gets. The core says who is on it, and in what order.
+  const stop = stoppage(s, scenery), wet = (sector) => reaches(s, scenery, sector);
+  {
+    const tank = scenery.stations.find((st) => st.what === STATION.resupply), pump = scenery.mouths[5].z;
+    const run = [[46.5, pump], [46.5, 19.6], [46.5, tank.z], [tank.x + 0.6, tank.z]], cut = !stop ? -1 : stop.what === STATION.machine ? pump : scenery.mouths[stop.sector].z;
+    const stroke = (points, ink, dash) => { g.strokeStyle = ink; g.lineWidth = 3; g.setLineDash(dash); g.beginPath(); points.forEach(([x, z], i) => g[i ? 'lineTo' : 'moveTo'](...at(x, z))); g.stroke(); g.setLineDash([]); };
+    stroke(run, '#6a6358', [4, 5]);
+    const flows = run.filter(([, z]) => z >= cut);
+    if (stop && flows.length && cut < pump) flows.splice(run.filter(([, z], i) => i < 2 && z >= cut).length, flows.length, [46.5, cut]);
+    if (flows.length > 1) stroke(flows, '#7dffb0', []);
+  }
   for (const st of scenery.stations) {
     if (st.what === STATION.valve) {
       const { leaking, burst, collar } = s.regions[st.sector];
-      if (leaking || burst) sign('valve', st.x, st.z, leaking ? '#7dffb0' : '#e9dfc7', true);
-      else dot(st.x, st.z, 5, collar ? NEEDS.kit.ink : '#7dffb0');
+      if (leaking || burst) {
+        sign('valve', st.x, st.z, leaking ? '#7dffb0' : '#e9dfc7', true);
+      }
+      else dot(st.x, st.z, 5, !wet(st.sector) ? '#5b574e' : collar ? NEEDS.kit.ink : '#7dffb0');
+      continue;
+    }
+    if (st.what === STATION.receptacle) {
+      const { dead, shorting } = s.regions[st.sector];
+      if (dead) sign('power', st.x, st.z, shorting ? '#ffd27d' : '#e9dfc7', true);
+      if (shorting) label('Short', st.x, st.z - 2.6, '#ff9876', 15);
       continue;
     }
     if (st.what === STATION.strings) {
@@ -150,8 +170,8 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
     }
     if (st.what === STATION.machine) {
       const { broken: fault, done } = s.regions[st.sector];
-      const { name } = MACHINES[st.sector];
-      sign('machine', st.x, st.z, SECTOR_PAINT[st.sector], fault);
+      const { name, sign: icon } = MACHINES[st.sector];
+      sign(icon, st.x, st.z, SECTOR_PAINT[st.sector], fault);
       const text = fault ? 'Broken · ' + name : st.sector === 1 && done >= 1 ? name + ' · Empty' : name;
       label(text, st.x + Math.sin(st.yaw) * 5.2, st.z + Math.cos(st.yaw) * 2.6 - 0.7,
         fault ? '#ff9876' : '#e9dfc7', 15);
@@ -175,12 +195,15 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
     if (st.what === STATION.kitBench) label(`${s.shop.kits} kit${s.shop.kits === 1 ? '' : 's'} on the rack`, x, z - 2.2, NEEDS.kit.ink, 15);
   }
   sectorLabels(scenery).forEach(([x, z], i) => {
-    const dark = i && !s.regions[i].cell;
+    const dark = i && !s.regions[i].lit;
     label(SECTORS[i] + (dark ? ', dark' : ''), x, z, dark ? '#ff7157' : '#e9dfc7', 19);
   });
+  const dam = stop && scenery.stations.find((st) => st.what === stop.what && st.sector === stop.sector);
+  if (dam) label('Spray stops here', dam.x, dam.z, '#ff9876', 15, true);
   scenery.veins.forEach((v, i) => { if (s.veins[i] > 0) dot(v.x, v.z, 6, '#ffae3d'); });
   for (const core of s.loose) dot(core.x, core.z, 7, '#4fb8ff');
   for (const kit of s.kits) sign('kit', kit.x, kit.z, NEEDS.kit.ink);
+  for (const t of s.tools) sign(gear[t.kit].icon, t.x, t.z, gear[t.kit].ink);
   if (!me.mimic) for (const h of s.heaps) { dot(h.x, h.z, 8, '#ffae3d'); dot(h.x, h.z, 4, '#fff3cf'); }
   for (const p of s.calls) beacon(p.x, p.z, Math.max(0, 1 - callAge(s, p)));
   if (me.mimic) {
@@ -208,6 +231,7 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas) {
   dot(...onPlan(7, 83.1), 6, '#ffae3d'); label('Richium', ...onPlan(12, 83.7), '#e9dfc7');
   dot(...onPlan(23, 83.1), 7, '#4fb8ff'); label('Loose cell', ...onPlan(29, 83.7), '#e9dfc7');
   sign('machine', ...onPlan(40.6, 83.1), '#d8d3c4'); label('Machine', ...onPlan(47, 83.7), '#e9dfc7');
-  beacon(...onPlan(58, 83.1), 0); label('Case call', ...onPlan(64, 83.7), '#ffe098');
+  if (scenery.awake & AWAKE.caseCalls) { beacon(...onPlan(58, 83.1), 0); label('Case call', ...onPlan(64, 83.7), '#ffe098'); }
+  else { sign('valve', ...onPlan(57.4, 83.1), '#7dffb0'); label('Spray pipe', ...onPlan(64, 83.7), '#e9dfc7'); }
   paint(g, 'broken', ...at(...onPlan(76, 83.1)).map((v) => v - 11), 22, BROKEN); label('Broken', ...onPlan(81, 83.7), '#ff9b8a');
 }

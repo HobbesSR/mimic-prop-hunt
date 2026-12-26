@@ -1,7 +1,7 @@
 // Third-person sightlines. Pick the side of a grapple once. The player's
 // own yaw and pitch keep moving underneath this offset.
 import { MathUtils } from 'three';
-import { DISGUISED, GRIP, KINDS, LIFT, LIFT_STATE } from '../core.js';
+import { DISGUISED, GRIP, KINDS, LIFT, LIFT_STATE, STATION } from '../core.js';
 import { clamp, ease, lerp, wrap } from '../session.js';
 import { model, stationGeometry } from './models.js';
 import { cameraRoom } from './surfaces.js';
@@ -59,7 +59,7 @@ export class Chase {
     this.boxes = [
       ...scenery.props.map(propBox),
       ...scenery.veins.map((v, i) => fittedBox(v, model(`vein.${i}`))),
-      ...scenery.stations.map(s => fittedBox(s, stationGeometry(s))),
+      ...scenery.stations.filter(s => s.what !== STATION.receptacle).map(s => fittedBox(s, stationGeometry(s))),
       ...scenery.doors.flatMap((d) => [-1, 1].map((k) => ({ x: d.x + (d.alongX ? 0 : k * (d.half + 0.05)), z: d.z + (d.alongX ? k * (d.half + 0.05) : 0), yaw: 0, hx: 0.32, hz: 0.32, h: 3 }))),
       ...scenery.doors.map((d) => ({ x: d.x, z: d.z, yaw: d.alongX ? Math.PI / 2 : 0, hx: d.half + 0.2, hz: 0.32, from: 2.45, h: 3 })),
       ...[-1, 1].map((side) => ({ x: LIFT.x + side * LIFT.half, z: LIFT.z, yaw: 0, hx: 0.13, hz: LIFT.half, h: 3 })),
@@ -74,7 +74,7 @@ export class Chase {
     this.height = height;
     this.dist = 3;
     this.side = this.shoulder = this.toe = undefined;
-    this.shot = null;
+    this.shot = this.behind = null;
     this.progress = this.sight = this.lurch = this.digest = 0;
   }
 
@@ -179,17 +179,32 @@ export class Chase {
     };
   }
 
-  follow(camera, dt, time, snap, me, target, height, yaw, pitch, reduced) {
+  // Somebody pulls at the catch. Come round behind the shoulders, where left and right are the hunter's own.
+  #duel(dt, me, prey, contest, pitch) {
+    if (contest && prey && this.shot && !this.behind) {
+      const round = Math.atan2(me.x - prey.x, me.z - prey.z) - contest.base;
+      this.behind = { from: this.shot, turn: this.shot.turn + wrap(round - this.shot.turn), incline: -0.66 - pitch, t: 0 };
+    }
+    const b = this.behind;
+    if (!b) return;
+    b.t = clamp(b.t + dt * (contest ? 1.6 : -1.9), 0, 1);
+    const k = MathUtils.smoothstep(b.t, 0, 1), { from } = b;
+    this.shot = { ...from, turn: lerp(from.turn, b.turn, k), incline: lerp(from.incline, b.incline, k), distance: lerp(from.distance, 3.3, k) };
+    if (b.t === 0) this.behind = null;
+  }
+
+  follow(camera, dt, time, snap, me, target, height, yaw, pitch, reduced, contest) {
     this.#gather(me, snap);
     this.height += (height - this.height) * ease(10, dt);
     const h = this.height;
     const prey = me.grip === GRIP.grapple && !reduced && target;
     if (prey && this.shot?.slot !== prey.slot) this.shot = this.#compose(me, prey, yaw, pitch);
+    this.#duel(dt, me, prey, contest, pitch);
     this.digest = me.grip === GRIP.digest ? this.digest + dt : 0;
     const finishing = this.shot && this.digest > 0 && this.digest < 1.04;
     const rate = prey || finishing ? 1.72 : -2.45;
     this.progress = reduced ? 0 : clamp(this.progress + dt * rate, 0, 1);
-    if (this.progress === 0 && !prey) this.shot = null;
+    if (this.progress === 0 && !prey) this.shot = this.behind = null;
     const origin = this.#orbit(me, yaw, pitch, this.shot, this.progress);
     const { angle, tilt, x, y: py, z, flat, dy, blend } = origin;
     const swinging = this.progress > 0 && this.progress < 1;

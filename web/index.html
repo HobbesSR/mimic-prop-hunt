@@ -11,10 +11,7 @@
 <canvas id="view" aria-label="The mine"></canvas>
 
 <div id="hud" hidden>
-  <div id="top">
-    <div id="power"><div id="clock"></div><div id="reserve" hidden></div><span id="leaks"></span></div>
-    <div id="needs"><span id="cores"></span><span id="ore"></span></div>
-  </div>
+  <div id="top"></div>
   <p id="dispatch" aria-live="polite"></p>
   <div id="task"><p id="task-main"></p><p id="task-note"></p><p id="fault"></p></div>
   <ol id="feed" aria-live="polite"></ol>
@@ -22,15 +19,14 @@
   <div id="trace"><canvas width="260" height="70"></canvas><p></p></div>
   <div id="alarm"><p id="alarm-main"></p><p id="alarm-note"></p><i></i></div>
   <div id="burn" hidden><span></span><i></i></div>
+  <div id="found"><b></b><span></span></div>
   <div id="prompt"><i></i><kbd></kbd><span></span><div></div></div>
   <div id="miner-kit">
+    <div id="worn"><div id="plate"></div><div><div id="specialist"></div><div id="tool-use"></div></div></div>
     <div class="row" id="lamp"><label><kbd>F</kbd></label><span></span></div>
     <div class="bar" id="fuel"><label>Fuel</label><i></i></div>
     <div class="row"><label>Spray</label><span id="charges" class="pips"></span><span id="can"></span></div>
-    <div class="row"><label>Tank</label><span id="stock"></span></div>
     <div class="row"><label>Flares</label><span id="flares"></span></div>
-    <div class="row" id="specialist"></div>
-    <div class="row" id="tool-use"></div>
     <div id="fumes"></div>
     <div class="row" id="carry"></div>
   </div>
@@ -39,23 +35,30 @@
     <div class="bar" id="dark"><label>Dark</label><i></i></div>
     <div class="bar" id="blend"><label>Blend</label><i></i></div>
     <div class="bar" id="sonar"><label>Sonar</label><i></i></div>
-    <div class="bar" id="incubate"><label>Spore</label><i></i></div>
-    <div id="bud"></div>
     <div id="roots"></div>
     <div id="ringing" hidden></div>
     <div class="row" id="state"></div>
+  </div>
+  <div id="pod" hidden>
+    <svg viewBox="-50 -62 100 108" aria-hidden="true">
+      <g class="roots"><path d="M-3 22C-8 30-20 28-27 40M0 24C-1 32 3 36-1 45M4 22C10 30 19 27 28 39M-9 18C-20 20-28 17-38 26M10 18C22 21 29 16 39 25" pathLength="1"/></g>
+      <circle class="ring" r="27"/>
+      <g class="bulb">
+        <path class="sac" d="M0-34C13-22 22-9 22 5A22 21 0 0 1-22 5C-22-9-13-22 0-34Z"/>
+        <path class="veins" d="M0 24C-2 10 1-4 0-24M-1 12C-9 6-13-1-14-9M0 5C8 0 12-6 13-13M-1 18C-9 16-15 12-18 6M0 17C8 15 14 11 18 4"/>
+        <ellipse class="heart" cx="0" cy="4" rx="8" ry="10"/>
+        <path class="husk left" d="M-2-36C-17-24-26-9-25 7C-24 18-16 25-4 27C-12 12-13-14-2-36Z"/>
+        <path class="husk right" d="M2-36C17-24 26-9 25 7C24 18 16 25 4 27C12 12 13-14 2-36Z"/>
+      </g>
+    </svg>
+    <p><kbd>G</kbd><span></span></p>
   </div>
   <div id="breath">
     <p>Hold your breath</p>
     <div><kbd>A</kbd><span><b></b><i></i></span><kbd>D</kbd></div>
     <strong></strong>
   </div>
-  <div id="tug">
-    <p></p>
-    <div><kbd>E</kbd><span><em></em><b></b><i></i></span></div>
-    <u></u>
-    <strong></strong>
-  </div>
+  <div id="tug"><i></i><i></i><p></p><strong></strong></div>
   <div id="ways"></div>
   <div id="marks"></div>
   <div id="after"><h2>Eaten</h2><p id="after-note"></p><p class="keys"></p><p id="after-watch"></p></div>
@@ -154,33 +157,33 @@
     </div>
     <div id="how-miner" role="tabpanel" aria-label="Miners" class="guide">
       <div class="cards">
-        <article><h3>Get the lift away</h3><p>The lift wants two things, counted at the top of the screen: power cells and richium. Cells go in the sockets on the wall behind the cage. Richium goes in the ore cart by the gate. When it has both, hold E at the yellow call box and steer the needle.</p></article>
-        <article><h3>Cells are light</h3><p>A cell lights the region it stands in, and does nothing else. Take it and the lamps go out, but the machines there run on. The lift wants six cells, or eight for a crew of five or more. If there are fewer than four of you, it starts with one or two.</p></article>
-        <article><h3>Find your way</h3><p>Small marks point through the rock to the Shaft and to each region’s machine. Face one to read what it is and how far. Tools, taps and seams get a mark when you’re close. A mark never points at anything a mimic could be, so it can’t lie to you, and it can’t warn you either.</p></article>
-        <article><h3>Move the cells about</h3><p>An empty cradle has a dim red ring round its rim. You can see it from across a dark room, but thick gas smothers it. No mimic can copy a cradle. The lift’s sockets are cradles too, so you can take a cell back to light a region again. Release E after a pull, then hold it to put the cell back. Once the lift is called, the wall locks.</p></article>
+        <article><h3>Get the lift away</h3><p>The lift wants two things, counted on the glass at the top of the screen: power cells <i data-sign="cell"></i> and richium <i data-sign="seam"></i>. Cells go in the sockets on the wall behind the cage. Richium goes in the ore cart by the gate. When it has both, hold E at the yellow call box and steer the needle. A klaxon sounds, and red lamps turn over the gate until the lift has gone.</p></article>
+        <article><h3>Cells are light</h3><p>A cell lights the region it stands in, and does nothing else. Take it and the lamps there go out, but the machines run on and no other region feels it. The lift wants six cells, or eight for a crew of five or more. If there are fewer than four of you, it starts with one or two.</p></article>
+        <article><h3>Find your way</h3><p>Small signs point through the rock to the lift, the machines and the pipes. Look at one and it opens: what it is, where it belongs, how it’s doing and what it needs. Tools and seams get one when you’re close. A mark never points at anything a mimic could be, so it can’t lie to you, and it can’t warn you either.</p></article>
+        <article><h3>Move the cells about</h3><p>An empty cradle has a dim red ring round its rim. You can see it from across a dark room, but thick gas smothers it. No mimic can copy a cradle. Gas can break one, and then it lights nothing until it’s mended. The lift’s sockets are cradles too, so you can take a cell back to light a region again. Release E after a pull, then hold it to put the cell back. Once the lift is called, the wall locks.</p></article>
         <article><h3>Use your hands</h3><p>Hold E and use the mouse or arrow keys. Slide the bolt to search. Aim at each gold crystal to mine it. Guide each wire to its number. At a dial, steady the needle in green. Your spray is away and your head is down, so a mimic can take you from any side, even the front. Release E to look up. The work waits as you left it. Better still, have somebody watch your back.</p></article>
-        <article><h3>Take a tool</h3><p>Tap E at the tool wall in the Shaft. You wear one at a time, and some jobs need the right one. Whatever your tool works on is marked in the tool’s colour, and the line under its name says what’s next. If you die, your tool goes back on the wall.</p></article>
+        <article><h3>Take a tool</h3><p>Tap E at the tool wall in the Shaft. It has wrenches and crimpers. The last shift took the drills and the harnesses into the mine and never brought them back, so look for those in boxes a long way in. You wear one tool at a time, shown at the bottom left. Whatever it works on is marked in its colour, and the line under its name says what’s next. If you find another, it waits on the floor. Tap E to change, and your old one stays in its place. If you die, your tool goes back on the wall.</p></article>
         <article><h3>Read the signs</h3><p>A red triangle <i data-sign="broken"></i> means broken. The signs beside it are what the job takes. An outline is still missing, and one that’s filled in you have with you. There’s a plate with the same signs by every machine and pipe, so you can tell from across a dark room.</p>
           <ul><li><i data-sign="wrench"></i> The wrench mends <i data-sign="machine"></i> machines, <i data-sign="valve"></i> pipes and <i data-sign="kitBench"></i> benches</li><li><i data-sign="crimper"></i> The crimper makes <i data-sign="kit"></i> repair kits</li><li><i data-sign="harness"></i> The harness carries <i data-sign="cell"></i> cells and <i data-sign="heap"></i> cut richium</li><li><i data-sign="drill"></i> The drill cuts <i data-sign="seam"></i> seams and digs out <i data-sign="root"></i> roots</li><li><i data-sign="hand"></i> Anybody with free hands can shut a leak</li></ul></article>
         <article><h3>Put the drill to work</h3><p>A pick only gets the two loose lumps out of a seam. The drill gets all four, and it digs out the roots of spores. Stand over one, look at its foot and hold E. That takes no spray, and the root never grows back. You keep your eyes up while you drill, but the whole mine hears it.</p></article>
-        <article><h3>Follow the harness</h3><p>A cell or an armful of richium in your arms halves your pace, and you can’t run, search or spray. The haul harness has a hook for each of two loads. Whoever wears it goes at full speed with both hands free. There’s one for a crew of up to four, so stay near them and leave your loads where they can fetch them. Running with a load wears the straps, twice as fast with two. Walking doesn’t.</p></article>
-        <article><h3>Mend the harness</h3><p>It tears if you run with loads for too long, or if a mimic pins you in it. Everything on it falls, and it carries nothing until it’s mended. Wear it to the repair bench, just off the trunk, hold E and match the leads. Anyone can, and it takes no kit. A worn one takes a moment and a torn one takes longer. There may be a second harness under a lid. That one is torn already.</p></article>
+        <article><h3>Follow the harness</h3><p>A cell or an armful of richium in your arms halves your pace, and you can’t run, search or spray. The haul harness has a hook for each of two loads. Whoever wears it goes at full speed with both hands free. Somebody has to find one first. After that, stay near them and leave your loads where they can fetch them. Running with a load wears the straps, twice as fast with two. Walking doesn’t.</p></article>
+        <article><h3>Mend the harness</h3><p>It tears if you run with loads for too long, or if a mimic pins you in it. Everything on it falls, and it carries nothing until it’s mended. Wear it to the repair bench, just off the trunk, hold E and match the leads. Anyone can, and it takes no kit. A worn one takes a moment and a torn one takes longer.</p></article>
         <article><h3>Carry the richium</h3><p>What you cut falls at the foot of the seam. Tap E to pick it up. Four lumps make a full armful, and that’s all one seam holds. Each one slows you a little more, so two get home sooner than four. Q sets a load down, and so does drawing your spray, unless it’s on the harness. Anyone can pick up what you cut or drop, so one of you can dig while another carries.</p></article>
         <article><h3>Make a repair kit</h3><p>Only the crimper can. The kit bench is in the first room off the trunk, on one side or the other. Hold E there and join the wires. The rack holds three, and anyone can tap E to take one. A kit fills both hands. Drawing your spray drops it, so walk with a friend.</p></article>
         <article><h3>Mend a machine</h3><p>All five machines start the shift broken. You can win without mending any, but each one helps for as long as it runs. It takes the wrench and a kit. Gas from a root can break one again. The kit bench needs only the wrench.</p></article>
-        <article><h3>Start with the pump</h3><p>The pump in Excavation makes your spray. Until somebody mends it, the tank by the lift only runs down. It fills a pipe through every region, and each orange wheel on the way is a tap with a little in it. If a pipe bursts on the way, the tank stops filling.</p></article>
+        <article><h3>Start with the pump</h3><p>The pump in Excavation makes your spray. Until somebody mends it, the tank by the lift only runs down. It fills one pipe through every region, and each orange wheel on the way is a tap with a little in it. One break dries every pipe after it, however sound they are. The gauge beside the spray can <i data-sign="spray"></i> at the top of the screen shows what’s broken and where, and so does the sign over the tank.</p></article>
         <article><h3>Shut a burst pipe</h3><p>Roots eat pipes. A burst pours your spray out in a green cloud that drives mimics off and shrinks roots, so it’s a good place to stand while it lasts. Hold E at the wheel and follow the turns to stop the leak. Then mend the pipe with the wrench and a kit.</p></article>
-        <article><h3>Open the lids early</h3><p>Some of the lift’s cells are shut in boxes that nobody has found, so somebody has to go looking. Only shut boxes are worth opening, and every one holds something: a power cell, a drill, another tool or a pipe collar. A double click means a cell or a drill, or a mimic making the same call. Fit a collar at an orange wheel and that pipe can never burst.</p></article>
+        <article><h3>Open the lids early</h3><p>The lift can’t leave without the cells that are shut in boxes, and nothing but opening lids will find them. Each box <i data-sign="box"></i> at the top of the screen is one that’s still out there. Every shut box holds something: a power cell, a tool or a pipe collar. An open one is empty. The last shift started at the trunk, so the further in you go, the better the finds. Fit a collar at an orange wheel and that pipe can never burst.</p></article>
         <article><h3>Kill a spore</h3><p>Amber fog means a mimic has been here. Find the purple growth in it. Press R to draw and aim at its foot. Each squeeze cuts one stage. Release and wait for Ready before firing again. Leave a bud and it grows back. Whoever has the drill can dig out the whole root without a spray.</p></article>
         <article><h3>Check before you reach in</h3><p>A prop that shivers has only just sat down, or you’re scared and seeing things. One that has waited a while never moves. Face a suspect prop and hold right mouse to scan. The reading is for you alone, and nothing marks the prop after, so tell the others. It can bluff a clear reading. The last pull of a false bolt traps you, even head on. Release E before that to pull away.</p></article>
         <article><h3>Spray first</h3><p>Turn towards the sound of a shell cracking. Facing a mimic blocks a lunge, unless your hands are in a lock. If it snares you from behind, slip behind rock or a locker, or spray. A hit sends it reeling for about eight seconds. It can’t grab for a while after. After working, press R to draw. It takes a moment and drops whatever you’re carrying. Hold left mouse during the draw to squeeze the trigger as the can clicks. If the arms pin you before the jet comes out, you keep the charge.</p></article>
         <article><h3>Know the three bodies</h3><p>You can tell them apart when they run. Left to itself, a Veil sits in a shut box and waits for your hand. A Spindle comes after whoever is walking, above all with a load. A Bell hides where there’s work to do and waits for your head to go down. A person can play any of them any way they like.</p></article>
         <article><h3>Save each other</h3><p>Watch a partner’s back while they work. A bot with spray can cover you or escort the last load home. A red outline means a teammate needs your spray. Aim at the hunter until the prompt names your friend. One squeeze can free them and cut a spore. A feeding hunter blocks your path. Run right up to it and even a sideways spray hits. Your jet always hits the one snaring you, so aim at a second hunter to catch both. Mist guards a doorway as it spreads and sinks. Sprayed free? Move while the green bar lasts. Another hunter has to wait to grab you. Let go of E before working again.</p></article>
-        <article><h3>Pull a friend free</h3><p>No spray? Tap E beside a pinned friend to take hold. A needle swings across a dial. Tap E while it crosses the gold, as near the middle as you can. You get one go each swing, and a bad one tightens the grip. Light on the hunter turns more of the dial gold, so use your lamp. Two of you pull better than one. Watch your backs, because the hunter hasn’t been sprayed and will be after you again.</p></article>
+        <article><h3>Pull a friend free</h3><p>No spray? Tap E beside a pinned friend to take hold. The hunter’s arms are weak on one side, and your friend gets dragged that way. Swing the mouse, or hold A or D, to pull with them. The line round your friend is amber while you pull the wrong way and the arms tighten. It turns green when you have it right, and the arms come off one by one. Light on the hunter loosens its arms, so use your lamp. Two of you pull better than one. Watch your backs, because the hunter hasn’t been sprayed and will be after you again.</p></article>
         <article><h3>Use the light</h3><p>The mine’s lamps and your headlamp sear a mimic’s bare skin. The more light on it, the slower it crawls, changes shape and feeds, so keep your lamp on one that has a friend. Press F to switch on. The beam is narrow, so aim it at the body. The lamp burns the fuel you run on. Switch it off and walk to recover a little, or refill at the cabinet. The lamp stutters when fuel runs low. A lit room can still bite.</p></article>
-        <article><h3>Know what each machine gives</h3><p>The pump comes first. Processing’s press sends richium to the lift’s cart until its hopper is empty, which saves you carrying one armful. Refinery’s still adds spray to the tank. Maintenance’s kit maker hangs a repair kit on the rack as soon as you mend it, and goes on making them, so nobody has to wear the crimper. The batteries in Quarters make the grid last longer.</p></article>
+        <article><h3>Know what each machine gives</h3><p>The pump comes first. Processing’s press sends richium to the lift’s cart until its hopper is empty, which saves you carrying one armful. Refinery’s still adds spray to the tank. Maintenance’s kit maker hangs a repair kit on the rack as soon as you mend it, and goes on making them, so nobody has to wear the crimper. The batteries in Quarters soak up half of every short.</p></article>
         <article><h3>Get back to the Shaft</h3><p>Follow the yellow lift mark and the boards along the trunk. Call the lift as soon as it has everything. The call shuts nothing down. While the grid holds you can wait in the light, refill and mend. If the grid dies, you wait in the dark. Cover the open gate until the cage lands. The cart rolls aboard by itself.</p></article>
-        <article><h3>Don’t lose the grid</h3><p>When the charge runs out, every lamp dies and stays dead. The lift won’t come for you. It still needs its cells and its richium. The machines work on. In the dark, hunters run faster, feed faster and get over spray sooner, and it gets worse every minute. A light on them still holds them back. Dials take an extra contact, and the cabinet gives one spray at a time.</p></article>
+        <article><h3>Don’t lose the grid</h3><p>When gas eats through a cradle, it shorts. Its own region goes dark, and it drags down every lamp in the mine. The longer it sparks, the harder and the more often they all dip, until the grid fails and they stay out for good. It takes two whole cradles to hold it up. Lose the second-to-last and it fails at once, however steady it was. Anyone with free hands can cut a short off: hold E at the cradle. The grid settles by itself after that. The wrench and a repair kit bring that region’s light back. Time doesn’t wear the grid down, and nor does taking a cell. If it does fail, the lift still needs its full load. Hunters get faster and stronger every minute in the dark, dials take an extra contact, and the cabinet gives one spray at a time. The red lamps are on a circuit of their own. They never dip and never go out.</p></article>
         <article><h3>If you’re eaten</h3><p>You’ll see what did it and how long it had been waiting. Click to watch the others, press 1 to take over a free miner or 2 to join the hive when a place is available.</p></article>
       </div>
       <dl><dt>W A S D</dt><dd>Walk</dd><dt>Shift</dt><dd>Run, on fuel</dd><dt>C</dt><dd>Creep. Mimics hear footsteps</dd><dt>E</dt><dd>Tap to take a tool, pick something up or take hold of a pinned friend. Hold to work</dd><dt>R</dt><dd>Draw repellent</dd><dt>Left mouse</dt><dd>Spray when ready</dd><dt>Right mouse</dt><dd>Hold to scan a prop</dd><dt>T</dt><dd>Call teammates to you</dd><dt>F</dt><dd>Headlamp. Burns fuel</dd><dt>Q</dt><dd>Put down what you’re carrying</dd><dt>Tab</dt><dd>Map</dd></dl>
@@ -192,18 +195,17 @@
         <article><h3>Be the box they open</h3><p>Copy a closed box. If a miner scans you, steer the needle into the green with A or D, then let go. Finish there and you read clear. A new shell shivers now and then, less and less, and after 25 seconds of sitting it stops for good. Feel the bolt slide. Stay still through the last pull and you catch them from any side. Only a teammate can get them out.</p></article>
         <article><h3>Wait for busy hands</h3><p>A miner picking a lock, wiring a panel, turning a valve or swinging a pick can only see round the edges of the job. Facing you won’t save them. Come in slowly, because they look up at a noise, and pick a dark room if you can. One with the drill still sees you.</p></article>
         <article><h3>Open and shut</h3><p>Press F to open or shut the lid of your shell, folded or on your legs. Miners reach into a shut box and walk past an open one. They can hear you do it, and a shell that has just moved starts to shiver again as if you had only then sat down.</p></article>
-        <article><h3>Sow spores</h3><p>Stay folded until the spore bar fills. Getting up loses the bud. Aim for clear floor and press G to plant. Look down to bring the marker closer. Stay hidden to grow another. Planted roots survive when you move. Their gas eats machines, pipes and the kit bench, faster as the grid runs down. It’s the only thing that breaks a machine. Plant by the pump and they run out of spray. Spread roots across regions to drain more power.</p></article>
+        <article><h3>Sow spores</h3><p>A bud grows under your shell while you stay folded. It beats faster as it ripens. Getting up loses it. When it opens, aim for clear floor and press G to plant. Look down to bring the marker closer. Stay hidden to grow another. Planted roots survive when you move. Their gas eats machines, pipes, benches and cradles, and faster as the shift wears on. It’s the only thing that breaks a machine. Plant by the pump and they run out of spray. Plant by a cradle and it shorts, and two shorts at once will soon take the whole grid. Leave them only one good cradle and it goes at once.</p></article>
         <article><h3>See by sound</h3><p>You do when you’re set. Distant echoes blur and their bearings can be off. Your sonar reaches much further than any footstep, and miners glow for a moment as it passes. They hear it too. Frightened miners have loud hearts.</p></article>
         <article><h3>Hunt together</h3><p>A violet bar under a teammate’s name shows their catch. Cover the rescue from a different angle. A miner sprayed free can slip your grip until the green bar drains. Grab the rescuer or wait for the opening.</p></article>
-        <article><h3>Hold on to your catch</h3><p>A miner with no spray can take hold of your catch and pull. You feed at half pace while they do. Tap E while the needle crosses the violet to clench. You get one go each swing. Light turns violet to gold, and a clench in the gold loosens your grip. Hold your fights in the dark, or let another hunter take the rescuer.</p></article>
+        <article><h3>Hold on to your catch</h3><p>A miner with no spray can take hold of your catch and pull. You feed at half pace while they do. Swing the mouse to wrench your catch away from the side they’re pulling to. When they catch up, swing back the other way. The edges of your view light up while you have the better of them. Light loosens your arms. Hold your fights in the dark, or let another hunter take the rescuer.</p></article>
         <article><h3>Live in the dark</h3><p>You hatch bare. Without a shell you run fastest in the dark and feel the light more keenly. Every cell the crew pulls gives you another dark region. Your eyes open there: the room turns cold and clear, miners look warm and light looks hot. The hotter it looks, the more it hurts. Lamps and headlamps slow your legs, changes and meals. A finished disguise shuts light out.</p></article>
         <article><h3>If you’re sprayed</h3><p>Your legs run backwards for eight long seconds, whatever you press. Turn or strafe to steer. Then they obey but swerve, and you still can’t grab or change shape. It clears after that. Crossing the green mist starts it all again. While your ears are ringing, setting or pulsing sonar can conjure footsteps and phantom miners. Watch the second step for a green echo. You can trust the Grab prompt.</p></article>
-        <article><h3>Lay a false trail</h3><p>Outside the Shaft, set as a closed container. Tap E to imitate the double click of a box with a cell or a drill in it. Each click gives you a short echo. Press E again, stand up or pulse sonar to stop calling.</p></article>
         <article><h3>Go for the harness</h3><p>One miner can run home with two loads on their back. Without them the crew carries by hand, one load each at half the pace, with nothing to spray you with. Pin whoever wears it. The harness tears and the loads fall, even if somebody frees them. Then they have to take it to the repair bench, so you know where they’ll be.</p></article>
         <article><h3>Tear up the kit bench</h3><p>Your claws can’t get into a machine, but they can wreck the bench in the first room off the trunk, where every repair kit comes from. Face it and hold E. Until somebody mends it, nobody can make a kit for the pump. Then the hive has to wait before it can wreck it again. Hold Tab to see where it is.</p></article>
         <article><h3>Cut them off</h3><p>Every way home comes out on the trunk, and the lift has one door. Wait along it, near a cell they have to fetch, or by the wall where the cells go. Hold Tab to scout this shift’s passages. At the lift, reach through the open gate and keep clear of the posts.</p></article>
       </div>
-      <dl><dt>W A S D</dt><dd>Crawl</dd><dt>C</dt><dd>Creep silently</dd><dt>E</dt><dd>Copy a prop. Hold to tear up the kit bench. Set, tap to call like a stocked box. Tap to clench when somebody pulls</dd><dt>F</dt><dd>Open or shut your lid</dd><dt>R</dt><dd>Shed your shell to run bare</dd><dt>Space</dt><dd>Set, or get up</dd><dt>G</dt><dd>Plant a ripe spore</dd><dt>Left mouse</dt><dd>Grab from behind, or spring from cover</dd><dt>Right mouse</dt><dd>Sonar, while set. They can hear it</dd><dt>A D</dt><dd>Hold your breath when scanned</dd><dt>Tab</dt><dd>Map</dd></dl>
+      <dl><dt>W A S D</dt><dd>Crawl</dd><dt>C</dt><dd>Creep silently</dd><dt>E</dt><dd>Copy a prop. Hold to tear up the kit bench</dd><dt>F</dt><dd>Open or shut your lid</dd><dt>R</dt><dd>Shed your shell to run bare</dd><dt>Space</dt><dd>Set, or get up</dd><dt>G</dt><dd>Plant a ripe spore</dd><dt>Left mouse</dt><dd>Grab from behind, or spring from cover</dd><dt>Right mouse</dt><dd>Sonar, while set. They can hear it</dd><dt>A D</dt><dd>Hold your breath when scanned</dd><dt>Tab</dt><dd>Map</dd></dl>
     </div>
   </section>
 
@@ -212,6 +214,7 @@
     <label class="field">Mouse speed <input id="sensitivity" type="range" min="0.2" max="3" step="0.05"></label>
     <label class="field">Look up and down <select id="invert"><option value="off">Normal</option><option value="on">Inverted</option></select></label>
     <label class="field">Field of view <input id="fov" type="range" min="60" max="95" step="1"></label>
+    <label class="field">Camera shake and sway <select id="calm"><option value="off">Full</option><option value="on">Less</option></select></label>
     <label class="field">Volume <input id="volume" type="range" min="0" max="1" step="0.02"></label>
     <label class="field">Music <input id="music" type="range" min="0" max="1" step="0.02"></label>
     <label class="field">Graphics <select id="quality"><option value="low">Low</option><option value="laptop">Laptop</option><option value="medium">Medium</option><option value="high">High</option></select></label>

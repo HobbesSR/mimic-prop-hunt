@@ -224,7 +224,7 @@ export function propGeometry() {
 }
 
 export function stationGeometry({ what, sector }) {
-  return model(what === STATION.machine ? `machine.${sector}` : `station.${what}`);
+  return model(what === STATION.machine ? `machine.${sector}` : what === STATION.receptacle ? 'cell cradle' : `station.${what}`);
 }
 
 export const SUITS = [

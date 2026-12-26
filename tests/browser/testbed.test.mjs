@@ -32,7 +32,7 @@ test('every scene can be set in any mine, on open ground and in plain sight', as
   });
   for (const { id, seed, light, stuck } of seen) {
     // By sound alone there is little to see before the first pulse, and by one lamp only what it points at.
-    assert.ok(light > ({ sonar: 0.001, gleam: 0.001, blackout: 0.06, lamp: 0.06, cradle: 0.06 }[id] ?? 0.15), `${id} in mine ${seed} shows something: ${light}`);
+    assert.ok(light > ({ sonar: 0.001, gleam: 0.001, blackout: 0.06, lamp: 0.06, cradle: 0.06, spinners: 0.06 }[id] ?? 0.15), `${id} in mine ${seed} shows something: ${light}`);
     assert.deepEqual(stuck, [], `nothing in ${id} in mine ${seed} is inside the rock`);
   }
 });
@@ -146,6 +146,41 @@ test('Space drags what is under the pointer, held or tapped, and presses the pan
   assert.equal(await page.evaluate(() => tb.bench.scene.id), 'sonar');
 });
 
+test('the klaxon scene calls the lift, can be heard, and leaves the rest of the test bed silent', async () => {
+  const page = await open();
+  await start(page, 'props');
+  const press = async (box, text) => { const b = page.locator(`${box} button`, { hasText: text }); await b.scrollIntoViewIfNeeded(); const at = await b.boundingBox(); await page.mouse.move(at.x + 8, at.y + 8); await page.keyboard.press('Space'); };
+  await press('#scenes', 'The klaxon');
+  await page.waitForFunction(() => tb.audio.ctx?.state === 'running' && tb.audio.clips.has('klaxon') && tb.audio.clips.has('hoist') && tb.audio.clips.has('landing'));
+  await page.evaluate(() => {
+    const { audio } = tb, begin = AudioBufferSourceNode.prototype.start;
+    globalThis.heard = [];
+    AudioBufferSourceNode.prototype.start = function (...args) { for (const [name, clip] of audio.clips) if (this.buffer === clip) heard.push(name); return begin.apply(this, args); };
+  });
+  const count = (name) => page.evaluate((name) => heard.filter((h) => h === name).length, name);
+  await page.waitForFunction(() => heard.includes('skitter'));
+  assert.equal(await count('klaxon'), 0, 'nobody has called');
+  await press('#switches', 'Call the lift');
+  await page.waitForFunction(() => tb.bench.values.ride > 0.2);
+  assert.equal(await count('klaxon'), 1);
+  // The slider jumps along the ride, past the second blast and then to just before it lands.
+  const jump = (to) => page.evaluate((to) => { const e = document.querySelector('[data-dial=ride]'); e.value = to; e.dispatchEvent(new Event('input')); }, to);
+  await jump(7.8);
+  await page.waitForFunction(() => tb.bench.values.ride > 8.2);
+  assert.equal(await count('klaxon'), 2);
+  await jump(39.5);
+  await page.waitForFunction(() => tb.bench.values.ride > 40.2);
+  assert.deepEqual([await count('klaxon'), await count('hoist'), await count('landing')], [2, 1, 1]);
+  assert.match(await page.evaluate(() => document.querySelector('#top').getAttribute('aria-label')), /\d/);
+  await jump(45.9);
+  await page.waitForFunction(() => !tb.bench.values.calling && tb.bench.values.ride === 0 && document.querySelector('[data-switch=calling]').getAttribute('aria-pressed') === 'false');
+  await start(page, 'klaxon');
+  await frames(page, 5);
+  assert.equal(await page.evaluate(() => tb.bench.values.calling), false, 'starting again does not call it');
+  await start(page, 'props');
+  await page.waitForFunction(() => tb.audio.ctx.state === 'suspended');
+});
+
 test('a link brings back the same view, and dials left behind go back to the game’s own', async () => {
   const page = await open();
   await start(page, 'hurt', { region: 2, seed: 21 });
@@ -238,4 +273,41 @@ test('whoever moves throws a shadow like the prop they wear, which goes out with
   assert.ok(Math.abs(closing.area - nobody.area - settled) < 0.35 * settled, `closing up does not change the shadow: ${text}`);
   assert.ok(blackout.area < 0.05, `it goes out with the lamp: ${text}`);
   assert.equal(hunter.dark, 0, `a hunter is promised no shade: ${text}`);
+});
+
+test('the red lamps over the gate are dead until the lift is called, and then turn and light the dark', async () => {
+  const page = await open();
+  const look = (values, seconds = 1.5) => page.evaluate(([values, seconds]) => {
+    tb.start(tb.SCENES.find((s) => s.id === 'spinners'), { values: { fog: 0, passers: false, headlamps: false, ...values } });
+    const { renderer } = tb.bench, gl = renderer.gl.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, pixels = new Uint8Array(w * h * 4);
+    let red = 0, turned = [];
+    for (let i = 0; i < seconds * 60; i++) {
+      tb.draw(1 / 60);
+      if (i % 15) continue;
+      turned.push(renderer.spinners.turned);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      let n = 0;
+      for (let k = 0; k < pixels.length; k += 4) if (pixels[k] > 60 && pixels[k] > 3 * pixels[k + 2]) n++;
+      red = Math.max(red, n / (w * h));
+    }
+    return { red, turned: Math.max(...turned) - Math.min(...turned), lit: renderer.spinners.lit };
+  }, [values, seconds]);
+  const dead = await look({ summoned: false }), called = await look({ summoned: true });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const calm = await look({ summoned: true });
+  await page.emulateMedia({ reducedMotion: null });
+  assert.ok(calm.turned > 0.1, 'they turn whatever the system says about motion');
+  assert.deepEqual([dead.lit, dead.turned], [0, 0]);
+  assert.ok(called.lit > 0.95 && called.turned > 0.1, JSON.stringify(called));
+  assert.ok(called.red > dead.red + 0.05, `${dead.red} of the picture is red, and then ${called.red}`);
+  // Two flashes a turn, and more than three a second can bring on a fit, whatever the dial says.
+  const flashes = await page.evaluate(() => {
+    tb.start(tb.SCENES.find((s) => s.id === 'spinners'), { values: { turning: 0.1, passers: false } });
+    const { spinners } = tb.bench.renderer;
+    for (let i = 0; i < 180; i++) tb.draw(1 / 60);
+    let turns = 0;
+    for (let i = 0; i < 60; i++) { const from = spinners.turned; tb.draw(1 / 60); turns += (spinners.turned - from + 1) % 1; }
+    return 2 * turns;
+  });
+  assert.ok(flashes > 1 && flashes <= 2.6, `${flashes} flashes a second`);
 });

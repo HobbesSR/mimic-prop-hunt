@@ -77,12 +77,14 @@ test('the shadow of a prop goes out with the lamp that throws it', async () => {
     const clear = (x, z) => renderer.scenery.props.every((p) => Math.hypot(p.x - x, p.z - z) > 1.3)
       && renderer.scenery.stations.every((s) => Math.hypot(s.x - x, s.z - z) > 2.1);
     // Open floor in the shade of a room's own lamp, well clear of what throws it, with no red light on it.
+    // Somewhere two metres off has to have a clear view of it.
+    const from = (x, z) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [x + Math.sin(k * 0.785) * 2, z + Math.cos(k * 0.785) * 2, k * 0.785]).find(([a, b]) => game.session.game.reach(a, b, x, z) === 1 && clear(a, b));
     let best = null;
     for (let z = 2; z < 78; z += 0.3) for (let x = 2; x < 94; x += 0.3) {
       const score = data[dot(x, z) + 1] * light[tile(x, z)];
-      if (data[dot(x, z) + 2] === 0 && alarm[tile(x, z)] < 0.02 && score > (best?.score ?? 0) && clear(x, z)) best = { score, x, z, region: data[dot(x, z) + 3] };
+      if (data[dot(x, z) + 2] === 0 && alarm[tile(x, z)] < 0.02 && score > (best?.score ?? 0) && clear(x, z) && from(x, z)) best = { score, x, z, region: data[dot(x, z) + 3] };
     }
-    const at = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [best.x + Math.sin(k * 0.785) * 2, best.z + Math.cos(k * 0.785) * 2, k * 0.785]).find(([x, z]) => game.session.game.reach(x, z, best.x, best.z) === 1 && clear(x, z));
+    const at = from(best.x, best.z);
     const read = (on, shaded) => {
       data.set(still);
       if (!shaded) for (let i = 0; i < data.length; i += 4) data[i + 1] = data[i + 2] = 0;

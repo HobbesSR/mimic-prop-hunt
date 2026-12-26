@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 39;
+export const VERSION = 42;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
@@ -13,22 +13,22 @@ export const CART_ROLL = -4.65;
 
 /** Input bits: `btn` in core/src/sim.rs. */
 /** Rules that are built but asleep: `Awake` in core/src/dormant.rs. */
-export const AWAKE = { toolWear: 1, lightBoard: 2, flares: 4, spareCans: 8 };
+export const AWAKE = { toolWear: 1, lightBoard: 2, flares: 4, spareCans: 8, caseCalls: 16, fullWall: 32 };
 /** The bits for a list such as "flares,light-board", or "all". */
-export const waking = (list) => (list === 'all' ? 15 : (list ?? '').split(',').reduce((sum, name) => sum | (AWAKE[name.replace(/-(.)/g, (_, c) => c.toUpperCase())] ?? 0), 0));
+export const waking = (list) => (list === 'all' ? 63 : (list ?? '').split(',').reduce((sum, name) => sum | (AWAKE[name.replace(/-(.)/g, (_, c) => c.toUpperCase())] ?? 0), 0));
 export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, lamp: 64, drop: 128, set: 256, rally: 512, hand: 1024, draw: 2048 };
 /** Events: `What` in core/src/sim.rs, in order. */
 export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanStart', 'scanClear', 'scanMimic', 'spray', 'repelled',
   'snare', 'grapple', 'eaten', 'freed', 'rummage', 'loot', 'pick', 'ore', 'coreTaken', 'coreFed', 'oreBanked', 'blackout', 'relight',
   'act', 'liftCalled', 'liftHere', 'liftGone', 'flareThrown', 'twitch', 'phantom', 'heartbeat', 'resupplied', 'sabotage', 'over',
   'morph', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'seared', 'recovered', 'misted', 'draw', 'ready', 'mirage', 'made',
-  'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared', 'tookHold', 'strike', 'oreTaken', 'oreDropped'];
+  'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared', 'tookHold', 'strike', 'oreTaken', 'oreDropped', 'shorted', 'cutOff'];
 export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, deposit: 6, callLift: 7, spray: 8, draw: 9, sabotage: 10, morph: 11, seat: 12, shed: 14, spring: 15,
   equip: 16, repair: 17, rebuild: 18, seal: 19, assemble: 20, kit: 21, fit: 22, pull: 23, uproot: 24 };
 export const changingShape = (job) => job === JOB.morph || job === JOB.shed;
 export const TOOL = { hands: 0, spray: 1, pick: 2 };
-export const FOCUS = { none: 0, prop: 1, vein: 2, station: 3, core: 4, kit: 5, heap: 6, root: 7 };
-export const STATION = { lift: 0, resupply: 1, machine: 2, wrench: 3, harness: 4, drill: 5, bench: 6, valve: 7, crimper: 8, kitBench: 9, strings: 10, cart: 11 };
+export const FOCUS = { none: 0, prop: 1, vein: 2, station: 3, core: 4, kit: 5, heap: 6, root: 7, tool: 8 };
+export const STATION = { lift: 0, resupply: 1, machine: 2, wrench: 3, harness: 4, drill: 5, bench: 6, valve: 7, crimper: 8, kitBench: 9, strings: 10, cart: 11, receptacle: 12 };
 /** What a cloud is: the crew's spray from a burst pipe, or caustic gas from a root. */
 export const GAS = { pipe: 0, spore: 1 };
 export const KIT = { none: 0, wrench: 1, harness: 2, drill: 3, crimper: 4 };
@@ -37,7 +37,9 @@ export const LOOT = { empty: 0, core: 1, collar: 2, wrench: 3, harness: 4, drill
 export const GRIP = { open: 0, snare: 1, grapple: 2, digest: 3 };
 export const HELD = { no: 0, snared: 1, grappled: 2 };
 /** Numbers from core/src/tuning.rs that the HUD has to speak of: a full armful, light that sears, hooks for repair kits, lumps loose enough for a pick. */
-export const ORE_CAP = 4, SEAR = 0.6, KIT_RACK = 3, LOOSE = 2;
+export const ORE_CAP = 4, SEAR = 0.6, KIT_RACK = 3, CRADLES_LEAST = 2, LOOSE = 2, PULL_ARC = 0.55;
+/** The light channel of the red lamps. Nothing dims them. */
+export const EMERGENCY = 6;
 /** Numbers from core/src/work.rs: pulls to a lock, blows to a lump, and quarter turns to shut a valve. */
 export const PULLS = 7, BLOWS = 4, QUARTERS = 6;
 /** Lumps somebody can get out of a seam that has this many left: `Vein::yields` in core/src/map.rs. */
@@ -122,10 +124,11 @@ export class Game {
    * Place the cast and lights for the test bed or a local practice scene.
    * `sonar` pulses for that slot and returns the wait that the rules ask for.
    */
-  pose({ power, flares = [], actors = [], tick = 0 }) {
+  pose({ power, grid = 1, flares = [], actors = [], tick = 0 }) {
     const { wasm, ptr } = this;
     wasm.testbed_clear(ptr, tick);
     power.forEach((p, i) => wasm.testbed_power(ptr, i, p));
+    wasm.testbed_grid(ptr, grid);
     for (const f of flares) wasm.testbed_flare(ptr, f.x, f.z, f.left);
     // Hunters last: each feels the light that is there already.
     for (const a of actors.toSorted((p, q) => p.mimic - q.mimic)) {
@@ -145,6 +148,8 @@ export class Game {
   }
   /** Leave one heap of richium on the floor, and no other. */
   heap(x, z, lumps) { this.wasm.testbed_heap(this.ptr, x, z, lumps); }
+  /** Leave one more tool on the floor, or none at all. */
+  leaveTool(x, z, kit) { this.wasm.testbed_tool(this.ptr, x, z, kit); }
   /** Empty a miner's can. */
   spend(slot) { this.wasm.testbed_spend(this.ptr, slot); }
   /** Break the fixture at this index in the list of stations. A pipe starts to leak. */
@@ -196,8 +201,8 @@ export class Game {
   }
 }
 
-const HEAD = 92;
-const SELF = 62;
+const HEAD = 94;
+const SELF = 61;
 const ACTOR = 30;
 
 /** What caught a miner, or `null`. The report carries one for each of the dead. */
@@ -212,17 +217,20 @@ export function decode(f) {
     slot: f[12], ack: f[13], sabotage: f[14], stowaway: f[15] === 1,
     power: Array.from(f.subarray(16, 24)),
     // A region's cell lights its lamps and does nothing else. Its machine runs whenever it is whole, and `done` is
-    // how far along it is with whatever it makes. `cut` is its string lights. The rest is its length of the spray line.
+    // how far along it is with whatever it makes. `cut` is its string lights. `dead` is a cradle that gas has eaten
+    // through, and `shorting` one that still drags on the grid. The rest is its length of the spray line.
     regions: Array.from(f.subarray(38, 44), (b, i) => ({
-      cell: !!(b & 1), lit: !!(b & 1) && !(b & 32) && f[4] > 0, broken: !!(b & 2), running: i > 0 && !(b & 2), done: f[44 + i], wear: f[50 + i],
+      cell: !!(b & 1), lit: !!(b & 1) && !(b & (32 | 64)) && f[84] > 0, dead: !!(b & 64), shorting: !!(b & 128), broken: !!(b & 2), running: i > 0 && !(b & 2), done: f[44 + i], wear: f[50 + i],
       leaking: !!(b & 4), burst: !!(b & 8), collar: !!(b & 16), cut: !!(b & 32), rust: f[56 + i], tap: f[62 + i],
     })),
     shop: {
       rack: Array.from(f.subarray(68, 72)), wear: Array.from(f.subarray(72, 76)), bench: f[76], queued: f[77],
-      drills: f[78], kits: f[79], collars: f[80],
+      // How many of each tool are still out there under a lid, by `KIT`.
+      hidden: { [KIT.harness]: f[92], [KIT.drill]: f[78] }, kits: f[79], collars: f[80],
       vise: { broken: !!(f[81] & 1), wear: f[89] }, press: { broken: !!(f[81] & 2), wear: f[90] },
     },
-    grid: f[84], drain: f[85], toFind: f[86], cloudReach: f[88],
+    /** How steady the grid is, 1 down to 0, and how many cradles are dragging on it. */
+    grid: f[84], shorts: f[85], toFind: f[86], cloudReach: f[88],
     eta: f[32], canCall: f[33] === 1, eventSeq: f[34], stock: f[37],
   };
   const [actors, disguised, loose, flares, cleared, events, props, veins] = f.subarray(24, 32);
@@ -243,10 +251,10 @@ export function decode(f) {
     lowFuel: !!(m[35] & 256), belowSpare: !!(m[35] & 512), still: !!(m[35] & 1024),
     latch: m[36], ringing: m[37], breakaway: m[38], daze: m[39], fate: readFate(m.subarray(40, 49)),
   };
-  const [needle, rate, rest, from, to, hold, struck, hands] = m.subarray(49, 57);
+  const [hold, hands, side, half, lean, pull, base] = m.subarray(49, 56);
 
-  // Every other swing comes back the way it went. `needle` runs 0 to 1 whichever way that is.
-  s.me.contest = needle < 0 ? null : { needle, rate: Math.abs(rate), back: rate < 0, rest, from, to, hold, struck: struck === 1, hands };
+  // Sides run from -1 to 1 and right is more, for whoever is looking.
+  s.me.contest = hold < 0 ? null : { hold, hands, side, half, lean, pull, base };
   let o = HEAD + SELF;
   const take = (n, size, read) => Array.from({ length: n }, () => {
     const row = f.subarray(o, o + size);
@@ -279,6 +287,7 @@ export function decode(f) {
   s.loose = take(loose, 2, (p) => ({ x: p[0], z: p[1] }));
   s.kits = take(f[82], 2, (p) => ({ x: p[0], z: p[1] }));
   s.heaps = take(f[91], 3, (p) => ({ x: p[0], z: p[1], lumps: p[2] }));
+  s.tools = take(f[93], 4, (p) => ({ x: p[0], z: p[1], kit: p[2], wear: p[3] }));
   s.flares = take(flares, 5, (p) => ({ x: p[0], y: p[1], z: p[2], left: p[3], strength: p[4] }));
   s.mists = take(f[36], 4, (p) => ({ x: p[0], z: p[1], radius: p[2], age: p[3] }));
   s.cleared = take(cleared, 2, (p) => ({ handle: p[0], left: p[1] }));

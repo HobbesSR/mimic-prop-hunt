@@ -26,7 +26,7 @@ npm start
 
 Open [localhost:8080](http://localhost:8080) and choose **Play as a miner** or **Play as a mimic**. Bots take the other seats.
 
-New to the mine? Choose **First shift**. Watch a short scene, drag back to the moment that matters and choose **Try it**. Rescue a miner, then take the hunter’s side and steer through the spray.
+New to the mine? Choose **First shift**. Watch a short scene and choose **Try it**. Rescue a miner, then take the hunter’s side and steer through the spray.
 
 To host, use `npm run lan` in place of `npm start`. Choose **Host a game**, share the address and code from the lobby, then press **Start**. Set `PORT` to change the port. Play with people you trust. [Network play](docs/22.5-server.md) · [Information limits](docs/15-information-rules.md#known-leak)
 
@@ -46,22 +46,22 @@ To host, use `npm run lan` in place of `npm start`. Choose **Host a game**, shar
 
 | The tool wall in the Shaft | A repair kit in the making |
 | :---: | :---: |
-| [![Four hooks: a white crimper, an orange line wrench, a green haul harness and a yellow drill.](media/wall.jpg)](media/wall.jpg) | [![A gloved hand carries the first of four numbered leads across the kit bench.](media/splice.jpg)](media/splice.jpg) |
-| Tap **E** to take a tool. The wrench mends, the crimper makes repair kits, the harness hauls two loads at a run and the drill digs. | Only the crimper can, at the bench in the first room off the trunk. Carry it with both hands full and a friend watching. |
+| [![Four hooks. A crimper and a wrench hang on two, and two are empty.](media/wall.jpg)](media/wall.jpg) | [![A gloved hand carries the first of four numbered leads across the kit bench.](media/splice.jpg)](media/splice.jpg) |
+| Tap **E** to take a tool. The wrench mends and the crimper makes repair kits. A harness hauls two loads and a drill digs, once you find them. | Only the crimper can, at the bench in the first room off the trunk. Carry it with both hands full and a friend watching. |
 
-Every shut box holds something: a cell, a drill, another tool or a collar for a pipe. The lift needs some of those cells. A double click means a cell or a drill, or a mimic making the same call. [Tools and finds](docs/14.6-workshop.md)
+Every shut box holds something: a cell, a drill, a harness or a collar for a pipe. The lift can’t leave without some of those cells. [Tools and finds](docs/14.6-workshop.md)
 
 ### Lose the grid
 
-A folded mimic grows a spore. Aim at the floor and press **G**. Its amber fog eats machines and pipes. Each spray kills one stage.
+A folded mimic grows a spore. Aim at the floor and press **G**. Its amber fog eats machines, pipes and the cradles that feed the lamps. Each spray kills one stage.
 
 The spray comes up a pipe from the pump in the deep. A burst pours it out in a green cloud that drives mimics off.
 
-When the grid fails, every lamp dies and hunters get stronger by the minute. [The dead grid](docs/14.7-gas.md)
+A broken cradle shorts, and every lamp dips until somebody cuts it off. If the grid fails, only the red ones are left and hunters get stronger by the minute. [The dead grid](docs/14.7-gas.md)
 
 ### Inside the toolbox
 
-An amber case calls from a dark room. This one is listening.
+A shut case waits in the dark. This one is listening.
 
 | 1 · The bluff | 2 · The scan |
 | :---: | :---: |
@@ -81,7 +81,7 @@ After the shift, scrub through the replay map to see every hiding place you walk
 
 [![A Blender study of the ore cart. Orange guides mark each leg, a wireframe shows the shell unfolding, and the finished creature carries the cart on its back.](media/ore-cart.jpg)](media/ore-cart.jpg)
 
-*A Blender study of one ore cart. The orange guides mark its leg joints. The wireframe and walking pose come from the game’s animation system.*
+*One ore cart in Blender. Orange guides mark its leg joints. The walk comes from the game’s animation system.*
 
 - `art/props.blend` · **Overlays → Extras** reveals joints. The cart clothes the body from `art/mimic.blend`. [Joints](docs/22.4.2-assets.md#joints) · [Living shapes](docs/22.4.2-assets.md#living-shapes)
 - `art/crew.blend` · Fit tools to the gloves. [Working hands](docs/22.4.6-miners.md)

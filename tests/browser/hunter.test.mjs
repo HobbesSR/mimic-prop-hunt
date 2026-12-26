@@ -28,5 +28,21 @@ test('a hatchling can copy its first shell, set and lose its eyes', async () => 
   await page.waitForFunction(() => mh.game.view.snap.me.set >= 1, null, { timeout: 6000 });
   await page.waitForFunction(() => /Set/.test(document.querySelector('#state').textContent), null, { timeout: 3000 });
   assert.equal(await page.evaluate(() => mh.renderer.post.lens.material.uniforms.uEcho.value), 1);
+  // The bud says that something is coming, and never which key until it is ripe.
+  const pod = () => page.evaluate(() => {
+    const box = document.querySelector('#pod'), key = getComputedStyle(box.querySelector('kbd'));
+    return { shown: !box.hidden, ripe: box.classList.contains('ripe'), key: key.display !== 'none', bright: +key.opacity > 0.5, says: box.querySelector('span').textContent };
+  });
+  await page.waitForFunction(() => mh.game.view.snap.me.incubation > 0.03, null, { timeout: 5000 });
+  const small = await pod();
+  assert.ok(small.shown && !small.ripe && !small.key, JSON.stringify(small));
+  assert.match(small.says, /stirs/);
+  await page.waitForFunction(() => document.querySelector('#pod').classList.contains('ripe'), null, { timeout: 40000 });
+  await page.waitForTimeout(600);
+  const bud = await pod();
+  assert.ok(bud.shown && bud.key, JSON.stringify(bud));
+  assert.equal(bud.says, bud.bright ? 'Plant it' : 'Look at clear ground', 'the key is bright only where it would work');
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => document.querySelector('#pod').hidden, null, { timeout: 6000 });
   await page.close();
 });

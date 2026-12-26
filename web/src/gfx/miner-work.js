@@ -21,8 +21,13 @@ function close(arm, amount, dt) {
 // wrist-to-shaft rotation before attaching a tool to the same bone.
 export function mount(tool, arm, side, pick = false) {
   tool.quaternion.copy(arm.hand.quaternion).multiply(frame.copy(arm.grip).invert());
-  atHandle(point, tool, side).applyQuaternion(tool.quaternion);
-  tool.position.subVectors(arm.hand.position, point);
+  atHandle(point, tool, side);
+  if (pick) {
+    // The palm stays put while the tool turns in it. The grip of a wrench is not on its axis, as the shaft of a pick is.
+    const { handle } = tool.geometry.userData;
+    point.sub(handle).add(overhead.copy(handle).applyQuaternion(blade));
+  }
+  tool.position.subVectors(arm.hand.position, point.applyQuaternion(tool.quaternion));
   if (pick) tool.quaternion.multiply(blade);
 }
 
@@ -133,7 +138,8 @@ export class MinerWork {
       drop = 0.17 + 0.03 * this.pull;
       bend = 0.05 - 0.15 * this.pull;
       twist = aim + 0.05 * this.pull;
-      roll = 0.03 * this.pull;
+      // Their weight goes over the way they swing.
+      roll = 0.03 * this.pull + 0.34 * this.yaw;
     } else {
       this.progress += (pose.jobT - this.progress) * blend;
       const { control, wheel, support } = this.marks;

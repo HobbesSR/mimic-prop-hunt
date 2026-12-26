@@ -122,7 +122,7 @@ fn work_at(sim: &mut Sim, i: usize, target: Focus) {
         let notch = a.work.track.get(a.work.stop + 1).copied().unwrap_or_default();
         let mx = if a.job != Job::None && (a.work.hand.x - notch.x).abs() > notch.z { (notch.x - a.work.hand.x).signum() } else { 0.0 };
         // A bolt wants pulling along its slot. A dial turns either way.
-        let pull = if matches!(a.job, Job::Search(_) | Job::Seat(_)) { (notch - a.work.hand).norm() } else { v2(mx, 0.0) };
+        let pull = if a.job.turning() || a.job.splicing() || matches!(a.job, Job::Search(_) | Job::Seat(_)) { (notch - a.work.hand).norm() } else { v2(mx, 0.0) };
         sim.steer(i, Input { buttons: btn::USE | if a.job == Job::None { 0 } else { btn::HAND }, mx: pull.x, mz: pull.z, ..aim });
         sim.step();
     }
@@ -289,7 +289,7 @@ fn every_machine_starts_broken_and_helps_for_as_long_as_it_is_whole() {
     for _ in 0..(PRESS_EVERY / DT) as usize { sim.step(); idle.step(); }
     assert_eq!((sim.ore, idle.ore), (1, 0));
     assert!(sim.stock() > 1.0 && idle.stock() == 0.0);
-    assert!((sim.clock - idle.clock - DYNAMO * sim.time).abs() < 0.1, "the grid lasts longer");
+    assert_eq!(sim.clock, idle.clock, "no machine buys any time");
     assert!(sim.gas.pipes[EXCAVATION].tap > 0.9, "and the pump has filled the line");
     // The hopper runs out, and the rack fills up.
     run(&mut sim, PRESS_EVERY * PRESS_ORE as f32);
@@ -318,7 +318,7 @@ fn the_lift_wants_its_cells_and_its_richium_and_nothing_else() {
         assert!(!sim.can_call(), "one lump short");
         sim.ore += 1;
         assert!(sim.can_call() && (1..SECTORS).all(|s| !sim.running(s)), "with every machine still broken");
-        sim.clock = 0.0;
+        sim.grid = 0.0;
         assert!(sim.can_call(), "a dead grid keeps nobody down here who has done the work");
     }
 }
@@ -1797,17 +1797,124 @@ fn calling_the_lift_only_brings_the_lift() {
 }
 
 #[test]
+fn only_a_short_shakes_the_grid_and_cutting_it_off_lets_it_settle() {
+    let (mut sim, a, m) = stage();
+    sim.actors[m].pos = v2(8.0, 8.0);
+    let s = (PROCESSING..=QUARTERS).find(|&s| !sim.dark[s]).unwrap();
+    let (works, cradle) = (sim.map.receptacle(s).unwrap(), sim.map.cradles[s]);
+    assert!(sim.map.receptacle(BASE).is_none(), "the lift's sockets never break");
+    sim.clock = 1.0;
+    run(&mut sim, 3.0);
+    assert_eq!((sim.clock, sim.grid), (0.0, 1.0), "time alone does nothing to it");
+    // Taking a cell out darkens one region and troubles nobody else.
+    work_at(&mut sim, a, Focus::Prop(cradle));
+    run(&mut sim, 3.0);
+    assert!(sim.power[s] == 0.0 && sim.grid == 1.0 && sim.ambient == 1.0);
+    work_at(&mut sim, a, Focus::Prop(cradle));
+    sim.testbed_break(works);
+    assert!(sim.shorted[s] && !sim.lamps_fed(s));
+    run(&mut sim, 20.0);
+    let low = sim.grid;
+    assert!((1.0 - low - 20.0 / SHORT_OUT).abs() < 0.01, "{low}");
+    // Anybody with free hands can cut it off, and the cell waits until they have.
+    (sim.actors[a].kit, sim.actors[a].parts) = (Kit::None, false);
+    assert_eq!(sim.offer(a, Focus::Station(works)), Some(Job::Seal(works)));
+    work_at(&mut sim, a, Focus::Station(works));
+    assert!(!sim.shorted[s] && sim.cradle_broken(s) && !sim.lamps_fed(s));
+    let cut = sim.grid;
+    run(&mut sim, 10.0);
+    assert!(sim.grid > cut, "it settles");
+    // The light wants the wrench and a kit.
+    assert_eq!(sim.offer(a, Focus::Station(works)), None);
+    (sim.actors[a].kit, sim.actors[a].parts) = (Kit::Wrench, true);
+    work_at(&mut sim, a, Focus::Station(works));
+    assert!(!sim.cradle_broken(s) && sim.lamps_fed(s));
+}
+
+/// They have a circuit of their own, and burn the same whatever happens to the rest.
+fn only_the_red_ones(sim: &Sim) -> bool {
+    use mimic_core::light::EMERGENCY;
+    sim.power.iter().enumerate().all(|(c, &p)| p == if c == EMERGENCY { 1.0 } else { 0.0 })
+}
+
+#[test]
+fn the_grid_fails_at_once_when_too_few_receptacles_are_left_to_hold_it() {
+    let (mut sim, a, m) = stage();
+    (sim.actors[a].pos, sim.actors[m].pos) = (LIFT, v2(8.0, 8.0));
+    // Every cell gone is only dark. An empty receptacle still holds the grid up.
+    sim.dark = [true; SECTORS];
+    run(&mut sim, 2.0);
+    assert_eq!((sim.grid, sim.cradles_whole()), (1.0, SECTORS - 1));
+    let works: Vec<_> = (1..SECTORS).map(|s| sim.map.receptacle(s).unwrap()).collect();
+    let (rest, held) = works.split_at(works.len() - CRADLES_LEAST);
+    let last = &held[0];
+    for &s in rest { sim.testbed_works(s, true, 0.0); }
+    let from = sim.event_seq;
+    run(&mut sim, 5.0);
+    assert_eq!((sim.grid, sim.cradles_whole()), (1.0, CRADLES_LEAST), "these are enough");
+    sim.testbed_break(*last);
+    sim.step();
+    assert!(sim.blackout() && sim.act == 2);
+    let lost: Vec<_> = sim.events.iter().filter(|e| e.seq > from && e.what == What::GridLost).map(|e| e.a).collect();
+    assert_eq!(lost, [1.0]);
+    assert_eq!(sim.shorted, [false; SECTORS], "nothing sparks on a dead grid");
+    // Too late to mend it.
+    sim.testbed_works(*last, false, 0.0);
+    run(&mut sim, 5.0);
+    assert!(sim.blackout() && only_the_red_ones(&sim));
+}
+
+#[test]
+fn a_shaken_grid_dips_every_lamp_but_the_red_ones_until_they_hit_the_dark_and_never_flashes() {
+    let (mut sim, a, m) = stage();
+    (sim.actors[a].pos, sim.actors[m].pos) = (LIFT, v2(8.0, 8.0));
+    let s = (1..SECTORS).find(|&s| !sim.dark[s]).unwrap();
+    let (mut lost, mut lows, mut drops) = (vec![], vec![], vec![]);
+    for grid in [0.9, 0.5, 0.1] {
+        run(&mut sim, 1.0);
+        let (mut down, mut since, mut dark) = (false, 600, 0.0);
+        let (mut was, mut drop, mut low) = (1.0, 0.0_f32, vec![]);
+        for _ in 0..60 * 60 {
+            sim.grid = grid;
+            sim.step();
+            assert!(sim.power[mimic_core::light::EMERGENCY] == 1.0 && sim.power[s] <= sim.feed[s]);
+            dark += 1.0 - sim.ambient;
+            drop = drop.max(was - sim.ambient);
+            was = sim.ambient;
+            since += 1;
+            if !down && sim.ambient < 0.97 {
+                assert!(since > 30, "two dips within half a second at {grid}");
+                (down, since) = (true, 0);
+                low.push(sim.ambient);
+            } else if sim.ambient >= 1.0 { down = false; }
+            if let Some(l) = low.last_mut().filter(|_| down) { *l = sim.ambient.min(*l); }
+        }
+        lost.push(dark / 3600.0);
+        lows.push(low);
+        drops.push(drop);
+    }
+    assert!(lost[0] > 0.0 && lost[1] > 2.0 * lost[0] && lost[2] > 1.5 * lost[1] && lost[2] < 0.6, "{lost:?}");
+    // They bite harder the worse it gets: nowhere near the dark at first, into it at the half, and every time by the end.
+    assert!(drops[0] < drops[1] && drops[1] < drops[2], "{drops:?}");
+    let floored = |k: usize| lows[k].iter().filter(|&&l| l == 0.0).count();
+    assert!(lows[0].iter().all(|&l| l > 0.4), "{:?}", lows[0]);
+    assert!(floored(1) > 0 && floored(1) < lows[1].len() && floored(2) == lows[2].len(), "{lows:?}");
+}
+
+#[test]
 fn the_grid_can_die_while_the_crew_waits_for_the_lift() {
     let (mut sim, a, m) = stage();
     sim.actors[a].pos = LIFT + v2(0.0, LIFT_HALF + 2.0);
     sim.actors[a].lamp = false;
     sim.actors[m].pos = v2(8.0, 8.0);
     sim.lift = Lift::Called(LIFT_ETA);
-    sim.clock = 0.5;
+    let s = (1..SECTORS).find(|&s| !sim.dark[s]).unwrap();
+    sim.testbed_break(sim.map.receptacle(s).unwrap());
+    sim.grid = 0.5 / SHORT_OUT;
     let from = sim.event_seq;
     run(&mut sim, 2.0);
     assert!(sim.events.iter().any(|e| e.seq > from && e.what == What::GridLost));
-    assert!(sim.clock == 0.0 && sim.night > 1.0 && sim.power.iter().all(|&p| p == 0.0));
+    assert!(sim.blackout() && sim.night > 1.0 && only_the_red_ones(&sim));
     // The cage brings a light of its own.
     sim.lift = Lift::Open(LIFT_HOLD);
     run(&mut sim, 2.0);
@@ -2334,5 +2441,16 @@ fn the_report_waits_for_the_end_and_watching_changes_nothing() {
     for (i, a) in watched.actors.iter().enumerate().filter(|(_, a)| a.team == Team::Miner && !a.alive) {
         let fate = story.fates[i].expect("every meal has a story");
         assert_eq!(watched.actors[fate.by].team, Team::Mimic, "{} was got by a miner", a.name);
+    }
+}
+
+#[test]
+fn people_who_only_stand_there_cannot_stall_a_shift() {
+    // They face the doorway, and a red lamp shows them whatever waits in it.
+    for seed in [9, 14, 24] {
+        let mut sim = Sim::new(seed * 7919, 4, 3);
+        for i in 0..2 { sim.actors[i].human = true; }
+        while sim.outcome == Outcome::Playing && sim.time < 1500.0 { sim.step(); }
+        assert!(sim.outcome != Outcome::Playing, "mine {seed} never ends");
     }
 }

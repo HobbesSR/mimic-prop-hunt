@@ -249,6 +249,8 @@ impl Story {
                 let st = &sim.map.stations[s];
                 self.say(sim, format!("## {} breaks the {} in {place}", by.map_or("gas".into(), |i| self.who(i)), if st.what == Station::Valve { "spray pipe".into() } else { format!("{:?}", st.what) }));
             }
+            What::Shorted => self.say(sim, format!("## the receptacle in {place} shorts. Grid {:.0}%", sim.grid * 100.0)),
+            What::CutOff => self.say(sim, format!("   {} cuts off the short in {place}. Grid {:.0}%", self.who(a), sim.grid * 100.0)),
             What::Repaired => { self.memory.broke.remove(&b); self.say(sim, format!("   {} mends the {:?} in {place}", self.who(a), sim.map.stations[b].what)); }
             What::ScanMimic => { self.say(sim, format!("   {} scans {} and finds it out", self.who(a), self.who(b))); self.chain("scan finds a hunter"); }
             What::Bluffed => { self.memory.scanned.push((now, b, a)); self.say(sim, format!("   {} holds its breath through {}'s scan", self.who(a), self.who(b))); self.chain("bluffed a scan"); }
@@ -326,7 +328,7 @@ fn main() {
         println!("{}", bodies.join(". "));
         for line in story.lines.iter().filter(|l| l[..6].trim().parse::<f32>().is_ok_and(|t| t >= from && t <= until)) { println!("{line}"); }
         let out = sim.actors.iter().filter(|a| a.escaped).count();
-        println!("{:?} at {:.0} s: {out} out, charge {:.0}, cells {}/{}, richium {}/{}", sim.outcome, sim.time, sim.clock, sim.cells_in(), sim.cells_wanted(), sim.ore, sim.quota);
+        println!("{:?} at {:.0} s: {out} out, clock {:.0}, cells {}/{}, richium {}/{}", sim.outcome, sim.time, sim.clock, sim.cells_in(), sim.cells_wanted(), sim.ore, sim.quota);
         return;
     }
     let (n, miners, mimics, start) = (get(0, 100), get(1, 4), get(2, 3), get(3, 0));

@@ -16,13 +16,13 @@ impl Sim {
 
     /// Whether a cell would do more good in this region's cradle than by the lift, for now.
     fn dim(&self, s: usize) -> bool {
-        s != BASE && self.dark[s] && self.clock > ACT2_AT && self.work_left(s)
+        s != BASE && self.dark[s] && !self.cradle_broken(s) && !self.blackout() && self.clock > ACT2_AT && self.work_left(s)
     }
 
     /// Whether a cell in hand belongs here, and not back where it has just come from.
     pub(super) fn takes_cell(&self, s: usize) -> bool {
         let full = self.cells_in() >= self.cells_wanted();
-        if s == BASE { !full } else { self.dim(s) || full && self.dark[s] }
+        if s == BASE { !full } else { self.dim(s) || full && self.dark[s] && !self.cradle_broken(s) }
     }
 
     pub(super) fn crew(&self) -> usize {
@@ -34,9 +34,9 @@ impl Sim {
         self.actors.iter().filter(|a| a.free_miner()).map(|a| (self.tune().charges - a.charges).max(0)).sum::<i32>() as f32
     }
 
-    /// Whether a region can give up its cell: nobody has any more to do by its light, or time is short.
+    /// Whether a region can give up its cell: nobody has any more to do by its light, it gives none, or time is short.
     pub(super) fn spare(&self, s: usize) -> bool {
-        s != BASE && !self.dark[s] && (!self.work_left(s) || self.clock < ACT3_AT)
+        s != BASE && !self.dark[s] && !self.shorted[s] && (!self.work_left(s) || !self.lamps_fed(s) || self.late())
     }
 
     /// Cells the lift is short of, over and above the ones already in somebody's hands.
@@ -62,7 +62,7 @@ impl Sim {
             return Goal::Search(socket.pos);
         } else {
             // One too many. Light the way for somebody.
-            match (1..SECTORS).filter(|&s| self.dark[s]).min_by(|&s, &t| me.pos.dist(self.map.mouths[s]).total_cmp(&me.pos.dist(self.map.mouths[t]))) {
+            match (1..SECTORS).filter(|&s| self.dark[s] && !self.cradle_broken(s)).min_by(|&s, &t| me.pos.dist(self.map.mouths[s]).total_cmp(&me.pos.dist(self.map.mouths[t]))) {
                 Some(s) => s,
                 None => return Goal::Drop,
             }
@@ -80,7 +80,7 @@ impl Sim {
     /// with it or better, so it is worth it unless they are a long way off or home is close.
     pub(super) fn leave_it(&self, i: usize, b: &Brain) -> bool {
         let me = &self.actors[i];
-        if !me.burdened() || self.clock <= ACT3_AT { return false; }
+        if !me.burdened() || self.late() { return false; }
         let home = self.map.walk(me.pos, LIFT);
         home > LEAVE_FAR && !b.shuns(me.pos, 4.0) && self.actors.iter().enumerate().any(|(j, a)| {
             j != i && !a.human && a.free_miner() && a.harnessed() && a.loads() < a.hooks() && self.map.walk(a.pos, me.pos) < home * LEAVE_NEAR
@@ -104,7 +104,7 @@ impl Sim {
             .min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, g)| g)
     }
 
-    fn worn(&self, but: usize, kit: Kit) -> bool {
+    pub(super) fn worn(&self, but: usize, kit: Kit) -> bool {
         self.actors.iter().enumerate().any(|(j, a)| j != but && a.team == Team::Miner && a.alive && !a.escaped && a.kit == kit)
     }
 
@@ -124,7 +124,8 @@ impl Sim {
                 EXCAVATION => 92.0,
                 REFINERY => if self.stock() < self.thirst() + 4.0 { 84.0 } else { 62.0 },
                 PROCESSING if self.quota - self.ore > 3 => 68.0,
-                QUARTERS if self.clock < ACT2_AT && self.clock > ACT3_AT * 0.5 => 56.0,
+                // They only matter while something shorts, and then a good deal.
+                QUARTERS if !self.blackout() => 52.0 + SHORT_PANIC * (1.0 - self.grid),
                 // It gives back the kit it costs. A small crew has nobody to spare for making them by hand.
                 MAINTENANCE if self.clock > ACT3_AT => if self.crew() <= CREW_PER_SET { 75.0 } else { 60.0 },
                 _ => 0.0,
@@ -132,6 +133,11 @@ impl Sim {
             // Nothing passes a broken pipe. With a full tank it can wait for something worse.
             Station::Valve if self.running(EXCAVATION) => if self.stock() < self.thirst() + 4.0 { 86.0 } else { 66.0 },
             Station::Strings if !self.dark[at.sector] => 56.0,
+            // The short first, and then the light, for as long as anybody has work to do by it.
+            Station::Receptacle if self.shorted[at.sector] => 88.0,
+            // With no whole one to spare, any other will do to hold the grid up.
+            Station::Receptacle if !self.blackout() && self.cradles_whole() <= CRADLES_LEAST => 90.0,
+            Station::Receptacle if !self.blackout() && !self.dark[at.sector] && self.work_left(at.sector) => 74.0,
             _ => 0.0,
         }
     }
@@ -148,9 +154,14 @@ impl Sim {
             // It can wait until the place cools down, or somebody comes along. With the kit already in hand it can't.
             .filter(|(worth, _)| me.parts || *worth > ERRAND_LEAST);
         let bare = |s: usize| matches!(self.map.stations[s].what, Station::Bench | Station::KitBench);
-        let pick = |kits: bool| worst.clone().filter(|&(_, s)| bare(s) != kits).max_by(|a, b| a.0.total_cmp(&b.0));
+        // A short wants cutting off before it wants a kit, and hands will do for that.
+        let shorting = |s: usize| self.map.stations[s].what == Station::Receptacle && self.shorted[self.map.stations[s].sector];
+        let pick = |kits: bool| worst.clone().filter(|&(_, s)| (bare(s) || !me.parts && shorting(s)) != kits).max_by(|a, b| a.0.total_cmp(&b.0));
         let peg = |what: Station| self.map.station(what);
-        let swap = |kit: Kit, what: Station| (self.shop.available(kit) > 0 && !taken(Goal::Visit(peg(what)))).then(|| Goal::Visit(peg(what)));
+        let swap = |kit: Kit, what: Station| {
+            let hook = (self.shop.available(kit) > 0).then(|| Goal::Visit(peg(what)));
+            hook.or_else(|| self.tools.iter().find(|t| t.kit == kit && !b.shuns(t.at, 1.0)).map(|t| Goal::Take(t.at))).filter(|&g| !taken(g))
+        };
 
         if me.parts {
             let Some((_, s)) = pick(true).filter(|_| me.kit == Kit::Wrench) else {
@@ -160,6 +171,7 @@ impl Sim {
             return Some(Goal::Visit(s));
         }
         let (kits, hands) = (pick(true), pick(false));
+        let wrench = hands.is_some_and(|(_, s)| !shorting(s)) || kits.is_some();
         match me.kit {
             Kit::Wrench => {
                 if let Some((_, s)) = hands { return Some(Goal::Visit(s)); }
@@ -182,14 +194,14 @@ impl Sim {
                 let enough = if self.running(MAINTENANCE) { 1 } else { KIT_RACK };
                 let low = self.shop.kits < enough && (far < 24.0 || self.shop.kits == 0 && (kits.is_some() || far < 45.0));
                 if works && low && !taken(Goal::Visit(bench)) { return Some(Goal::Visit(bench)); }
-                if mending && (hands.is_some() || kits.is_some() && self.shop.kits > 0) && !self.worn(i, Kit::Wrench) {
+                if mending && wrench && (self.shop.kits > 0 || kits.is_none()) && !self.worn(i, Kit::Wrench) {
                     return swap(Kit::Wrench, Station::Wrench);
                 }
                 None
             }
             _ => {
                 let near = me.pos.dist(LIFT) < 24.0;
-                if mending && (hands.is_some() || kits.is_some()) && near && !self.worn(i, Kit::Wrench) {
+                if mending && wrench && near && !self.worn(i, Kit::Wrench) {
                     return swap(Kit::Wrench, Station::Wrench);
                 }
                 if mending && self.shop.kits == 0 && (near || kits.is_some()) && works && !self.worn(i, Kit::Crimper) {
@@ -197,6 +209,16 @@ impl Sim {
                 }
                 None
             }
+        }
+    }
+
+    /// Whether a tool on the floor is worth this miner's while. Whoever has the only wrench or crimper keeps it.
+    pub(super) fn covets(&self, i: usize, tool: &LeftTool) -> bool {
+        let heavy = matches!(tool.kit, Kit::Harness | Kit::Drill);
+        self.fits(i, tool) && match self.actors[i].kit {
+            Kit::None => heavy || !self.worn(i, tool.kit),
+            Kit::Harness | Kit::Drill => false,
+            light => heavy && self.worn(i, light),
         }
     }
 
@@ -244,6 +266,8 @@ impl Sim {
             if self.harness_worth() { choices.push(Station::Harness); }
             // It cuts rock, and after that it digs out roots.
             choices.push(Station::Drill);
+            // Nothing else on the wall. A second wrench is better than bare hands, until something turns up.
+            if self.shop.available(Kit::Drill) + self.shop.available(Kit::Harness) == 0 { choices.push(Station::Wrench); }
         } else if me.kit == Kit::Crimper && self.running(MAINTENANCE) && !self.worn(i, Kit::Drill) {
             // The machine makes the kits now.
             choices.push(Station::Drill);

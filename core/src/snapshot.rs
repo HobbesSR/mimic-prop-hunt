@@ -13,9 +13,9 @@ use crate::workshop::TOOLS;
 
 /// Header and viewer, up to the optional close-up of a task.
 /// Header and viewer apart: web/src/core.js calls them HEAD and SELF.
-pub const HEAD: usize = 92;
+pub const HEAD: usize = 94;
 /// A contest over somebody caught, the last of the fields that are always there.
-pub const CONTEST: usize = 8;
+pub const CONTEST: usize = 7;
 pub const FIXED_FIELDS: usize = HEAD + 54 + CONTEST;
 
 pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
@@ -106,6 +106,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         let flags = [
             !sim.dark[s], works(sim.map.machine(s)).broken,
             pipe.leaking, sim.works[pipe.station].broken, pipe.collar, works(sim.map.strings(s)).broken,
+            sim.cradle_broken(s), sim.shorted[s],
         ];
         flags.iter().enumerate().map(|(k, &b)| (b as u32) << k).sum::<u32>() as f32
     }));
@@ -121,20 +122,22 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     out.extend_from_slice(&[
         sim.shop.broken.first().map_or(0.0, |&k| k as u8 as f32),
         sim.shop.broken.len() as f32,
-        sim.drills_hidden() as f32,
+        sim.hidden_away(Loot::Drill) as f32,
         sim.shop.kits as f32,
         sim.shop.collars as f32,
         flag(vise.broken) + 2.0 * flag(press.broken),
         sim.parts.len() as f32,
         calls.len() as f32,
-        sim.clock / CLOCK,
-        sim.gas.drain.total() - if sim.running(QUARTERS) { DYNAMO } else { 0.0 },
+        sim.grid,
+        sim.shorted.iter().filter(|s| **s).count() as f32,
         sim.to_find() as f32,
         clouds as f32,
         CLOUD_REACH,
         vise.wear,
         press.wear,
         sim.heaps.len() as f32,
+        sim.hidden_away(Loot::Harness) as f32,
+        sim.tools.len() as f32,
     ]);
     debug_assert_eq!(out.len(), HEAD);
 
@@ -153,6 +156,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         Focus::Heap(c) => (6.0, c as f32),
         // How many have been planted is the hive's business.
         Focus::Root(id) => (7.0, sim.gas.spores.iter().position(|s| s.id == id).map_or(-1.0, |k| k as f32)),
+        Focus::Tool(t) => (8.0, t as f32),
     };
     let miner = !hive && me.alive;
     let offer = if let Some(v) = sim.can_pull(slot) { Job::Pull(v).code() } else if me.alive { sim.offer(slot, me.focus).map_or(0.0, Job::code) } else { 0.0 };
@@ -306,6 +310,9 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     for (c, lumps) in &sim.heaps {
         out.extend_from_slice(&[c.x, c.z, *lumps as f32]);
     }
+    for t in &sim.tools {
+        out.extend_from_slice(&[t.at.x, t.at.z, t.kit as u8 as f32, t.wear]);
+    }
     for f in &sim.flares {
         out.extend_from_slice(&[f.pos.x, f.y, f.pos.z, f.left, f.strength()]);
     }
@@ -344,18 +351,18 @@ fn flag(b: bool) -> f32 {
     b as u8 as f32
 }
 
-/// The dial as its three parties see it: the needle and its speed, negative on the way back, where
-/// anybody's part begins, the lit patch, how tight the hold is, whether this player has struck and how many are pulling.
+/// The struggle as each of its three parties sees it, right being more: how tight the hold is, how many pull,
+/// the middle of the weak side and how far it reaches, how far this player has swung, where the crew pull, and the yaw that is straight.
 fn write_contest(sim: &Sim, slot: usize, out: &mut Vec<f32>) {
-    let Some((m, tug)) = sim.contest(slot).and_then(|m| sim.actors[m].tug.map(|t| (m, t))) else {
+    let Some((m, v, tug)) = sim.contest(slot).and_then(|m| Some((m, sim.actors[m].victim()?, sim.actors[m].tug?))) else {
         out.push(-1.0);
         out.extend([0.0; CONTEST - 1]);
         return;
     };
-    let (from, to) = tug.patch(sim.actors[m].exposure);
-    let way = if tug.swing.is_multiple_of(2) { -1.0 } else { 1.0 };
-    let pullers = sim.actors[m].victim().map_or(0, |v| sim.pullers(v));
-    out.extend_from_slice(&[tug.needle(), way / tug.len, SWING_REST, from, to, tug.hold, flag(tug.struck & 1 << slot != 0), pullers as f32]);
+    let side = sim.mirror(slot, m, v);
+    let lean = if slot == m { tug.twist } else if slot == v { 0.0 } else { sim.lean(slot, m, v) };
+    let pull = sim.pulled_to(m, v) * side;
+    out.extend_from_slice(&[tug.hold, sim.pullers(v) as f32, tug.centre() * side, tug.half(sim.actors[m].exposure), lean, pull, sim.straight(slot, m, v)]);
 }
 
 fn progress(a: &Actor) -> f32 {

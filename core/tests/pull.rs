@@ -1,7 +1,7 @@
 //! Pulling somebody out of a hunter's arms by hand.
 use mimic_core::map::LIFT;
 use mimic_core::math::*;
-use mimic_core::pull::Tug;
+use mimic_core::pull::*;
 use mimic_core::sim::*;
 use mimic_core::tuning::*;
 
@@ -28,90 +28,106 @@ fn tap(sim: &mut Sim, i: usize) {
     sim.actors[i].input.buttons = 0;
 }
 
-/// Hold the needle and the patch where a test wants them, with an even deal.
-fn set(sim: &mut Sim, m: usize, needle: f32, at: f32) {
+/// Hold the weak side where a test wants it, as the hunter sees it, with an even deal.
+fn set(sim: &mut Sim, m: usize, at: f32) {
     let tug = sim.actors[m].tug.as_mut().unwrap();
-    (tug.at, tug.luck, tug.len, tug.t, tug.struck) = (at, 1.0, 1.5, needle * 1.5, 0);
+    (tug.at, tug.to, tug.luck, tug.deal, tug.t, tug.twist) = (at, at, 1.0, 1.0, 9.0, 0.0);
+}
+
+/// Swing this player so far to the hunter's right.
+fn swing(sim: &mut Sim, i: usize, to: f32) {
+    let (m, v) = (3, 2);
+    sim.actors[i].input.yaw = swing_to(sim.straight(i, m, v), to * sim.mirror(i, m, v));
 }
 
 fn hold(sim: &Sim, m: usize) -> f32 {
     sim.actors[m].tug.unwrap().hold
 }
 
+fn tug(at: f32, twist: f32) -> Tug {
+    Tug { hold: 1.0, at, to: at, luck: 1.0, deal: 1.0, t: 9.0, beat: 9.0, twist, base: 0.0 }
+}
+
 #[test]
-fn light_on_the_hunter_widens_the_crews_part() {
-    let mut tug = Tug { hold: 1.0, swing: 1, t: 0.0, len: 1.5, at: 0.5, luck: 1.0, struck: 0 };
-    let wide = |tug: &Tug, light| { let (a, b) = tug.patch(light); b - a };
-    let widths: Vec<f32> = (0..=10).map(|k| wide(&tug, k as f32 / 10.0)).collect();
+fn light_on_the_hunter_widens_the_weak_side() {
+    let widths: Vec<f32> = (0..=10).map(|k| tug(0.0, 0.0).half(k as f32 / 10.0)).collect();
     assert!(widths.windows(2).all(|w| w[1] > w[0]), "{widths:?}");
     assert!(widths[0] < 0.25 && widths[10] > 0.6, "the dark is the hunter's and the light the crew's: {widths:?}");
-    // Luck moves it and stretches it, and it always stays on the dial with something for each side.
-    for k in 0..200 {
-        (tug.at, tug.luck) = (k as f32 / 199.0, if k % 2 == 0 { LUCK_LEAST } else { LUCK_MOST });
+    // Luck stretches it, and there is always something for each side.
+    for luck in [LUCK_LEAST, LUCK_MOST] {
         for light in [0.0, 0.5, 1.0] {
-            let (a, b) = tug.patch(light);
-            assert!(a >= SWING_REST - 1e-4 && b <= 1.0 + 1e-4 && b - a >= LIT_LEAST - 1e-4 && b - a <= LIT_MOST + 1e-4);
+            assert!((GIVE_LEAST..=GIVE_MOST).contains(&Tug { luck, ..tug(0.0, 0.0) }.half(light)));
         }
     }
 }
 
 #[test]
-fn the_middle_of_your_part_counts_most() {
-    let tug = |t: f32| Tug { hold: 1.0, swing: 1, t, len: 1.0, at: 0.5, luck: 1.0, struck: 0 };
-    let (from, to) = tug(0.0).patch(0.5);
-    let middle = (from + to) / 2.0;
-    assert!(tug(middle).read(0.5) == (true, tug(middle).read(0.5).1) && tug(middle).read(0.5).1 > 0.99);
-    assert!(tug(from + 0.01).read(0.5).0 && tug(from + 0.01).read(0.5).1 < 0.1);
-    assert!(!tug(from - 0.01).read(0.5).0, "the rest is the hunter's");
+fn a_pull_counts_most_in_the_middle_and_a_wrench_moves_it() {
+    let t = tug(0.3, 0.0);
+    assert!(t.read(0.3, 0.5) > 0.99);
+    assert!((0.0..0.1).contains(&t.read(0.3 + t.half(0.5) * 0.95, 0.5)) && t.read(0.3 + t.half(0.5) * 1.05, 0.5) < 0.0);
+    assert!(tug(0.3, -1.0).centre() < 0.3 - 0.9 * TWIST, "the hunter drags it off");
+    assert!(tug(0.9, 1.0).centre() <= 1.0 && tug(-0.9, -1.0).centre() >= -1.0, "and never out of reach");
 }
 
 #[test]
-fn a_good_heave_opens_the_grip_and_a_bad_one_closes_it() {
+fn pulling_the_way_they_give_opens_the_arms_and_the_other_way_shuts_them() {
     let (mut sim, m, v) = stage();
     assert_eq!(sim.can_pull(0), Some(v));
     tap(&mut sim, 0);
     assert_eq!(sim.actors[0].job, Job::Pull(v));
-    sim.actors[m].tug.as_mut().unwrap().hold = 0.7;
-    // Into the hunter's part, then into the crew's.
-    set(&mut sim, m, 0.3, 0.8);
-    tap(&mut sim, 0);
-    let worse = hold(&sim, m);
-    assert!(worse > 0.7);
-    // One go each swing, whatever is pressed.
-    for _ in 0..5 { tap(&mut sim, 0); }
-    assert_eq!(hold(&sim, m), worse);
-    let (from, to) = { set(&mut sim, m, 0.5, 0.5); sim.actors[m].tug.unwrap().patch(sim.actors[m].exposure) };
-    set(&mut sim, m, (from + to) / 2.0 - 0.02, 0.5);
-    tap(&mut sim, 0);
-    assert!(hold(&sim, m) < worse - 0.2);
+    let after = |sim: &mut Sim, to: f32| {
+        sim.actors[m].tug.as_mut().unwrap().hold = 0.6;
+        for _ in 0..30 { set(sim, m, 0.7); swing(sim, 0, to); sim.step(); }
+        hold(sim, m)
+    };
+    assert!(after(&mut sim, 0.7) < 0.5);
+    assert!(after(&mut sim, -0.7) > 0.6);
+    // Turning right round is no more than leaning as far as you can.
+    sim.actors[0].input.yaw += 2.0;
+    sim.step();
+    assert!(sim.lean(0, m, v).abs() <= 1.0);
 }
 
 #[test]
-fn a_hunter_clenches_in_the_dark_part_and_burns_in_the_lit_one() {
+fn everybody_sees_the_same_side_give_from_where_they_stand() {
+    let (mut sim, m, v) = stage();
+    tap(&mut sim, 0);
+    set(&mut sim, m, 0.6);
+    // The puller and the victim both face the hunter, so its right is their left.
+    assert_eq!([m, 0, v].map(|i| sim.mirror(i, m, v)), [1.0, -1.0, -1.0]);
+    // Somebody who looks the way the victim is being dragged is pulling the right way.
+    let axis = (sim.actors[v].pos - sim.actors[m].pos).norm();
+    let dragged = sim.actors[v].pos + v2(-axis.z, axis.x) * 0.3;
+    sim.actors[0].input.yaw = (dragged - sim.actors[0].pos).yaw();
+    sim.step();
+    let lean = sim.lean(0, m, v) * sim.mirror(0, m, v);
+    assert!(lean > 0.2, "{lean}");
+}
+
+#[test]
+fn a_hunter_wrenches_its_catch_away_from_the_pull() {
     let (mut sim, m, _) = stage();
     tap(&mut sim, 0);
-    sim.actors[m].tug.as_mut().unwrap().hold = 0.5;
-    set(&mut sim, m, 0.3, 0.9);
-    tap(&mut sim, m);
-    let tighter = hold(&sim, m);
-    assert!(tighter > 0.5);
-    let (from, to) = { set(&mut sim, m, 0.5, 0.5); sim.actors[m].tug.unwrap().patch(sim.actors[m].exposure) };
-    set(&mut sim, m, (from + to) / 2.0 - 0.02, 0.5);
-    tap(&mut sim, m);
-    assert!(hold(&sim, m) < tighter);
+    let after = |sim: &mut Sim, to: f32| {
+        set(sim, m, 0.0);
+        sim.actors[m].tug.as_mut().unwrap().hold = 0.6;
+        for _ in 0..60 { swing(sim, 0, 0.6); swing(sim, m, to); sim.step(); sim.actors[m].tug.as_mut().unwrap().t = 9.0; }
+        hold(sim, m)
+    };
+    let (away, along) = (after(&mut sim, -1.0), after(&mut sim, 1.0));
+    assert!(away > 0.6 && along < 0.5, "{away} and {along}");
 }
 
 #[test]
 fn whoever_wins_the_pull_gets_the_credit_and_the_hunter_is_not_sprayed() {
     let (mut sim, m, v) = stage();
     tap(&mut sim, 0);
-    let (from, to) = sim.actors[m].tug.unwrap().patch(sim.actors[m].exposure);
-    sim.actors[m].tug.as_mut().unwrap().hold = 0.05;
-    let at = sim.actors[m].tug.unwrap().at;
-    set(&mut sim, m, (from + to) / 2.0 - 0.02, at);
-    sim.actors[m].tug.as_mut().unwrap().hold = 0.05;
+    set(&mut sim, m, 0.5);
+    swing(&mut sim, 0, 0.5);
+    sim.actors[m].tug.as_mut().unwrap().hold = 0.001;
     let from = sim.event_seq;
-    tap(&mut sim, 0);
+    sim.step();
     assert_eq!((sim.actors[v].held, sim.actors[m].grip), (Held::No, Grip::Open));
     assert!(sim.actors[m].tug.is_none() && sim.actors[v].breakaway(sim.tick) > 0.0);
     assert!(sim.events.iter().any(|e| e.seq > from && e.what == What::Freed && (e.a, e.b) == (v as f32, 0.0)));
@@ -129,7 +145,7 @@ fn a_hunter_eats_slowly_while_it_is_pulled_at_and_the_hold_comes_back() {
         if pulling { tap(&mut sim, 0); }
         let start = sim.time;
         while sim.actors[v].alive {
-            // Neither side strikes, so only the meal can end it.
+            // Nothing opens the arms, so only the meal can end it.
             if let Some(tug) = &mut sim.actors[m].tug { tug.hold = 1.0; }
             sim.step();
         }
@@ -139,9 +155,12 @@ fn a_hunter_eats_slowly_while_it_is_pulled_at_and_the_hold_comes_back() {
     let (mut sim, m, _) = stage();
     tap(&mut sim, 0);
     sim.actors[m].tug.as_mut().unwrap().hold = 0.5;
-    // Walk away and it lets go.
-    let away = sim.actors[0].pos - sim.actors[2].pos;
-    (sim.actors[0].input.yaw, sim.actors[0].input.mz) = (away.yaw(), 1.0);
+    // Sidestepping is not letting go. Backing off is.
+    swing(&mut sim, 0, 1.0);
+    for mx in [-1.0, 1.0] { sim.actors[0].input.mx = mx; sim.step(); }
+    assert!(sim.actors[0].job.pulling());
+    sim.actors[m].tug.as_mut().unwrap().hold = 0.5;
+    (sim.actors[0].input.mx, sim.actors[0].input.mz) = (0.0, -1.0);
     sim.step();
     sim.step();
     assert_eq!(sim.actors[0].job, Job::None);

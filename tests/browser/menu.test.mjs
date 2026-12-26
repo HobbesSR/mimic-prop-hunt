@@ -33,6 +33,25 @@ test('the rules show one side at a time, and settings reach the camera and last'
   await page.close();
 });
 
+test('only the game’s own setting stills the camera, whatever the system says about motion', async () => {
+  const page = await ready('&seed=7');
+  const now = () => page.evaluate(() => [mh.renderer.calm, document.body.classList.contains('calm'), mh.settings.ride]);
+  const again = async () => { await page.reload(); await page.waitForFunction(() => globalThis.mh?.game.view); };
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  // What an older version saved for somebody with animations off in Windows.
+  await page.evaluate(() => localStorage.setItem('mimic-hunt', JSON.stringify({ fov: 80, ride: false })));
+  await again();
+  assert.deepEqual(await now(), [false, false, true]);
+  assert.equal(await page.evaluate(() => mh.renderer.fov), 80, 'the rest is kept');
+  await page.click('#home [data-open=settings]');
+  await page.selectOption('#calm', 'on');
+  await page.selectOption('#ride', 'off');
+  assert.deepEqual(await now(), [true, true, false]);
+  await again();
+  assert.deepEqual(await now(), [true, true, false], 'a choice of your own lasts');
+  await page.close();
+});
+
 test('a shift goes on the record, and the way back leads to the same mine', async () => {
   const page = await ready('&seed=12');
   assert.equal(await page.isVisible('#record'), false, 'nothing to say before the first shift');

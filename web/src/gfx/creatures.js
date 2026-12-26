@@ -22,6 +22,7 @@ const { smoothstep, lerp } = THREE.MathUtils;
 const bracePoint = new THREE.Vector3(), reach = new THREE.Vector3(), pole = new THREE.Vector3();
 const shank = new THREE.Quaternion(), rolled = new THREE.Euler(0, 0, 0, 'YXZ'), bent = new THREE.Quaternion();
 const across = new THREE.Vector3(1, 0, 0);
+const tow = new THREE.Vector3();
 const belt = new THREE.Vector3(), waist = new THREE.Vector3();
 /** Under the ball of the foot, where the toe of a boot bends. */
 const tread = new THREE.Vector3(0, -SOLE.ankle, -SOLE.ball);
@@ -247,6 +248,10 @@ export class MinerBody {
     this.knees = 0;
     this.shove = this.shift = 0;
     this.sway = new THREE.Vector3();
+    /** How far a pull has dragged this suit off its knees, in the world and then in its own frame. */
+    this.haul = new THREE.Vector3();
+    this.hauled = new THREE.Vector3();
+    this.swung = 0;
     this.neck = 0;
     // What the suit's weight adds to a walk, a stop and a turn.
     this.start = new Trail(62, 9.5);
@@ -273,7 +278,7 @@ export class MinerBody {
       toe.dispose();
     }
   }
-  update(dt, time, pose, { cutaway = 0, threat, sleeves = false, seen = true, position = pose, scenery, snap, take, hit, wheels }) {
+  update(dt, time, pose, { cutaway = 0, threat, sleeves = false, seen = true, position = pose, scenery, snap, take, hit, wheels, drag, dragged }) {
     this.torso.visible = this.pelvis.visible = !sleeves;
     this.legs[0].thigh.visible = this.legs[1].thigh.visible = !sleeves;
     this.material.uniforms.uCutaway.value = cutaway;
@@ -294,6 +299,9 @@ export class MinerBody {
     // Layer 0 is the eye's. They still cast a shadow.
     for (const { upper } of this.arms) upper.layers[sleeves && hauling ? 'disable' : 'enable'](0);
     if (this.job !== pose.job || hauling) this.site = worksite(pose, scenery, snap);
+    // Hold on to them where they are, and not where they knelt down.
+    const moved = hauling && this.site && dragged?.(this.site.slot);
+    if (moved) this.site = { ...this.site, x: this.site.x + moved.x * 0.8, z: this.site.z + moved.z * 0.8 };
     this.job = pose.job;
     const { cell, work } = this;
     cell.prepare(dt, pose, position, hauling ? null : this.site, take);
@@ -327,11 +335,15 @@ export class MinerBody {
     this.shift += ((threat ? this.shove : 0) - this.shift) * ease(14, dt);
     this.shove = 0;
     this.sway.set(this.shift, 0, 0).applyQuaternion(this.root.quaternion);
+    // Somebody has them by the arms. They go over from the knees, wherever the hunter's grip gives.
+    this.haul.lerp(tow.set(threat ? drag?.x ?? 0 : 0, 0, threat ? drag?.z ?? 0 : 0), ease(9, dt));
+    this.hauled.copy(this.haul).applyQuaternion(bent.copy(this.root.quaternion).invert());
+    this.sway.addScaledVector(this.haul, 0.8);
     // The hips have a heading of their own, and ride over whichever boot is down.
     const veer = this.steps.offset * up, over = this.lateral + 0.036 * leg;
     const back = 0.09 * crouch - (0.018 + 0.32 * this.balance) * rest - 0.35 * this.balance;
-    this.hips.position.x = this.shift * 0.75 + cell.offset.x + work.offset.x + over * Math.cos(veer) + back * Math.sin(veer);
-    this.hips.position.z = cell.offset.z + work.offset.z - over * Math.sin(veer) + back * Math.cos(veer);
+    this.hips.position.x = this.shift * 0.75 + this.hauled.x * 0.34 + cell.offset.x + work.offset.x + over * Math.cos(veer) + back * Math.sin(veer);
+    this.hips.position.z = this.hauled.z * 0.34 + cell.offset.z + work.offset.z - over * Math.sin(veer) + back * Math.cos(veer);
 
     // Keep the two phases together. The pelvis leads the step and the loaded ribs follow.
     this.swing += (this.steps.swing * up - this.swing) * ease(34, dt);
@@ -356,9 +368,9 @@ export class MinerBody {
     const ribs = 0.4 * veer + this.twisted + 0.05 * leg;
     const breath = Math.sin(this.breath) * this.free;
     const counter = 0.99 * this.swing - 0.14 * this.drive;
-    this.chest.rotation.set(stoop + (0.022 + 0.039 * this.wind) * breath - 0.027 * this.steps.bob * gait * this.jog,
+    this.chest.rotation.set(stoop + this.hauled.z * 0.9 + (0.022 + 0.039 * this.wind) * breath - 0.027 * this.steps.bob * gait * this.jog,
       counter * (0.13 + 0.036 * this.jog + 0.045 * this.run) + 0.115 * fight + cell.turn + work.turn + ribs,
-      this.bank - 0.073 * this.rock + 0.042 * this.swing + 0.067 * fight - this.shift * 0.37 + work.roll - 0.055 * leg, 'YXZ');
+      this.bank - 0.073 * this.rock + 0.042 * this.swing + 0.067 * fight - this.shift * 0.37 - this.hauled.x * 1.05 + work.roll - 0.055 * leg, 'YXZ');
     // The ribs turn on top of the belt. Let the spine shorten under the pack on impact,
     // then open again on the in-breath. Give way to the fixed reaches of work and a catch.
     belt.set(0, 0.16 * this.free, 0);
@@ -490,16 +502,18 @@ export class MinerBody {
     const { work } = this;
     const drill = pose.kit === KIT.drill;
     const patch = inUse(pose);
-    this.pick.geometry = drill ? kitGeometry(KIT.drill) : this.barePick;
+    // Everything but the harness is carried in the hands, where everybody can see whose it is.
+    const own = !!pose.kit && pose.kit !== KIT.harness && !work.active && pose.tool !== TOOL.spray && !draw && pose.job !== JOB.scan && !pose.held;
+    this.pick.geometry = drill || own ? kitGeometry(pose.kit) : this.barePick;
     const pickParent = drill ? this.chest : this.arms[1].lower;
     if (this.pick.parent !== pickParent) pickParent.add(this.pick);
     this.core.visible = this.cell.loaded;
     if (this.core.visible) this.core.geometry = this.cell.load;
     this.spray.visible = !pinned && !lifting && !work.active && (pose.tool === TOOL.spray || (draw && pose.jobT > 0.48));
-    this.pick.visible = !pinned && !lifting && (work.mining || (!work.active && pose.tool === TOOL.pick));
+    this.pick.visible = !pinned && !lifting && (work.mining || own || (!work.active && pose.tool === TOOL.pick));
     this.wrench.visible = !pinned && !lifting && work.active && patch > 0;
     if (this.wrench.visible) this.wrench.geometry = kitGeometry(patch);
-    this.stowed.visible = !!pose.kit && !(drill && this.pick.visible) && !this.wrench.visible;
+    this.stowed.visible = !!pose.kit && !((drill || own) && this.pick.visible) && !this.wrench.visible;
     if (this.stowed.visible) {
       this.stowed.geometry = pose.torn ? tornHarness() : kitGeometry(pose.kit);
       const { at, turn, scale } = STOW[pose.kit];

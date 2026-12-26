@@ -1,8 +1,11 @@
 //! Pulling a pinned friend out of a hunter's arms with nothing but hands.
 //!
-//! One needle swings over one dial. The lit patch of the dial is the crew's and the rest is the
-//! hunter's. Light on the hunter sets how much of it is lit, each swing deals the patch a new
-//! place and size, and what a strike is worth depends on how near the middle of your part it lands.
+//! The arms are always weaker on one side, and the side keeps moving. Whoever pulls swings after it
+//! and the hunter wrenches it away from them. Light on the hunter sets how wide the weak side is,
+//! and each lurch of the struggle deals it a new place and a new width.
+//!
+//! Sides run from -1 to 1. In the tug they are the hunter's own left and right as it faces its catch.
+//! Everybody else gets them the way they see them, by [`Sim::mirror`].
 use crate::math::*;
 use crate::sim::*;
 use crate::tuning::*;
@@ -12,39 +15,45 @@ use crate::tuning::*;
 pub struct Tug {
     /// 1 with the hunter's arms shut, 0 once the victim is out of them.
     pub hold: f32,
-    /// Counts the swings, so that a bot can tell a new one.
-    pub swing: u32,
-    /// Seconds into this swing, and how many it takes.
-    pub t: f32,
-    pub len: f32,
-    /// Where the lit patch was dealt, and how much wider or narrower than the light alone would have it.
+    /// Where the struggle itself has carried the weak side, and where this lurch is taking it.
     pub at: f32,
+    pub to: f32,
+    /// How much wider or narrower than the light alone would have it, and what it is becoming.
     pub luck: f32,
-    /// Everybody who has struck during this swing, a bit for each slot. Nobody gets a second go.
-    pub struck: u32,
+    pub deal: f32,
+    /// Seconds left of this lurch, and until the next heave.
+    pub t: f32,
+    pub beat: f32,
+    /// How far the hunter has wrenched its catch round, and the way it was looking when they took hold.
+    pub twist: f32,
+    pub base: f32,
 }
 
 impl Tug {
-    /// How far the needle has come, from 0 to 1. Every other swing goes the other way across the dial.
-    pub fn needle(&self) -> f32 {
-        (self.t / self.len).min(1.0)
+    /// The middle of the weak side.
+    pub fn centre(&self) -> f32 {
+        clamp(self.at + TWIST * self.twist, -1.0, 1.0)
     }
 
-    /// The two edges of the lit patch, along the needle's way.
-    pub fn patch(&self, exposure: f32) -> (f32, f32) {
-        let share = LIT_IN_DARK + (LIT_IN_LIGHT - LIT_IN_DARK) * exposure;
-        let half = 0.5 * clamp(share * self.luck, LIT_LEAST, LIT_MOST);
-        let at = clamp(self.at, SWING_REST + half, 1.0 - half);
-        (at - half, at + half)
+    /// How far to either side of the middle a pull still opens the arms.
+    pub fn half(&self, exposure: f32) -> f32 {
+        clamp((GIVE_IN_DARK + (GIVE_IN_LIGHT - GIVE_IN_DARK) * exposure) * self.luck, GIVE_LEAST, GIVE_MOST)
     }
 
-    /// Whose part the needle is over, and how near the middle of it: 1 there and 0 at the edge.
-    pub fn read(&self, exposure: f32) -> (bool, f32) {
-        let (x, (from, to)) = (self.needle(), self.patch(exposure));
-        let (lit, a, b) = if x < from { (false, SWING_REST, from) } else if x > to { (false, to, 1.0) } else { (true, from, to) };
-        let half = (b - a) * 0.5;
-        (lit, if half > 0.0 { (1.0 - (x - a - half).abs() / half).max(0.0) } else { 0.0 })
+    /// How well a pull to this side goes: 1 in the middle, 0 at the edge and less beyond it.
+    pub fn read(&self, lean: f32, exposure: f32) -> f32 {
+        1.0 - (lean - self.centre()).abs() / self.half(exposure)
     }
+}
+
+/// How far to the right of `middle` somebody has swung, as a part of all they can.
+fn swung(yaw: f32, middle: f32) -> f32 {
+    clamp(-wrap_angle(yaw - middle) / PULL_ARC, -1.0, 1.0)
+}
+
+/// The way to look to swing that far.
+pub fn swing_to(middle: f32, lean: f32) -> f32 {
+    wrap_angle(middle - lean * PULL_ARC)
 }
 
 impl Sim {
@@ -77,67 +86,69 @@ impl Sim {
         self.actors.iter().filter(|a| a.job == Job::Pull(v)).count()
     }
 
+    /// 1 if this player has the hunter's left on their own left, and -1 from the other side of the catch.
+    pub fn mirror(&self, i: usize, m: usize, v: usize) -> f32 {
+        let from = if i == v { m } else { v };
+        let way = if i == m { 1.0 } else { (self.actors[from].pos - self.actors[i].pos).dot(self.actors[v].pos - self.actors[m].pos) };
+        if way < 0.0 { -1.0 } else { 1.0 }
+    }
+
+    /// The way this player looks with their pull dead straight.
+    pub fn straight(&self, i: usize, m: usize, v: usize) -> f32 {
+        let at = |j: usize| self.actors[j].pos;
+        if i == m { self.actors[m].tug.map_or(0.0, |t| t.base) } else { (at(if i == v { m } else { v }) - at(i)).yaw() }
+    }
+
+    /// How far to their own right a player is swinging.
+    pub fn lean(&self, i: usize, m: usize, v: usize) -> f32 {
+        swung(self.actors[i].yaw, self.straight(i, m, v))
+    }
+
+    /// Where the crew are pulling, taken together, as the hunter sees it.
+    pub fn pulled_to(&self, m: usize, v: usize) -> f32 {
+        let (sum, n) = (0..self.actors.len()).filter(|&i| self.actors[i].job == Job::Pull(v))
+            .fold((0.0, 0), |(sum, n), i| (sum + self.lean(i, m, v) * self.mirror(i, m, v), n + 1));
+        if n == 0 { 0.0 } else { sum / n as f32 }
+    }
+
     pub(crate) fn take_hold(&mut self, i: usize, v: usize) {
         let Held::Grappled(m) = self.actors[v].held else { return };
         self.actors[i].tool = Tool::Hands;
         self.start(i, Job::Pull(v), 1.0);
         self.actors[i].wait_release = true;
         if self.actors[m].tug.is_none() {
-            self.actors[m].tug = Some(Tug { hold: 1.0, swing: 0, t: 0.0, len: 1.0, at: 0.5, luck: 1.0, struck: 0 });
-            self.deal(m);
+            let base = self.actors[m].yaw;
+            self.actors[m].tug = Some(Tug { hold: 1.0, at: 0.0, to: 0.0, luck: 1.0, deal: 1.0, t: 0.0, beat: HEAVE_BEAT, twist: 0.0, base });
         }
         self.emit(What::TookHold, To::All, i as f32, v as f32, self.actors[i].pos);
     }
 
-    /// Luck has its say here, where everybody can see it before they strike, and nowhere else.
-    fn deal(&mut self, m: usize) {
-        let (at, luck) = (self.rng.range(0.0, 1.0), self.rng.range(LUCK_LEAST, LUCK_MOST));
-        let len = self.rng.range(SWING_LEAST, SWING_MOST);
-        if let Some(tug) = &mut self.actors[m].tug {
-            (tug.at, tug.luck, tug.len, tug.t, tug.struck) = (at, luck, len, 0.0, 0);
-            tug.swing += 1;
+    /// The struggle carries everybody along, and where it goes next is luck.
+    fn lurch(&mut self, m: usize) {
+        let exposure = self.actors[m].exposure;
+        let Some(mut tug) = self.actors[m].tug else { return };
+        tug.t -= DT;
+        if tug.t <= 0.0 {
+            tug.t = self.rng.range(LURCH_LEAST, LURCH_MOST);
+            // Always somewhere else, or standing still would do.
+            let far = self.rng.range(LURCH_FAR.0, LURCH_FAR.1);
+            let way = if tug.at > LURCH_TURN || tug.at >= -LURCH_TURN && self.rng.chance(0.5) { -1.0 } else { 1.0 };
+            tug.to = clamp(tug.at + far * way, -1.0, 1.0);
+            tug.deal = self.rng.range(LUCK_LEAST, LUCK_MOST);
         }
+        let near = |x: f32, to: f32, step: f32| x + clamp(to - x, -step, step);
+        tug.at = near(tug.at, tug.to, LURCH_SPEED * DT);
+        tug.luck = near(tug.luck, tug.deal, 2.0 * DT);
+        // With no light on it a hunter in a dead grid is stronger.
+        let speed = TWIST_SPEED * (1.0 + self.might(exposure));
+        tug.twist = near(tug.twist, swung(self.actors[m].yaw, tug.base), speed * DT);
+        self.actors[m].tug = Some(tug);
     }
 
-    /// Miner or hunter, `i` throws their weight in as the needle stands.
-    pub(crate) fn strike(&mut self, i: usize) {
-        let Some(m) = self.contest(i) else { return };
-        let (exposure, might) = (self.actors[m].exposure, self.might(self.actors[m].exposure));
-        let hands = self.actors[m].victim().map_or(0, |v| self.pullers(v)) as i32;
-        if hands == 0 {
-            return;
-        }
+    pub(crate) fn step_tug(&mut self, m: usize, v: usize) {
+        let hands: Vec<usize> = (0..self.actors.len()).filter(|&i| self.actors[i].job == Job::Pull(v)).collect();
         let Some(tug) = &mut self.actors[m].tug else { return };
-        if tug.struck & 1 << i != 0 || tug.needle() < SWING_REST {
-            return;
-        }
-        tug.struck |= 1 << i;
-        let (lit, near) = tug.read(exposure);
-        let worth = STRIKE_EDGE + (1.0 - STRIKE_EDGE) * near;
-        let hive = i == m;
-        // Heaving at the wrong moment gives the hunter a better grip. Clenching into the light burns.
-        let gain = match (hive, lit) {
-            (false, true) => HEAVE * worth * CROWDED_HANDS.powi(hands - 1),
-            (false, false) => -SLIP * CROWDED_HANDS.powi(hands - 1),
-            (true, false) => CLENCH * worth * (1.0 + might),
-            (true, true) => -SCALD,
-        };
-        tug.hold = clamp(tug.hold + if hive { gain } else { -gain }, 0.0, 1.0);
-        let free = tug.hold <= 0.0;
-        self.emit(What::Strike, To::All, i as f32, if gain > 0.0 { worth } else { -1.0 }, self.actors[i].pos);
-        if free {
-            // A clench into the light can be the end of it, and then whoever is pulling gets the credit.
-            let v = self.actors[m].victim();
-            let by = if hive { (0..self.actors.len()).find(|&j| v.is_some_and(|v| self.actors[j].job == Job::Pull(v))).unwrap_or(m) } else { i };
-            self.let_go(m, by);
-            self.actors[m].stagger = PULL_SHOVE;
-        }
-    }
-
-    pub(crate) fn step_tug(&mut self, m: usize, victim: usize) {
-        let pulled = self.pullers(victim) > 0;
-        let Some(tug) = &mut self.actors[m].tug else { return };
-        if !pulled {
+        if hands.is_empty() {
             // Left alone, it takes a better hold.
             tug.hold += HOLD_BACK * DT;
             if tug.hold >= 1.0 {
@@ -145,13 +156,28 @@ impl Sim {
             }
             return;
         }
-        tug.t += DT;
-        let (over, open) = (tug.t >= tug.len, 1.0 - tug.hold);
-        for a in self.actors.iter_mut().filter(|a| a.job == Job::Pull(victim)) {
-            a.job_t = open;
+        self.lurch(m);
+        let exposure = self.actors[m].exposure;
+        let Some(mut tug) = self.actors[m].tug else { return };
+        tug.beat -= DT;
+        let heave = tug.beat <= 0.0;
+        if heave { tug.beat += HEAVE_BEAT; }
+        let share = CROWDED_HANDS.powi(hands.len() as i32 - 1) * DT;
+        let mut best = (0.0, hands[0]);
+        for &i in &hands {
+            let near = tug.read(self.lean(i, m, v) * self.mirror(i, m, v), exposure);
+            // Pulling against the strong side only helps it.
+            let worth = if near >= 0.0 { PULL_EDGE + (1.0 - PULL_EDGE) * near } else { -1.0 };
+            tug.hold -= share * if worth > 0.0 { HEAVE * worth } else { -SLIP };
+            if worth > best.0 { best = (worth, i); }
+            if heave { self.emit(What::Strike, To::All, i as f32, worth, self.actors[i].pos); }
         }
-        if over {
-            self.deal(m);
+        tug.hold = clamp(tug.hold, 0.0, 1.0);
+        self.actors[m].tug = Some(tug);
+        for &i in &hands { self.actors[i].job_t = 1.0 - tug.hold; }
+        if tug.hold <= 0.0 {
+            self.let_go(m, best.1);
+            self.actors[m].stagger = PULL_SHOVE;
         }
     }
 }

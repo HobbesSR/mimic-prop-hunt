@@ -1,6 +1,6 @@
 // The dark a prop makes on the floor: a close one where it stands, and a longer one behind it for
 // each lamp it blocks. Real props and set mimics go through the same `#stamp`, or a shadow would tell.
-import { KINDS, SIZE } from '../core.js';
+import { EMERGENCY, KINDS, SIZE } from '../core.js';
 
 const { width, depth, tx, tz, peak, layer } = SIZE;
 /** Dots to a metre. */
@@ -9,7 +9,6 @@ export const GROUND = { width: width * GRAIN, depth: depth * GRAIN };
 /** How far from the middle of a prop its shadows can fall, and the most of a lamp they take. */
 export const REACH = 6.5, DEEPEST = 0.95;
 const SPAN = 2 * REACH * GRAIN + 1;
-const EMERGENCY = 6;
 /** Tiles across the square of floor kept for each lamp, which holds every shadow it can throw. */
 const NEAR = 68;
 const EYE = new Float64Array(10);

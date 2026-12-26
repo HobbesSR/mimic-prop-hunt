@@ -1,14 +1,14 @@
 // What each region is for, in the words the HUD, the map and the signs share.
-import { LIFT, SIZE } from './core.js';
+import { CRADLES_LEAST, LIFT, SIZE } from './core.js';
 
 export const SECTORS = ['The Shaft', 'Processing', 'Refinery', 'Maintenance', 'Quarters', 'Excavation'];
-/** The machine in each region, and what the crew gets while it is whole: `run_machines` in core/src/workshop.rs. */
+/** `sign` is the machine's own in glyphs.js, and `icon` that of what it makes. The machine in each region, and what the crew gets while it is whole: `run_machines` in core/src/workshop.rs. */
 export const MACHINES = {
-  1: { name: 'Press', icon: 'heap', does: 'Presses richium', gives: 'It sends one armful of richium to the lift’s cart, a lump at a time.', lost: 'No more richium from Processing' },
-  2: { name: 'Still', icon: 'spray', does: 'Adds spray to the tank', gives: 'It adds spray to the crew’s tank, a little at a time.', lost: 'It won’t top up the tank' },
-  3: { name: 'Kit maker', icon: 'kit', does: 'Makes repair kits', gives: 'It hangs a repair kit on the rack at once, and goes on making them.', lost: 'No more kits from Maintenance' },
-  4: { name: 'Batteries', icon: 'power', does: 'Make the grid last', gives: 'They carry some of the load, so the grid lasts longer.', lost: 'The grid runs down faster' },
-  5: { name: 'Pump', icon: 'spray', does: 'Fills the spray tank', gives: 'It fills the crew’s tank, and a tap in every region on the way.', lost: 'Nothing fills the tank' },
+  1: { name: 'Press', sign: 'press', icon: 'heap', does: 'Presses richium', gives: 'It sends one armful of richium to the lift’s cart, a lump at a time.', lost: 'No more richium from Processing' },
+  2: { name: 'Still', sign: 'still', icon: 'spray', does: 'Adds spray to the tank', gives: 'It adds spray to the crew’s tank, a little at a time.', lost: 'It won’t top up the tank' },
+  3: { name: 'Kit maker', sign: 'maker', icon: 'kit', does: 'Makes repair kits', gives: 'It hangs a repair kit on the rack at once, and goes on making them.', lost: 'No more kits from Maintenance' },
+  4: { name: 'Batteries', sign: 'battery', icon: 'power', does: 'Steady the grid', gives: 'They soak up half of every short.', lost: 'A short will take the grid twice as fast' },
+  5: { name: 'Pump', sign: 'pump', icon: 'spray', does: 'Fills the spray tank', gives: 'It fills the crew’s tank, and a tap in every region on the way.', lost: 'Nothing fills the tank' },
 };
 
 const rows = new WeakMap();
@@ -28,3 +28,9 @@ export const sectorAt = (scenery, x, z) => {
 };
 /** Names in a sentence: "Processing, Refinery and Quarters". */
 export const list = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+
+/** The regions whose cradles are still whole, when there is none to spare, or null. One more and the grid fails: `run_grid` in core/src/sim.rs. */
+export function lastLegs({ regions, grid }) {
+  const whole = regions.flatMap((r, i) => (i && !r.dead ? [i] : []));
+  return grid && whole.length <= CRADLES_LEAST ? whole : null;
+}

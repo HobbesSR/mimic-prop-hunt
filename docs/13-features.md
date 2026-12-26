@@ -20,7 +20,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Searches holster the spray, mining equips a pick and R draws the can | Built. Drawing takes time and can start during work or a snare | [14.1](14.1-miners.md#repellent) |
 | Fuel and repellent that need trips back to base | Built | [14.1](14.1-miners.md) |
 | Mimics see by sound once set | Built. Range blurs echoes, sonar finds miners a long way off and spray leaves phantoms | [14.2](14.2-mimics.md#sonar) |
-| Failing grid and a last chance to catch the lift | Built. Spores spend charge, and whole batteries save it | [14.7](14.7-gas.md) |
+| A grid that broken cradles drag down, with lamps that dip harder until they fail | Built, not yet played by people. Anyone can cut a short off. [The trial](42.3.42-what-feeds-the-lamps.md) | [14.7](14.7-gas.md#the-grid) |
 | Mimics are faster the darker it is, and see the dark as cold and light and miners as hot | Built | [14.3](14.3-light-and-acts.md#bright-and-dark), [22.4.5](22.4.5-mimic-sight.md) |
 | The lift runs on the mine's power cells, so the crew waits in the dark | Built. Six sockets on the wall behind it, or eight for a big crew. A cell can go back to light a region | [14.4](14.4-lift-and-objectives.md#cells) |
 | A machine in each region that starts broken, helps while it is whole and never has to be mended | Built, not yet played by people. A pump, a press, a still, a kit maker and batteries. [The trial](42.3.33-cells-and-light.md) | [14.4](14.4-lift-and-objectives.md#the-machines) |
@@ -29,7 +29,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Dug rooms lit by string lights | Built | [14.7](14.7-gas.md#string-lights) |
 | Flares, tools that wear out, a light board to cut and spare cans | Built and asleep. The simulator can wake them to be tuned | [14.9](14.9-dormant.md) |
 | A dead grid leaves the crew in the dark with the same work to do, and hunters stronger by the minute | Built, not yet played by people. [The trial](42.3.31-the-dark-and-the-lift.md) | [14.7](14.7-gas.md#when-the-grid-goes) |
-| Pull a friend out by hand, on a dial that light shares out | Built, not yet played by people. [The trial](42.3.32-pulling-free.md) | [14.8](14.8-pulling-free.md) |
+| Pull a friend out by hand, swinging after the weak side of the arms. Light widens it | Built. The swing is new and not yet played by people. [Trial](42.3.43-arms-and-far-rooms.md) | [14.8](14.8-pulling-free.md) |
 | One trunk from the lift, rooms hung off it, dim ends, optional cuts between them and small workings at the ends | Built | [14.4](14.4-lift-and-objectives.md#finding-a-route), [22.6](22.6-mine-and-light.md#the-mine) |
 | A way in and a way out: the ride down, and an ending for each outcome | Built. Each side sees its own | [22.3.1](22.3.1-stages.md) |
 | Watch an encounter, try it, then see the other side | Built. First shift has short films and live drills for both roles | [22.3.4](22.3.4-first-shift.md) |
@@ -46,8 +46,8 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | A mini-game for a mimic keeping up its disguise | Built. Steer the needle and hold still through a scan | [14.2](14.2-mimics.md#holding-its-breath) |
 | Repairing sabotaged equipment as a task | Built. Bring the wrench and a repair kit | [14.6](14.6-workshop.md#mending) |
 | Incubating spores and wearing out tools | Built. Spray a bud away or let the fog thicken | [14.7](14.7-gas.md) |
-| Swapping jobs, finding tools and mending them | Built. The workshop scales with crew size | [14.6](14.6-workshop.md#the-wall) |
-| A mimic working the object it is imitating | Built. It opens and shuts its lid, and imitates a field case's double click | [14.2](14.2-mimics.md#disguises), [14.6](14.6-workshop.md#the-double-click) |
+| Swapping jobs, finding tools and mending them | Built. The harness and the drill have to be found | [14.6](14.6-workshop.md#the-wall) |
+| A mimic working the object it is imitating | Built. It opens and shuts its lid | [14.2](14.2-mimics.md#disguises) |
 | Solo play against bots, either side | Built | [22.7](22.7-bots.md) |
 | Multiplayer with room codes | Built, tested on one computer only | [22.5](22.5-server.md) |
 | Public hosting for strangers | Not built. See the [known leak](15-information-rules.md#known-leak) | |

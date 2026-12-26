@@ -4,9 +4,10 @@
 
 use crate::map::*;
 use crate::math::*;
+use crate::pull::swing_to;
 use crate::sim::*;
 use crate::tuning::*;
-use crate::workshop::Kit;
+use crate::workshop::{Kit, LeftTool};
 use std::f32::consts::PI;
 
 mod gas;
@@ -108,8 +109,8 @@ pub struct Brain {
     ping: f32,
     /// Where a mimic last heard or saw each miner, and when.
     heard: Vec<Option<Contact>>,
-    /// Which swing of a contest it has read, and where on the dial it means to strike.
-    swing: (u32, f32),
+    /// When it last read a contest it is in, where it means to swing and how far round it is.
+    swing: (f32, f32, f32),
 }
 
 impl Brain {
@@ -408,7 +409,7 @@ impl Sim {
             }
             // Couriers and a crew racing the clock take the gap when
             // a hunter is visibly backing out of a cloud.
-            let committed = me.carrying() || self.clock <= ACT3_AT;
+            let committed = me.carrying() || self.late();
             if d < 7.0 && !busy && !(committed && o.reeling()) && !matches!(b.goal, Goal::Flee(_) | Goal::Rescue(_) | Goal::Board) {
                 let away = (me.pos - at).norm();
                 let mut best = (f32::MIN, LIFT + v2(0.0, 4.5));
@@ -469,7 +470,7 @@ impl Sim {
             // A breath between jobs: people stop, look round, and decide.
             let wall = matches!(b.goal, Goal::Visit(s) if self.map.stations[s].bay().is_some());
             if !wall && b.pause == 0.0 && self.lift == Lift::Waiting && !matches!(b.goal, Goal::Survey(_) | Goal::Flee(_) | Goal::Rescue(_)) {
-                let hurry = self.clock <= ACT3_AT;
+                let hurry = self.late();
                 let lead = me.carrying() || b.lids.iter().any(|l| l.wanted(self) && l.at.dist(me.pos) < 9.0);
                 b.pause = now + if hurry || lead { self.rng.range(0.45, 1.8) } else { self.rng.range(1.2, 3.5) };
             }
@@ -565,7 +566,7 @@ impl Sim {
     }
 
     fn wanted_in(&self, s: usize, cradle: bool) -> bool {
-        if cradle { self.spare(s) && self.cells_short() > 0 } else { s != BASE && self.lift == Lift::Waiting && (self.to_find() > 0 || self.clock > ACT3_AT * 0.5) }
+        if cradle { self.spare(s) && self.cells_short() > 0 } else { s != BASE && self.lift == Lift::Waiting && (self.to_find() > 0 || self.clock > ACT3_AT * 0.5 && !self.blackout()) }
     }
 
     /// The place a miner is on the way to work at, for the tools that watch them.
@@ -602,6 +603,7 @@ impl Sim {
             Goal::Uproot(id) => !a.laden() && a.kit == Kit::Drill && self.gas.living(id).is_some(),
             Goal::Take(p) => a.cell_room() && self.cores.iter().any(|c| c.dist(p) < 0.5)
                 || !a.carrying() && self.parts.iter().any(|c| c.dist(p) < 0.5)
+                || self.tools.iter().any(|t| t.at.dist(p) < 0.5 && self.fits(i, t) && t.kit != a.kit)
                 || a.ore_room() > 0 && self.to_haul(i) > a.ore && self.heaps.iter().any(|h| h.0.dist(p) < 0.5),
             Goal::Reach(s) => {
                 let region = self.map.stations[s].sector;
@@ -610,7 +612,8 @@ impl Sim {
             Goal::Flush(at) => !a.laden() && a.charges > 0 && !b.shuns(at, 3.0),
             Goal::Drop => a.carrying(),
             Goal::Visit(s) => match self.offer(i, Focus::Station(s)) {
-                Some(Job::Equip(_)) => self.map.stations[s].what.kit() != a.kit || a.torn(),
+                // One crimper is enough for anybody, and two of them reaching for it is a race.
+                Some(Job::Equip(_)) => (self.map.stations[s].what.kit() != a.kit || a.torn()) && !(self.map.stations[s].what == Station::Crimper && self.worn(i, Kit::Crimper)),
                 // Take one to use it, or hang it up because nothing needs it.
                 Some(Job::Kit(_)) => a.kit != Kit::Crimper && (self.duty(i, b, a) == Some(b.goal)),
                 Some(_) => true,
@@ -665,6 +668,11 @@ impl Sim {
         self.to_haul(i) - self.lying() - coming - press
     }
 
+    /// Time is short, or there are no lamps left to work by.
+    fn late(&self) -> bool {
+        self.clock <= ACT3_AT || self.blackout()
+    }
+
     /// Pick what to do next: a plain score for each thing worth doing, less how far away it is.
     fn choose(&mut self, i: usize, b: &mut Brain) -> Goal {
         let me = self.actors[i].clone();
@@ -685,7 +693,7 @@ impl Sim {
             return if me.laden() { Goal::Drop } else { Goal::Visit(lift) };
         }
         let full = self.tune().charges;
-        let urgent = self.clock <= ACT3_AT;
+        let urgent = self.late();
         let (to_cut, to_haul) = (self.to_cut(i), self.to_haul(i));
         let need_cores = self.cells_short();
         let here = self.map.sector_at(me.pos);
@@ -762,7 +770,7 @@ impl Sim {
             let base = if p.cradle() {
                 64.0 + haul + order(s)
             } else {
-                (if hunt { 60.0 } else { 36.0 + early }) + if p.ringing { 8.0 } else { 0.0 } - if self.dark[s] { 8.0 } else { 0.0 }
+                (if hunt { 60.0 } else { 36.0 + early }) + self.hope(i, p.at) + if p.ringing { 8.0 } else { 0.0 } - if !self.lamps_fed(s) { 8.0 } else { 0.0 }
             };
             let goal = Goal::Search(p.at);
             let taken = self.theirs(i, b, goal);
@@ -774,10 +782,10 @@ impl Sim {
             // Find the cell in a region that can spare it, or somewhere with lids nobody has seen.
             let machine = self.map.machine(s).map(|m| self.map.stations[m].pos);
             let cell = need_cores > 0 && self.spare(s) && machine.is_some_and(|m| m.dist(p) < 7.0);
-            if known[s] || s == BASE || !cell && !hunt && (urgent || self.dark[s]) { continue; }
+            if known[s] || s == BASE || !cell && !hunt && (urgent || !self.lamps_fed(s)) { continue; }
             let recent = (b.visited[v] + SWEEP_MEMORY - self.time).max(0.0);
             let goal = Goal::Survey(v);
-            let base = if cell { 54.0 } else if hunt { 40.0 } else { 16.0 + early };
+            let base = if cell { 54.0 } else if hunt { 40.0 + self.hope(i, p) } else { 16.0 + early };
             consider(base - recent - far(p), goal, self.theirs(i, b, goal), &mut rng);
         }
         if to_haul > 0 {
@@ -785,6 +793,9 @@ impl Sim {
                 let worth = HEAP_WORTH + 2.0 * lumps as f32 + haul;
                 consider(worth - far(p) * 0.8, Goal::Take(p), self.theirs(i, b, Goal::Take(p)), &mut rng);
             }
+        }
+        for t in self.tools.iter().filter(|t| self.covets(i, t)) {
+            consider(TOOL_WORTH - far(t.at), Goal::Take(t.at), self.theirs(i, b, Goal::Take(t.at)), &mut rng);
         }
         // Nobody should carry a load home alone, or a kit to where something was waiting last time.
         for (j, a) in self.actors.iter().enumerate().filter(|(j, a)| *j != i && a.laden() && a.free_miner()) {
@@ -815,6 +826,12 @@ impl Sim {
         // Go and see whether there is a hunter where there ought to be one.
         if let Some((worth, at)) = self.quarry(b, &me) {
             consider(worth - self.map.walk(me.pos, at), Goal::Flush(at), false, &mut rng);
+        }
+        // Cut off a short before it takes every lamp in the mine. The worse it gets, the further anybody will come.
+        for sector in (1..SECTORS).filter(|&s| self.shorted[s]) {
+            let Some(s) = self.map.receptacle(sector).filter(|&s| self.offer(i, Focus::Station(s)).is_some()) else { continue };
+            let goal = Goal::Visit(s);
+            consider(SHORT_WORTH + SHORT_PANIC * (1.0 - self.grid) - far(self.map.stations[s].pos), goal, self.theirs(i, b, goal), &mut rng);
         }
         // Stop the crew's spray running away, put a collar on, or fill up in passing.
         for pipe in &self.gas.pipes {
@@ -871,6 +888,7 @@ impl Sim {
                 }
                 (valve.pos - V2::facing(valve.yaw) * 1.25, 1.18, 0.5)
             }
+            Goal::Visit(s) if self.map.stations[s].what == Station::Receptacle => (self.map.stations[s].pos - V2::facing(self.map.stations[s].yaw) * 0.95, 0.85, 0.7),
             Goal::Visit(s) if self.map.stations[s].what == Station::Cart => (self.map.stations[s].pos, 0.8, 1.35),
             Goal::Visit(s) if self.map.stations[s].bay().is_some() => (self.map.stations[s].pos - V2::facing(self.map.stations[s].yaw) * 1.3, 1.35, 0.55),
             Goal::Visit(s) => (self.map.stations[s].pos, 1.15, 1.35),
@@ -915,7 +933,7 @@ impl Sim {
             }
             Self::walk(input, dir);
             let far = me.pos.dist(target) > 14.0;
-            let urgent = matches!(b.goal, Goal::Rescue(_) | Goal::Flee(_)) || self.clock == 0.0 && me.fuel > 8.0;
+            let urgent = matches!(b.goal, Goal::Rescue(_) | Goal::Flee(_)) || self.blackout() && me.fuel > 8.0;
             // One more run would finish the harness, so walk the last loads home.
             let nurse = me.hauling() && me.wear > NURSE;
             if urgent || far && !nurse && me.fuel > if me.carrying() { 8.0 } else { 55.0 } {
@@ -950,9 +968,9 @@ impl Sim {
                 }
             }
             Goal::Mine(_) | Goal::Uproot(_) => input.buttons |= btn::USE,
-            Goal::Visit(s) if self.map.stations[s].bay().is_some() && me.focus != Focus::Station(s) => b.stuck += DT,
+            Goal::Visit(s) if (self.map.stations[s].bay().is_some() || self.map.stations[s].what == Station::Receptacle) && me.focus != Focus::Station(s) => b.stuck += DT,
             Goal::Visit(_) => input.buttons |= btn::USE,
-            Goal::Take(_) if matches!(me.focus, Focus::Core(_) | Focus::Kit(_) | Focus::Heap(_)) => {
+            Goal::Take(_) if matches!(me.focus, Focus::Core(_) | Focus::Kit(_) | Focus::Heap(_) | Focus::Tool(_)) => {
                 if self.tick.is_multiple_of(2) {
                     input.buttons |= btn::USE;
                 }
@@ -969,7 +987,7 @@ impl Sim {
         }
     }
 
-    /// Nothing to spray. Light the hunter up, get hold of them and strike with the needle.
+    /// Nothing to spray. Light the hunter up, get hold of them and swing the way they give.
     fn haul(&mut self, i: usize, b: &mut Brain, me: &Actor, v: usize, m: usize, input: &mut Input) {
         let at = self.actors[m].pos;
         if me.pos.dist(at) < 6.0 && self.wants_flare(me, at) && self.rng.chance(0.08) {
@@ -978,7 +996,7 @@ impl Sim {
         if me.laden() {
             input.buttons |= if self.tick.is_multiple_of(2) { btn::DROP } else { 0 };
         } else if me.job.pulling() {
-            if self.ready_to_strike(i, b, m) { input.buttons |= btn::USE; }
+            input.yaw = self.swing(i, b, m, v);
         } else if self.can_pull(i) == Some(v) {
             input.buttons |= if self.tick.is_multiple_of(2) { btn::USE } else { 0 };
         } else {
@@ -986,15 +1004,20 @@ impl Sim {
         }
     }
 
-    /// Read each swing once, as a person would, and strike when the needle gets to the chosen place.
-    fn ready_to_strike(&mut self, i: usize, b: &mut Brain, m: usize) -> bool {
-        let Some(tug) = self.actors[m].tug else { return false };
-        if b.swing.0 != tug.swing {
-            let (from, to) = tug.patch(self.actors[m].exposure);
-            let aim = if i != m { (from + to) * 0.5 } else if from - SWING_REST > 1.0 - to { (SWING_REST + from) * 0.5 } else { (to + 1.0) * 0.5 };
-            b.swing = (tug.swing, aim + self.rng.range(-BOT_SWING, BOT_SWING));
+    /// Look every so often, as a person would, and swing towards what that look said.
+    fn swing(&mut self, i: usize, b: &mut Brain, m: usize, v: usize) -> f32 {
+        let (Some(tug), now) = (self.actors[m].tug, self.time) else { return self.actors[i].yaw };
+        if now > b.swing.0 {
+            // A hunter that has shaken them off keeps going, and one that cannot get further round turns back.
+            let clear = tug.centre() - self.pulled_to(m, v);
+            let caught = clear.abs() < tug.half(self.actors[m].exposure);
+            let to = if i != m { tug.centre() * self.mirror(i, m, v) }
+                else if caught && tug.twist.abs() > 0.5 { -tug.twist.signum() } else { clear.signum() };
+            b.swing = (now + BOT_READ * self.rng.range(0.8, 1.3), to + self.rng.range(-BOT_SWAY, BOT_SWAY), self.lean(i, m, v));
         }
-        tug.struck & 1 << i == 0 && tug.needle() >= b.swing.1.max(SWING_REST)
+        let step = BOT_LEAN * DT;
+        b.swing.2 = clamp(b.swing.2 + clamp(b.swing.1 - b.swing.2, -step, step), -1.0, 1.0);
+        swing_to(self.straight(i, m, v), b.swing.2)
     }
 
     /// A flare is worth throwing where it is dim and nothing is burning yet.
@@ -1078,8 +1101,8 @@ impl Sim {
         let mut input = Input { yaw: me.yaw, ..Input::default() };
         if me.grip != Grip::Open || me.reeling() {
             b.go(Goal::Idle, 0.0);
-            if me.tug.is_some() && self.ready_to_strike(i, b, i) {
-                input.buttons |= btn::USE;
+            if me.tug.is_some() && let Some(v) = me.victim() {
+                input.yaw = self.swing(i, b, i, v);
             }
             if me.stagger > 0.0 {
                 b.shade = None;
@@ -1155,6 +1178,8 @@ impl Sim {
             return input;
         }
 
+        // Whoever stares at a box can keep it a box, but not once the hive has come out for them.
+        let pinned = me.seen && !self.prowling();
         if me.setting {
             // Sitting still is the whole job, until it stops paying.
             let near = self.closest_heard(b, me.pos, 9.0);
@@ -1168,7 +1193,7 @@ impl Sim {
             if hidden && self.sow(i, &me, &mut input) {
                 return input;
             }
-            if hidden && !me.seen && !repair && !self.baiting(i, &me) && self.tick % 60 == i as u32
+            if hidden && !pinned && !repair && !self.baiting(i, &me) && self.tick % 60 == i as u32
                 && let Some(hunt) = self.stalk(i, b, me.pos)
             {
                 b.go(hunt, now + 11.0);
@@ -1184,7 +1209,7 @@ impl Sim {
                 input.buttons |= btn::ALT;
             }
             let exposed = me.tag > 0.0 && self.scan_progress(i) == 0.0;
-            if now > b.patience && !me.seen || exposed && now > b.react {
+            if now > b.patience && !pinned || exposed && now > b.react {
                 input.buttons |= btn::SET;
                 b.go(Goal::Idle, 0.0);
             }
@@ -1197,7 +1222,7 @@ impl Sim {
         }
 
         // Caught walking: freeze if it might pass for scenery, otherwise get out of sight.
-        if me.seen && !me.native && !me.seized() && me.tag <= 0.0 {
+        if pinned && !me.native && !me.seized() && me.tag <= 0.0 {
             let watcher = b.recent(now).map(|(_, c)| c.at.dist(me.pos)).fold(99.0, f32::min);
             let nerve = if matches!(b.goal, Goal::Hunt(_)) { 3.6 } else { 7.0 };
             // Under a light it takes longer to fold, so it has to start from further off.
@@ -1447,7 +1472,7 @@ impl Sim {
             b.go(Goal::Intercept, self.time + LIFT_STALK);
         }
         // Lie in ambush while the grid holds. Once that goes, so does every reason to wait.
-        let waiting = self.clock > 0.0 && matches!(self.lift, Lift::Called(t) if t > LAST_RUSH);
+        let waiting = !self.blackout() && matches!(self.lift, Lift::Called(t) if t > LAST_RUSH);
         let gate = LIFT + v2(0.0, LIFT_HALF + 1.0);
         let near = me.pos.dist(gate) < if patient { LIFT_OUTER } else { LIFT_INNER };
         let heard = self.closest_heard(b, me.pos, LIFT_PURSUIT).map(|(_, c)| c.at);
@@ -1623,9 +1648,9 @@ impl Sim {
         (!taken && turned && self.lamps_on(c.at) < SEAR && self.rng.chance(nerve)).then_some(Goal::Hunt(v))
     }
 
-    /// Nothing is lit, so there is nothing to hide from. The hive stops waiting and comes for the crew.
+    /// With nothing lit there is nothing to hide from, and nobody lies in wait for ever. The hive comes for the crew.
     fn prowling(&self) -> bool {
-        self.clock == 0.0 && self.lift == Lift::Waiting
+        (self.blackout() || self.clock == 0.0) && self.lift == Lift::Waiting
     }
 
     /// Something worth breaking within a walk. One saboteur leaves the rest of the hive free to ambush.

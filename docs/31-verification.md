@@ -39,6 +39,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | core | The JavaScript wrapper agrees with the WASM |
 | stage | The ride hands over exactly where the match begins, and no scene changes the match |
 | first-shift | Every lesson plays through from ordinary inputs. Seeking, wrong moves, retries and the two views of a trap |
+| struggle | Which way to swing in a pull, and that a held view stays held |
 | honours | The words on the report are true of whole matches |
 | record | What the browser remembers adds up, and survives nonsense in storage |
 | grounding | Props throw shadows away from their lamps, and a settled mimic throws the same one |

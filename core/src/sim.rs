@@ -11,7 +11,7 @@ use crate::nav::Nav;
 use crate::pull::Tug;
 use crate::tuning::*;
 use crate::work::{BLOWS, Work};
-use crate::workshop::{Kit, Works, Workshop};
+use crate::workshop::{Kit, LeftTool, Works, Workshop};
 
 pub const DT: f32 = 1.0 / 60.0;
 
@@ -79,6 +79,8 @@ pub enum Focus {
     Kit(usize),
     /// Richium on the floor.
     Heap(usize),
+    /// A tool on the floor.
+    Tool(usize),
     /// The root of a spore, by its number.
     Root(usize),
 }
@@ -288,6 +290,9 @@ pub enum What {
     /// Richium off the floor and back onto it, and how many lumps.
     OreTaken,
     OreDropped,
+    /// A region's receptacle has gone, and is dragging the grid down. Then somebody has cut it off.
+    Shorted,
+    CutOff,
 }
 
 /// Who gets to know.
@@ -562,7 +567,10 @@ pub struct Sim {
     pub rng: Rng,
     pub tick: u32,
     pub time: f32,
+    /// What is left of the shift before nothing about it gets any worse. The acts go by it.
     pub clock: f32,
+    /// How steady the grid is, from 1 down to 0, when every lamp goes out for good.
+    pub grid: f32,
     pub act: usize,
     pub ambient: f32,
     pub outcome: Outcome,
@@ -571,6 +579,7 @@ pub struct Sim {
     /// Cells and repair kits lying on the ground.
     pub cores: Vec<V2>,
     pub parts: Vec<V2>,
+    pub tools: Vec<LeftTool>,
     /// Richium that somebody has cut or put down, and how many lumps. None is more than one miner can lift.
     pub heaps: Vec<(V2, i32)>,
     pub flares: Vec<Flare>,
@@ -593,6 +602,10 @@ pub struct Sim {
     pub made: [f32; SECTORS],
     /// Lumps the press has got out of the last shift's hopper.
     pub pressed: i32,
+    /// Regions whose receptacle is shorting. It does until somebody cuts it off, and is broken until somebody mends it.
+    pub shorted: [bool; SECTORS],
+    /// What each lamp circuit is fed, and what it gives at this moment. They part while the grid shakes.
+    pub feed: [f32; CHANNELS],
     pub power: [f32; CHANNELS],
     pub sabotage: f32,
     pub events: Vec<Event>,
@@ -628,6 +641,7 @@ impl Sim {
             tick: 0,
             time: 0.0,
             clock: CLOCK,
+            grid: 1.0,
             night: 0.0,
             act: 0,
             ambient: 1.0,
@@ -636,6 +650,7 @@ impl Sim {
             actors: vec![],
             cores: vec![],
             parts: vec![],
+            tools: vec![],
             heaps: vec![],
             flares: vec![],
             mists: vec![],
@@ -647,6 +662,8 @@ impl Sim {
             dark: [false; SECTORS],
             made: [0.0; SECTORS],
             pressed: 0,
+            shorted: [false; SECTORS],
+            feed: [1.0; CHANNELS],
             power: [1.0; CHANNELS],
             sabotage: FIRST_CUT,
             events: vec![],
@@ -658,7 +675,7 @@ impl Sim {
         let line = sim.gas.line;
         for &s in &line[..SECTORS - 1 - lit] {
             sim.map.props[sim.map.cradles[s]].used = true;
-            (sim.dark[s], sim.power[s]) = (true, 0.0);
+            (sim.dark[s], sim.feed[s], sim.power[s]) = (true, 0.0, 0.0);
         }
         for k in sim.loaded as usize..sockets {
             let h = sim.map.sockets[k];
@@ -1020,14 +1037,14 @@ impl Sim {
     /// the longer the crew stays down here. It eats faster by this much and shakes off spray sooner.
     pub fn might(&self, exposure: f32) -> f32 {
         let dark = 1.0 - exposure;
-        if self.clock > 0.0 { 0.0 } else { dark * dark * (BLACKOUT_MIGHT + NIGHT_MIGHT * self.nights()) }
+        if !self.blackout() { 0.0 } else { dark * dark * (BLACKOUT_MIGHT + NIGHT_MIGHT * self.nights()) }
     }
 
     /// Pace in steady light, before tags or repellent. Also used to compare routes.
     pub(crate) fn pace(&self, native: bool, exposure: f32) -> f32 {
         let dark = 1.0 - exposure;
         let gain = DARK_PACE + if native { BARE_PACE } else { 0.0 }
-            + if self.clock == 0.0 { BLACKOUT_PACE + NIGHT_PACE * self.nights() } else { 0.0 };
+            + if self.blackout() { BLACKOUT_PACE + NIGHT_PACE * self.nights() } else { 0.0 };
         self.tune().mimic_speed * (1.0 + gain * dark * dark) * (1.0 - LIGHT_DRAG * exposure)
     }
 
@@ -1100,21 +1117,55 @@ impl Sim {
         self.check_over();
     }
 
-    fn run_clock(&mut self) {
-        // Calling the lift brings the lift. It costs the grid nothing and spares it nothing.
-        let was = self.clock;
-        let dynamo = if self.running(QUARTERS) { DYNAMO } else { 0.0 };
-        self.clock = (self.clock - DT * (self.gas.drain.total() - dynamo)).max(0.0);
-        if self.clock == 0.0 { self.night += DT; }
-        if self.clock == 0.0 && was > 0.0 {
-            // Every lamp in the mine dies at once. The machines run on, and the lift still wants
+    /// The grid has failed, and every lamp with it.
+    pub fn blackout(&self) -> bool {
+        self.grid <= 0.0
+    }
+
+    /// Each short drags the whole grid down until somebody cuts it off, and then it settles. When too few
+    /// receptacles are left whole to hold it, it fails there and then. Nothing else moves it: not the time, and not
+    /// the call for the lift.
+    fn run_grid(&mut self) {
+        if self.blackout() { return; }
+        let shorts = self.shorted.iter().filter(|s| **s).count() as f32;
+        let soaked = if self.running(QUARTERS) { DYNAMO } else { 0.0 };
+        let change = if shorts > 0.0 { -shorts * (1.0 - soaked) / SHORT_OUT } else { 1.0 / SETTLE };
+        let bare = self.cradles_whole() < CRADLES_LEAST;
+        self.grid = if bare { 0.0 } else { clamp(self.grid + change * DT, 0.0, 1.0) };
+        if self.blackout() {
+            // Every lamp on the grid dies at once. The machines run on, and the lift still wants
             // everything it wanted before.
-            self.power = [0.0; CHANNELS];
-            self.ambient = 0.0;
-            self.emit(What::GridLost, To::All, 0.0, 0.0, LIFT);
+            self.feed = [0.0; CHANNELS];
+            // Nothing sparks on a dead grid, and nobody has a short left to run to.
+            self.shorted = [false; SECTORS];
+            self.emit(What::GridLost, To::All, bare as u8 as f32, 0.0, LIFT);
         }
-        // Progress wakes the hive as surely as the clock does.
-        let act = if self.clock <= ACT3_AT {
+    }
+
+    /// How much of their light the lamps have at this moment. A shaken grid dips now and then, sharper, deeper, longer and
+    /// more often the nearer it is to failing, until every dip goes all the way to the dark. It is the same everywhere at once. It takes nothing from the match's own dice.
+    pub fn sag(&self) -> f32 {
+        let shaken = 1.0 - self.grid;
+        if shaken <= 0.0 { return 1.0; }
+        let roll = |k: u32| {
+            let h = ((self.tick / SAG_EVERY) ^ self.seed.rotate_left(k * 7 + 3)).wrapping_add(k).wrapping_mul(0x9e37_79b9);
+            ((h ^ h >> 15).wrapping_mul(0x85eb_ca6b) >> 16 & 255) as f32 / 255.0
+        };
+        if roll(0) > SAG_OFTEN + (1.0 - SAG_OFTEN) * shaken { return 1.0; }
+        let grown = |[first, last]: [f32; 2]| first + (last - first) * shaken;
+        let (deep, long) = (grown(SAG_DEEP) * (0.7 + 0.3 * roll(1)), grown(SAG_LONG) * (0.7 + 0.5 * roll(2)));
+        // A spike: it drops at once and climbs straight back, and whatever goes past the dark is cut off.
+        let t = (self.tick % SAG_EVERY) as f32;
+        (1.0 - deep * (t / SAG_FALL).min((long - t) / (long - SAG_FALL)).max(0.0)).max(0.0)
+    }
+
+    fn run_clock(&mut self) {
+        self.clock = (self.clock - DT).max(0.0);
+        self.run_grid();
+        let failed = self.blackout();
+        if failed { self.night += DT; }
+        // Progress wakes the hive as surely as the clock does, and so does the dark.
+        let act = if failed || self.clock <= ACT3_AT {
             2
         } else if self.clock <= ACT2_AT || self.loaded_share() >= ACT2_LOADED {
             1
@@ -1125,25 +1176,26 @@ impl Sim {
             self.act = act;
             self.emit(What::Act, To::All, act as f32, 0.0, LIFT);
         }
-        let failed = self.clock == 0.0;
-        let target = if failed { 0.0 } else { 1.0 };
-        self.ambient += clamp(target - self.ambient, -DT * 0.1, DT * 0.1);
         for s in 0..SECTORS {
-            // String lights fade as gas gets into their board, and die with it.
-            let wear = self.map.strings(s).map_or(0.0, |f| self.works[f].wear);
-            let want = if self.lamps_fed(s) { self.ambient * (1.0 - FLICKER * wear) } else { 0.0 };
+            // Lamps fade as gas gets into whatever feeds them, and die with it.
+            let wear = [self.map.receptacle(s), self.map.strings(s)].into_iter().flatten().map(|f| self.works[f].wear).fold(0.0, f32::max);
+            let want = if self.lamps_fed(s) { 1.0 - FLICKER * wear } else { 0.0 };
             // Lamps die fast and strike slowly.
-            let rate = if want < self.power[s] { 0.8 } else { 0.5 };
-            self.power[s] += clamp(want - self.power[s], -rate * DT, rate * DT);
+            let rate = if want < self.feed[s] { 0.8 } else { 0.5 };
+            self.feed[s] += clamp(want - self.feed[s], -rate * DT, rate * DT);
         }
-        let (emergency, shaft) = match self.lift {
-            Lift::Waiting | Lift::Called(_) if failed => (0.0, 0.0),
-            _ if failed => (0.0, LIFT_LIGHT),
-            _ => (EMERGENCY_LOW + (1.0 - EMERGENCY_LOW) * (self.clock / ACT3_AT).min(1.0), 0.25 + 0.6 * self.cells_in() as f32 / self.cells_wanted() as f32),
+        let shaft = match self.lift {
+            Lift::Waiting | Lift::Called(_) if failed => 0.0,
+            _ if failed => LIFT_LIGHT,
+            _ => 0.25 + 0.6 * self.cells_in() as f32 / self.cells_wanted() as f32,
         };
-        for (channel, want) in [(EMERGENCY, emergency), (SHAFT, shaft)] {
-            self.power[channel] += clamp(want - self.power[channel], -1.2 * DT, 1.2 * DT);
-        }
+        self.feed[SHAFT] += clamp(shaft - self.feed[SHAFT], -1.2 * DT, 1.2 * DT);
+        // The red lamps are on a circuit of their own that nothing can touch. Everything else shakes with the grid.
+        self.feed[EMERGENCY] = 1.0;
+        self.ambient = if failed { 0.0 } else { self.sag() };
+        self.power = self.feed.map(|p| p * self.ambient);
+        self.power[EMERGENCY] = self.feed[EMERGENCY];
+        if failed { self.power[SHAFT] = self.feed[SHAFT]; }
         self.sabotage = (self.sabotage - DT).max(0.0);
         self.run_machines();
 
@@ -1309,6 +1361,24 @@ impl Sim {
 
     /// What a miner is looking at, within `reach`.
     pub fn aim(&self, i: usize, reach: f32) -> Focus {
+        match self.sight(i, reach) {
+            // Whoever is at a broken cradle is at its works, unless all they could do is take the cell out of it.
+            Focus::Prop(h) if reach <= REACH + 0.5 => match self.works_of(h) {
+                Some((s, sector)) if self.works[s].broken && self.actors[i].team == Team::Miner
+                    && (self.shorted[sector] || self.map.props[h].used || !self.actors[i].cell_room()) => Focus::Station(s),
+                _ => Focus::Prop(h),
+            },
+            other => other,
+        }
+    }
+
+    /// The part of a region's cradle that can break, by the cradle's handle, and which region it is.
+    fn works_of(&self, h: usize) -> Option<(usize, usize)> {
+        let sector = (1..SECTORS).find(|&s| self.map.cradles[s] == h)?;
+        Some((self.map.receptacle(sector)?, sector))
+    }
+
+    fn sight(&self, i: usize, reach: f32) -> Focus {
         let a = &self.actors[i];
         let (o, oy) = (a.pos, a.eye());
         let flat = a.pitch.cos();
@@ -1334,7 +1404,8 @@ impl Sim {
             }
         }
         if reach <= REACH + 0.5 {
-            for (j, s) in self.map.stations.iter().enumerate() {
+            // A cradle stands in front of its own works.
+            for (j, s) in self.map.stations.iter().enumerate().filter(|(_, s)| s.what != Station::Receptacle) {
                 let hit = match s.bay() {
                     Some(bay) => bay.ray(o, oy, d, dy, 0.0),
                     None => ball(s.pos, 1.15, 0.7),
@@ -1350,13 +1421,16 @@ impl Sim {
             for (j, &(c, _)) in self.heaps.iter().enumerate() {
                 offer(ball(c, 0.25, 0.55), Focus::Heap(j));
             }
+            for (j, t) in self.tools.iter().enumerate() {
+                offer(ball(t.at, 0.25, 0.55), Focus::Tool(j));
+            }
             if a.kit == Kit::Drill {
                 for s in self.gas.spores.iter().filter(|s| s.stage > 0) {
                     offer(ball(s.gas.pos, 0.25, 0.6), Focus::Root(s.id));
                 }
             }
             // Lumps lie close by the seam they came out of. Whoever looks down at them means them.
-            if !matches!(best.1, Focus::Core(_) | Focus::Kit(_) | Focus::Heap(_)) {
+            if !matches!(best.1, Focus::Core(_) | Focus::Kit(_) | Focus::Heap(_) | Focus::Tool(_)) {
                 for (j, v) in self.map.veins.iter().enumerate().filter(|(_, v)| v.left > 0) {
                     let hit = ball(v.pos, 1.0, 0.95).filter(|&t| t < best.0);
                     if let Some(t) = hit { best = (t, Focus::Vein(j)); }
@@ -1404,7 +1478,7 @@ impl Sim {
             }),
             Focus::Vein(v) => (!a.laden() && self.map.veins[v].yields(a.kit == Kit::Drill) > 0).then_some(Job::Mine(v)),
             Focus::Root(id) => (!a.laden() && a.kit == Kit::Drill && self.gas.living(id).is_some()).then_some(Job::Uproot(id)),
-            Focus::Core(_) | Focus::Kit(_) | Focus::Heap(_) => None,
+            Focus::Core(_) | Focus::Kit(_) | Focus::Heap(_) | Focus::Tool(_) => None,
             Focus::Station(s) => {
                 let at = &self.map.stations[s];
                 match at.what {
@@ -1494,9 +1568,7 @@ impl Sim {
             self.start(i, Job::Spray, SPRAY_CAST);
         }
 
-        if hit(btn::USE) && self.actors[i].job.pulling() {
-            self.strike(i);
-        } else if hit(btn::USE) && let Some(v) = self.can_pull(i) {
+        if hit(btn::USE) && let Some(v) = self.can_pull(i) {
             self.take_hold(i, v);
         }
 
@@ -1648,7 +1720,7 @@ impl Sim {
             let setting = s + self.cells_in() as usize + self.ore as usize + job.code() as usize + self.actors[i].ore as usize;
             self.actors[i].work = Work::dial(setting, !wrench);
             let mut budget = if wrench { len * 0.5 } else { len };
-            if self.clock == 0.0 {
+            if self.blackout() {
                 let dial = &mut self.actors[i].work;
                 budget += budget / dial.last as f32;
                 dial.last += 1;
@@ -1691,8 +1763,8 @@ impl Sim {
         let pos = self.actors[i].pos;
         match job {
             Job::Pull(v) => {
-                // Backing off lets go. So does whatever ended the hold.
-                let wish = wish(&self.actors[i].input);
+                // Backing off lets go. So does whatever ended the hold. Sidestepping is part of the pull.
+                let wish = wish(&Input { mx: 0.0, ..self.actors[i].input });
                 let off = wish.dot((pos - self.actors[v].pos).norm()) > 0.5;
                 if off || !matches!(self.actors[v].held, Held::Grappled(_)) || !self.pull_reaches(i, v) {
                     self.actors[i].job = Job::None;
@@ -1838,11 +1910,11 @@ impl Sim {
             }
             Job::Resupply(s) => {
                 let full = self.tune().charges;
+                let limit = if self.blackout() { 1 } else { full };
                 let at = &self.map.stations[s];
                 let cabinet = at.what == Station::Resupply;
                 let tap = &mut self.gas.pipes[at.sector].tap;
                 let a = &mut self.actors[i];
-                let limit = if self.clock == 0.0 { 1 } else { full };
                 let flares = self.awake.has(Awake::FLARES) as i32;
                 let cans = (full - a.charges).clamp(0, *tap as i32).min(limit);
                 a.charges += cans;
@@ -1950,6 +2022,10 @@ impl Sim {
                 if self.heaps[h].1 == 0 { self.heaps.swap_remove(h); }
                 self.actors[i].ore += took;
                 (What::OreTaken, took)
+            }
+            Focus::Tool(t) if self.fits(i, &self.tools[t]) => {
+                self.actors[i].tool = Tool::Hands;
+                return self.change_tools(i, t);
             }
             _ => return,
         };
@@ -2295,7 +2371,6 @@ impl Sim {
         }
         if hit(btn::LAMP) { self.work_lid(i); }
         if hit(btn::FLARE) { self.plant(i); }
-        if hit(btn::USE) && matches!(self.actors[i].grip, Grip::Grapple { .. }) { self.strike(i); }
         let actor = &self.actors[i];
         let busy = actor.grip != Grip::Open || actor.reeling() || actor.job.changing() || matches!(actor.job, Job::Spring { .. });
         let strike = hit(btn::FIRE) && !busy && actor.cooldown <= 0.0;
@@ -2547,7 +2622,7 @@ impl Sim {
         let mut shell = hunter.disguise().solid();
         shell.c = self.map.fit_shell(shell, &self.solids(m).walls, SET_SHIFT * (1.0 - hunter.set))?;
         // The crew must be able to see and pick up a dropped power cell.
-        if self.cores.iter().chain(&self.parts).chain(self.heaps.iter().map(|h| &h.0)).any(|&cell| shell.push(cell).0 < FIXTURE_RADIUS) {
+        if self.cores.iter().chain(&self.parts).chain(self.heaps.iter().map(|h| &h.0)).chain(self.tools.iter().map(|t| &t.at)).any(|&cell| shell.push(cell).0 < FIXTURE_RADIUS) {
             return None;
         }
         for other in &self.actors {

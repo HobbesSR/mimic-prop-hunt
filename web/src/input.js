@@ -61,6 +61,11 @@ export class Input {
     document.addEventListener('pointerlockchange', () => { if (!this.locked) this.mouse = 0; this.onLock(this.locked); });
   }
   get locked() { return document.pointerLockElement === this.canvas; }
+  /** Left or right on the keys, for a pull that has no feet in it. */
+  get sideways() {
+    const down = (c) => (this.active && this.keys.has(c) ? 1 : 0);
+    return clamp(down('KeyD') + down('ArrowRight') - down('KeyA') - down('ArrowLeft'), -1, 1);
+  }
   guide(work) {
     if (!work || this.work?.id !== work.id || this.work.job !== work.job || this.work.stop !== work.stop) this.pullX = this.pullZ = 0;
     this.work = work;

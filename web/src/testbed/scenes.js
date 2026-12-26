@@ -1,8 +1,11 @@
 // What the test bed can show. A scene is one entry in SCENES: add one to ask a question, delete it
 // once the question is settled. Nothing else names them.
-import { KINDS, KIT, LIFT, ORE_CAP, STATION } from '../core.js';
+import { KLAXON } from '../audio.js';
+import { SPIN } from '../gfx/spinners.js';
+import { KINDS, KIT, LIFT, LIFT_STATE, ORE_CAP, STATION } from '../core.js';
 import { SECTORS } from '../regions.js';
 import { ease } from '../session.js';
+import { gear } from '../workshop.js';
 
 /**
  * A scene can use any of these by naming it under `dials`, with where it starts. `max` makes a slider
@@ -11,7 +14,7 @@ import { ease } from '../session.js';
  */
 export const DIALS = {
   lamps: { label: 'Room lamps', max: 1, turn: (v, { stage, region }) => { stage.power[region] = v; } },
-  emergency: { label: 'Red emergency lamps', max: 1, turn: (v, { stage }) => { stage.power[6] = v; } },
+  emergency: { label: 'Red emergency lamps', max: 1, game: 1, turn: (v, { stage }) => { stage.power[6] = v; } },
   headlamps: { label: 'Miners’ headlamps', turn: (v, { stage }) => { for (const t of stage.things) if (t.what === 'miner') t.lamp = v; } },
   torch: { label: 'A lamp beside the camera' },
   gloom: { label: 'Gloom for miners', game: 1, max: 1.5, turn: (v, { renderer }) => { renderer.mood = v; } },
@@ -29,16 +32,52 @@ export const DIALS = {
   armful: { label: 'Richium in your arms', max: ORE_CAP, step: 1, turn: (v, { stage }) => { stage.me.ore = v; } },
   cells: { label: 'Cells on the harness', max: 2, step: 1, turn: (v, { stage }) => { stage.me.cells = v; } },
   lumpsOn: { label: 'Richium on the harness', max: 2 * ORE_CAP, step: 1, turn: (v, { stage }) => { stage.me.ore = v; } },
+  worn: { label: 'The tool on your suit', max: 4, step: 1, show: (v) => gear[v]?.name ?? 'None', turn: (v, { stage }) => { stage.me.kit = v; } },
   torn: { label: 'Harness torn', turn: (v, { stage }) => { stage.me.torn = v; } },
+  loot: { label: 'What was in the box', max: 7, step: 1, show: (v) => ['Nothing', 'Power cell', 'Pipe collar', 'Line wrench', 'Haul harness', 'Rock drill', 'Crimper', 'Can of spray'][v],
+    turn: (v, { renderer }) => { if (v && (renderer.find.was !== v || !renderer.find.on)) renderer.find.show(v, ['', '#6cc4ff', '#7dffb0', gear[1].ink, gear[2].ink, gear[3].ink, gear[4].ink, '#7dffb0'][v]); renderer.find.was = v; } },
   heap: { label: 'Richium on the floor', max: ORE_CAP, step: 1, turn: (v, { stage }) => { if (stage.pile) stage.game.heap(stage.pile.x, stage.pile.z, v); } },
   works: { label: 'Machine broken', turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.machine, region).station, v); } },
   leak: { label: 'Green mist from the pipe', max: 1, turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.valve, region).station, v > 0, v); } },
+  // The dashboard's own, which only its scene reads.
+  gridLeft: { label: 'Grid', max: 1 },
+  cellsIn: { label: 'Cells in the lift', max: 8, step: 1, show: String },
+  boxed: { label: 'Cells nobody has found', max: 8, step: 1, show: String },
+  oreIn: { label: 'Richium in the cart', max: 16, step: 1, show: String },
+  sprays: { label: 'Sprays in the tank', max: 24, step: 1, show: String },
+  stops: { label: 'Spray stops at', max: 5, step: 1, show: (v) => ['Nothing', 'Pipe in Processing', 'Pipe in Refinery', 'Pipe in Maintenance', 'Pipe in Quarters', 'The pump'][v] },
+  shortIn: { label: 'Short in', max: 5, step: 1, show: (v) => (v ? SECTORS[v] : 'None') },
+  called: { label: 'Lift', max: 2, step: 1, show: (v) => ['Waiting', 'On its way', 'Leaving'][v] },
+  eight: { label: 'Crew of eight' },
+  hive: { label: 'As the hive sees it' },
+  pump: { label: 'Pump broken', turn: (v, { stage }) => { stage.wreck(stage.fixture(STATION.machine, 5).station, v); } },
+  split: { label: 'Pipe burst in', max: 5, step: 1, show: (v) => (v ? SECTORS[v] : 'None'), turn: (v, { stage }) => { for (let r = 1; r < 6; r++) stage.wreck(stage.fixture(STATION.valve, r).station, r === v); } },
+  short: { label: 'Cradle shorting', turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.receptacle, region).station, true, v ? 1 : 0); if (v) stage.power[region] = 0; } },
+  steady: { label: 'How steady the grid is', max: 1, turn: (v, { stage }) => { stage.grid = v; } },
   fog: { label: 'Amber fog from a spore', max: 1, turn: (v, { stage }) => { stage.fog(v); } },
   bare: { label: 'Without a shell', turn: (v, { stage }) => { stage.me.native = v; } },
   fold: { label: 'Folded', max: 1, turn: (v, { stage }) => { for (const t of stage.things) if (t.folds) t.set = v; } },
   shell: { label: 'Shell', max: KINDS.length - 1, step: 1, show: (v) => KINDS[v].name, turn: (v, { stage }) => { for (const t of stage.things) if (t.folds) t.kind = v; } },
   open: { label: 'Lids open', turn: (v, { stage }) => { for (const t of stage.things) if (t.what === 'prop') t.used = v; } },
   tint: { label: 'Paint', max: 3, step: 1, show: (v) => v + 1, turn: (v, { stage }) => { for (const t of stage.things) if (t.what === 'prop') t.tint = v; } },
+  summoned: { label: 'Lift called' },
+  turning: { label: 'Seconds for one turn', game: SPIN.turn, min: SPIN.least, max: 5, step: 0.1, turn: (v) => { SPIN.turn = v; } },
+  red: { label: 'Brightness of the red beams', game: SPIN.power, max: 2.5, turn: (v) => { SPIN.power = v; } },
+  cloud: { label: 'Spray in the air', max: 1 },
+  passers: { label: 'People crossing' },
+  // The klaxon's.
+  calling: { label: 'Call the lift' },
+  ride: { label: 'Seconds since the call', max: 46, step: 0.1, show: (v) => v.toFixed(0) },
+  blasts: { label: 'Seconds between blasts', game: KLAXON.gap, max: 20, step: 1, turn: (v) => { KLAXON.gap = Math.max(3, v); } },
+  horn: { label: 'Loudness of the repeats', game: KLAXON.level, max: 1.2, turn: (v) => { KLAXON.level = v; } },
+  stand: { label: 'Where you stand', max: SECTORS.length - 1, step: 1, show: (v) => (v ? SECTORS[v] : 'At the gate'),
+    turn: (v, { stage, eye }) => {
+      if (stage.me.stood === v) return;
+      stage.things.forEach((t, i) => Object.assign(t, posts(stage, v)[i]));
+      Object.assign(eye, { yaw: stage.me.yaw, owed: { x: 0, z: 0 } });
+      Object.assign(eye.orbit, { x: stage.me.x, z: stage.me.z });
+    } },
+  prowl: { label: 'A hunter behind you' },
   steps: { label: 'Footsteps' },
   film: { label: 'Slow motion', game: 1, max: 1, turn: () => {} },
   gap: { label: 'Seconds between pulses', max: 6, step: 0.1, show: (v, { stage }) => (v === stage.rule ? 'as in the game' : v.toFixed(1)) },
@@ -57,6 +96,19 @@ const toward = (s, at, sign) => {
 /** A row across the open floor in front of the lift. */
 const row = (n, gap, z) => Array.from({ length: n }, (_, i) => ({ x: LIFT.x + (i - (n - 1) / 2) * gap, z, yaw: 0 }));
 
+/** Somewhere to listen from, at the gate or in the open of a region, and a run for a hunter behind you. */
+function posts(s, region) {
+  const at = region ? s.find(region, ({ x, z }) => Math.min(2, s.room(x, z))) : { x: LIFT.x, z: LIFT.z + 6 };
+  // The longest run with nothing in the way and not too near, of all the directions there are to turn your back on.
+  const runs = Array.from({ length: region ? 16 : 1 }, (_, i) => {
+    const back = i * Math.PI / 8, run = [-0.75, 0.75].map((side) => s.beside(at, 4.5, back + side)), [a, b] = run, far = Math.hypot(a.x - b.x, a.z - b.z);
+    const clear = Array.from({ length: 9 }, (_, k) => k / 8).every((k) => s.room(a.x + (b.x - a.x) * k, a.z + (b.z - a.z) * k) > 0.45);
+    return { back, run, far: clear && Math.hypot((a.x + b.x) / 2 - at.x, (a.z + b.z) / 2 - at.z) > 2.2 ? far : far / 10 };
+  });
+  const { back, run } = runs.reduce((a, b) => (b.far > a.far + 0.1 ? b : a));
+  return [{ ...at, px: at.x, pz: at.z, yaw: back, stood: region }, { ...run[0], px: run[0].x, pz: run[0].z, run, leg: 1, rest: 0, stride: 0 }];
+}
+
 /**
  * - `ask`: the question, in the words of whoever has to answer it.
  * - `view`: `eyes` looks as a player would, `round` circles a point. Either can be changed on the page.
@@ -64,12 +116,15 @@ const row = (n, gap, z) => Array.from({ length: n }, (_, i) => ({ x: LIFT.x + (i
  * - `set(stage, region)`: who and what is there. The first thing is whoever is looking, so a mimic
  *   there gives a hunter's sight. `orbit` says where to circle.
  * - `play(bench, dt)`: anything that moves. Optional.
+ * - `sound`: true if it is to be heard as well. `stage.events` are what makes a noise.
+ * - `dash(values, snap)`: what the glass at the top shows. `tell(snap, values)` changes what the
+ *   core said, for something that a mine that is never played cannot do. Both optional.
  */
 export const SCENES = [
   {
     id: 'shadows', title: 'Leaning shadows',
     ask: 'Do the props sit on the floor? Shadows should lean away from the lamps and go out with them. One prop here is a mimic: does its shadow give it away? Drag the miner about and watch theirs.',
-    view: 'round', region: 2, dials: { lamps: 1, emergency: 0.4, shadows: 1, gloom: 1 },
+    view: 'round', region: 2, dials: { lamps: 1, emergency: 1, shadows: 1, gloom: 1 },
     set(s, region) {
       const at = s.find(region, (p) => s.crowd(p.x, p.z, 3.5) + 5 * s.glare(p.x, p.z));
       const t = s.longest(at), near = s.scenery.props.reduce((a, b) => (Math.hypot(a.x - at.x, a.z - at.z) < Math.hypot(b.x - at.x, b.z - at.z) ? a : b));
@@ -83,7 +138,7 @@ export const SCENES = [
   {
     id: 'blackout', title: 'Blackout',
     ask: 'Too dark, or dark enough? You should be uneasy but never lost. A mimic stands at the end of your lamp’s reach.',
-    view: 'eyes', region: 3, dials: { lamps: 0, emergency: 0.4, headlamps: true, gloom: 1 },
+    view: 'eyes', region: 3, dials: { lamps: 0, emergency: 1, headlamps: true, gloom: 1 },
     set(s, region) {
       const at = s.find(region, (p) => Math.min(s.room(p.x, p.z), 1.5) * 4 + s.crowd(p.x, p.z, 6)), t = s.longest(at);
       return { things: [s.miner(at, { yaw: t + Math.PI }), s.miner(s.beside(at, 5, t - 0.5), { yaw: t + 2.4 }), s.mimic(s.beside(at, 9, t + 0.12), { native: true, yaw: t })] };
@@ -92,7 +147,7 @@ export const SCENES = [
   {
     id: 'lamp', title: 'The headlamp',
     ask: 'Still too wide, too bright or too far? Slide it to where you like it. Then run the fuel down: does a dying lamp worry you?',
-    view: 'eyes', region: 3, dials: { width: DIALS.width.game, reach: DIALS.reach.game, power: DIALS.power.game, fuel: 100, lamps: 0, emergency: 0.4 },
+    view: 'eyes', region: 3, dials: { width: DIALS.width.game, reach: DIALS.reach.game, power: DIALS.power.game, fuel: 100, lamps: 0, emergency: 1 },
     set(s, region) {
       const at = s.find(region, (p) => Math.min(s.room(p.x, p.z), 1.2) * 4 + s.crowd(p.x, p.z, 7)), t = s.longest(at), friend = s.beside(at, 4.5, t + 0.55);
       return { things: [s.miner(at, { yaw: t + Math.PI }), s.miner(friend, { yaw: t + Math.PI + 0.5 }), s.mimic(s.beside(at, 7, t - 0.15), { kind: 0, yaw: t })], pitch: -0.12 };
@@ -101,7 +156,7 @@ export const SCENES = [
   {
     id: 'gleam', title: 'A light of its own',
     ask: 'Your lamp is out. One bare mimic and one in a locker stand ahead of you. Can you see them, and should you? Turn their glow down until they are as hard to find as you want, then try it with your lamp on.',
-    view: 'eyes', region: 3, dials: { gleam: 1, headlamps: false, lamps: 0, emergency: 0.4 },
+    view: 'eyes', region: 3, dials: { gleam: 1, headlamps: false, lamps: 0, emergency: 1 },
     set(s, region) {
       const at = s.find(region, (p) => Math.min(s.room(p.x, p.z), 1.2) * 4 + s.crowd(p.x, p.z, 7)), t = s.longest(at);
       return { things: [s.miner(at, { yaw: t + Math.PI, lamp: false }), s.mimic(s.beside(at, 5, t - 0.3), { native: true, yaw: t + 0.5 }), s.mimic(s.beside(at, 8, t + 0.25), { kind: 2, yaw: t - 0.4 })], pitch: -0.1 };
@@ -110,7 +165,7 @@ export const SCENES = [
   {
     id: 'hurt', title: 'Where light hurts',
     ask: 'As a mimic, can you tell at a glance which ground will hurt? Walk from dark to light and check yourself against the number. Drag the miner about.',
-    view: 'eyes', region: 1, dials: { lamps: 0.8, emergency: 0.4, headlamps: true, told: true, bare: true },
+    view: 'eyes', region: 1, dials: { lamps: 0.8, emergency: 1, headlamps: true, told: true, bare: true },
     set(s, region) {
       const at = s.find(region, edge(s, 0.06), 1), t = toward(s, at, 1);
       const crew = s.beside(at, 6.5, t + 0.6);
@@ -120,7 +175,7 @@ export const SCENES = [
   {
     id: 'paint', title: 'Orange paint',
     ask: 'Orange that does no harm goes pale near a mimic, so it is not mistaken for light. Is that too washed out? Slide it to where you like it.',
-    view: 'eyes', region: 1, dials: { paint: 1, lamps: 0.55, emergency: 0.4, bare: true },
+    view: 'eyes', region: 1, dials: { paint: 1, lamps: 0.55, emergency: 1, bare: true },
     set(s, region) {
       const at = s.find(region, (p) => edge(s, 0.15)(p) + 0.15 * s.crowd(p.x, p.z, 5), 1), t = toward(s, at, -0.5);
       return { things: [s.mimic(at, { yaw: t + Math.PI })], pitch: -0.15 };
@@ -129,7 +184,7 @@ export const SCENES = [
   {
     id: 'sight', title: 'Dark sight',
     ask: 'Does the dark feel like a power, rather than a brighter room? Watch it open as you leave the light, and shut when the miner turns a lamp on you.',
-    view: 'eyes', region: 4, dials: { lamps: 0, emergency: 0.4, headlamps: true, bare: true },
+    view: 'eyes', region: 4, dials: { lamps: 0, emergency: 1, headlamps: true, bare: true },
     set(s, region) {
       const at = s.find(region, (p) => s.crowd(p.x, p.z, 7) - 12 * s.glare(p.x, p.z)), t = s.longest(at), crew = s.beside(at, 8, t + 0.25);
       return { things: [s.mimic(at, { yaw: t + Math.PI }), s.miner(crew, { yaw: t + 1.2 })], pitch: -0.2 };
@@ -184,7 +239,7 @@ export const SCENES = [
   {
     id: 'strings', title: 'String lights',
     ask: 'The diggings hang their own bulbs on a cable. Do they feel rougher than the built rooms, with enough light to mine by? Slide the lamps to 0 to see what is left when the cell goes.',
-    view: 'eyes', region: 5, dials: { lamps: 1, emergency: 0.4, headlamps: false },
+    view: 'eyes', region: 5, dials: { lamps: 1, emergency: 1, headlamps: false },
     set(s, region) {
       const pump = s.fixture(STATION.machine, region), me = s.beside(pump, 6, pump.yaw, 0.9);
       return { things: [s.miner(me, { yaw: s.facing(me, pump), lamp: false }), s.miner(s.beside(pump, 2.4, pump.yaw + 0.8, 0.35), { yaw: pump.yaw, kit: KIT.wrench, lamp: false })], pitch: 0.02 };
@@ -193,7 +248,7 @@ export const SCENES = [
   {
     id: 'machine', title: 'Broken down',
     ask: 'You have the wrench on and a repair kit in your arms. Can you tell from the plate over its console that the machine has stopped, and what it takes to mend? Does the kit in your hands leave you enough to see by? Switch the breakdown off to compare.',
-    view: 'eyes', region: 1, dials: { works: true, lamps: 0, emergency: 0.8, headlamps: true },
+    view: 'eyes', region: 1, dials: { works: true, lamps: 0, emergency: 1, headlamps: true },
     set(s, region) {
       const at = s.fixture(STATION.machine, region), me = s.beside(at, 3.6, at.yaw, 0.35);
       const friend = s.beside(at, 3.2, at.yaw + 0.9, 0.35);
@@ -203,7 +258,7 @@ export const SCENES = [
   {
     id: 'burst', title: 'Two kinds of fog',
     ask: 'Green mist from a burst pipe is spray, and on the crew’s side. Amber fog from a spore eats their machines and pipes. Can you tell which is which in the dark, and with your lamp on? Slide one down to see the other alone.',
-    view: 'eyes', region: 2, dials: { leak: 1, fog: 1, lamps: 0.3, emergency: 0.6, headlamps: true },
+    view: 'eyes', region: 2, dials: { leak: 1, fog: 1, lamps: 0.3, emergency: 1, headlamps: true },
     set(s, region) {
       const at = s.fixture(STATION.valve, region), me = s.beside(at, 5.5, at.yaw, 0.35), root = s.beside(me, 5, s.longest(me), 0.5);
       s.fog(1, root);
@@ -213,7 +268,7 @@ export const SCENES = [
   {
     id: 'cradle', title: 'Somewhere for a cell',
     ask: 'A region is out, and you have to find its empty cradle. It has a dim red ring round its rim. In the dark and in light fog you should be able to see it from outside the room. Slide the fog all the way up, and it should be hard to make out even a few steps away.',
-    view: 'eyes', region: 5, dials: { carry: false, fog: 0, lamps: 0, emergency: 0.4, headlamps: true },
+    view: 'eyes', region: 5, dials: { carry: false, fog: 0, lamps: 0, emergency: 1, headlamps: true },
     set(s, region) {
       const cradle = s.cradle(region);
       const t = s.longest(cradle, 13), me = s.beside(cradle, 11, t);
@@ -223,9 +278,18 @@ export const SCENES = [
     },
   },
   {
+    id: 'short', title: 'A short',
+    ask: 'Gas has eaten through a cradle, and it’s dragging the whole grid down. Is it plain that this is where the trouble is, and that your hands are enough to stop it? Slide the grid down: do the dips bite harder and harder until they hit the dark, and are they easy on your eyes? At 0 it has failed. Switch the short off to see one that’s safe and still broken.',
+    view: 'eyes', region: 2, dials: { short: true, steady: 0.5, lamps: 0.7, emergency: 1, headlamps: true },
+    set(s, region) {
+      const cradle = s.cradle(region), t = s.longest(cradle, 9), me = s.beside(cradle, 4.5, t);
+      return { things: [s.miner(me, { yaw: s.facing(me, cradle) }), s.miner(s.beside(cradle, 2.2, t + 0.9), { yaw: t + 0.9, kit: KIT.wrench })], pitch: -0.12 };
+    },
+  },
+  {
     id: 'armful', title: 'An armful of richium',
     ask: 'What is cut falls to the floor, and has to be carried. Does the miner look loaded, and can you tell from across the room how much they have? Does the richium on the floor look like something to pick up? Look through their eyes too: it should fill your arms and still let you see where you’re going.',
-    view: 'round', region: 5, dials: { armful: ORE_CAP, heap: 2, lamps: 0.7, emergency: 0.4, headlamps: true },
+    view: 'round', region: 5, dials: { armful: ORE_CAP, heap: 2, lamps: 0.7, emergency: 1, headlamps: true },
     set(s, region) {
       const at = s.find(region, (p) => -s.crowd(p.x, p.z, 3) + s.glare(p.x, p.z), 1.4), t = s.longest(at);
       s.pile = s.beside(at, 1.5, t + 0.5);
@@ -233,9 +297,50 @@ export const SCENES = [
     },
   },
   {
+    id: 'left', title: 'Tools on the floor',
+    ask: 'Whatever you find stays where you found it, and so does the tool you change it for. Can you tell the four on the floor apart? Slide through the tools on your own suit. Do you know which one you have without looking at the corner of the screen? The other two miners carry theirs in the hand as well.',
+    view: 'eyes', dials: { worn: KIT.wrench, lamps: 1, headlamps: false },
+    set(s) {
+      const me = { x: LIFT.x + 1.2, z: LIFT.z + 8.4 };
+      [KIT.wrench, KIT.harness, KIT.drill, KIT.crimper].forEach((kit, i) => s.game.leaveTool(me.x + (i - 1.5) * 0.9, me.z - 2.1, kit));
+      const mate = (x, z, kit) => s.miner({ x: me.x + x, z: me.z + z }, { yaw: Math.PI + 0.4 * Math.sign(x), kit, lamp: false });
+      return { things: [s.miner(me, { yaw: 0, kit: KIT.wrench, lamp: false }), mate(-1.3, -4.2, KIT.wrench), mate(1.3, -4.2, KIT.crimper)], pitch: -0.42 };
+    },
+  },
+  {
+    id: 'find', title: 'Look what I found',
+    ask: 'This is what you see when a box has something in it. Slide through everything there is to find. Do you know each one at once, before you could read its name? It comes round again here every few seconds. In a shift it comes once, with its name under it, and goes at once if anything takes hold of you.',
+    view: 'eyes', dials: { loot: 5, lamps: 0.6, headlamps: false },
+    set(s) {
+      const me = { x: LIFT.x + 1.2, z: LIFT.z + 8.4 };
+      return { things: [s.miner(me, { yaw: 0, lamp: false })], pitch: -0.1 };
+    },
+  },
+  {
+    id: 'dash', title: 'The dashboard',
+    ask: 'What the whole crew shares, with no words but the names of places. On the left, what the lift wants: cells, with a box for each that nobody has found, and richium. In the middle, how steady the grid is. On the right, the spray tank, and what has stopped it. Move everything about. Is anything unclear, and does it hide too much of the mine?',
+    view: 'eyes', dials: { cellsIn: 2, boxed: 3, oreIn: 3, gridLeft: 0.8, shortIn: 0, sprays: 10, stops: 0, called: 0, eight: false, hive: false, lamps: 0.7, headlamps: false },
+    set(s) { return { things: [s.miner({ x: LIFT.x + 1.2, z: LIFT.z + 8.4 }, { yaw: Math.PI, lamp: false })], pitch: 0 }; },
+    dash({ cellsIn, boxed, oreIn, gridLeft, shortIn, sprays, stops, called, eight }) {
+      const coresNeeded = eight ? 8 : 6, cores = Math.min(cellsIn, coresNeeded);
+      const regions = SECTORS.map((_, i) => ({ running: i !== 5 || stops !== 5, burst: i > 0 && i < 5 && i === stops, leaking: false, shorting: i > 0 && i === shortIn, dead: i > 0 && i === shortIn }));
+      return { cores, coresNeeded, toFind: Math.min(boxed, coresNeeded - cores), ore: Math.min(oreIn, eight ? 16 : 8), quota: eight ? 16 : 8, grid: gridLeft, shorts: +!!shortIn, regions, stock: sprays, lift: called, liftT: called === 1 ? 42.3 : 9.4 };
+    },
+  },
+  {
+    id: 'spray', title: 'Where the spray comes from',
+    ask: 'The sign over the tank and the plate on the pipe both carry the spray can. Break the pump, then burst a pipe in one region after another. Can you tell at a glance how much spray there is, whether more is coming, and what has stopped it?',
+    view: 'eyes', dials: { pump: false, split: 0, lamps: 1, headlamps: false },
+    set(s) {
+      const tank = s.fixture(STATION.resupply, 0), tap = s.fixture(STATION.valve, 0), mid = { x: tank.x, z: (tank.z + tap.z) / 2 };
+      const me = { x: tank.x + 5.6, z: mid.z + 0.6 };
+      return { things: [s.miner(me, { yaw: s.facing(me, mid), lamp: false })], pitch: 0.08 };
+    },
+  },
+  {
     id: 'harness', title: 'The haul harness',
     ask: 'Whoever has the harness carries two loads on their back with both hands free. Can you tell from across the room that this is the one to follow, or to catch? Then tear it: is it plain that it’s broken and still on them? The other miner has one cell the hard way.',
-    view: 'round', dials: { cells: 1, lumpsOn: ORE_CAP, torn: false, lamps: 0.8, emergency: 0.4, headlamps: true },
+    view: 'round', dials: { cells: 1, lumpsOn: ORE_CAP, torn: false, lamps: 0.8, emergency: 1, headlamps: true },
     set(s) {
       const me = { x: LIFT.x - 0.9, z: LIFT.z + 6 };
       return { things: [s.miner(me, { yaw: 0.5, kit: KIT.harness }), s.miner({ x: LIFT.x + 1.1, z: LIFT.z + 6.4 }, { yaw: -0.4, core: true })],
@@ -250,6 +355,69 @@ export const SCENES = [
       const me = { x: LIFT.x + 4.6, z: LIFT.z + 7.4 };
       return { things: [s.miner(me, { yaw: 0.42, lamp: false }), s.miner({ x: LIFT.x + 4, z: LIFT.z - 0.7 }, { yaw: 0, lamp: false, core: true })], pitch: -0.12 };
     },
+  },
+  {
+    id: 'spinners', title: 'Red lights over the gate',
+    ask: 'They are dead until the lift is called, and then they turn until it has gone, blackout or not. Do they say that something is coming down? Slide the fog and the spray up, and the room lamps. Too much, too little, too fast?',
+    view: 'eyes', dials: { summoned: true, lamps: 0, fog: 0.5, cloud: 0, turning: SPIN.turn, red: SPIN.power, passers: true, headlamps: false },
+    set(s) {
+      s.fog(0.5, { x: LIFT.x - 1.5, z: LIFT.z + 7 });
+      const cross = (z, more) => ({ x: LIFT.x, z: LIFT.z + z, ...more });
+      return { things: [s.miner({ x: LIFT.x + 0.6, z: LIFT.z + 12 }, { yaw: 0, lamp: false }), s.miner(cross(5), { lamp: false, pace: 1.9, way: 1 }), s.mimic(cross(7.5), { native: true, pace: 3.2, way: -1 })], pitch: 0.02 };
+    },
+    play({ stage, values, held }, dt) {
+      if (values.passers) for (const t of stage.things.slice(1)) if (t !== held) {
+        const x = t.x;
+        t.yaw = -t.way * Math.PI / 2;
+        stage.walk(t, x + t.way * t.pace * dt, t.z);
+        if (Math.abs(t.x - LIFT.x) > 3.4 && (t.x - LIFT.x) * t.way > 0 || Math.abs(t.x - x) < 0.2 * t.pace * dt) t.way *= -1;
+      }
+    },
+    tell(snap, { summoned, cloud }) {
+      if (summoned) Object.assign(snap, { lift: LIFT_STATE.called, liftT: 25 });
+      if (cloud) snap.mists.push({ x: LIFT.x + 1.6, z: LIFT.z + 6, radius: 2.4, age: 0.75 - 0.6 * cloud });
+    },
+  },
+  {
+    id: 'klaxon', title: 'The klaxon', sound: true,
+    ask: 'Call the lift, and listen. The klaxon sounds until the hoist takes over, and then the cage lands. Is it often enough, and is it the right loudness? A hunter is running about behind you: can you still tell where, while the horn sounds? The top slider jumps to any moment of the ride.',
+    view: 'eyes', dials: { calling: false, ride: 0, blasts: KLAXON.gap, horn: KLAXON.level, stand: 0, prowl: true },
+    set(s, _, { stand = 0 } = {}) {
+      const [me, hunter] = posts(s, stand);
+      return { things: [s.miner(me, { lamp: false }), s.mimic(hunter, { native: true })], pitch: 0.05 };
+    },
+    play({ stage, values, view, held }, dt) {
+      const eta = view?.snap.eta ?? 0, [me, hunter] = stage.things;
+      // Somebody has moved the slider, which calls the lift as well.
+      if (values.ride !== (me.rode ?? 0)) values.calling = true;
+      if (values.calling && eta) {
+        if (!values.ride) stage.events.push({ what: 'liftCalled', a: 0, b: 0, ...LIFT });
+        const landed = values.ride >= eta;
+        values.ride += dt;
+        if (!landed && values.ride >= eta) stage.events.push({ what: 'liftHere', a: 0, b: 0, ...LIFT });
+        if (values.ride >= DIALS.ride.max) values.calling = false;
+      }
+      if (!values.calling) values.ride = 0;
+      me.rode = values.ride;
+
+      if (!values.prowl || hunter === held || (hunter.rest -= dt) > 0) return;
+      const { x, z } = hunter, goal = hunter.run[hunter.leg], [dx, dz] = [goal.x - x, goal.z - z], far = Math.hypot(dx, dz), step = Math.min(far, 5 * dt);
+      if (far > 0.05) {
+        hunter.yaw = Math.atan2(-dx, -dz);
+        stage.walk(hunter, x + dx / far * step, z + dz / far * step);
+      }
+      const moved = Math.hypot(hunter.x - x, hunter.z - z);
+      // It is there, or something is in its way.
+      if (moved < step * 0.3 || far <= 0.05) return void Object.assign(hunter, { leg: 1 - hunter.leg, rest: 0.7 });
+      if ((hunter.stride += moved) < 0.85) return;
+      hunter.stride = 0;
+      stage.events.push({ what: 'skitter', a: hunter.slot, b: 0, x: hunter.x, z: hunter.z });
+    },
+    // The doors are quicker to close than in a match.
+    tell(snap, { calling, ride }) {
+      if (calling) Object.assign(snap, ride < snap.eta ? { lift: LIFT_STATE.called, liftT: snap.eta - ride } : { lift: LIFT_STATE.open, liftT: DIALS.ride.max - ride });
+    },
+    dash: (_, snap) => snap,
   },
   {
     id: 'props', title: 'Every prop',

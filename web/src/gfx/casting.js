@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { KINDS, SIZE } from '../core.js';
 import { DEEPEST, DEEPEN, REACH } from './grounding.js';
-import { CAST, GLOWS, LIGHT_GLSL, MAX_BLOBS, RAYS, SPOT_MAPS, shared } from './shaders.js';
+import { CAST, GLOWS, LIGHT_GLSL, MAX_BLOBS, RAYS, SPINNERS, SPOT_MAPS, shared } from './shaders.js';
 
 const { width, depth, layer, peak } = SIZE;
 const f = (x) => Number(x).toFixed(4);
@@ -151,6 +151,9 @@ export class Casting {
     this.solid = solid;
     this.eye = new THREE.PerspectiveCamera(LAMP_ANGLE, 1, 0.09, 18);
     this.eye.layers.enable(1);
+    // A turning lamp has a narrow beam that carries further.
+    this.sweep = new THREE.PerspectiveCamera(100, 0.42, 0.3, 28);
+    this.sweep.layers.enable(1);
     this.crates = shapes.map((shape) => {
       const mesh = new THREE.InstancedMesh(shape, this.solid, NEAR);
       mesh.frustumCulled = false;
@@ -159,7 +162,7 @@ export class Casting {
       return mesh;
     });
     const n = 512;
-    this.spots = new THREE.WebGLRenderTarget(n * SPOT_MAPS, n, { depthTexture: new THREE.DepthTexture(n * SPOT_MAPS, n, THREE.FloatType) });
+    this.spots = new THREE.WebGLRenderTarget(n * (SPOT_MAPS + SPINNERS), n, { depthTexture: new THREE.DepthTexture(n * (SPOT_MAPS + SPINNERS), n, THREE.FloatType) });
     shared.tSpotShadow.value = this.spots.depthTexture;
     this.round = new Round();
     shared.tGlow.value = this.round.texture;
@@ -247,24 +250,25 @@ export class Casting {
     gl.autoClear = auto;
   }
 
-  /** What the nearest headlamps have in front of them. `wearers` are the slots they shine from, whose own suits are left out. */
+  /** What the nearest headlamps, and the turning lamps over the lift, have in front of them. `wearers` are the slots the first shine from, whose own suits are left out. */
   headlamps(wearers, people, disguised) {
-    const { gl, eye } = this, n = Math.min(SPOT_MAPS, shared.uSpots.value);
+    const { gl } = this, n = Math.min(SPOT_MAPS, shared.uSpots.value), turning = shared.uSpinPos.value[0].w > 0 ? SPINNERS : 0;
     shared.uSpotMaps.value = n;
-    if (!n) return;
+    if (!n && !turning) return;
     gl.setRenderTarget(this.spots);
     gl.clear();
     const auto = gl.autoClear, aim = this.aim ??= new THREE.Vector3();
     gl.autoClear = false;
-    for (let i = 0; i < n; i++) {
-      const from = shared.uSpotPos.value[i], dir = shared.uSpotDir.value[i];
+    for (let k = 0; k < n + turning; k++) {
+      const spins = k >= n, i = spins ? k - n : k, eye = spins ? this.sweep : this.eye;
+      const [from, dir, seen] = spins ? [shared.uSpinPos.value[i], shared.uSpinDir.value[i], shared.uSpinMatrix.value[i]] : [shared.uSpotPos.value[i], shared.uSpotDir.value[i], shared.uSpotMatrix.value[i]];
       eye.position.copy(from);
       eye.lookAt(aim.copy(from).add(dir));
       eye.updateMatrixWorld();
-      shared.uSpotMatrix.value[i].multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse);
-      this.spots.viewport.set(i * this.spots.height, 0, this.spots.height, this.spots.height);
+      seen.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse);
+      this.spots.viewport.set((spins ? SPOT_MAPS + i : i) * this.spots.height, 0, this.spots.height, this.spots.height);
       gl.setRenderTarget(this.spots);
-      const parts = people.filter((p) => p.slot !== wearers[i] && Math.hypot(p.x - from.x, p.z - from.z) < 16).flatMap((p) => p.parts);
+      const parts = people.filter((p) => (spins || p.slot !== wearers[i]) && Math.hypot(p.x - from.x, p.z - from.z) < 16).flatMap((p) => p.parts);
       this.draw([...parts, ...this.gather(from, dir, 16, disguised), ...this.fixtures.filter((m) => Math.hypot(m.position.x - from.x, m.position.z - from.z) < 16)], eye, this.solid);
     }
     gl.autoClear = auto;

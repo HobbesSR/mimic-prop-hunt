@@ -27,12 +27,11 @@ pub const ACTS: [Act; 3] = [
     Act { miner_speed: 0.96, charges: 2, tag: 8.0, scan: 1.1, scan_fuel: 10.0, snare: 1.3, eat: 8.0, mimic_speed: 3.0, set_time: 0.38, sonar_cooldown: 2.0, bot_bluff: 0.32 },
 ];
 
-// The clock is the charge left in the grid.
+// The clock is how long the shift has to run before nothing about it gets any worse. It brings on the acts and wears
+// things out. It has no say in the lamps.
 pub const CLOCK: f32 = 600.0;
-/// The emergency lamps hold until the last act, then weaken to this.
-pub const EMERGENCY_LOW: f32 = 0.4;
-pub const ACT2_AT: f32 = 413.0;
-pub const ACT3_AT: f32 = 187.0;
+pub const ACT2_AT: f32 = 445.0;
+pub const ACT3_AT: f32 = 262.0;
 /// The share of the load that brings on the second act, if the clock has not.
 pub const ACT2_LOADED: f32 = 0.5;
 /// An exposed hunter must stay by the live machine through the cut.
@@ -43,12 +42,30 @@ pub const FIRST_CUT: f32 = 25.0;
 pub const SABOTAGE_COOLDOWN: f32 = 75.0;
 
 // Everything that breaks: machines, benches and pipes. Only spore gas wears them.
-/// Seconds in the thickest gas until something breaks, with the grid full.
+/// Seconds in the thickest gas until something breaks, as the shift starts.
 pub const CORRODE: f32 = 44.0;
-/// How much faster all of it wears once the grid is empty: 1 is twice as fast.
+/// How much faster all of it wears by the time the clock runs out: 1 is twice as fast.
 pub const STRAIN: f32 = 1.0;
-/// The share of a region's light lost by the time its light board is about to break.
+/// The share of a region's light lost by the time what feeds it is about to break.
 pub const FLICKER: f32 = 0.55;
+
+// The grid. A receptacle that gas has eaten through shorts, and every lamp in the mine sags with it.
+/// Seconds for one short to bring down a grid that was steady. Two do it in half the time.
+pub const SHORT_OUT: f32 = 90.0;
+/// The fewest whole receptacles that can hold the grid up. With one less it fails there and then.
+pub const CRADLES_LEAST: usize = 2;
+/// Seconds for a grid on the point of failing to settle again, once nothing shorts.
+pub const SETTLE: f32 = 150.0;
+/// The lamps dip at most once in this many steps, so that nothing down here ever flashes.
+pub const SAG_EVERY: u32 = 60;
+/// How likely each of those is to have a dip in it when the grid has only just begun to shake. It is certain by the end.
+pub const SAG_OFTEN: f32 = 0.25;
+/// How deep a dip goes and how many steps it lasts, at the first tremor and at the last. A depth over 1 takes more light
+/// than there is, so the lamps drop harder, hit the dark and stay down until it has climbed back.
+pub const SAG_DEEP: [f32; 2] = [0.35, 2.2];
+pub const SAG_LONG: [f32; 2] = [8.0, 44.0];
+/// Steps from the top of a dip to the bottom.
+pub const SAG_FALL: f32 = 3.0;
 
 // The spray line, from the pump in Excavation to the tank by the lift.
 /// Sprays the pump makes each second it runs.
@@ -87,7 +104,6 @@ pub const SPORE_REST: f32 = 5.0;
 pub const SPORE_THROW: f32 = 4.8;
 pub const SPORE_GAP: f32 = 6.0;
 pub const SPORE_LEVEL: [f32; 4] = [0.0, 0.27, 0.58, 1.0];
-pub const SPORE_DRAIN: f32 = 0.16;
 // Once the grid dies, all of this goes to a hunter with no light on it.
 pub const BLACKOUT_PACE: f32 = 0.23;
 /// How much sooner it finishes a hold and gets over a spray: 1 is twice as fast.
@@ -101,6 +117,8 @@ pub const NIGHT_LONG: f32 = 4.0;
 pub const CREW_PER_SET: usize = 3;
 /// There are fewer harnesses and rock drills, so that everybody knows whose back theirs is on.
 pub const CREW_PER_HEAVY: usize = 4;
+/// And how many more of each the mine hides than such a crew would be issued. The wall has none.
+pub const LEFT_OUT: u8 = 1;
 /// Seconds the drill takes over a lump. There is nothing to aim.
 pub const DRILL: f32 = 0.6;
 /// Seconds it takes to grind a spore out of the floor, root and all, however big it has grown.
@@ -144,12 +162,14 @@ pub const LIFT_CELLS: [usize; 9] = [6, 6, 6, 6, 6, 8, 8, 8, 8];
 /// Regions still lit when the shift starts, from the nearest outwards. Each is lit by a cell that the lift also wants.
 pub const LIT_BY_CREW: [usize; 9] = [2, 2, 2, 3, 3, 4, 4, 5, 5];
 /// Cells the crew has to find under lids before the lift will move. The last shift had already brought in the rest.
-pub const FOUND_BY_CREW: [usize; 9] = [2, 2, 2, 2, 3, 3, 4, 3, 3];
+pub const FOUND_BY_CREW: [usize; 9] = [2, 2, 2, 2, 3, 3, 3, 3, 3];
 /// Containers still shut in each region outside the Shaft, each with something in it, and the ones left open.
 pub const LIDS: usize = 3;
 pub const OPEN_LIDS: usize = 2;
+/// How much further a bot will walk to look for a cell where they usually are, in metres.
+pub const DEEPER: f32 = 6.0;
 /// How many more cells than the crew has to find are down there, so that bad luck costs time and never the shift.
-pub const SPARE_CELLS: usize = 2;
+pub const SPARE_CELLS: usize = 4;
 /// Armfuls of richium that the lift wants, by the size of the crew. Every seam holds one.
 pub const LIFT_LOADS: [i32; 9] = [2, 2, 2, 2, 2, 3, 3, 4, 4];
 /// Sprays in the tank for each miner as the shift starts.
@@ -167,8 +187,8 @@ pub const STILL_RATE: f32 = 0.05;
 /// Maintenance: seconds to turn out a repair kit, while there is a hook for it. The first is waiting in the machine
 /// when somebody mends it, so it gives back the kit it cost.
 pub const LATHE_EVERY: f32 = 15.0;
-/// Quarters: the share of the grid's own draw that it carries.
-pub const DYNAMO: f32 = 0.3;
+/// Quarters: the share of every short that it soaks up.
+pub const DYNAMO: f32 = 0.5;
 // The hive's response to the lift call.
 /// When the lift is this close, a waiting hunter breaks cover and makes for the gate.
 pub const LAST_RUSH: f32 = 9.0;
@@ -276,6 +296,9 @@ pub const WARY_MOST: f32 = 0.95;
 pub const BOX_GONE: f32 = 0.6;
 /// How much a certain hunter nearby adds to the chance of scanning a lid first.
 pub const SCAN_HUNCH: f32 = 0.6;
+/// How badly a bot wants to cut off a short, and how much worse that gets as the grid goes.
+pub const SHORT_WORTH: f32 = 66.0;
+pub const SHORT_PANIC: f32 = 50.0;
 /// How much a repair has to be worth, less the walk and the dread of it, before a bot sets out.
 pub const ERRAND_LEAST: f32 = 25.0;
 /// The odds of one close by at which a miner walks with the can out.
@@ -382,6 +405,8 @@ pub const MEND_WALK: f32 = 60.0;
 pub const NURSE: f32 = 0.8;
 /// How badly a bot wants to pick up richium that is cut already.
 pub const HEAP_WORTH: f32 = 52.0;
+/// And a tool that somebody left on the floor, to a miner who could use it.
+pub const TOOL_WORTH: f32 = 58.0;
 /// How many seconds ahead a bot counts on the press.
 pub const PRESS_WAIT: f32 = 50.0;
 /// How far off a bot will answer a scream.
@@ -471,35 +496,44 @@ pub const HAUL_GAP: f32 = 0.95;
 pub const HAUL_SPEED: f32 = 2.5;
 pub const GRAB_COOLDOWN: f32 = 3.0;
 
-// Pulling a friend free by hand. Both sides strike on one dial, once a swing each.
+// Pulling a friend free by hand. Sides run from -1 to 1, over PULL_ARC to either side of straight.
 pub const PULL_REACH: f32 = 1.9;
-/// The part of the dial that is the crew's with no light on the hunter, and with all the light there is.
-pub const LIT_IN_DARK: f32 = 0.14;
-pub const LIT_IN_LIGHT: f32 = 0.7;
-/// What a swing can make of that, for better or worse, and the limits whatever the deal.
-pub const LUCK_LEAST: f32 = 0.5;
-pub const LUCK_MOST: f32 = 1.6;
-pub const LIT_LEAST: f32 = 0.07;
-pub const LIT_MOST: f32 = 0.85;
-/// Seconds for the needle to cross, dealt anew each time. The first part of each swing is nobody's.
-pub const SWING_LEAST: f32 = 1.15;
-pub const SWING_MOST: f32 = 1.75;
-pub const SWING_REST: f32 = 0.1;
-/// How much of the hold a perfect heave opens and a perfect clench closes, and what either is worth at the edge.
+/// How far round a pull can swing, and the camera with it, in radians.
+pub const PULL_ARC: f32 = 0.55;
+/// How far off the middle of the weak side a pull still works, with no light on the hunter and with all there is.
+pub const GIVE_IN_DARK: f32 = 0.22;
+pub const GIVE_IN_LIGHT: f32 = 0.75;
+/// What a lurch can make of that, for better or worse, and the limits whatever the deal.
+pub const LUCK_LEAST: f32 = 0.6;
+pub const LUCK_MOST: f32 = 1.5;
+pub const GIVE_LEAST: f32 = 0.09;
+pub const GIVE_MOST: f32 = 0.9;
+/// Seconds between lurches, how far one carries the weak side, how fast, and past where it always comes back.
+pub const LURCH_LEAST: f32 = 0.9;
+pub const LURCH_MOST: f32 = 1.9;
+pub const LURCH_FAR: (f32, f32) = (0.35, 1.1);
+pub const LURCH_SPEED: f32 = 1.1;
+pub const LURCH_TURN: f32 = 0.35;
+/// How far a hunter can wrench the weak side round, and how fast.
+pub const TWIST: f32 = 0.75;
+pub const TWIST_SPEED: f32 = 1.7;
+/// How much of the hold a perfect pull opens in a second, what one at the edge is worth, and what a wrong one closes.
 pub const HEAVE: f32 = 0.36;
-pub const CLENCH: f32 = 0.2;
-pub const STRIKE_EDGE: f32 = 0.45;
-/// Several people hauling get in each other's way. Each heave is worth this much of itself for every other pair of hands.
-pub const CROWDED_HANDS: f32 = 0.6;
-/// What a strike in the other side's part costs a miner, and a hunter.
-pub const SLIP: f32 = 0.12;
-pub const SCALD: f32 = 0.1;
+pub const PULL_EDGE: f32 = 0.45;
+pub const SLIP: f32 = 0.13;
+/// Seconds between the heaves that everybody hears.
+pub const HEAVE_BEAT: f32 = 0.62;
+/// Several people hauling get in each other's way. Each pull is worth this much of itself for every other pair of hands.
+pub const CROWDED_HANDS: f32 = 0.65;
 /// How fast the arms shut again once nobody is pulling, and how long losing somebody leaves a hunter off its feet.
 pub const HOLD_BACK: f32 = 0.25;
 /// How fast a hunter feeds with somebody hauling the other way, against its usual pace.
 pub const FEED_PULLED: f32 = 0.5;
-/// How far off the middle of its part a bot strikes, in dials, and how far one with nothing to spray will run to pull.
-pub const BOT_SWING: f32 = 0.1;
+/// How often a bot reads the struggle, how fast it can swing after it and how far off it judges.
+pub const BOT_READ: f32 = 0.5;
+pub const BOT_LEAN: f32 = 2.2;
+pub const BOT_SWAY: f32 = 0.24;
+/// How far a bot with nothing to spray will run to pull.
 pub const PULL_RANGE: f32 = 18.0;
 pub const PULL_SHOVE: f32 = 0.6;
 /// The straight step a hunter can take as it springs from a settled shell.

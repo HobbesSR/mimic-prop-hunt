@@ -74,7 +74,7 @@ impl Tension {
 
     pub fn after(&mut self, sim: &Sim) {
         if sim.lift != Lift::Waiting { return; }
-        self.grid_died |= sim.clock == 0.0;
+        self.grid_died |= sim.blackout();
         for (at, met) in [sim.cells_in() >= sim.cells_wanted(), sim.ore >= sim.quota].into_iter().enumerate() {
             if met { self.ready[at].get_or_insert(sim.time); }
         }
@@ -102,7 +102,7 @@ impl Tension {
             self.chores.entry(what).or_default().ticks += 1;
         }
         // Count the separate things that want a person this second.
-        if !sim.tick.is_multiple_of(15) || sim.clock == 0.0 { return; }
+        if !sim.tick.is_multiple_of(15) || sim.blackout() { return; }
         let free = sim.actors[..crew].iter().filter(|a| a.free_miner()).count() as i32;
         let mut asks = 0;
         let mut ask = |name: &'static str, count: i32| {

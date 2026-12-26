@@ -1,5 +1,5 @@
 // Close-ups of the hardware under a miner's hands. Only the simulation moves a part.
-import { JOB, KIT } from './core.js';
+import { JOB, KIT, STATION } from './core.js';
 import { seam, pick } from './seam.js';
 
 const WIDTH = 1000, HEIGHT = 590;
@@ -548,7 +548,7 @@ function drawValve(g, work, image) {
   arrow(g, 770, 276, directionAngle, 25, amber);
   type(g, direction, 770, 319, 23, '#ffe1a0', 'center');
   type(g, 'CLOCKWISE', 230, 247, 18, '#e9d8b5', 'center');
-  type(g, work.job === JOB.fit ? 'FIT COLLAR' : 'SHUT VALVE', 230, 274, 15, '#b4b9a9', 'center');
+  type(g, work.job === JOB.fit ? 'FIT COLLAR' : work.what === STATION.receptacle ? 'CUT OFF' : 'SHUT VALVE', 230, 274, 15, '#b4b9a9', 'center');
   type(g, `${work.stop} / ${work.track.length - 1}`, 230, 319, 25, mint, 'center');
 }
 
@@ -594,7 +594,7 @@ export class Mechanism {
         housing(bg, returning ? 'Slide the cell back' : 'Slide the bolt', part, work.id, 'Move mouse or arrow keys', canDraw);
         keyway(bg, work.track, returning);
       } else if (valve) {
-        housing(bg, job === JOB.fit ? 'Bolt the collar on' : 'Shut the valve', part, work.id, 'Mouse / keys to turn', canDraw);
+        housing(bg, job === JOB.fit ? 'Bolt the collar on' : work.what === STATION.receptacle ? 'Cut off the short' : 'Shut the valve', part, work.id, 'Mouse / keys to turn', canDraw);
       } else if (mine) {
         housing(bg, powered ? 'Drill the gold' : 'Aim at the gold', part, work.id, 'Move mouse or arrow keys', canDraw);
         const points = work.track.slice(1).map((p) => [px(p), py(p)]);

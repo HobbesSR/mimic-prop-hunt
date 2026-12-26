@@ -3,6 +3,9 @@ import { clamp } from './session.js';
 import { BLOWS, GAS, JOB, KINDS, LIFT, LIFT_STATE, LOOT, PULLS } from './core.js';
 import { Score } from './score.js';
 
+/** The klaxon while the lift is on its way: seconds from one blast to the next, and how loud those after the first are at the gate. */
+export const KLAXON = { gap: 8, level: 0.55 };
+
 export class Audio {
   constructor() { Object.assign(this, { volume: 0.8, music: 0.7 }); }
 
@@ -11,12 +14,9 @@ export class Audio {
     if (this.ctx) { this.ctx.resume(); return; }
     const ctx = this.ctx = new AudioContext();
     this.clips = new Map();
-    for (const name of ['field-call', 'pipe-jet', 'spore-grow', 'spore-pop', 'valve-seat', 'tool-snap', 'grid-trip']) {
-      fetch(`assets/${name}.wav`)
-        .then((r) => r.arrayBuffer())
-        .then((bytes) => ctx.decodeAudioData(bytes))
-        .then((clip) => this.clips.set(name, clip))
-        .catch(() => this.clips.delete(name));
+    for (const name of ['boots', 'skitter', 'pick', 'rummage', 'field-call', 'pipe-jet',
+      'spore-grow', 'spore-pop', 'valve-seat', 'tool-snap', 'grid-trip', 'klaxon', 'hoist', 'landing']) {
+      this.#load(name).then((clip) => { if (clip) this.clips.set(name, clip); });
     }
     this.master = ctx.createGain();
     const limit = ctx.createDynamicsCompressor();
@@ -46,11 +46,35 @@ export class Audio {
 
   // ---- Parts ----
 
-  #loop(buffer, type, freq, q, gain) {
+  async #load(name) {
+    try {
+      const response = await fetch(`assets/${name}.wav`);
+      if (response.ok) return await this.ctx.decodeAudioData(await response.arrayBuffer());
+    } catch {
+      // The mine can still play with synthesized sounds while offline.
+    }
+  }
+
+  #loop(buffer, type, freq, q, gain, recording, levelScale = 1) {
     const { ctx } = this, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     s.buffer = buffer; s.loop = true;
     f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = gain;
-    s.connect(f).connect(g).connect(this.master);
+    f.connect(g).connect(this.master);
+    if (recording) {
+      // Fade from noise to the recording before the game's filter and volume controls.
+      const noise = ctx.createGain();
+      s.connect(noise).connect(f);
+      this.#load(recording).then((clip) => {
+        if (!clip) return;
+        const source = ctx.createBufferSource(), level = ctx.createGain(), now = ctx.currentTime;
+        source.buffer = clip; source.loop = true;
+        source.connect(level).connect(f);
+        source.start(now, Math.random() * clip.duration);
+        level.gain.setValueAtTime(0, now).linearRampToValueAtTime(levelScale, now + 1);
+        noise.gain.setValueAtTime(1, now).linearRampToValueAtTime(0, now + 1);
+        s.stop(now + 1);
+      });
+    } else s.connect(f);
     s.start(0, Math.random() * 2);
     return { g: g.gain, f: f.frequency };
   }
@@ -61,15 +85,14 @@ export class Audio {
     return { g: g.gain, f: o.frequency };
   }
   #beds() {
-    this.air = this.#loop(this.brown, 'lowpass', 190, 0.4, 0.13);
-    this.vent = this.#loop(this.white, 'bandpass', 480, 0.6, 0.006);
+    this.air = this.#loop(this.brown, 'lowpass', 190, 0.4, 0.13, 'air');
+    this.vent = this.#loop(this.brown, 'bandpass', 340, 0.6, 0.006, 'vent', 4);
     this.hum = [this.#tone(50, 'sawtooth', 0), this.#tone(100.4, 'triangle', 0)];
     this.dread = [this.#tone(41, 'sine', 0), this.#tone(43.6, 'sine', 0), this.#tone(61.5, 'triangle', 0)];
     this.breath = this.#loop(this.white, 'bandpass', 900, 1.2, 0);
     this.hiss = this.#loop(this.white, 'bandpass', 2600, 1.0, 0);
     this.flareNoise = this.#loop(this.white, 'highpass', 3000, 0.5, 0);
     this.fizz = this.#loop(this.white, 'bandpass', 3700, 2.2, 0);
-    this.siren = this.#tone(420, 'triangle', 0);
     this.motor = [this.#loop(this.brown, 'lowpass', 260, 0.7, 0), this.#tone(62, 'sawtooth', 0), this.#loop(this.white, 'bandpass', 1150, 5, 0)];
     this.beatAt = 0;
   }
@@ -114,22 +137,61 @@ export class Audio {
 
   // ---- Events ----
 
-  #sample(name, out, rate = 1) {
+  #sample(name, out, rate = 1, variants = 1) {
     const clip = this.clips.get(name);
-    if (!clip || !out) return;
+    if (!clip || !out) return false;
     const source = this.ctx.createBufferSource();
     source.buffer = clip;
     source.playbackRate.value = rate;
     source.connect(out);
-    source.start();
+    // Foley takes occupy equal, individually faded slices of one file.
+    const length = clip.duration / variants;
+    const take = variants === 1 ? 0 : Math.floor(Math.random() * variants);
+    source.start(0, take * length, length);
+    return true;
   }
 
-  #stopJet() {
-    if (!this.jet) return;
+  #fadeOut(sound) {
+    if (!sound) return;
     const now = this.ctx.currentTime;
-    this.jet.gain.setTargetAtTime(0, now, 0.04);
-    this.jet.source.stop(now + 0.2);
-    this.jet = null;
+    sound.gain.setTargetAtTime(0, now, 0.04);
+    sound.source.stop(now + 0.2);
+  }
+
+  #klaxon(gain) {
+    const horn = this.#out(null, gain, 1);
+    if (!this.#sample('klaxon', horn)) this.#voice(horn, { type: 'sawtooth', from: 128, to: 220, dur: 1.4, attack: 0.25, gain: 0.15 });
+  }
+
+  // The call sounds the first blast. The rest are softer, so that a hunter at the gate can still
+  // be heard, and fade with distance from the Shaft. They stop where the hoist takes over.
+  #warn(remaining, eta, distance) {
+    const blast = remaining > 0 ? Math.max(0, Math.floor((eta - remaining) / KLAXON.gap)) : null, last = this.blast;
+    this.blast = blast;
+    if (blast === null || last == null || blast <= last || remaining <= (this.clips.get('hoist')?.duration ?? 11)) return;
+    this.#klaxon(KLAXON.level / (1 + distance * 0.025));
+  }
+
+  // The hoist take ends at touchdown. Seek into it on late joins and film cuts.
+  #approach(remaining) {
+    const clip = this.clips.get('hoist');
+    if (!clip || remaining <= 0 || remaining > clip.duration) {
+      this.#fadeOut(this.hoist);
+      this.hoist = null;
+      return;
+    }
+    const now = this.ctx.currentTime, end = now + remaining;
+    const open = this.game.reach(LIFT.x, LIFT.z, this.ear.x, this.ear.z) > 0.95;
+    if (this.hoist?.open === open && Math.abs(this.hoist.end - end) < 0.25) return;
+    this.#fadeOut(this.hoist);
+    const out = this.#out({ ...LIFT, y: 3 }, 0, 0.8);
+    if (!out) { this.hoist = null; return; }
+    const source = this.ctx.createBufferSource();
+    source.buffer = clip;
+    source.connect(out);
+    source.start(now, clip.duration - remaining);
+    out.gain.setTargetAtTime(1.35, now, 0.12);
+    this.hoist = { source, gain: out.gain, open, end };
   }
 
   // Follow the closest broken line. Rebuild the spatial filter when a
@@ -143,11 +205,15 @@ export class Audio {
       const d = Math.hypot(c.x - this.ear.x, c.z - this.ear.z);
       if (d < distance) { pipe = c; distance = d; }
     }
-    if (!pipe || snap.outcome) return this.#stopJet();
+    if (!pipe || snap.outcome) {
+      this.#fadeOut(this.jet);
+      this.jet = null;
+      return;
+    }
     const open = this.game.reach(pipe.x, pipe.z, this.ear.x, this.ear.z) > 0.95;
     const now = this.ctx.currentTime;
     if (this.jet?.x !== pipe.x || this.jet.z !== pipe.z || this.jet.open !== open) {
-      this.#stopJet();
+      this.#fadeOut(this.jet);
       const out = this.#out({ x: pipe.x, y: 1.86, z: pipe.z }, 0, 0.15);
       const source = this.ctx.createBufferSource();
       source.buffer = clip;
@@ -176,22 +242,33 @@ export class Audio {
       case 'planted': this.#sample('spore-grow', near(1.35), 1.14); break;
       case 'bloom': this.#sample('spore-grow', near(1.75), e.b === 3 ? 0.72 : 0.9); break;
       case 'sporeHit': this.#sample('spore-pop', near(1.4), e.b ? 1 : 0.74); break;
+      case 'shorted': this.#sample('grid-trip', near(1.5, 0.4), 1.5); break;
+      case 'cutOff': this.#sample('valve-seat', near(1.2), 0.85); break;
+      // A hunter's own bud, and nobody else's to hear: each stage a little lower and fuller, then ripe.
+      case 'budding': this.#sample('spore-grow', flat(0.2 + 0.07 * e.b, 0.5), 1.5 - 0.2 * e.b); if (e.b === 3) chime([392, 587], 0.05, 0.14, 'sine'); break;
       case 'gridLost': this.#sample('grid-trip', flat(0.98, 0.6)); break;
       case 'falseStep':
       case 'footstep': {
         const echo = e.what === 'falseStep';
         const o = echo ? near(2.8, 0.8) : mine ? flat(0.35 + 0.35 * e.b, 0.25) : near(1.6 + 2.2 * e.b, 0.5);
-        this.#noise(o, { dur: 0.09, type: 'lowpass', from: 420 + r() * 160, to: 110, gain: 0.9, brown: true });
+        if (!this.#sample('boots', o, 0.94 + r() * 0.12, 5)) {
+          this.#noise(o, { dur: 0.09, type: 'lowpass', from: 420 + r() * 160, to: 110, gain: 0.9, brown: true });
+        }
         this.#noise(o, { t: 0.012, dur: 0.05, from: 1900 + r() * 900, q: 1.5, gain: 0.22 });
         if (echo && e.b) this.#voice(o, { t: 0.045, dur: 0.29, from: 580, to: 210, gain: 0.09, wobble: 18, rate: 12 });
         break;
       }
+      case 'phantom':
       case 'skitter': {
-        const o = mine ? flat(0.5, 0.3) : near(3.2, 0.6);
-        for (let i = 0; i < 5; i++) this.#noise(o, { t: i * 0.035 + r() * 0.02, dur: 0.022, from: 2600 + r() * 2600, q: 7, gain: 0.8 });
+        const phantom = e.what === 'phantom';
+        const o = phantom ? near(2.6, 1) : mine ? flat(0.5, 0.3) : near(3.2, 0.6);
+        if (this.#sample('skitter', o, 0.95 + r() * 0.12, 3)) break;
+        for (const t of [0, 0.065, 0.17]) {
+          this.#noise(o, { t, dur: 0.055, from: 1950 + r() * 650, to: 540, q: 2, gain: 0.44 });
+          this.#voice(o, { t, dur: 0.048, from: 310 + r() * 70, to: 115, gain: 0.04 });
+        }
         break;
       }
-      case 'phantom': { const o = near(2.6, 1); for (let i = 0; i < 6; i++) this.#noise(o, { t: i * 0.05 + r() * 0.03, dur: 0.025, from: 2300 + r() * 2000, q: 7, gain: 0.7 }); break; }
       case 'setDown': { const o = near(1.5, 0.4); this.#noise(o, { dur: 0.13, type: 'lowpass', from: 300, to: 70, gain: 1, brown: true }); this.#noise(o, { t: 0.03, dur: 0.02, from: 1800, q: 5, gain: 0.5 }); break; }
       case 'getUp': {
         const o = near(1.8, 0.4);
@@ -323,14 +400,22 @@ export class Audio {
         }
         break;
       }
-      case 'rummage': { const o = mine ? flat(0.4, 0.2) : near(0.8, 0.4); this.#noise(o, { dur: 0.08, from: 700 + r() * 900, q: 2, gain: 0.6 }); this.#noise(o, { t: 0.09, dur: 0.05, from: 1500 + r() * 1500, q: 4, gain: 0.35 }); break; }
+      case 'rummage': {
+        const o = mine ? flat(0.4, 0.2) : near(0.8, 0.4);
+        if (this.#sample('rummage', o, 0.94 + r() * 0.12, 3)) break;
+        this.#noise(o, { dur: 0.08, from: 700 + r() * 900, q: 2, gain: 0.6 });
+        this.#noise(o, { t: 0.09, dur: 0.05, from: 1500 + r() * 1500, q: 4, gain: 0.35 });
+        break;
+      }
       case 'pick': {
         const o = mine ? flat(0.6, 0.5) : near(1.2, 0.8);
         // Each blow rings higher. The last one shakes loose a little rock.
         const pitch = [0, 1175, 1319, 1568, 1976][e.b];
         this.#voice(o, { dur: 0.28, type: 'triangle', from: pitch * 1.08, to: pitch, gain: 0.16 });
         this.#voice(o, { dur: 0.2, from: 2900, to: 2700, gain: 0.06 });
-        this.#noise(o, { dur: 0.07, from: 2400, to: 700, gain: 0.7 });
+        if (!this.#sample('pick', o, 0.87 + e.b * 0.05, 2)) {
+          this.#noise(o, { dur: 0.07, from: 2400, to: 700, gain: 0.7 });
+        }
         if (e.b === BLOWS) this.#noise(o, { t: 0.03, dur: 0.23, type: 'lowpass', from: 950, to: 100, gain: 0.55, brown: true });
         break;
       }
@@ -364,8 +449,16 @@ export class Audio {
 // Whatever a machine turns out drops with a clank, close by and no louder than a pick.
       case 'made': { const o = near(0.9, 0.6); this.#noise(o, { dur: 0.4, type: 'lowpass', from: 160, to: 700, gain: 0.7, attack: 0.25, brown: true }); this.#noise(o, { t: 0.42, dur: 0.12, type: 'lowpass', from: 1300, to: 120, gain: 1 }); break; }
       case 'act': { const o = flat(1, 1.4); this.#voice(o, { dur: 3.6, type: 'sawtooth', from: 55, to: 41, gain: 0.3, attack: 0.5 }); this.#voice(o, { dur: 3.6, type: 'sawtooth', from: 58.5, to: 43.5, gain: 0.3, attack: 0.5 }); break; }
-      case 'liftCalled': chime([330, 247, 330, 247], 0.2, 0.4, 'square'); break;
-      case 'liftHere': { const o = this.#out(LIFT, 2, 1); this.#noise(o, { dur: 0.4, type: 'lowpass', from: 400, to: 50, gain: 1.6, brown: true }); chime([523, 659, 784], 0.16, 0.14); break; }
+      case 'liftCalled': this.#klaxon(0.85); break;
+      case 'liftHere': {
+        // The frame shudders through the mine. The gate itself is at the shaft.
+        this.#noise(flat(0.55, 0.8), { dur: 0.5, type: 'lowpass', from: 210, to: 45, gain: 1, brown: true });
+        const gate = this.#out(LIFT, 1.2, 1);
+        if (!this.#sample('landing', gate)) {
+          this.#noise(gate, { dur: 0.4, type: 'lowpass', from: 400, to: 50, gain: 1.6, brown: true });
+        }
+        break;
+      }
       case 'passing': { const o = flat(0.5 * e.b, 0.6); this.#noise(o, { dur: 0.3, from: 520, to: 1500, q: 1.1, gain: 0.5, attack: 0.13 }); break; }
       case 'landed': {
         const o = near(2.2, 1);
@@ -494,19 +587,24 @@ export class Audio {
     }
     to(this.fizz.g, over ? 0 : fizz * 0.066, 0.07);
     to(this.fizz.f, 3600 - age * 2100, 0.12);
-    const winch = stage?.motor ?? 0, away2 = stage?.free ? 0.55 : 1;
-    to(this.motor[0].g, 0.34 * winch * away2, 0.12); to(this.motor[0].f, 120 + 190 * winch, 0.12);
-    to(this.motor[1].g, 0.022 * winch * away2, 0.12); to(this.motor[1].f, 34 + 34 * winch, 0.12);
-    to(this.motor[2].g, 0.016 * winch * away2, 0.12); to(this.motor[2].f, 700 + 520 * winch, 0.12);
-    const called = snap.lift === LIFT_STATE.called || snap.lift === LIFT_STATE.open;
-    const away = Math.hypot(LIFT.x - me.x, LIFT.z - me.z);
-    to(this.siren.g, called && !over ? 0.05 / (1 + away * 0.06) : 0, 0.1);
-    this.siren.f.value = 400 + 130 * Math.sin(now * 2.4);
+    const descending = !over && snap.lift === LIFT_STATE.called;
+    this.#approach(descending ? snap.liftT : 0);
+    const distance = Math.hypot(LIFT.x - this.ear.x, LIFT.z - this.ear.z);
+    this.#warn(descending ? snap.liftT : 0, snap.eta, distance);
+    const progress = descending ? clamp(1 - snap.liftT / snap.eta, 0, 1) : 0;
+    const winch = descending ? 0.2 + 0.45 * progress : stage?.motor ?? 0;
+    const level = descending ? winch / (1 + distance * 0.1) : winch * (stage?.free ? 0.55 : 1);
+    to(this.motor[0].g, 0.34 * level, 0.12); to(this.motor[0].f, 120 + 190 * winch, 0.12);
+    to(this.motor[1].g, 0.022 * level, 0.12); to(this.motor[1].f, 34 + 34 * winch, 0.12);
+    to(this.motor[2].g, descending ? 0 : 0.016 * level, 0.12); to(this.motor[2].f, 700 + 520 * winch, 0.12);
   }
   quiet() {
     if (!this.ctx) return;
-    this.#stopJet();
-    for (const p of [this.breath, this.hiss, this.flareNoise, this.fizz, this.siren, ...this.motor, ...this.dread, ...this.hum]) {
+    this.#fadeOut(this.jet);
+    this.jet = null;
+    this.#fadeOut(this.hoist);
+    this.hoist = null;
+    for (const p of [this.breath, this.hiss, this.flareNoise, this.fizz, ...this.motor, ...this.dread, ...this.hum]) {
       p.g.setTargetAtTime(0, this.ctx.currentTime, 0.2);
     }
   }

@@ -188,10 +188,10 @@ fn planting_and_prospective_aim_never_identify_a_prop_to_the_crew() {
 #[test]
 fn a_dead_grid_leaves_the_crew_in_the_dark_with_the_same_work_to_do() {
     let mut sim = shift();
-    plant(&mut sim);
-    while sim.clock > 0.0 && sim.time <= CLOCK { sim.step(); }
-    assert!(sim.time < CLOCK, "one root left to grow costs them");
-    assert!((0..SECTORS).all(|s| !sim.lamps_fed(s)) && sim.power.iter().all(|&p| p == 0.0), "every lamp is out");
+    let s = (1..SECTORS).find(|&s| !sim.dark[s]).unwrap();
+    sim.testbed_break(sim.map.receptacle(s).unwrap());
+    run(&mut sim, SHORT_OUT + 1.0);
+    assert!((0..SECTORS).all(|s| !sim.lamps_fed(s)) && sim.power.iter().enumerate().all(|(c, &p)| c == mimic_core::light::EMERGENCY || p == 0.0), "every lamp but the red ones is out");
     run(&mut sim, LIFT_ETA + 5.0);
     assert_eq!((sim.lift, sim.outcome), (Lift::Waiting, Outcome::Playing), "nothing comes down for them");
     // A machine needs no grid, and lights nothing.
@@ -207,7 +207,7 @@ fn the_dark_makes_hunters_worse_by_the_minute_and_light_still_holds_them() {
     let mut sim = shift();
     assert_eq!(sim.might(0.0), 0.0, "a grid that is up gives them nothing");
     let lit = sim.speeds(3).0;
-    sim.clock = DT;
+    sim.grid = 0.0;
     run(&mut sim, 1.0);
     let (first, pace) = (sim.might(0.0), sim.speeds(3).0);
     assert!(first > 0.0 && pace > lit);

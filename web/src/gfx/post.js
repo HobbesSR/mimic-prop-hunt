@@ -1,12 +1,12 @@
 // After the scene is drawn: haze in the lamplight, bloom, and the lens.
 import * as THREE from 'three';
-import { ECHO_GLSL, LIGHT_GLSL, MAX_POINTS, Pass, shared } from './shaders.js';
+import { ECHO_GLSL, LIGHT_GLSL, MAX_POINTS, Pass, SPINNERS, SPOT_MAPS, shared } from './shaders.js';
 
 const HAZE = /* glsl */ `
 precision highp float;
 precision highp sampler3D;
 ${LIGHT_GLSL}
-uniform sampler2D tDepth, tGas, tWear;
+uniform sampler2D tDepth, tGas, tWear, tSpotShadow;
 uniform mat4 uUnproject;
 uniform vec3 uEye;
 uniform float uTime;
@@ -21,6 +21,18 @@ float airShadow(vec3 p) {
   if (q.w <= 0.0) return 0.0;
   vec3 s = q.xyz / q.w * 0.5 + 0.5;
   return step(s.z, textureLod(tHeadShadow, s.xy, 0.0).r);
+}
+// How much of the turning beams is in the air here, past rock and whoever stands in them.
+float turning(vec3 p) {
+  float sum = 0.0;
+  for (int i = 0; i < ${SPINNERS}; i++) {
+    float b = sweep(i, p);
+    if (b < 0.002) continue;
+    vec4 q = uSpinMatrix[i] * vec4(p, 1.0);
+    vec3 s = q.xyz / q.w * 0.5 + 0.5;
+    sum += b * step(s.z, textureLod(tSpotShadow, vec2((s.x + float(${SPOT_MAPS} + i)) / ${(SPOT_MAPS + SPINNERS).toFixed(1)}, s.y), 0.0).r) * rockShadow(uSpinPos[i].xz, p.xz);
+  }
+  return sum;
 }
 void main() {
   float z = texture(tDepth, vUv).r;
@@ -41,6 +53,9 @@ void main() {
     float b = uHeadOn > 0.0 ? beam(uHead, uHeadDir, p) : 0.0;
     float torch = b > 0.0 ? b * airShadow(p) * uHeadOn : 0.0;
     sum += vec3(1.0, 0.95, 0.84) * torch * 0.016 * drift * dt * clear;
+    // A beam that comes round to the eye must not paint the whole view, so the nearest air holds little of it.
+    float red = uSpinPos[0].w > 0.0 ? turning(p) * smoothstep(0.5, 6.0, (float(i) + jitter) * dt) : 0.0;
+    sum += uSpinColor * red * 0.008 * drift * dt * clear;
     vec2 fumes = uMood > 0.0 ? textureLod(tGas, p.xz / VOLUME.xz, 0.0).rg : vec2(0.0);
     float gas = max(fumes.r, fumes.g);
     if (gas > 0.002) {
@@ -59,7 +74,8 @@ void main() {
       vec3 green = mix(vec3(0.02, 0.36, 0.17), vec3(0.34, 0.95, 0.38), eddy);
       // Where the two meet the thicker one shows, in tongues. Mixed they would be neither.
       float ours = smoothstep(-0.05, 0.05, fumes.g - fumes.r + (eddy - 0.5) * 0.16);
-      sum += mix(amber, green, ours) * (vec3(0.038 + 0.15 * torch) + 0.41 * light) * clear * (1.0 - through);
+      // The turning lamps are strong enough to dye it.
+      sum += (mix(amber, green, ours) * (vec3(0.038 + 0.15 * torch) + 0.41 * light) + uSpinColor * red * (0.015 + 0.10 * eddy)) * clear * (1.0 - through);
       clear *= through;
     }
   }
@@ -128,6 +144,7 @@ void main() {
   opacity = min(0.85, opacity) * lit * (1.0 - smoothstep(0.95, 1.0, age));
   vec3 color = mix(vec3(0.018, 0.38, 0.17), vec3(0.32, 0.97, 0.32), smoothstep(0.22, 1.75, density + fringe));
   color *= 0.84 + lampLight(mid) * 0.26;
+  for (int i = 0; i < ${SPINNERS}; i++) color += uSpinColor * sweep(i, mid) * 0.22;
   outColor = vec4(color, opacity);
 }`;
 
@@ -193,6 +210,8 @@ uniform sampler2D tScene, tHaze, tBloom;
 uniform sampler2D tReturns, tDepth;
 uniform sampler2D tMarks;
 uniform bool uMarked;
+// Somebody you have by the arms: the colour of their outline, and how strong it is.
+uniform vec4 uPull;
 uniform mat4 uUnproject;
 uniform float uTime, uFear, uHurt, uEcho, uExposure, uFlash, uGray, uSpray, uDazzle, uDaze, uSwim, uNight, uMood;
 uniform vec2 uSize;
@@ -223,6 +242,8 @@ vec3 listen(vec3 sharp, vec2 uv) {
   field += textureLod(tReturns, uv + vec2(-d.x, d.y), level).rgb;
   return mix(sharp, field * 0.25, uEcho * smoothstep(0.0, 0.25, loss));
 }
+// A seam in a suit is thinner than the gap between these two, so that only a real edge counts as one.
+float solid(vec2 uv, vec2 d) { return max(texture(tMarks, uv + 1.6 * d).a, texture(tMarks, uv + 3.4 * d).a); }
 // Put a dark keyline outside the silhouette for bright rooms. Where a
 // wall hides the body a faint striped fill carries the signal through it.
 vec3 outline(vec3 c, vec2 uv) {
@@ -232,6 +253,19 @@ vec3 outline(vec3 c, vec2 uv) {
   vec2 nw = texture(tMarks, uv + d).rg, se = texture(tMarks, uv - d).rg;
   vec2 sw = texture(tMarks, uv + crossD).rg, ne = texture(tMarks, uv - crossD).rg;
   vec2 outside = max(max(nw, se), max(sw, ne)) - centre.rg;
+  if (uPull.a > 0.0) {
+    // Only the parts in plain sight, or it would show through your own gloves. A soft halo lifts them out of the dark.
+    float seen = min(min(solid(uv, d), solid(uv, -d)), min(solid(uv, crossD), solid(uv, -crossD)));
+    float halo = 0.0;
+    for (int i = 0; i < 12; i++) {
+      float turn = float(i) * 2.39996;
+      halo += texture(tMarks, uv + d * (2.0 + 0.9 * float(i)) * vec2(cos(turn), sin(turn))).a / 12.0;
+    }
+    c = mix(c, uPull.rgb, clamp((centre.a - seen) * uPull.a, 0.0, 1.0));
+    c += uPull.rgb * max(halo - centre.a, 0.0) * 0.5 * uPull.a;
+    centre.ga = vec2(0.0);
+    outside.y = nw.y = se.y = sw.y = ne.y = 0.0;
+  }
   vec2 inside = centre.rg - min(min(nw, se), min(sw, ne));
   vec2 hidden = centre.rg - centre.ba;
   float scan = 0.26 + 0.085 * cos(gl_FragCoord.y * 1.5 - uTime * 6.0);
@@ -318,7 +352,7 @@ export class Post {
     this.receive = new Pass(RETURNS, signals);
     this.lens = new Pass(LENS, {
       ...signals, tReturns: { value: null }, tHaze: { value: null }, tBloom: { value: null }, uTime: shared.uTime, uEcho: shared.uEcho, uNight: shared.uNight, uMood: shared.uMood,
-      tMarks: { value: null }, uMarked: { value: false },
+      tMarks: { value: null }, uMarked: { value: false }, uPull: { value: new THREE.Vector4() },
       uFear: { value: 0 }, uHurt: { value: 0 }, uSpray: { value: 0 }, uDazzle: { value: 0 }, uDaze: { value: 0 }, uSwim: { value: 0 },
       uExposure: { value: 1.25 }, uFlash: { value: 0 }, uGray: { value: 0 }, uSize: { value: new THREE.Vector2() },
     });

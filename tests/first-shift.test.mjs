@@ -119,7 +119,7 @@ test('a failed search starts over in a fresh attempt', () => {
     try {
       assert.equal(retry.index, 0);
       assert.equal(retry.failure, '');
-      assert.equal(retry.now.used[114], 0);
+      assert.equal(retry.now.used[13], 0);
       drive(retry, demonstrate);
       assert.equal(retry.passed, true, retry.failure);
     } finally { retry.close(); }
@@ -146,35 +146,22 @@ test('the opposing locker encounters preserve the disguise and play their own ou
   }
 });
 
-test('a call silenced between beats draws nobody to the locker', () => {
-  const r = new Practice(core, lesson('call'));
+test('a headlamp loosens the arms, and all three see the same struggle', () => {
+  // The same pull twice over, with the same luck. In one of them a lamp comes on.
+  const pull = (lamp) => {
+    const r = new Practice(core, lesson('haul')), go = (buttons, n) => { for (let i = 0; i < n; i++) r.frame(1 / 60, { sample: () => ({ ...idle(r), buttons }) }); };
+    go(BTN.use, 60);
+    go(lamp ? BTN.lamp : 0, 90);
+    return r;
+  };
+  const [dark, lit] = [pull(false), pull(true)];
   try {
-    r.step({ ...idle(r), buttons: BTN.use });
-    assert.equal(r.now.me.calling, true);
-    r.step(idle(r));
-    r.step({ ...idle(r), buttons: BTN.use });
-    assert.equal(r.now.me.calling, false);
-    drive(r, idle, 480);
-    assert.equal(r.index, 0);
-    assert.equal(r.failure, '');
-    drive(r, demonstrate);
-    assert.ok(r.passed, r.failure);
-  } finally { r.close(); }
-});
-
-test('a headlamp turns violet to gold in the middle of a swing, and all three see the same dial', () => {
-  const r = new Practice(core, lesson('haul'));
-  try {
-    const until = (sample, ready) => { for (let i = 0; i < 900 && !ready(); i++) r.frame(1 / 60, { sample: () => ({ ...idle(r), ...sample }) }); assert.ok(ready()); };
-    until({ buttons: BTN.use }, () => r.now.me.contest);
-    until({}, () => r.now.me.contest.needle < 0.1);
-    const dark = r.now.me.contest;
-    until({ buttons: BTN.lamp }, () => r.now.me.contest.needle > 0.6);
-    const lit = r.now.me.contest;
-    assert.equal(lit.back, dark.back, 'still the same swing');
-    assert.ok(lit.to - lit.from > (dark.to - dark.from) * 1.4, `${dark.to - dark.from} to ${lit.to - lit.from}`);
-    const dials = r.slots.map(slot => decode(r.game.snapshot(slot)).me.contest);
-    for (const dial of dials) for (const k of ['needle', 'rate', 'from', 'to', 'hold', 'hands']) assert.equal(dial[k], dials[0][k]);
-    assert.equal(dials[0].hands, 1);
-  } finally { r.close(); }
+    const [before, after] = [dark, lit].map(r => r.now.me.contest.half);
+    assert.ok(after > before * 1.2, `${before} to ${after}`);
+    const [mine, theirs, hive] = lit.slots.map(slot => decode(lit.game.snapshot(slot)).me.contest);
+    for (const c of [theirs, hive]) for (const k of ['hold', 'half', 'hands']) assert.equal(c[k], mine[k]);
+    // Miners face the hunter, so its right is their left.
+    assert.ok(Math.abs(mine.side + hive.side) < 1e-6 && Math.abs(mine.side - theirs.side) < 1e-6);
+    assert.equal(mine.hands, 1);
+  } finally { dark.close(); lit.close(); }
 });

@@ -16,12 +16,18 @@ impl Awake {
     pub const FLARES: Self = Self(4);
     /// Some lids hold a full can of spray.
     pub const SPARE_CANS: Self = Self(8);
-    pub const ALL: Self = Self(15);
+    /// Lids with a cell or a drill in them click, and a hunter in a box can click like one.
+    pub const CASE_CALLS: Self = Self(16);
+    /// The harness and the drill hang on the tool wall from the start, with one more of each under a lid.
+    pub const FULL_WALL: Self = Self(32);
+    pub const ALL: Self = Self(63);
     /// The ones that every shift is played with. To bring a rule back for good, put it here.
     pub const PLAYED: Self = Self(0);
 
-    const NAMES: [(&str, Self); 5] =
-        [("tool-wear", Self::TOOL_WEAR), ("light-board", Self::LIGHT_BOARD), ("flares", Self::FLARES), ("spare-cans", Self::SPARE_CANS), ("all", Self::ALL)];
+    const NAMES: [(&str, Self); 7] = [
+        ("tool-wear", Self::TOOL_WEAR), ("light-board", Self::LIGHT_BOARD), ("flares", Self::FLARES), ("spare-cans", Self::SPARE_CANS),
+        ("case-calls", Self::CASE_CALLS), ("full-wall", Self::FULL_WALL), ("all", Self::ALL),
+    ];
 
     pub fn has(self, rule: Self) -> bool {
         self.0 & rule.0 == rule.0

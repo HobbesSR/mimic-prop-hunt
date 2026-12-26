@@ -1,6 +1,6 @@
 // Real key presses from a miner's side.
 import assert from 'node:assert/strict';
-import { TOOL } from '../../web/src/core.js';
+import { KIT, LOOT, STATION, TOOL } from '../../web/src/core.js';
 import { browser, me } from './page.mjs';
 
 const { test, ready } = await browser();
@@ -60,6 +60,9 @@ test('a miner can walk, look, search, draw and spray', async () => {
   await page.waitForFunction(() => mh.game.view.snap.used[mh.target.i] === 1, null, { timeout: 6000 });
   await page.keyboard.up('KeyE');
   await page.waitForSelector('#work canvas', { state: 'hidden' });
+  // Every closed box has something in it, and it comes up as soon as the lid does.
+  await page.waitForFunction(() => { const e = document.querySelector('#found'); return e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && e.querySelector('b').textContent && mh.renderer.find.on; }, null, { timeout: 1500 });
+  assert.ok(!await page.evaluate(() => document.querySelector('#prompt').classList.contains('on') && /empty/.test(document.querySelector('#prompt').textContent)), 'and the box is not called empty over it');
 
   const before = await me(page);
   assert.equal(before.tool, TOOL.hands);
@@ -79,14 +82,97 @@ test('a miner can walk, look, search, draw and spray', async () => {
   await page.close();
 });
 
-test('regions are marked by name, a tool marks its work, and the plan and the hive go without', async () => {
+test('the tool you wear is on a plate and in your hand, and a tool on the floor can be swapped for it', async () => {
+  const page = await ready('&seed=4');
+  await page.click('[data-play=miner]');
+  await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view?.snap.time > 0.5);
+  const plate = () => page.evaluate(() => [document.querySelector('#worn').className, document.querySelector('#specialist').textContent]);
+  assert.deepEqual(await plate(), ['bare', 'No tool']);
+  await page.evaluate((what) => {
+    const { session, view } = mh.game, { game } = session, at = game.scenery().stations.find((st) => st.what === what);
+    game.gear(view.snap.slot, 1, {});
+    game.leaveTool(at.x + 3.2 * Math.sin(at.yaw), at.z + 3.2 * Math.cos(at.yaw), 3);
+    game.wasm.testbed_put(game.ptr, view.snap.slot, at.x + 4.5 * Math.sin(at.yaw), at.z + 4.5 * Math.cos(at.yaw), 0, 0, at.yaw, -0.75, 0, 100 << 20);
+    [mh.input.yaw, mh.input.pitch] = [at.yaw, -0.75];
+  }, STATION.wrench);
+  await page.waitForFunction(() => /Swap your wrench for the rock drill/.test(document.querySelector('#prompt').textContent));
+  assert.equal((await plate())[1], 'Line wrench');
+  await page.keyboard.press('KeyE');
+  await page.waitForFunction(() => document.querySelector('#specialist').textContent === 'Rock drill');
+  assert.deepEqual(await page.evaluate(() => mh.game.view.snap.tools.map((t) => t.kit)), [KIT.wrench], 'the old one stays where the new one lay');
+  await page.close();
+});
+
+test('what comes out of a box turns over in the middle of the screen, with its name, until something needs you more', async () => {
+  const page = await ready('&seed=4');
+  await page.click('[data-play=miner]');
+  await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view?.snap.time > 0.5);
+  const find = (loot, a) => page.evaluate(([b, a]) => { const { session, view } = mh.game; session.events.push({ what: 'salvaged', a: a ?? view.snap.slot, b, x: 0, z: 0, seq: 1e9 }); }, [loot, a]);
+  const shown = () => page.evaluate(() => (document.querySelector('#found').classList.contains('on') ? document.querySelector('#found').innerText.replace(/\n+/g, ' · ') : null));
+  await find(LOOT.drill, 1);
+  await page.waitForTimeout(200);
+  assert.equal(await shown(), null, 'somebody else’s find is only a line in the corner');
+  for (const [loot, words] of [[LOOT.core, /^Power cell · /], [LOOT.collar, /^Pipe collar · /], [LOOT.wrench, /^Line wrench · /], [LOOT.harness, /^Haul harness · /], [LOOT.drill, /^Rock drill · .*at your feet/], [LOOT.crimper, /^Crimper · /], [LOOT.can, /^Can of spray · You were full/]]) {
+    await find(loot);
+    await page.waitForFunction((source) => new RegExp(source).test(document.querySelector('#found').innerText.replace(/\n+/g, ' · ')), words.source);
+    assert.match(await shown(), words);
+    // The thing is really there, and the marks stay clear of it.
+    assert.ok(await page.evaluate(() => { const { find } = mh.renderer; return find.on && find.item.geometry.attributes.position.count > 50 && getComputedStyle(document.querySelector('#ways')).maskImage.startsWith('radial-gradient'); }));
+  }
+  await page.waitForFunction(() => !document.querySelector('#found').classList.contains('on') && !mh.renderer.find.on, null, { timeout: 8000 });
+  await page.close();
+});
+
+test('the klaxon goes on sounding while the lift comes down, until the hoist can be heard', async () => {
+  const page = await ready('&seed=21');
+  await page.click('[data-play=miner]');
+  await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view && mh.audio.clips?.has('klaxon') && mh.audio.clips.has('hoist'));
+  const heard = await page.evaluate(() => {
+    const { audio, game } = mh, { view } = game, blasts = [], start = AudioBufferSourceNode.prototype.start;
+    let left;
+    AudioBufferSourceNode.prototype.start = function (...args) { if (this.buffer === audio.clips.get('klaxon')) blasts.push(Math.round(left)); return start.apply(this, args); };
+    // One ride after another, in the quarter seconds it has left. The call itself is an event, not part of the ride.
+    const ride = (...times) => {
+      blasts.length = 0;
+      for (left of times) audio.update(0.25, { ...view, events: [], snap: { ...view.snap, lift: left > 0 ? 1 : 0, liftT: left, eta: 40 } }, { yaw: 0, pitch: 0 }, game.session.game);
+      return [...blasts];
+    };
+    const from = (t) => Array.from({ length: t * 4 + 1 }, (_, i) => t - i / 4);
+    const out = [ride(...from(40)), ride(...from(20)), ride(40, 2.5, 0)];
+    AudioBufferSourceNode.prototype.start = start;
+    return out;
+  });
+  assert.deepEqual(heard, [[32, 24, 16], [16], []], 'a whole ride, one joined halfway, and a film that skips the wait');
+  await page.close();
+});
+
+test('a dry pipe says what has stopped the spray, and so does the tank', async () => {
+  const page = await ready('&seed=7');
+  await page.click('[data-play=miner]');
+  await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view?.snap.time > 0.5);
+  const stand = (pump, burst) => page.evaluate(([S, pump, burst]) => {
+    const { session, view } = mh.game, { game } = session, { stations } = game.scenery(), id = (what, sector) => stations.findIndex((st) => st.what === what && st.sector === sector);
+    game.works(id(S.machine, 5), pump); game.works(id(S.valve, 4), burst);
+    const at = stations[id(S.valve, 2)];
+    game.wasm.testbed_put(game.ptr, view.snap.slot, at.x + 1.1 * Math.sin(at.yaw), at.z + 1.1 * Math.cos(at.yaw), 0, 0, at.yaw, -0.2, 0, 100 << 20);
+    [mh.input.yaw, mh.input.pitch] = [at.yaw, -0.2];
+  }, [STATION, pump, burst]);
+  const says = (prompt, tank) => page.waitForFunction(([p, t]) => document.querySelector('#prompt').textContent.includes(p) && document.querySelector('#top').getAttribute('aria-label').endsWith(t), [prompt, tank]);
+  await stand(true, false); await says('DryNeedsExcavation', 'The pump in Excavation is broken');
+  await stand(false, true); await says('DryNeedsQuarters', 'The pipe has burst in Quarters');
+  await stand(false, false); await says('Filling', 'Tank has 10');
+  assert.doesNotMatch(await page.textContent('#prompt'), /Dry|Needs/);
+  await page.close();
+});
+
+test('places are marked by their signs and open when you look at them, a tool marks its work, and the plan and the hive go without', async () => {
   const page = await ready('&seed=21');
   await page.click('[data-play=miner]');
   await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view);
-  const shown = () => page.evaluate(() => [...document.querySelectorAll('#ways div:not([hidden])')].map((e) => ({ text: e.textContent, tool: e.classList.contains('tool'), ...e.getBoundingClientRect().toJSON() })));
+  const shown = () => page.evaluate(() => [...document.querySelectorAll('#ways > div:not([hidden])')].map((e) => ({ text: e.textContent, tool: e.classList.contains('tool'), ...e.getBoundingClientRect().toJSON() })));
   // Towards the way out, which every region lies beyond.
   await page.evaluate(() => { mh.input.yaw = Math.PI; });
-  await page.waitForFunction(() => /Excavation/.test(document.querySelector('#ways').textContent));
+  await page.waitForFunction(() => /^Pump.*Excavation.*Broken.*Needs/.test(document.querySelector('#ways .open .card')?.textContent ?? ''));
   assert.ok((await shown()).every((m) => !m.tool), 'bare hands light nothing up');
   await page.evaluate(() => { const { session, view } = mh.game; session.game.gear(view.snap.slot, 3); });
   await page.waitForFunction(() => document.querySelector('#ways .tool') && /^Drill the seam · \d+ m$/.test(document.querySelector('#tool-use').textContent));
@@ -99,18 +185,18 @@ test('regions are marked by name, a tool marks its work, and the plan and the hi
     session.game.wasm.testbed_put(session.game.ptr, view.snap.slot, at.x + 1.35 * Math.sin(at.yaw), at.z + 1.35 * Math.cos(at.yaw), 0, 0, at.yaw, -0.2, 0, 100 << 20);
     [mh.input.yaw, mh.input.pitch] = [at.yaw, -0.2];
   });
-  await page.waitForFunction(() => /^Broken\s*Needs\s*Wrench\s*Repair kit$/.test(document.querySelector('#prompt.on div')?.textContent ?? ''));
+  await page.waitForFunction(() => /^Processing\s*Richium\s*Broken\s*Needs\s*Wrench\s*Repair kit$/.test(document.querySelector('#prompt.on div')?.textContent ?? ''));
   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#prompt .need')].map((e) => e.classList.contains('have'))), [true, false]);
   await page.keyboard.down('Tab');
-  await page.waitForFunction(() => !document.querySelector('#ways div:not([hidden])'));
+  await page.waitForFunction(() => !document.querySelector('#ways > div:not([hidden])'));
   await page.keyboard.up('Tab');
-  await page.waitForFunction(() => document.querySelector('#ways div:not([hidden])'));
+  await page.waitForFunction(() => document.querySelector('#ways > div:not([hidden])'));
   await page.close();
 
   const hive = await ready('&seed=21');
   await hive.click('[data-play=mimic]');
   await hive.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view?.actors.get(mh.game.view.snap.slot).mimic);
   await hive.waitForTimeout(500);
-  assert.equal(await hive.evaluate(() => document.querySelectorAll('#ways div:not([hidden])').length), 0);
+  assert.equal(await hive.evaluate(() => document.querySelectorAll('#ways > div:not([hidden])').length), 0);
   await hive.close();
 });

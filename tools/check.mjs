@@ -24,7 +24,7 @@ const suites = {
   rules: ['cargo', ['test', '--release', '--tests', '--manifest-path', 'core/Cargo.toml']],
   // A second build with overflow checks and debug assertions on.
   'rules-debug': ['cargo', ['test', '--tests', '--manifest-path', 'core/Cargo.toml']],
-  ...Object.fromEntries(['core', 'first-shift', 'stage', 'honours', 'score', 'record', 'pace', 'grounding', 'art', 'morph', 'crew', 'waymarks'].map((f) => [f, node(f)])),
+  ...Object.fromEntries(['core', 'first-shift', 'stage', 'honours', 'score', 'record', 'pace', 'grounding', 'art', 'morph', 'crew', 'waymarks', 'struggle'].map((f) => [f, node(f)])),
   browser,
   licences: [process.execPath, ['tools/notices.mjs', '--check']],
   docs: [process.execPath, ['tools/docs.mjs', '--check']],

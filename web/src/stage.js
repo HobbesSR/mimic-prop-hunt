@@ -1,7 +1,7 @@
 // The parts of a shift that nobody plays: the ride down, and how it ends. A stage takes the real
 // view and dresses it. It decides who stands where, how high the lift is and what the camera sees.
 // The match underneath holds still, so nothing here can change an outcome.
-import { DISGUISED, GRIP, HELD, JOB, LIFT, OUTCOME, RIDE, TOOL } from './core.js';
+import { DISGUISED, EMERGENCY, GRIP, HELD, JOB, LIFT, OUTCOME, RIDE, TOOL } from './core.js';
 import { clamp, lerp, wrap } from './session.js';
 
 const SOUTH = Math.PI;
@@ -260,7 +260,7 @@ class Feast extends Stage {
     stage.free = this.shot ? this.shot(t) : this.orbit(dt);
     // One sector after another. The last to go is the one you are looking at.
     if (this.passes(1.5)) this.cue('blackout');
-    snap.power = snap.power.map((p, i) => p * (1 - smooth((t - 1.4 - (i % 4) * 0.35) / 0.5)));
+    snap.power = snap.power.map((p, i) => (i === EMERGENCY ? p : p * (1 - smooth((t - 1.4 - (i % 4) * 0.35) / 0.5))));
     stage.fade = this.between(4.6, 5.8);
     stage.lift = 9;
   }
@@ -276,12 +276,12 @@ class LightsOut extends Stage {
     const { t, me } = this, alive = me.alive && !me.escaped;
     if (this.passes(0.1)) this.cue('blackout');
     const dip = t < 0.9 ? (Math.sin(t * 41) + Math.sin(t * 67) > 0.2 ? 0.7 : 0.15) : 0;
-    snap.power = snap.power.map((p, i) => p * (i === 6 ? 1 - smooth((t - 1.8) / 0.6) : dip));
+    snap.power = snap.power.map((p, i) => (i === EMERGENCY ? p : p * dip));
     stage.lift = 9;
     if (alive && me.mimic) stage.echo = smooth((t - 1.9) / 0.8);
     if (alive && me.mimic && this.passes(2)) this.cue('sonar', me, me.slot, 33);
     if (alive && !me.mimic) {
-      // The helmet lamp is the last light in the mine.
+      // The helmet lamp is the last white light in the mine.
       const lamp = t < 2.7 || (t < 3.5 && Math.sin(t * 53) + Math.sin(t * 31) > 0.5);
       actors.set(me.slot, { ...me, vx: 0, vz: 0, held: HELD.no, job: JOB.none, lamp });
       if (this.passes(3.5)) this.cue('blackout');

@@ -73,3 +73,25 @@ test('a film leads to a practised drill without recording a shift', async () => 
   assert.equal(await page.isVisible('#coach'), false);
   await page.close();
 });
+
+test('a pull that lands turns the catch from amber to green, and both edges light up', async () => {
+  const page = await ready('&seed=7');
+  await page.evaluate(() => { const e = document.createElement('button'); e.dataset.practise = 'haul'; document.querySelector('#menu').append(e); e.click(); });
+  await page.waitForFunction(() => mh.game.mode === 'practice' && mh.game.view?.snap.me.offer === 23);
+  await page.keyboard.press('KeyE');
+  await page.waitForFunction(() => mh.game.view.snap.me.contest);
+  /** Swings to the weak side, or well away from it, until the picture has settled. */
+  const swing = (off, done) => page.evaluate(([off, done]) => new Promise((resolve) => {
+    const timer = setInterval(() => {
+      const c = mh.game.view.snap.me.contest, { purchase, post } = mh.renderer;
+      if (c) mh.input.yaw = c.base - Math.max(-1, Math.min(1, c.side + (c.side > 0 ? -off : off))) * 0.55;
+      if (c && !(done ? purchase.on > 0.9 : purchase.on < 0.1)) return;
+      clearInterval(timer);
+      requestAnimationFrame(() => resolve({ ink: post.lens.material.uniforms.uPull.value.toArray(), well: +document.querySelector('#tug').style.getPropertyValue('--well') }));
+    }, 8);
+  }), [off, done]);
+  const wrong = await swing(1.1, false), right = await swing(0, true);
+  assert.ok(wrong.ink[0] > wrong.ink[1] && wrong.ink[3] > 0.4 && wrong.well < 0.1, JSON.stringify(wrong));
+  assert.ok(right.ink[1] > right.ink[0] && right.ink[3] > wrong.ink[3] && right.well > 0.3, JSON.stringify(right));
+  await page.close();
+});

@@ -1,7 +1,7 @@
 // The two mask channels are independent so a marked hunter cannot hide
 // the teammate it is holding. Reuse the meshes that made this frame.
 import * as THREE from 'three';
-import { HELD } from '../core.js';
+import { HELD, JOB } from '../core.js';
 import { outlineMaterial } from './shaders.js';
 
 export class Outlines {
@@ -36,12 +36,14 @@ export class Outlines {
 
   // Collect after the main draw. The skeletons and growing plates now
   // have their final world matrices, including any tilt or recoil.
-  collect({ actors, snap }, bodies, shapes, depth) {
+  // `caught` is the slot of whoever this player is pulling at.
+  collect({ actors, snap }, bodies, shapes, depth, caught) {
     this.count = 0;
     this.depth.value = depth;
+    const pulling = snap.me.job === JOB.pull;
     for (const a of actors.values()) {
       const tag = a.mimic ? Math.min(1, a.tag) : 0;
-      const rescue = !a.mimic && a.held === HELD.grappled && a.slot !== snap.slot;
+      const rescue = !a.mimic && a.held === HELD.grappled && a.slot !== snap.slot && (!pulling || a.slot === caught);
       if (!tag && !rescue) continue;
       const body = bodies.get(`${a.slot}`);
       if (!body?.root.visible) continue;

@@ -35,9 +35,12 @@ export class MinerKit extends Group {
     const mining = job === JOB.mine || job === JOB.uproot;
     const patch = inUse({ job, kit: me.kit });
     const ready = me.tool === TOOL.spray && !work;
-    const pick = me.tool === TOOL.pick && (!work || drill && mining);
+    // With nothing else to do, the right hand carries whatever the suit wears.
+    const own = me.kit === KIT.wrench || me.kit === KIT.crimper;
+    const idle = me.tool !== TOOL.spray && !work && !core;
+    const pick = drill ? idle || mining : me.tool === TOOL.pick && !work && !own;
     const { x: pitch, y: yaw } = camera.rotation;
-    const p = this.pose ??= { spray: ready ? 0 : -1, pick: 0, scan: core ? -1 : 0, wrench: 0, needle: 0, pitch, yaw };
+    const p = this.pose ??= { spray: ready ? 0 : -1, pick: 0, scan: core ? -1 : 0, wrench: 0, use: 0, needle: 0, pitch, yaw };
     const follow = ease(17, dt);
 
     // Drawing is timed by the game. Come up out of the holster, clear
@@ -45,7 +48,8 @@ export class MinerKit extends Group {
     if (job === JOB.draw) p.spray = smoothstep(jobT, 0.28, 0.94) - 1;
     else p.spray = lerp(p.spray, spraying ? 1 : ready ? 0 : -1, follow);
     p.pick = lerp(p.pick, pick ? 1 : 0, follow);
-    p.wrench = lerp(p.wrench, patch ? 1 : 0, follow);
+    p.wrench = lerp(p.wrench, patch || own && idle ? 1 : 0, follow);
+    p.use = lerp(p.use, patch ? 1 : 0, follow);
     p.scan = lerp(p.scan, scanning ? 1 : work || core ? -1 : 0, ease(13, dt));
 
     // The wrist trails the eye. Keep a sharp turn or a change of seat
@@ -93,10 +97,11 @@ export class MinerKit extends Group {
     }
     this.wrench.visible = !core && p.wrench > 0.03;
     if (this.wrench.visible) {
-      if (patch) this.wrench.geometry = kitGeometry(patch);
+      if (patch || own) this.wrench.geometry = kitGeometry(patch || me.kit);
       this.pick.visible = this.spray.visible = false;
-      this.wrench.position.set(0.25 + bx, -0.55 - (1 - p.wrench) * 0.45 + by, -0.64);
-      this.wrench.rotation.set(0.18, -0.12, -0.24 + (reduced ? 0 : Math.sin(jobT * Math.PI * 5) * 0.10));
+      const at = p.use, slack = 1 - at;
+      this.wrench.position.set(0.25 + 0.06 * slack + bx, -0.55 - 0.02 * slack - (1 - p.wrench) * 0.45 + by - 0.012 * swing * slack, -0.64 + 0.02 * slack - 0.034 * swing * slack);
+      this.wrench.rotation.set(0.18 - (0.42 + run * 0.2) * slack, -0.12 - 0.3 * slack + turn * 0.3, -0.24 + 0.1 * slack + (reduced || !patch ? 0 : Math.sin(jobT * Math.PI * 5) * 0.10));
       toolSleeves(this.wrench, body, false);
     }
 
@@ -105,7 +110,7 @@ export class MinerKit extends Group {
     const stow = core ? 1 - smoothstep(read, 0.26, 0.76) : Math.max(0, -p.scan);
     const raise = Math.sin(Math.PI * read);
     const spread = (camera.fov - 74) * 0.002;
-    this.scan.visible = (!core || read >= 0.26) && !(drill && this.pick.visible) && !this.wrench.visible;
+    this.scan.visible = (!core || read >= 0.26) && !(drill && this.pick.visible) && !(this.wrench.visible && p.use > 0.05);
     this.scan.position.set(-0.212 + read * (0.022 - spread) - raise * 0.037 + bx,
       -0.264 + read * 0.124 - stow * 0.35 + by - swing * 0.012 * (1 - read),
       -0.46 + read * 0.048 + swing * 0.021 * (1 - read));

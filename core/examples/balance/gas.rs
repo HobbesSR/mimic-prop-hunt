@@ -4,6 +4,7 @@ use mimic_core::workshop::Kit;
 #[derive(Default)]
 pub(super) struct Gas {
     grid_lost: bool,
+    bare: bool,
     grid_time: f32,
     early_call: Option<(f32, f32)>,
     emergency_call: bool,
@@ -20,7 +21,13 @@ pub(super) struct Gas {
     mimic_slots: usize,
     owner_root_peak: usize,
     hive_root_peak: usize,
-    drain: [f64; 3],
+    /// Shorts, those somebody cut off, the seconds anything was shorting, and the lowest the grid got.
+    shorts: usize,
+    cut: usize,
+    shorting: f32,
+    lowest: f32,
+    /// Seconds with the lamps well down in a dip.
+    sagging: f32,
 }
 
 pub(super) struct Sample {
@@ -29,18 +36,14 @@ pub(super) struct Sample {
     spores: Vec<(V2, bool)>,
     roots_by_owner: Vec<usize>,
     multi_root_owners: Vec<bool>,
-    waiting: bool,
-    clock: f32,
 }
 
 impl Sample {
     pub(super) fn new(miners: usize) -> Self {
-        Self { miners, kits: vec![Kit::None; miners], spores: vec![], roots_by_owner: vec![], multi_root_owners: vec![], waiting: false, clock: 0.0 }
+        Self { miners, kits: vec![Kit::None; miners], spores: vec![], roots_by_owner: vec![], multi_root_owners: vec![] }
     }
 
     pub(super) fn before(&mut self, sim: &Sim, stats: &mut Gas) {
-        self.waiting = sim.lift == Lift::Waiting && sim.clock > 0.0;
-        self.clock = sim.clock;
         for (i, a) in sim.actors[..self.miners].iter().enumerate() {
             self.kits[i] = a.kit;
             if sim.tick % 6 == 5 && a.alive && !a.escaped && a.kit != Kit::None {
@@ -67,14 +70,9 @@ impl Sample {
             stats.owner_root_peak = stats.owner_root_peak.max(roots);
             self.multi_root_owners[owner] |= roots >= 2;
         }
-        if self.waiting {
-            let load = &sim.gas.drain;
-            let parts = [1.0, load.spores];
-            let scale = (self.clock / (DT * load.total())).min(1.0) as f64 * DT as f64;
-            for (total, part) in stats.drain.iter_mut().zip(parts) {
-                *total += part as f64 * scale;
-            }
-        }
+        if sim.shorted.iter().any(|s| *s) { stats.shorting += DT; }
+        if !sim.blackout() && sim.ambient < 0.7 { stats.sagging += DT; }
+        stats.lowest = sim.grid;
         for (pos, mature) in &mut self.spores {
             if !*mature && sim.gas.spores.iter().any(|s| s.gas.pos.dist(*pos) < 0.001 && s.stage == SPORE_LEVEL.len() - 1) {
                 *mature = true;
@@ -85,9 +83,11 @@ impl Sample {
 
     pub(super) fn observe(&mut self, sim: &Sim, e: &Event, stats: &mut Gas) {
         match e.what {
-            What::GridLost => { stats.grid_lost = true; stats.grid_time = sim.time; }
+            What::GridLost => { stats.grid_lost = true; stats.grid_time = sim.time; stats.bare = e.a == 1.0; }
+            What::Shorted => stats.shorts += 1,
+            What::CutOff => stats.cut += 1,
             What::LiftCalled if stats.grid_lost => stats.emergency_call = true,
-            What::LiftCalled => stats.early_call = Some((sim.time, sim.clock)),
+            What::LiftCalled => stats.early_call = Some((sim.time, sim.grid)),
             What::Planted => {
                 stats.planted += 1;
                 self.spores.retain(|(pos, _)| pos.dist(e.pos) >= 0.001);
@@ -115,11 +115,13 @@ pub(super) fn report(all: &[Match]) {
     let calls: Vec<_> = all.iter().filter_map(|m| m.gas.early_call).collect();
     let mean = |values: Vec<f32>| if values.is_empty() { 0.0 } else { values.iter().sum::<f32>() / values.len() as f32 };
     println!("gas grid failed before call {lost}/{} matches, mean failure time {:.1}s ({} failures)", all.len(), mean(all.iter().filter(|m| m.gas.grid_lost).map(|m| m.gas.grid_time).collect()), lost);
-    println!("gas early calls {}, mean call time {:.1}s, grid remaining {:.1}s; emergency calls {emergency}/{lost} failures, escaped {wins}/{emergency} emergency calls", calls.len(), mean(calls.iter().map(|c| c.0).collect()), mean(calls.iter().map(|c| c.1).collect()));
+    println!("gas early calls {}, mean call time {:.1}s, grid steady {:.2}; emergency calls {emergency}/{lost} failures, escaped {wins}/{emergency} emergency calls", calls.len(), mean(calls.iter().map(|c| c.0).collect()), mean(calls.iter().map(|c| c.1).collect()));
     println!("gas equipped miner exposure {:.1}s, dose-weighted {:.1}s (sampled every 6 ticks); breaks {} (each recovered to repair queue), all kit rebuilds {}", all.iter().map(|m| m.gas.exposure_seconds).sum::<f32>(), all.iter().map(|m| m.gas.dose_seconds).sum::<f32>(), sum(|s| s.breaks), sum(|s| s.rebuilds));
     println!("gas spores planted {}, reaching mature {}, spray uses {}, spore hits {}, kills {}", sum(|s| s.planted), sum(|s| s.mature), sum(|s| s.sprays), sum(|s| s.hits), sum(|s| s.kills));
     println!("gas simultaneous live roots: multiple for one hunter in {}/{} matches and {}/{} mimic-match slots; peak for one owner {}, hive peak {}", all.iter().filter(|m| m.gas.owner_root_peak >= 2).count(), all.len(), sum(|s| s.multi_root_slots), sum(|s| s.mimic_slots), all.iter().map(|m| m.gas.owner_root_peak).max().unwrap_or(0), all.iter().map(|m| m.gas.hive_root_peak).max().unwrap_or(0));
-    let parts: [f64; 3] = std::array::from_fn(|i| all.iter().map(|m| m.gas.drain[i]).sum());
-    let total: f64 = parts.iter().sum();
-    println!("gas pre-call grid drain {:.1}s total, base {:.1}, spores {:.1}, broken machines {:.1} (seconds of grid charge)", total, parts[0], parts[1], parts[2]);
+    let n = all.len() as f32;
+    let shifts = |k: usize| all.iter().filter(|m| m.gas.shorts == k).count();
+    println!("grid shorts {:.2} a shift, {:.2} cut off, {:.0}s shorting, {:.1}s in a deep dip; shifts with none {}, one {}, two {}; steady at the end {:.2}; failed for want of cradles {}",
+        sum(|s| s.shorts) as f32 / n, sum(|s| s.cut) as f32 / n, all.iter().map(|m| m.gas.shorting).sum::<f32>() / n, all.iter().map(|m| m.gas.sagging).sum::<f32>() / n,
+        shifts(0), shifts(1), shifts(2), all.iter().map(|m| m.gas.lowest).sum::<f32>() / n, sum(|s| s.bare as usize));
 }

@@ -40,7 +40,7 @@ impl Witness {
         let say = |s: String| println!("{:4.0}:{:02.0}  {s}", (now / 60.0).floor(), (now % 60.0).floor());
         let events: Vec<Event> = sim.events.iter().filter(|e| e.seq > self.last).copied().collect();
         self.last = sim.event_seq;
-        let grid = (sim.clock / CLOCK * 5.0).ceil() as i32;
+        let grid = (sim.grid * 5.0).ceil() as i32;
         if grid != self.grid { self.grid = grid; say(format!("-- grid {}%. Cells {}/{}, richium {}/{}, {} cells still to find", grid * 20, sim.cells_in(), sim.cells_wanted(), sim.ore, sim.quota, sim.to_find())); }
         for e in &events { self.event(sim, e, &say); }
         if !a.alive || a.escaped { return; }
@@ -128,6 +128,8 @@ impl Witness {
             What::CoreTaken | What::CoreFed | What::KitMade | What::Sealed | What::Collared | What::OreBanked if a == i => say(format!("  {:?}", e.what)),
             What::Repaired if a == i => say(format!("  mends the {:?}", sim.map.stations[b].what)),
             What::Sabotage => say(format!("## the {:?} in {place} breaks, {far:.0} m away{}", sim.map.stations[a].what, if b == i { ". Its own work" } else { "" })),
+            What::Shorted => say(format!("## the cradle in {place} shorts, {far:.0} m away")),
+            What::CutOff => say(format!("   {} cuts the short off in {place}", if a == i { "it".into() } else { format!("M{}", a + 1) })),
             What::Rupture => say(format!("## the pipe in {place} bursts, {far:.0} m away")),
             What::GridLost => say(format!("== THE GRID DIES. Cells {}/{}, richium {}/{}, {} alive", sim.cells_in(), sim.cells_wanted(), sim.ore, sim.quota, sim.actors[..self.miners].iter().filter(|a| a.alive).count())),
             What::LiftCalled | What::LiftHere | What::LiftGone => say(format!("== {:?}", e.what)),
