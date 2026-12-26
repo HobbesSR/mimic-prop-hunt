@@ -37,6 +37,8 @@ const suites = {
   rules: (name) => rust(name, '--release'),
   // A second build with overflow checks and debug assertions on.
   'rules-debug': (name) => rust(name),
+  // A few mines of the survey, so that it cannot go stale unseen.
+  routes: ['cargo', ['run', '--release', '--manifest-path', 'core/Cargo.toml', '--example', 'routes', '--', '24', '0']],
   ...Object.fromEntries(['core', 'first-shift', 'stage', 'honours', 'score', 'record', 'pace', 'grounding', 'art', 'morph', 'crew', 'waymarks', 'struggle', 'showcase'].map((f) => [f, node(f)])),
   browser,
   licences: [process.execPath, ['tools/notices.mjs', '--check']],

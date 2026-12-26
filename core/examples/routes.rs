@@ -177,6 +177,12 @@ fn main() -> std::process::ExitCode {
             .collect();
         for (kind, label, p, expected, height) in targets {
             totals[kind * 2 + 1] += 1;
+            // Whole, a cradle is only a cradle. Its works are there to be reached once it shorts.
+            let works = match expected {
+                Focus::Station(s) if sim.map.stations[s].what == Station::Receptacle => Some((s, sim.map.stations[s].sector)),
+                _ => None,
+            };
+            if let Some((s, sector)) = works { (sim.works[s].broken, sim.shorted[sector]) = (true, true); }
             // The fresh miner's hands are free. After the opening survey, walk
             // their eye through the candidate tiles and use the real focus test.
             let aimed: Vec<_> = (0..TX * TZ).filter(|&i| {
@@ -190,6 +196,7 @@ fn main() -> std::process::ExitCode {
                 actor.pitch = (height - actor.eye()).atan2(delta.len());
                 sim.aim(0, REACH) == expected
             }).collect();
+            if let Some((s, sector)) = works { (sim.works[s].broken, sim.shorted[sector]) = (false, false); }
             if !aimed.is_empty() {
                 actionable[kind] += 1;
             } else {
