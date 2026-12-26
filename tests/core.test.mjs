@@ -576,31 +576,39 @@ test('a solo session joins either side, and a dead player can come back as a min
   }
   // Out of the lit shaft and into the excavation, where standing still is unwise.
   const south = { buttons: 0, mx: 0, mz: 1, yaw: Math.PI, pitch: 0 };
-  for (const hive of [false, true]) {
-    let done = false;
-    for (let seed = 1; seed < 30 && !done; seed++) {
-      const s = new LocalSession(core, { seed, miners: 6, mimics: 3, team: 'miner' });
-      // Look every sixth step. Unpacking every snapshot is most of the work.
-      while (!s.now.outcome && s.now.actors.find((a) => a.slot === s.slot).alive) {
-        for (let i = 0; i < 5; i++) { s.game.input(s.slot, { ...south, seq: ++s.seq }); s.game.step(); }
-        s.step(south);
-        assert.ok(s.now.time < 1800, `mine ${seed} never ends for a miner who only stands there`);
-      }
-      const freeMiner = s.now.actors.some((a) => !a.mimic && a.alive && !a.human && !a.held);
-      if (!s.now.outcome && !hive && !freeMiner) {
+  const play = (seed) => {
+    const s = new LocalSession(core, { seed, miners: 6, mimics: 3, team: 'miner' });
+    // Look every sixth step. Unpacking every snapshot is most of the work.
+    while (!s.now.outcome && s.now.actors.find((a) => a.slot === s.slot).alive) {
+      for (let i = 0; i < 5; i++) { s.game.input(s.slot, { ...south, seq: ++s.seq }); s.game.step(); }
+      s.step(south);
+      assert.ok(s.now.time < 1800, `mine ${seed} never ends for a miner who only stands there`);
+    }
+    return s;
+  };
+  const take = (s, hive) => {
+    assert.ok(s.possess(hive), 'there is a body to take');
+    const me = s.now.actors.find((a) => a.slot === s.slot);
+    assert.deepEqual([me.mimic, me.alive, me.human], [hive, true, true]);
+  };
+  // The same inputs lead to the same death, so only the mine where it happens is played for each side.
+  let eaten = 0, done = false;
+  for (let seed = 1; seed < 30 && !done; seed++) {
+    const s = play(seed);
+    if (!s.now.outcome) {
+      eaten ||= seed;
+      if (s.now.actors.some((a) => !a.mimic && a.alive && !a.human && !a.held)) { take(s, false); done = true; } else {
         const dead = s.slot;
         assert.equal(s.possess(false), false, 'a trapped survivor cannot be taken over');
         assert.equal(s.slot, dead);
-      } else if (!s.now.outcome) {
-        assert.ok(s.possess(hive), 'there is a body to take');
-        const me = s.now.actors.find((a) => a.slot === s.slot);
-        assert.deepEqual([me.mimic, me.alive, me.human], [hive, true, true]);
-        done = true;
       }
-      s.close();
     }
-    assert.ok(done, 'someone standing about in the mine gets eaten');
+    s.close();
   }
+  assert.ok(done, 'someone standing about in the mine gets eaten');
+  const s = play(eaten);
+  take(s, true);
+  s.close();
 });
 
 test('memory does not grow without end as matches come and go', () => {

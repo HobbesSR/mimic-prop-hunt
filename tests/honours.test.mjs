@@ -7,11 +7,15 @@ import { fateLine, hidingPlaces, honours, moments, tell } from '../web/src/honou
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
 const name = (slot) => `N${slot}`;
+const stories = new Map();
+/** A whole match, played once and read by every test that wants it. */
 function played(seed) {
+  if (stories.has(seed)) return stories.get(seed);
   const game = core.newGame(seed, 4, 3);
   for (let i = 0; i < 72000; i++) { game.step(); if (i % 60 === 0 && decode(game.snapshot(0)).outcome) break; }
   const story = { report: readReport(game.report()), actors: decode(game.snapshot(0)).actors };
   game.free();
+  stories.set(seed, story);
   return story;
 }
 
