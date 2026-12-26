@@ -187,8 +187,8 @@ function pause() {
     input.guide(null);
     hud.mapOn = false;
     $('#coach').hidden = true;
-    audio.quiet();
   }
+  if (training || game.mode === 'solo') audio.quiet();
   show('pause');
 }
 function resume() {

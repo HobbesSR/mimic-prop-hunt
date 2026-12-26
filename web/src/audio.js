@@ -12,7 +12,7 @@ export class Audio {
     const ctx = this.ctx = new AudioContext();
     this.clips = new Map();
     for (const name of ['boots', 'skitter', 'pick', 'rummage', 'field-call', 'pipe-jet',
-      'spore-grow', 'spore-pop', 'valve-seat', 'tool-snap', 'grid-trip']) {
+      'spore-grow', 'spore-pop', 'valve-seat', 'tool-snap', 'grid-trip', 'klaxon', 'hoist', 'landing']) {
       this.#load(name).then((clip) => { if (clip) this.clips.set(name, clip); });
     }
     this.master = ctx.createGain();
@@ -90,7 +90,6 @@ export class Audio {
     this.hiss = this.#loop(this.white, 'bandpass', 2600, 1.0, 0);
     this.flareNoise = this.#loop(this.white, 'highpass', 3000, 0.5, 0);
     this.fizz = this.#loop(this.white, 'bandpass', 3700, 2.2, 0);
-    this.siren = this.#tone(420, 'triangle', 0);
     this.motor = [this.#loop(this.brown, 'lowpass', 260, 0.7, 0), this.#tone(62, 'sawtooth', 0), this.#loop(this.white, 'bandpass', 1150, 5, 0)];
     this.beatAt = 0;
   }
@@ -149,12 +148,33 @@ export class Audio {
     return true;
   }
 
-  #stopJet() {
-    if (!this.jet) return;
+  #fadeOut(sound) {
+    if (!sound) return;
     const now = this.ctx.currentTime;
-    this.jet.gain.setTargetAtTime(0, now, 0.04);
-    this.jet.source.stop(now + 0.2);
-    this.jet = null;
+    sound.gain.setTargetAtTime(0, now, 0.04);
+    sound.source.stop(now + 0.2);
+  }
+
+  // The hoist take ends at touchdown. Seek into it on late joins and film cuts.
+  #approach(remaining) {
+    const clip = this.clips.get('hoist');
+    if (!clip || remaining <= 0 || remaining > clip.duration) {
+      this.#fadeOut(this.hoist);
+      this.hoist = null;
+      return;
+    }
+    const now = this.ctx.currentTime, end = now + remaining;
+    const open = this.game.reach(LIFT.x, LIFT.z, this.ear.x, this.ear.z) > 0.95;
+    if (this.hoist?.open === open && Math.abs(this.hoist.end - end) < 0.25) return;
+    this.#fadeOut(this.hoist);
+    const out = this.#out({ ...LIFT, y: 3 }, 0, 0.8);
+    if (!out) { this.hoist = null; return; }
+    const source = this.ctx.createBufferSource();
+    source.buffer = clip;
+    source.connect(out);
+    source.start(now, clip.duration - remaining);
+    out.gain.setTargetAtTime(1.35, now, 0.12);
+    this.hoist = { source, gain: out.gain, open, end };
   }
 
   // Follow the closest broken line. Rebuild the spatial filter when a
@@ -168,11 +188,15 @@ export class Audio {
       const d = Math.hypot(c.x - this.ear.x, c.z - this.ear.z);
       if (d < distance) { pipe = c; distance = d; }
     }
-    if (!pipe || snap.outcome) return this.#stopJet();
+    if (!pipe || snap.outcome) {
+      this.#fadeOut(this.jet);
+      this.jet = null;
+      return;
+    }
     const open = this.game.reach(pipe.x, pipe.z, this.ear.x, this.ear.z) > 0.95;
     const now = this.ctx.currentTime;
     if (this.jet?.x !== pipe.x || this.jet.z !== pipe.z || this.jet.open !== open) {
-      this.#stopJet();
+      this.#fadeOut(this.jet);
       const out = this.#out({ x: pipe.x, y: 1.86, z: pipe.z }, 0, 0.15);
       const source = this.ctx.createBufferSource();
       source.buffer = clip;
@@ -404,8 +428,22 @@ export class Audio {
 // Whatever a machine turns out drops with a clank, close by and no louder than a pick.
       case 'made': { const o = near(0.9, 0.6); this.#noise(o, { dur: 0.4, type: 'lowpass', from: 160, to: 700, gain: 0.7, attack: 0.25, brown: true }); this.#noise(o, { t: 0.42, dur: 0.12, type: 'lowpass', from: 1300, to: 120, gain: 1 }); break; }
       case 'act': { const o = flat(1, 1.4); this.#voice(o, { dur: 3.6, type: 'sawtooth', from: 55, to: 41, gain: 0.3, attack: 0.5 }); this.#voice(o, { dur: 3.6, type: 'sawtooth', from: 58.5, to: 43.5, gain: 0.3, attack: 0.5 }); break; }
-      case 'liftCalled': chime([330, 247, 330, 247], 0.2, 0.4, 'square'); break;
-      case 'liftHere': { const o = this.#out(LIFT, 2, 1); this.#noise(o, { dur: 0.4, type: 'lowpass', from: 400, to: 50, gain: 1.6, brown: true }); chime([523, 659, 784], 0.16, 0.14); break; }
+      case 'liftCalled': {
+        const horn = flat(0.85, 1);
+        if (!this.#sample('klaxon', horn)) {
+          this.#voice(horn, { type: 'sawtooth', from: 128, to: 220, dur: 1.4, attack: 0.25, gain: 0.15 });
+        }
+        break;
+      }
+      case 'liftHere': {
+        // The frame shudders through the mine. The gate itself is at the shaft.
+        this.#noise(flat(0.55, 0.8), { dur: 0.5, type: 'lowpass', from: 210, to: 45, gain: 1, brown: true });
+        const gate = this.#out(LIFT, 1.2, 1);
+        if (!this.#sample('landing', gate)) {
+          this.#noise(gate, { dur: 0.4, type: 'lowpass', from: 400, to: 50, gain: 1.6, brown: true });
+        }
+        break;
+      }
       case 'passing': { const o = flat(0.5 * e.b, 0.6); this.#noise(o, { dur: 0.3, from: 520, to: 1500, q: 1.1, gain: 0.5, attack: 0.13 }); break; }
       case 'landed': {
         const o = near(2.2, 1);
@@ -534,19 +572,23 @@ export class Audio {
     }
     to(this.fizz.g, over ? 0 : fizz * 0.066, 0.07);
     to(this.fizz.f, 3600 - age * 2100, 0.12);
-    const winch = stage?.motor ?? 0, away2 = stage?.free ? 0.55 : 1;
-    to(this.motor[0].g, 0.34 * winch * away2, 0.12); to(this.motor[0].f, 120 + 190 * winch, 0.12);
-    to(this.motor[1].g, 0.022 * winch * away2, 0.12); to(this.motor[1].f, 34 + 34 * winch, 0.12);
-    to(this.motor[2].g, 0.016 * winch * away2, 0.12); to(this.motor[2].f, 700 + 520 * winch, 0.12);
-    const called = snap.lift === LIFT_STATE.called || snap.lift === LIFT_STATE.open;
-    const away = Math.hypot(LIFT.x - me.x, LIFT.z - me.z);
-    to(this.siren.g, called && !over ? 0.05 / (1 + away * 0.06) : 0, 0.1);
-    this.siren.f.value = 400 + 130 * Math.sin(now * 2.4);
+    const descending = !over && snap.lift === LIFT_STATE.called;
+    this.#approach(descending ? snap.liftT : 0);
+    const distance = Math.hypot(LIFT.x - this.ear.x, LIFT.z - this.ear.z);
+    const progress = descending ? clamp(1 - snap.liftT / snap.eta, 0, 1) : 0;
+    const winch = descending ? 0.2 + 0.45 * progress : stage?.motor ?? 0;
+    const level = descending ? winch / (1 + distance * 0.1) : winch * (stage?.free ? 0.55 : 1);
+    to(this.motor[0].g, 0.34 * level, 0.12); to(this.motor[0].f, 120 + 190 * winch, 0.12);
+    to(this.motor[1].g, 0.022 * level, 0.12); to(this.motor[1].f, 34 + 34 * winch, 0.12);
+    to(this.motor[2].g, descending ? 0 : 0.016 * level, 0.12); to(this.motor[2].f, 700 + 520 * winch, 0.12);
   }
   quiet() {
     if (!this.ctx) return;
-    this.#stopJet();
-    for (const p of [this.breath, this.hiss, this.flareNoise, this.fizz, this.siren, ...this.motor, ...this.dread, ...this.hum]) {
+    this.#fadeOut(this.jet);
+    this.jet = null;
+    this.#fadeOut(this.hoist);
+    this.hoist = null;
+    for (const p of [this.breath, this.hiss, this.flareNoise, this.fizz, ...this.motor, ...this.dread, ...this.hum]) {
       p.g.setTargetAtTime(0, this.ctx.currentTime, 0.2);
     }
   }
