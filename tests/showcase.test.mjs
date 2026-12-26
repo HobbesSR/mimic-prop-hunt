@@ -8,7 +8,7 @@ import { stage } from '../tools/last-pull.mjs';
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
 
 test('the toolbox scene plays through in more than one mine, and its miner is not shown the trap', () => {
-  const first = stage(core), second = stage(core, first.seed + 1);
+  const first = stage(core), second = stage(core, { seed: first.seed + 1 });
   for (const { seed, actors, cradle, script, marks, camera } of [first, second]) {
     assert.ok(marks.bluff < marks.clear && marks.clear < marks.bolt && marks.bolt < marks.save, `${JSON.stringify(marks)} in mine ${seed}`);
     assert.ok(camera, `mine ${seed} has somewhere to stand for the wide shot`);

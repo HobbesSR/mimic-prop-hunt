@@ -65,13 +65,13 @@ function cast(pitch, scenery) {
   ];
 }
 
-function rehearse(core, seed, pitch, awake) {
+function rehearse(core, seed, pitch, { awake, after, lit }) {
   const game = core.newGame(seed, CREW, HIVE, awake), scenery = game.scenery();
   try {
     for (let i = 0; i < CREW + HIVE; i++) game.join(i < CREW ? 0 : 1);
     const actors = cast(pitch, scenery), cradle = scenery.props.findIndex((p) => KINDS[p.kind].name === 'cell cradle' && p.z > LIFT.z && sectorAt(scenery, p.x, p.z) === pitch.sector);
-    // Somebody has had the cell out of this room already.
-    if (cradle >= 0) game.cell(cradle, false);
+    // Unless it is to be lit, somebody has had the cell out of this room already.
+    if (cradle >= 0) game.cell(cradle, lit);
     game.pose({ actors, power: [] });
     const script = [], marks = {}, seen = {}, cues = { act: 'come', since: 0 };
     const read = (slot) => { const s = decode(game.snapshot(slot, seen[slot] ?? 0)); seen[slot] = s.eventSeq; return s; };
@@ -128,20 +128,23 @@ function rehearse(core, seed, pitch, awake) {
       script.push(inputs.map(([slot, i]) => [slot, i.buttons, i.mx, i.mz, i.yaw, i.pitch]));
       game.step();
       // A little more, so that the moment has somewhere to go.
-      if (marks.save && t > marks.save + 4) return ['bluff', 'clear', 'bolt', 'save'].every((name) => marks[name]) ? { seed, actors, cradle, script, marks, camera: stand(game, pitch, scenery.props) } : null;
+      if (marks.save && t > marks.save + after) return ['bluff', 'clear', 'bolt', 'save'].every((name) => marks[name]) ? { seed, pitch, actors, cradle, script, marks, camera: stand(game, pitch, scenery.props) } : null;
     }
     return null;
   } finally { game.free(); }
 }
 
-/** The first mine from `seed` on where the whole scene plays through. */
-export function stage(core, seed = 1, awake = 0) {
+/**
+ * The first mine from `seed` on where the whole scene plays through, and `after` ticks more. `lit` leaves the lamps
+ * on, and `where` can turn down a place.
+ */
+export function stage(core, { seed = 1, awake = 0, after = 4, lit = false, where = () => true } = {}) {
   for (let n = seed; n < seed + MINES; n++) {
     const game = core.newGame(n, CREW, HIVE, awake), scenery = game.scenery(), { used } = decode(game.snapshot(0));
-    const found = [...pitches(game, scenery, used)];
+    const found = [...pitches(game, scenery, used)].filter((p) => where(p, scenery));
     game.free();
     for (const pitch of found) {
-      const take = rehearse(core, n, pitch, awake);
+      const take = rehearse(core, n, pitch, { awake, after, lit });
       if (take) return take;
     }
   }
@@ -185,7 +188,7 @@ function play({ take, slot, tick, copy, dt, crew, hive, wide }) {
 let takes;
 const rehearsal = (awake) => {
   takes ??= new Map();
-  if (!takes.has(awake)) takes.set(awake, (async () => stage(await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url))), 1, awake))());
+  if (!takes.has(awake)) takes.set(awake, (async () => stage(await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url))), { awake }))());
   return takes.get(awake);
 };
 const view = (name, slot, check, awake = 0, wide = false) => async (page) => {

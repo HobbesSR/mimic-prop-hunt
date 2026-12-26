@@ -4,7 +4,7 @@ A **reverse prop hunt** in your browser. Miners need ore and power cells to esca
 
 [![Mimic Hunt. Miners dig for ore and collect a power cell. A mimic copies a toolbox and grabs the miner who opens it. A teammate sprays it off. Another toolbox rides the lift out with them.](media/mimic-hunt.gif)][film]
 
-[Download The Last Pull · 34 seconds with sound · MP4, 40 MB][film]
+[Download The Last Pull · 34 seconds with sound, filmed on an earlier build · MP4, 40 MB][film]
 
 [film]: https://github.com/HobbesSR/mimic-prop-hunt/raw/refs/heads/main/media/mimic-hunt.mp4
 
