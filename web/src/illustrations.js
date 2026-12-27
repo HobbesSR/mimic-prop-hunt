@@ -30,6 +30,9 @@ const examples = {
   short: ['socket', 'broken', INK.raw],
   lampOff: ['lamp', 'barred', INK.raw],
   freed: ['walker', 'clear', INK.mist],
+  echo: ['locker', 'sonar', INK.bruise],
+  leaking: ['valve', 'leak', INK.mist],
+  shut: ['valve', 'wrench', INK.wrench],
   trusted: ['scan', 'clear', INK.mist],
   lost: ['miner', 'skull', INK.raw],
 };
@@ -92,7 +95,7 @@ export const lessonArt = {
   decoy: { photo: 'locker', steps: ['locker', 'spray'], why: 'A pulse exposes the hunter.' },
   lift: { photo: 'gate', steps: ['cell', 'call', 'wait', 'lift'], why: 'The crew needs just one rider.' },
   copy: { photo: 'copy', steps: ['mimic', 'case', 'shell', 'sonar'], why: 'Become the box they need.' },
-  root: { photo: 'root', steps: ['box', 'sonar', 'spore', 'target'], why: 'Make their next repair expensive.' },
+  root: { photo: 'root', steps: ['shell-barrel', 'sonar', 'spore', 'target'], why: 'Make their next repair expensive.' },
   short: { photo: 'short', steps: ['kitBench'], why: 'Stop the crew making repair kits.' },
   spring: { photo: 'spring', steps: ['back', 'mimic'], why: 'Face the back of the helmet.' },
   retreat: { photo: 'retreat', steps: ['miner', 'spray', 'shade', 'wait', 'mimic'], why: 'Darkness helps you recover.' },
@@ -143,7 +146,7 @@ export const rows = {
     ['cell', 'E + mouse', 'socket', 'Seat it at the lift'],
   ],
   'empty relit': [
-    ['shade', 'Hold Tab', 'socket', 'Find a red ring'],
+    ['shade', 'Mouse', 'socket', 'Look for a red ring'],
     ['cell', 'E + mouse', 'lamp', 'Relight this route'],
     ['cell', 'E + mouse', 'lift', 'Take it home later'],
   ],
@@ -156,6 +159,7 @@ export const rows = {
     ['heap', 'Q', 'hand', 'Drop a load'],
     ['harness', 'E', ['heap', 'cell'], 'Carry two at speed'],
     ['heap', 'Hold E', 'cart', 'Unload at the gate'],
+    ['bench', 'E + mouse', 'harness', 'Mend torn straps'],
   ],
   'wall kit': [
     ['hook', 'E', 'crimper', 'Take one tool'],
@@ -168,7 +172,8 @@ export const rows = {
     ['pump', 'E + mouse', 'spray', 'Mend the pump'],
   ],
   'leak valve': [
-    ['valve', 'E + mouse', 'clear', 'Shut the leak'],
+    ['leak', 'Hold Tab', 'leaking', 'Find the leak'],
+    ['leaking', 'E + mouse', 'shut', 'Stop the drain'],
     [['wrench', 'kit'], 'E + mouse', 'valve', 'Mend the pipe'],
     ['valve', 'E + mouse', 'spray', 'Refill at a full tap'],
   ],
@@ -176,6 +181,7 @@ export const rows = {
     ['press', '', 'heap', 'Processing makes ore'],
     ['still', '', 'spray', 'Refinery adds spray'],
     ['maker', '', 'kit', 'Maintenance makes kits'],
+    ['battery', '', 'power', 'Quarters slows shorts'],
   ],
   'bud crown': [
     ['walker', 'R', 'spray', 'Aim at the root'],
@@ -206,17 +212,17 @@ export const rows = {
     ['grip', 'Wait', 'lost', 'Eat every miner'],
   ],
   'echo latch': [
-    ['box', 'Wait', 'sonar', 'Listen for steps'],
-    ['sonar', 'Right mouse', 'miner', 'Ping. They hear it too.'],
-    ['shell', 'F', 'case', 'Shut an open lid'],
+    ['hiding-locker', 'Wait', 'walk', 'Listen for steps'],
+    ['echo', 'Right mouse', 'walker', 'Ping. They hear it too.'],
+    ['shell-locker', 'F', 'locker', 'Shut an open lid'],
   ],
   'bluff latch': [
     ['scan', 'A or D', 'clear', 'Steer into green'],
-    ['clear', 'Wait', 'box', 'Let go. Correct drift.'],
+    ['clear', 'Wait', 'locker', 'Let go. Correct drift.'],
     ['bolt', 'Wait', 'grip', 'Wait for the last pull'],
   ],
   'spring lunge': [
-    ['box', 'Wait', 'back', 'Wait for their back'],
+    ['hiding', 'Wait', 'back', 'Wait for their back'],
     ['mimic', 'Left mouse', 'grip', 'Spring from behind'],
     ['bolt', 'Left mouse', 'grip', 'Busy hands are exposed'],
   ],
@@ -226,7 +232,7 @@ export const rows = {
     [['mimic', 'mimic'], 'Left mouse', 'back', 'Partner grabs rescuer'],
   ],
   'root crown': [
-    ['box', 'Wait', 'spore', 'Stay folded to ripen'],
+    ['hiding-barrel', 'Wait', 'spore', 'Stay folded to ripen'],
     ['target', 'G', 'bud', 'Plant on clear floor'],
     ['bud', 'Wait', 'grown', 'Gas eats nearby machines'],
   ],

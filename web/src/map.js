@@ -2,10 +2,11 @@
 // It leaves out cradles until one breaks. An empty one has a red ring to find it by.
 import { INK } from './palette.js';
 import { AWAKE, GAS, LIFT, LIFT_STATE, SIZE, STATION } from './core.js';
-import { BROKEN, paint } from './glyphs.js';
-import { MACHINES, SECTORS, SECTOR_PAINT, banks } from './regions.js';
+import { BROKEN, paint, svg } from './glyphs.js';
+import { MACHINES, SECTORS, SECTOR_PAINT, banks, placeName } from './regions.js';
 import { NEEDS, callAge, gear, peg } from './workshop.js';
-import { reaches, stoppage } from './spray-line.js';
+import { picture } from './illustrations.js';
+import { reaches, sprayOrder, stoppage } from './spray-line.js';
 
 const BENCHES = { [STATION.bench]: 'vise', [STATION.kitBench]: 'press' };
 
@@ -84,7 +85,73 @@ function plumePlan(texture) {
   return chart.g.canvas;
 }
 
-export function drawMap(canvas, scenery, s, me, actors, name, gas, goal) {
+// A station in a side passage belongs at its entrance on the trunk.
+// Only draw the run between entrances and the connections at both ends.
+function trunk(g, at, s, scenery, order) {
+  const station = (what, sector) => scenery.stations.find(st => st.what === what && st.sector === sector);
+  const deep = station(STATION.valve, 5), base = station(STATION.valve, 0);
+  const x = scenery.mouths[0].x - 1.5;
+  let from = station(STATION.machine, 5);
+  const run = (live, ...points) => {
+    g.strokeStyle = live ? INK.mist : '#726c64';
+    g.setLineDash(live ? [] : [4, 5]);
+    g.beginPath();
+    g.moveTo(...at(from.x, from.z));
+    for (const p of points) g.lineTo(...at(p.x, p.z));
+    g.stroke();
+    from = points.at(-1);
+  };
+  g.save();
+  g.lineWidth = 3;
+  run(s.regions[5].running, deep);
+  run(reaches(s, scenery, 5), { x, z: deep.z });
+  for (let i = 1; i < order.length; i++) {
+    const { z } = scenery.mouths[order[i]];
+    run(reaches(s, scenery, order[i - 1]), { x, z });
+  }
+  run(reaches(s, scenery, order.at(-2)), { x, z: base.z }, base);
+  run(reaches(s, scenery, 0), station(STATION.resupply, 0));
+  g.restore();
+}
+
+// Read the pump side toward the cabinet. The still has its own inlet at
+// the cabinet. Only connectivity is public. There is no tap or tank gauge.
+function drawLine(panel, s, scenery, stop) {
+  const order = sprayOrder(scenery);
+  const pump = s.regions[5].running, still = s.regions[2].running;
+  const taps = order.map(sector => {
+    const r = s.regions[sector];
+    return r.leaking ? 'leak' : r.burst ? 'shut' : r.collar ? 'collar' : 'sound';
+  });
+  const key = [order, pump, taps, still].join('/');
+  if (key === panel.dataset.line) return;
+  panel.dataset.line = key;
+
+  const fault = svg('broken');
+  const source = (machine, on) => `<span class="source${on ? '' : ' cut'}">${picture(machine)}${on ? '' : fault}</span>`;
+  const signs = { leak: svg('leak'), shut: svg('wrench'), collar: picture('collar'), sound: svg('valve') };
+  const links = [`<div class="head${pump ? ' live' : ' cut first'}">
+    <i>${svg('pump')}</i><span>Pump</span>${source('pump', pump)}</div>`];
+  const spoken = [pump ? 'Pump running' : 'Pump broken'];
+  order.forEach((sector, i) => {
+    const state = taps[i];
+    const first = stop?.what === STATION.valve && sector === stop.sector;
+    const cut = state === 'leak' || state === 'shut';
+    const label = placeName(sector);
+    const supplied = reaches(s, scenery, sector);
+    links.push(`<div class="tap ${state}${supplied ? ' live' : ''}${cut ? ' cut' : ''}${first ? ' first' : ''}" data-sector="${sector}">
+      <i><span>${i + 1}</span></i><span>${label}</span><b>${signs[state]}${cut ? fault : ''}</b></div>`);
+    const status = cut ? (state === 'leak' ? 'leaking' : 'shut for repair') : (supplied ? 'connected' : 'cut off');
+    spoken.push(`${i + 1} ${label}, ${status}`);
+  });
+  links.push(`<div class="inlet${still ? ' live' : ''}">
+    <i>${svg('spray')}</i>${picture('refill')}<b></b><span class="still">${svg('still')}</span>${source('still', still)}</div>`);
+  spoken.push(still ? 'Still feeding tank directly' : 'Still broken');
+  panel.innerHTML = links.join('');
+  panel.setAttribute('aria-label', spoken.join('. '));
+}
+
+export function drawMap(canvas, panel, scenery, s, me, actors, name, gas, goal) {
   const g = canvas.getContext('2d'), k = canvas.width / SIZE.width;
   g.clearRect(0, 0, canvas.width, canvas.height);
   g.drawImage(floorPlan(scenery), 0, 0, canvas.width, SIZE.depth * k);
@@ -95,10 +162,10 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas, goal) {
     g.beginPath(); g.arc(...at(x, z), r, 0, 2 * Math.PI); g.fill();
   };
   const labels = [], obstacles = [];
-  const label = (text, x, z, color, px = 17, movable = false, origin = null) => {
+  const label = (text, x, z, color, px = 17, movable = false, origin = null, icon = null) => {
     g.font = `600 ${px}px Bahnschrift, "DIN Alternate", "Arial Narrow", sans-serif`;
     const [u, v] = at(x, z);
-    labels.push({ text, u, v, origin: origin && at(...origin), color, px, width: g.measureText(text).width,
+    labels.push({ text, u, v, origin: origin && at(...origin), color, px, icon, width: g.measureText(text).width + (icon ? px : 0),
       priority: color === INK.warning ? 0 : movable ? 1 : px >= 19 ? 2 : 3 });
   };
   const sign = (icon, x, z, color, broken) => {
@@ -130,23 +197,25 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas, goal) {
     g.beginPath(); g.moveTo(left, top); g.lineTo(left + side, top); g.stroke(); g.setLineDash([]);
   }
   // The spray line down the trunk to the tank, solid for as far as the spray gets. The core says who is on it, and in what order.
-  const stop = stoppage(s, scenery), wet = (sector) => reaches(s, scenery, sector);
-  {
-    const tank = scenery.stations.find((st) => st.what === STATION.resupply), pump = scenery.mouths[5].z;
-    const run = [[46.5, pump], [46.5, 19.6], [46.5, tank.z], [tank.x + 0.6, tank.z]], cut = !stop ? -1 : stop.what === STATION.machine ? pump : scenery.mouths[stop.sector].z;
-    const stroke = (points, ink, dash) => { g.strokeStyle = ink; g.lineWidth = 3; g.setLineDash(dash); g.beginPath(); points.forEach(([x, z], i) => g[i ? 'lineTo' : 'moveTo'](...at(x, z))); g.stroke(); g.setLineDash([]); };
-    stroke(run, '#6a6358', [4, 5]);
-    const flows = run.filter(([, z]) => z >= cut);
-    if (stop && flows.length && cut < pump) flows.splice(run.filter(([, z], i) => i < 2 && z >= cut).length, flows.length, [46.5, cut]);
-    if (flows.length > 1) stroke(flows, INK.mist, []);
-  }
+  const stop = stoppage(s, scenery), order = sprayOrder(scenery);
+  drawLine(panel, s, scenery, stop);
+  trunk(g, at, s, scenery, order);
   for (const st of scenery.stations) {
     if (st.what === STATION.valve) {
       const { leaking, burst, collar } = s.regions[st.sector];
-      if (leaking || burst) {
-        sign('valve', st.x, st.z, leaking ? INK.mist : INK.bone, true);
-      }
-      else sign('valve', st.x, st.z, !wet(st.sector) ? INK.unlit : collar ? NEEDS.kit.ink : INK.mist);
+      const live = reaches(s, scenery, st.sector);
+      const ink = collar ? NEEDS.kit.ink : live || leaking ? INK.mist : burst ? INK.bone : INK.unlit;
+      sign('valve', st.x, st.z, ink, leaking || burst);
+      const [u, v] = at(st.x, st.z);
+      const x = u - 16, y = v + 7;
+      obstacles.push({ left: x - 13, right: x + 13, top: y - 13, bottom: y + 13 });
+      g.beginPath(); g.arc(x, y, 11.5, 0, Math.PI * 2);
+      g.fillStyle = live ? INK.mist : '#10191c'; g.fill();
+      g.strokeStyle = leaking || burst ? BROKEN : live ? INK.enamel : INK.dust;
+      g.lineWidth = 2; g.stroke();
+      g.font = '700 18px Bahnschrift, sans-serif'; g.textAlign = 'center';
+      g.fillStyle = live ? INK.enamel : INK.bone;
+      g.fillText(String(order.indexOf(st.sector) + 1), x, y + 6.5);
       continue;
     }
     if (st.what === STATION.receptacle) {
@@ -165,7 +234,7 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas, goal) {
       const { broken: fault, done } = s.regions[st.sector];
       const { name, sign: icon } = MACHINES[st.sector];
       sign(icon, st.x, st.z, '#d8d3c4', fault);
-      const text = fault ? 'Broken · ' + name : st.sector === 1 && done >= 1 ? name + ' · Empty' : name;
+      const text = st.sector === 1 && done >= 1 ? name + ' · Empty' : name;
       label(text, st.x + Math.sin(st.yaw) * 5.2, st.z + Math.cos(st.yaw) * 2.6 - 0.7,
         fault ? INK.warning : INK.bone, 15);
       continue;
@@ -182,14 +251,16 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas, goal) {
     const icon = { [STATION.lift]: 'lift', [STATION.cart]: 'cart', [STATION.resupply]: 'spray',
       [STATION.bench]: 'bench', [STATION.kitBench]: 'kitBench' }[st.what];
     sign(icon, st.x, st.z, color, broken);
-    const name = cabinet && !me.mimic ? `${text} · ${s.stock}` : text;
+    let name = text;
+    if (cabinet && !me.mimic) name += ` · ${s.stock}`;
+    if (st.what === STATION.cart) name += ` · ${s.ore}/${s.quota}`;
+    if (st.what === STATION.kitBench && !me.mimic && !broken) name += ` · ×${s.shop.kits}`;
     // Claws do nothing to a steel vise.
     const tempting = me.mimic && st.what === STATION.kitBench && !broken && s.sabotage <= 0;
-    label(broken ? `${text} · Broken` : tempting ? `Tear up the ${text.toLowerCase()}` : st.what === STATION.cart ? `${text} · ${s.ore}/${s.quota}` : name, x, z, tempting ? '#d8b8ff' : color, 17, false, [st.x, st.z]);
+    label(tempting ? 'Tear up the kit bench' : name, x, z, tempting ? '#d8b8ff' : color, 17, false, [st.x, st.z]);
     if (broken || me.mimic) continue;
     if (st.what === STATION.bench && s.me.wear >= 1) label('Mend your harness', x, z - 2.2, '#ffc372', 15);
     else if (st.what === STATION.bench && s.shop.bench) label(`Mend the ${gear[s.shop.bench].short.toLowerCase()}`, x, z - 2.2, '#ffc372', 15);
-    if (st.what === STATION.kitBench) label(`${s.shop.kits} kit${s.shop.kits === 1 ? '' : 's'} on the rack`, x, z - 2.2, NEEDS.kit.ink, 15);
   }
   // Only ring a public fixture or the lift's own bank. A job may also name
   // a person to help or an object to look for, whose location stays private.
@@ -206,10 +277,18 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas, goal) {
   }
   sectorLabels(scenery).forEach(([x, z], i) => {
     const dark = i && !s.regions[i].lit;
-    label(SECTORS[i] + (dark ? ', dark' : ''), x, z, dark ? '#ff7157' : INK.bone, 19);
+    label(SECTORS[i], x, z, dark ? INK.warning : INK.bone, 19, false, null, dark ? 'shade' : null);
   });
   const dam = stop && scenery.stations.find((st) => st.what === stop.what && st.sector === stop.sector);
-  if (dam) label('Spray stops here', dam.x, dam.z, INK.warning, 15, true);
+  if (dam) {
+    const [u, v] = at(dam.x, dam.z);
+    const x = u - (dam.what === STATION.valve ? 5 : 0);
+    g.beginPath(); g.arc(x, v, 30, 0, Math.PI * 2);
+    g.lineWidth = 7; g.strokeStyle = '#130e08'; g.stroke();
+    g.lineWidth = 3; g.strokeStyle = INK.raw; g.stroke();
+    obstacles.push({ left: x - 31, right: x + 31, top: v - 31, bottom: v + 31 });
+    label('Spray stops here', dam.x, dam.z + 4, INK.warning, 15, true);
+  }
   scenery.veins.forEach((v, i) => { if (s.veins[i] > 0) sign('seam', v.x, v.z, INK.amber); });
   for (const core of s.loose) sign('cell', core.x, core.z, INK.cell);
   for (const kit of s.kits) sign('kit', kit.x, kit.z, NEEDS.kit.ink);
@@ -265,10 +344,12 @@ export function drawMap(canvas, scenery, s, me, actors, name, gas, goal) {
       g.beginPath(); g.moveTo(...(origin ?? [u, v])); g.lineTo(position.x, position.y - px / 2); g.stroke();
     }
   }
-  for (const { text, px, color, position } of arranged) {
+  for (const { text, px, color, position, icon } of arranged) {
     g.font = `600 ${px}px Bahnschrift, "DIN Alternate", "Arial Narrow", sans-serif`;
     g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = '#050607';
-    g.strokeText(text, position.x, position.y); g.fillStyle = color; g.fillText(text, position.x, position.y);
+    const x = position.x + (icon ? px / 2 : 0);
+    if (icon) paint(g, icon, position.left, position.y - px + 2, px, color);
+    g.strokeText(text, x, position.y); g.fillStyle = color; g.fillText(text, x, position.y);
   }
 
   g.fillStyle = '#393733'; g.fillRect(38, 807, canvas.width - 76, 1);

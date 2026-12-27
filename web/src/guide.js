@@ -40,12 +40,12 @@ function frame(other) {
 // Prefer the reader's own side when a subject has two perspectives.
 const sections = {
   'Out on shift': [
-    ['miner', 'Miner', 'lift'], ['mimic', 'Mimic'], ['box', 'Searchable'], ['scan', 'Scanner'],
-    ['sonar', 'Sonar'], ['spray', 'Spray'], ['spore', 'Spore'], ['flare', 'Flare', 'harness'],
+    ['miner', 'Miner'], ['mimic', 'Mimic'], ['box', 'Searchable'], ['scan', 'Scanner'],
+    ['sonar', 'Sonar'], ['spray', 'Spray'], ['spore', 'Spore'], ['flare', 'Flare'],
   ],
   'Bring it home': [
     ['lift', 'Lift'], ['cell', 'Power cell'], ['lamp', 'Light'], ['power', 'Grid'],
-    ['seam', 'Richium'], ['heap', 'Heap', 'cart'], ['cart', 'Ore cart'], ['hand', NEEDS.hand.name, 'wrench'],
+    ['seam', 'Richium'], ['heap', 'Heap', 'cart'], ['cart', 'Ore cart'], ['hand', NEEDS.hand.name],
   ],
   'At the wall': [
     ['hook', 'Tool hook', 'wrench'], ['wrench', NEEDS.wrench.name], ['crimper', NEEDS.crimper.name, 'pump'],
@@ -58,6 +58,12 @@ const sections = {
   ],
 };
 
+// Match a painted sign to the object as the player sees it.
+const specimens = {
+  miner: 'walker', box: 'case', sonar: 'echo', lamp: 'bulb', power: 'socket',
+  hand: 'glove', hook: 'rack', broken: 'short', machine: 'pump',
+};
+
 function signIndex() {
   for (const [title, signs] of Object.entries(sections)) {
     const group = document.createElement('div');
@@ -68,6 +74,7 @@ function signIndex() {
       const button = document.createElement('button');
       button.innerHTML = svg(sign);
       button.firstChild.style.color = SIGN_INK[sign] ?? INK.bone;
+      button.insertAdjacentHTML('beforeend', `<span class="subject" aria-hidden="true">${picture(specimens[sign] ?? sign)}</span>`);
       button.append(label);
       button.onclick = () => {
         const selector = `article[data-mark="${mark}"]`;

@@ -45,10 +45,10 @@ Go in pairs. One carries. One watches.
 ## What changes on the next trip
 
 - **Another drill?** Every ordinary case pays out. Tools and pipe collars come with fuel or, if the tin won’t fit, a flare to throw with **G**. A harness frees your hands.
-- **The spray is running low.** Make a repair kit with the crimper. Take a wrench and a kit to the deep pump. The Refinery also feeds the tank. Close a leaking valve on the way.
+- **Low on spray?** Hold **Tab**. Follow the arrows from the pump to the first red ring. Shut a leak, then take a wrench and kit to the break. The Refinery still feeds the tank directly.
 - **The hunter is still here.** A folded mimic grows a bud. Press **G** to plant it. Its gas eats machinery. Spray a root once per stage or point the rock drill at its foot and hold **E**. The bigger it grows, the longer you stand there.
 
-Open **How to play** for pictures. Flip between the two views, choose **Signs** to look up a mark or open **Full rules**. **Watch & practise** pauses the scene at each decision. Tap **?** for the tip, step back, or try it yourself. [Miner controls](docs/14.1-miners.md) · [Mimic tactics](docs/14.2-mimics.md) · [The way out](docs/14.4-lift-and-objectives.md)
+Open **How to play** for pictures. Flip between the two views, match a mark to its object in **Signs** or open **Full rules**. **Watch & practise** pauses the scene at each decision. Tap **?** for the tip, step back, or try it yourself. [Miner controls](docs/14.1-miners.md) · [Mimic tactics](docs/14.2-mimics.md) · [The way out](docs/14.4-lift-and-objectives.md)
 
 ## Watch a shift
 

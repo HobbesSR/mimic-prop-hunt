@@ -11,7 +11,7 @@ export const SIGN_INK = {
   miner: INK.amber, mimic: INK.bruise, sonar: INK.bruise, spore: INK.bruise,
   seam: INK.amber, heap: INK.amber, cart: INK.amber, lift: INK.lift, call: INK.lift,
   cell: INK.cell, lamp: INK.lamp, power: INK.lamp, flare: INK.lamp,
-  scan: INK.mist, spray: INK.mist, valve: INK.mist, pump: INK.mist,
+  scan: INK.mist, spray: INK.mist, valve: INK.mist, leak: INK.mist, pump: INK.mist,
   wrench: INK.wrench, harness: INK.harness, drill: INK.drill, crimper: INK.crimper,
   kit: INK.crimper, kitBench: INK.crimper, bench: INK.harness, broken: INK.raw,
   clear: INK.mist, target: INK.mist, pinned: INK.raw, shade: INK.bruise, fuel: INK.amber,

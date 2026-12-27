@@ -882,7 +882,7 @@ export class Hud {
       this.#say('#after .keys', `${crew ? '<span><kbd>1</kbd> Wake up as another miner</span>' : ''}<span><kbd>2</kbd> Join the hive</span>`, true);
     }
     this.#class('#map', 'on', this.mapOn);
-    if (this.mapOn) drawMap($('#map'), this.scenery, s, me, actors, (a) => this.name(a), renderer.air.texture, target);
+    if (this.mapOn) drawMap($('#map'), $('#pipe-plan'), this.scenery, s, me, actors, (a) => this.name(a), renderer.air.texture, target);
   }
 
   /** Eyes and hands can be on different props. Both see the same disguise. */

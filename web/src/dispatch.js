@@ -19,7 +19,7 @@ export const unfound = ({ snap, actors }) => actors.get(snap.slot)?.mimic || !sn
 function broken(st, snap, hive) {
   if (!st) return null;
   if (st.what === STATION.bench) return hive ? 'Bench down. Their harness stays torn.' : 'Repair bench down. Bring the wrench.';
-  if (st.what === STATION.kitBench) return hive ? 'No more repair kits.' : 'Kit bench down. Bring the wrench.';
+  if (st.what === STATION.kitBench) return hive ? 'Kit rack shut.' : 'Kit bench down. Bring the wrench.';
   if (st.what === STATION.strings) return `${SECTORS[st.sector]} · Lights cut`;
   if (hive) return st.sector === 5 ? 'Pump down. Ambush the repair.' : null;
   if (st.sector === 5) return `Pump down · ${snap.stock} left in the tank`;

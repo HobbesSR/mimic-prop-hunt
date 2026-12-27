@@ -301,7 +301,7 @@ const crew = [
   },
   {
     id: 'kit', title: 'The kit maker', skill: 'Take a tool and make a repair kit',
-    intro: 'Every machine starts the shift broken. Mending one takes a repair kit, and only the crimper makes them.',
+    intro: 'Machines start broken. Take the crimper to make a repair kit. Later, the kit maker can do it for you.',
     cast: [crimper], shot: [55.3, 1.58, 13.5, 57.56, 1.15, 11.6],
     steps: [
       { key: 'E', title: 'Take the crimper', hint: 'Tap its peg on the tool wall. You can carry one tool at a time.',
@@ -324,7 +324,7 @@ const crew = [
       pull('Bridge the leads', 'Pull the wrench across to the far side and hold it there until it catches.', event('repaired')),
     ],
     failed: r => r.index && !r.now.me.parts && !event('repaired')(r) ? 'You dropped the kit. Keep your spray holstered until the machine is mended.' : '',
-    end: 'Spray is on its way up the line, and the tank by the lift is filling. Get this done early. The kit bench is the only thing a wrench can mend without a kit.',
+    end: 'The pump feeds the taps, then the tank. Get it running early. A wrench alone can mend either bench.',
   },
   {
     id: 'valve', title: 'Under pressure', skill: 'Shut a burst pipe',
@@ -524,7 +524,7 @@ const hive = [
     end: 'The root grows on its own. Stay folded to earn another bud. Space your roots apart to cover different routes.',
   },
   {
-    id: 'short', title: 'No more kits', skill: 'Tear up a bench', opposite: 'repair',
+    id: 'short', title: 'Cut the supply', skill: 'Tear up a bench', opposite: 'repair',
     intro: 'Your claws can’t get into a machine, but every machine is mended with a kit, and every kit comes from this bench.',
     cast: [cutter, spare], shot: [54.78, 1.12, 31.14, 55.41, 0.85, 28.71],
     prepare(r) { r.settle(s => !s.now.sabotage); },
@@ -532,7 +532,7 @@ const hive = [
       { key: 'Hold E', title: 'Tear up the bench', hint: 'Keep facing the bench and hold E until it gives.',
         demo: BTN.use, guide: lineUp, passed: r => r.now.shop.press.broken },
     ],
-    end: 'No more kits until somebody mends it. The wrench can do that by hand. To stop a machine, plant a spore beside it and let the gas work. Your claws need a rest before the next one.',
+    end: 'The rack stays shut until the wrench arrives. Watch for kits already in their hands. While your claws rest, plant a spore by a machine.',
   },
   {
     id: 'spring', title: 'Wait for the turn', skill: 'Spring at a miner’s back',

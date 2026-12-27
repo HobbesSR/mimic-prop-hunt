@@ -65,7 +65,10 @@
   <div id="ways"></div>
   <div id="marks"></div>
   <div id="after"><h2>Eaten</h2><p id="after-note"></p><p class="keys"></p><p id="after-watch"></p></div>
-  <canvas id="map" width="960" height="856" aria-label="Mine map"></canvas>
+  <div id="plan">
+    <canvas id="map" width="960" height="856" aria-label="Mine map"></canvas>
+    <div id="pipe-plan" role="img"></div>
+  </div>
   <div id="work"><canvas aria-label="Hold E and work with the mouse or arrow keys"></canvas></div>
 </div>
 
@@ -202,7 +205,7 @@
           <select id="chapter" aria-label="Jump to a topic"></select>
         </div>
         <div id="how-miner" role="tabpanel" aria-label="Miners" class="guide">
-          <article data-film="lift" data-mark="lift" data-scenes="lift cart" hidden>
+          <article data-film="lift" data-mark="miner" data-scenes="lift cart" hidden>
             <h3>Get one miner out</h3>
             <p>Your crew needs a full wall of <i data-sign="cell"></i> <strong>power cells</strong> and a cart of <i data-sign="seam"></i> <strong>richium</strong> to call the lift. The gauge above you counts both. Crews of five or more have a bigger order.</p>
             <p>Follow the yellow lift signs back to the <strong>Shaft</strong>. Cells go in the wall behind the cage. Richium goes in the cart beside the gate.</p>
@@ -226,19 +229,19 @@
             <p>Press <kbd>R</kbd> to draw. Hold <kbd>Left mouse</kbd> to fire as the can clicks ready. Drawing drops a load carried in your arms.</p>
             <p>If the arms catch you, spray before they close or put a tall locker or rock between you. Once <strong>pinned</strong>, you need a friend.</p>
           </article>
-          <article data-film="rescue" data-mark="hand" data-scenes="retreat spray" hidden>
+          <article data-film="rescue" data-mark="pinned" data-scenes="retreat spray" hidden>
             <h3>Break their grip</h3>
             <p>A red outline marks a teammate in trouble. Aim at the hunter until the prompt names your friend. <strong>One spray</strong> breaks the grip.</p>
             <p>Get close. The jet can hit several hunters and the mist guards the route out. A hunter snaring you is always in your jet, so aim for the second one.</p>
             <p>Move while the green bar protects you. Release <kbd>E</kbd> before going back to work. Use <kbd>T</kbd> to call the crew.</p>
           </article>
-          <article data-film="haul" data-mark="lamp" data-scenes="rescue pull" hidden>
+          <article data-film="haul" data-mark="hand" data-scenes="rescue pull" hidden>
             <h3>Out of spray? Pull together</h3>
             <p>Tap <kbd>E</kbd> beside a pinned friend. Watch which way the arms drag them. Swing the mouse or hold <kbd>A</kbd> or <kbd>D</kbd> <strong>with the pull</strong>.</p>
             <p>Amber means the arms are tightening. Green means you found the weak side. Follow it when the hunter changes direction.</p>
             <p>Shine your <kbd>F</kbd> headlamp at the hunter to loosen its arms. A second rescuer helps too. Be ready to move as soon as your friend is free.</p>
           </article>
-          <article data-film="search" data-mark="harness" data-scenes="search find" hidden>
+          <article data-film="search" data-mark="flare" data-scenes="search find" hidden>
             <h3>What pays for the risk?</h3>
             <p><strong>Every real closed lid pays.</strong> Near the trunk, expect pipe collars. Search deeper for cells. Side workings often hold a drill or harness. An open lid is empty.</p>
             <p>Find a tool or collar and you also get a <strong>fuel tin</strong>. If the full tin won’t fit, you pocket a <i data-sign="flare"></i> <strong>flare</strong> instead. Press <kbd>G</kbd> to throw it.</p>
@@ -250,7 +253,7 @@
             <p>Know the route home before you pull. Hold <kbd>Tab</kbd> to check the trunk. A mimic runs faster in darkness. A loaded miner moves more slowly.</p>
             <p>Use <kbd>F</kbd> to light the way. Your lamp, sprints and scans share fuel. Walk with the lamp off to recover a little.</p>
           </article>
-          <article data-film="relight" data-mark="power" data-scenes="empty relit" hidden>
+          <article data-film="relight" data-mark="lamp" data-scenes="empty relit" hidden>
             <h3>When to put a cell back</h3>
             <p>An empty cradle has a <strong>red ring</strong>. Hold <kbd>E</kbd> and follow the bolt in reverse to seat a cell. Cradles are safe to touch. A mimic can copy the locker beside one.</p>
             <p>Relight a busy route if you still need several trips. Even the lift sockets let you borrow a cell until you call the cage.</p>
@@ -282,7 +285,8 @@
           </article>
           <article data-film="valve" data-mark="valve" data-scenes="leak valve" hidden>
             <h3>Follow the spray line</h3>
-            <p>An <i data-sign="valve"></i> <strong>orange wheel</strong> is a tap. A break blocks the pump. <strong>Green mist</strong> drives hunters off but drains the line. The last leak can drain the tank.</p>
+            <p>Hold <kbd>Tab</kbd>. Follow the numbers from pump to tank. A <strong>red ring</strong> marks the first break. Solid arrows show where spray can flow. The still feeds the tank directly.</p>
+            <p>An <i data-sign="valve"></i> <strong>orange wheel</strong> is a tap. A <i data-sign="leak"></i> leak makes green mist that drives hunters off. The last leak can drain the tank.</p>
             <p>Put your load down. Hold <kbd>E</kbd> and turn with the arrows to <strong>shut the leak</strong>. Anyone can stop it. A wrench halves the turns.</p>
             <p>Restore flow with a wrench and kit. Hold <kbd>E</kbd> at a sound valve to fit a <strong>pipe collar</strong> from the crew’s store. A collared pipe resists gas.</p>
           </article>
@@ -304,7 +308,7 @@
             <p>Seat the bit once, then watch the stage count fall. <strong>Each stage takes another cut.</strong> Let go and the cuts stay, but you’ll need to spin up again.</p>
             <p>The last cut kills the root and saves your spray. Keep looking around. The drill carries a long way.</p>
           </article>
-          <article data-film="isolate" data-mark="broken" data-scenes="sparks isolate" hidden>
+          <article data-film="isolate" data-mark="power" data-scenes="sparks isolate" hidden>
             <h3>Stop a short before it spreads</h3>
             <p>A gas-damaged cradle sparks. Every lamp dips until the <strong>grid</strong> fails. With fewer than two sound cradles, failure is immediate. An empty cradle still counts.</p>
             <p>Anyone with free hands can hold <kbd>E</kbd> to <strong>cut off a short</strong>. The grid settles. A wrench and kit restore the cradle.</p>

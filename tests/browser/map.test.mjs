@@ -1,7 +1,45 @@
 import assert from 'node:assert/strict';
+import { STATION } from '../../web/src/core.js';
 import { browser } from './page.mjs';
 
 const { test, ready } = await browser({ width: 1100, height: 670 });
+
+test('the public pipe diagram follows the first break and the separate feed from the still', async () => {
+  const page = await ready();
+  await page.evaluate(() => mh.solo('mimic', 7));
+  await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view?.snap.time > 0.2);
+  await page.keyboard.down('Tab');
+  const line = page.locator('#pipe-plan');
+  const sectors = selector => line.locator(selector).evaluateAll(nodes => nodes.map(node => Number(node.dataset.sector)));
+  await line.locator('.head.first').waitFor();
+  assert.deepEqual(await sectors('.tap'), [5, 1, 4, 3, 2, 0]);
+  assert.deepEqual(await sectors('.tap.live'), []);
+
+  const set = changes => page.evaluate(changes => {
+    const { game } = mh.game.session;
+    const { stations } = game.scenery();
+    for (const [what, sector, broken, leak] of changes) {
+      const index = stations.findIndex(s => s.what === what && s.sector === sector);
+      game.works(index, broken, leak);
+    }
+  }, changes);
+  await set([[STATION.machine, 5, false], [STATION.machine, 2, false],
+    [STATION.valve, 4, true, 1], [STATION.valve, 0, true]]);
+  await line.locator('.tap.leak.first[data-sector="4"]').waitFor();
+  assert.deepEqual(await sectors('.tap.live'), [5, 1]);
+  assert.equal(await line.locator('.inlet.live').isVisible(), true);
+
+  await set([[STATION.valve, 4, true]]);
+  await line.locator('.tap.shut.first[data-sector="4"]').waitFor();
+  assert.deepEqual(await sectors('.tap.live'), [5, 1]);
+  await set([[STATION.valve, 4, false], [STATION.machine, 2, true]]);
+  await line.locator('.tap.shut.first[data-sector="0"]').waitFor();
+  assert.deepEqual(await sectors('.tap.live'), [5, 1, 4, 3, 2]);
+  assert.equal(await line.locator('.inlet.live').count(), 0);
+  await page.keyboard.up('Tab');
+  await line.waitFor({ state: 'hidden' });
+  await page.close();
+});
 
 test('map text stays distinct for both teams on different mines', async () => {
   for (const side of ['miner', 'mimic']) {

@@ -146,14 +146,23 @@ button.go:hover { background: #ffc26a; }
 #controls, #signs { padding: 1.2rem; margin-top: 1rem; background: var(--enamel); border-left: 3px solid var(--ink); }
 #guide-keys { margin-left: auto; }
 #guide-index { margin-right: auto; }
-#signs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.2rem; --back: var(--enamel); }
+#signs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.2rem; --back: var(--enamel); }
 #signs h3 { color: var(--ink); font-size: 1rem; margin: 0 0 .5rem; }
-#signs button { display: flex; width: 100%; padding: .46rem .32rem; gap: .75rem; align-items: center; border: none; border-top: 1px solid #d6eced20; border-radius: 0; background: none; text-align: left; }
+#signs button { display: flex; width: 100%; padding: .18rem .32rem; gap: .55rem; align-items: center; border: none; border-top: 1px solid #d6eced20; border-radius: 0; background: none; text-align: left; }
 #signs button:hover, #signs button:focus-visible { background: #c2ede61f; }
-#signs .glyph { width: 1.45rem; height: 1.45rem; flex: none; }
+#signs button > .glyph { width: 1.55rem; height: 1.55rem; flex: none; }
+#signs .subject { width: 2.85rem; height: 2.85rem; flex: none; }
+#signs .mini { height: 2.85rem; }
+@media (max-width: 65rem), (max-height: 610px) {
+  #signs { gap: .7rem; }
+  #signs button { padding: .15rem; font-size: .93rem; }
+  #signs .subject { width: 2.45rem; }
+  #signs .subject, #signs .mini { height: 2.45rem; }
+}
 @media (max-width: 51rem) {
   #signs { grid-template-columns: 1fr 1fr; gap: 1rem .45rem; padding: .8rem; }
-  #how #signs button { gap: .4rem; padding: .4rem .1rem; font-size: .9rem; }
+  #how #signs button { gap: .28rem; padding: .25rem .1rem; font-size: .9rem; }
+  #signs button > .glyph { width: 1.28rem; height: 1.28rem; }
 }
 #controls dl { grid-template-columns: repeat(2, 5.6rem minmax(0, 1fr)); gap: .32rem .8rem; align-items: center; }
 #controls dt { color: var(--ink); display: flex; justify-content: center; align-items: center; gap: .28em; font-size: .89rem; }
@@ -461,10 +470,8 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 .training.watching #hud #work { padding-bottom: 6rem; }
 .training.watching #hud #work canvas { width: min(92vw, 110vh); }
 .training.wide-shot #hud, .training:has(#menu:not([hidden])) #hud { visibility: hidden; }
-.training #hud #map {
-  inset: 1.25rem 1.3rem auto auto; translate: none; height: min(calc(100vh - 3rem), 45vw);
-}
-.training.watching #hud #map { height: min(calc(100vh - 8rem), 45vw); }
+.training #hud #plan { left: 44%; }
+.training.watching #hud #plan { bottom: 5.7rem; }
 .training:has(#map.on) #instruction { width: min(32rem, 40vw); }
 .training:has(#map.on) :is(#practice-keys, #hud #top) { display: none; }
 @media (max-height: 820px), (max-width: 880px) {
@@ -915,9 +922,77 @@ body.calm :is(#pod .heart, #pod.ripe .ring) { animation: none; }
 #after-watch { min-height: 1.5em; margin-top: 0.7rem; color: #cfc6b1; }
 #hud.dead :is(#miner-kit, #cross, #task, #prompt, #trace) { display: none; }
 #after .keys { display: flex; gap: 2rem; justify-content: center; margin-top: 0.5rem; }
-#map { left: 50%; top: 50%; translate: -50% -50%; height: min(90vh, 83vw); aspect-ratio: 960 / 856; opacity: 0; background: rgb(6 8 9 / 0.96); border-radius: 6px; }
+#plan { inset: 0; container-type: size; }
+#plan:not(:has(#map.on)) { display: none; }
+#map { position: absolute; left: 50%; top: 50%; translate: -50% -50%; height: 90cqh; aspect-ratio: 960 / 856; opacity: 0; background: rgb(6 8 9 / 0.96); border-radius: 6px; }
+/* The numbered wheels on the plan match the supply diagram. Arrows show
+   a connected pipe, including the independent feed from the still. */
+#pipe-plan {
+  display: grid; position: absolute; --pitch: 3.45em; --diameter: 1.75em; --back: #10191c;
+  top: 50%; right: calc((100cqw - 101cqh) / 4); translate: 50% -50%; border-radius: .4rem;
+  padding: .45em .75em; background: #080e11f5; width: 13em;
+  font-size: min(1rem, calc((100cqw - 101cqh - 2rem) / 26), 3cqh);
+}
+#pipe-plan > div {
+  display: flex; align-items: center; gap: .65em; height: var(--pitch);
+  font-weight: 600; color: var(--dust);
+}
+#pipe-plan > div > span:not(.source, .still) { flex: 1; }
+#pipe-plan i {
+  display: grid; place-items: center; flex: none; width: var(--diameter); height: var(--diameter); position: relative;
+  background: var(--enamel); color: var(--bone); border: .12em solid var(--dust); border-radius: 50%;
+  line-height: 1; font-weight: 700; font-style: normal;
+}
+#pipe-plan .live { color: var(--bone); }
+#pipe-plan .live.tap i { color: var(--enamel); background: var(--mist); border-color: var(--mist); text-shadow: none; }
+#pipe-plan .cut { color: var(--warning); }
+#pipe-plan .cut i { border-color: var(--raw); }
+#pipe-plan .first i { outline: .13em solid var(--raw); outline-offset: .15em; }
+#pipe-plan :is(.head, .inlet) i { border-color: transparent; color: var(--mist); background: transparent; }
+#pipe-plan .head.cut i { color: var(--bone); }
+#pipe-plan .glyph { width: 1.45em; height: 1.45em; }
+#pipe-plan .tap b { width: 2.75em; display: flex; justify-content: center; align-items: center; }
+#pipe-plan .tap.live b, #pipe-plan .tap.leak b { color: var(--mist); }
+#pipe-plan .tap b .glyph { flex: none; }
+#pipe-plan .cut .glyph:last-child:not(:only-child) { color: var(--raw); }
+#pipe-plan .source { display: grid; place-items: center; position: relative; }
+#pipe-plan .source .glyph { position: absolute; right: -.15em; bottom: -.15em; filter: drop-shadow(0 1px 1px #000); }
+#pipe-plan .mini { width: 2.75em; height: 2.75em; }
+#pipe-plan .tap .mini { height: 1.65em; }
+#pipe-plan div:not(.inlet) i::after, #pipe-plan .inlet b::after {
+  content: ""; position: absolute; top: calc(50% + var(--diameter)/2 + .36em); height: calc(var(--pitch) - var(--diameter) - .72em);
+  border-left: .15em dashed var(--dust);
+}
+#pipe-plan div.live:not(.inlet) i::after, #pipe-plan .inlet.live b::after { border-left-style: solid; border-color: var(--mist); }
+#pipe-plan div.live:not(.inlet) i::before, #pipe-plan .inlet.live b::before {
+  content: ""; position: absolute; top: calc(var(--pitch) - .8em); width: .46em; height: .46em;
+  border: solid var(--mist); border-width: 0 .16em .16em 0; rotate: 45deg;
+}
+#pipe-plan .inlet { position: relative; }
+#pipe-plan .inlet .still { position: absolute; right: 2em; bottom: .08em; filter: drop-shadow(0 1px 3px #000); }
+#pipe-plan .inlet.live .still { color: var(--mist); }
+#pipe-plan .inlet b { position: relative; display: grid; place-items: center; flex: 1; rotate: 90deg; }
+#pipe-plan .inlet b::after { top: -.85em; height: 1.7em; }
+#pipe-plan .inlet.live b::before { top: .28em; }
+@container (max-aspect-ratio: 3/2) {
+  #map { top: 45%; height: min(81cqh, 86cqw); }
+  #pipe-plan {
+    --pitch: 4.15em; --diameter: 1.7em; font-size: min(2.35cqw, 2.35cqh);
+    top: calc(45% + min(40.5cqh, 43cqw) + .5em); width: max-content;
+    right: 50%; translate: 50% 0; padding: .35em; grid-auto-flow: column;
+  }
+  #pipe-plan > div { width: var(--pitch); gap: .25em; flex-direction: column; height: auto; justify-content: flex-start; }
+  #pipe-plan > div > span:not(.source, .still) { display: none; }
+  #pipe-plan .head > .source, #pipe-plan .mini { height: 2.3em; }
+  #pipe-plan div:not(.inlet) i { rotate: -90deg; }
+  #pipe-plan div:not(.inlet) i > * { rotate: 90deg; }
+  #pipe-plan .inlet { display: grid; width: calc(var(--pitch) * 2); grid-template-columns: 1fr 1fr; justify-items: center; }
+  #pipe-plan .inlet b { width: 0; position: absolute; top: .85em; left: 50%; }
+  #pipe-plan .inlet .still { position: static; display: flex; }
+  #pipe-plan .inlet > .mini { grid-row: 2; }
+}
 #map.on { opacity: 1; box-shadow: 0 0 0 100vmax #060a1059; }
-#hud:has(#map.on) :is(#task, #dispatch, #feed, #miner-kit, #mimic-kit, #top, #prompt, #cross) { visibility: hidden; }
+#hud:has(#map.on) :is(#task, #dispatch, #feed, #miner-kit, #mimic-kit, #top, #prompt, #cross, #marks, #pod) { visibility: hidden; }
 @media (min-aspect-ratio: 3/2) {
   body:not(.training) #hud:has(#map.on) #task {
     position: absolute; grid-area: auto; margin: 0;
