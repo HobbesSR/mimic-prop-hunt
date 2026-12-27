@@ -596,6 +596,8 @@ pub const SPRAY_SWAY: f32 = 1.0;
 pub const SPRAY_DRAG: f32 = 0.25;
 /// Swerves a second.
 pub const SPRAY_WEAVE: f32 = 0.45;
+/// How fast a reeling hunter bot can turn its back towards cover, in radians per second.
+pub const REPEL_TURN: f32 = 3.0;
 /// How far a sprayed bot keeps from the crew and the cloud.
 pub const REPEL_CLEARANCE: f32 = 4.0;
 pub const DIGEST: f32 = 3.5;

@@ -58,6 +58,30 @@ fn a_full_leak_shelters_its_valve_without_reaching_as_far_as_a_root() {
     assert!(sim.actors[3].in_mist && sim.actors[3].repelled > 0.0, "the valve remains shelter");
 }
 
+#[test]
+fn a_reeling_bot_steers_away_from_a_burst_instead_of_bouncing_against_the_wall() {
+    // Match index 461335. Backing straight up here puts the hunter against
+    // the wall, where the swerve crosses the same spray boundary every swing.
+    let mut sim = Sim::new(3_653_311_878, 4, 3);
+    for a in &mut sim.actors { a.human = true; }
+    sim.testbed_works(sim.gas.pipes[5].station, true, 1.0);
+    let edge = v2(48.636, 64.023);
+    let hunter = &mut sim.actors[5];
+    hunter.human = false;
+    hunter.native = false;
+    hunter.pos = edge;
+    hunter.vel = v2(0.04, 1.09);
+    hunter.yaw = 4.85;
+    sim.step();
+    assert!(sim.actors[5].reeling());
+
+    run(&mut sim, SPRAY_REEL + DT);
+    let hunter = &sim.actors[5];
+    assert!(!hunter.reeling(), "no second hit while the legs run backwards");
+    assert!(!hunter.in_mist);
+    assert_eq!(sim.gas.spray_at(hunter.pos), 0.0, "the hunter cleared even the thin fringe");
+}
+
 fn plant(sim: &mut Sim) -> V2 {
     let hunter = &mut sim.actors[3];
     hunter.native = false;

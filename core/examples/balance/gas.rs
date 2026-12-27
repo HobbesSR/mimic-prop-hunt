@@ -17,6 +17,9 @@ pub(super) struct Gas {
     sprays: usize,
     pipe_hits: usize,
     pipe_returns: usize,
+    pipe_renewals: usize,
+    prolonged_pipe_run: bool,
+    longest_pipe_run: Option<PipeRun>,
     hits: usize,
     kills: usize,
     multi_root_slots: usize,
@@ -32,6 +35,14 @@ pub(super) struct Gas {
     sagging: f32,
 }
 
+#[derive(Clone, Copy)]
+struct PipeRun {
+    hits: usize,
+    slot: usize,
+    first_tick: u32,
+    last_tick: u32,
+}
+
 pub(super) struct Sample {
     miners: usize,
     kits: Vec<Kit>,
@@ -39,14 +50,27 @@ pub(super) struct Sample {
     roots_by_owner: Vec<usize>,
     multi_root_owners: Vec<bool>,
     last_pipe_hit: Vec<Option<f32>>,
+    pipe_runs: Vec<Option<PipeRun>>,
 }
 
 impl Sample {
     pub(super) fn new(miners: usize) -> Self {
-        Self { miners, kits: vec![Kit::None; miners], spores: vec![], roots_by_owner: vec![], multi_root_owners: vec![], last_pipe_hit: vec![] }
+        Self {
+            miners,
+            kits: vec![Kit::None; miners],
+            spores: vec![],
+            roots_by_owner: vec![],
+            multi_root_owners: vec![],
+            last_pipe_hit: vec![],
+            pipe_runs: vec![],
+        }
     }
 
     pub(super) fn before(&mut self, sim: &Sim, stats: &mut Gas) {
+        self.pipe_runs.resize(sim.actors.len(), None);
+        for (slot, actor) in sim.actors.iter().enumerate().skip(self.miners) {
+            if !actor.reeling() { self.pipe_runs[slot] = None; }
+        }
         for (i, a) in sim.actors[..self.miners].iter().enumerate() {
             self.kits[i] = a.kit;
             if sim.tick % 6 == 5 && a.alive && !a.escaped && a.kit != Kit::None {
@@ -100,8 +124,19 @@ impl Sample {
             What::Misted if e.b < 0.0 => {
                 stats.pipe_hits += 1;
                 self.last_pipe_hit.resize(sim.actors.len(), None);
-                let last = self.last_pipe_hit[e.a as usize].replace(sim.time);
+                let slot = e.a as usize;
+                let last = self.last_pipe_hit[slot].replace(sim.time);
                 if last.is_some_and(|t| sim.time - t <= 30.0) { stats.pipe_returns += 1; }
+                let run = self.pipe_runs[slot].get_or_insert(PipeRun {
+                    hits: 0, slot, first_tick: sim.tick, last_tick: sim.tick,
+                });
+                if run.hits > 0 { stats.pipe_renewals += 1; }
+                run.hits += 1;
+                run.last_tick = sim.tick;
+                stats.prolonged_pipe_run |= (run.last_tick - run.first_tick) as f32 * DT >= SPRAY_REEL;
+                if stats.longest_pipe_run.is_none_or(|longest| run.hits > longest.hits) {
+                    stats.longest_pipe_run = Some(*run);
+                }
             }
             What::SporeHit => { stats.hits += 1; stats.kills += (e.b == 0.0) as usize; }
             What::KitLost => stats.breaks += 1,
@@ -128,6 +163,13 @@ pub(super) fn report(all: &[Match]) {
     println!("gas equipped miner exposure {:.1}s, dose-weighted {:.1}s (sampled every 6 ticks); breaks {} (each recovered to repair queue), all kit rebuilds {}", all.iter().map(|m| m.gas.exposure_seconds).sum::<f32>(), all.iter().map(|m| m.gas.dose_seconds).sum::<f32>(), sum(|s| s.breaks), sum(|s| s.rebuilds));
     println!("gas spores planted {}, reaching mature {}, spray uses {}, spore hits {}, kills {}", sum(|s| s.planted), sum(|s| s.mature), sum(|s| s.sprays), sum(|s| s.hits), sum(|s| s.kills));
     println!("burst pipe hits {}, same hunter hit again within 30s {}", sum(|s| s.pipe_hits), sum(|s| s.pipe_returns));
+    let longest = all.iter().filter_map(|m| m.gas.longest_pipe_run.map(|run| (m.seed, run)))
+        .rev().max_by_key(|(_, run)| run.hits);
+    let location = longest.map_or_else(|| "none".to_string(), |(seed, run)|
+        format!("{} hits at index {seed}, slot {}, first tick {}, last hit tick {}", run.hits, run.slot, run.first_tick, run.last_tick));
+    let repeated = all.iter().filter(|m| m.gas.longest_pipe_run.is_some_and(|run| run.hits >= 4)).count();
+    let prolonged = sum(|s| s.prolonged_pipe_run as usize);
+    println!("burst pipe renewals {}, shifts with a run of at least 4 hits {repeated}, longest run {location}, shifts hit again after {SPRAY_REEL}s of continuous reeling {prolonged}", sum(|s| s.pipe_renewals));
     println!("gas simultaneous live roots: multiple for one hunter in {}/{} matches and {}/{} mimic-match slots; peak for one owner {}, hive peak {}", all.iter().filter(|m| m.gas.owner_root_peak >= 2).count(), all.len(), sum(|s| s.multi_root_slots), sum(|s| s.mimic_slots), all.iter().map(|m| m.gas.owner_root_peak).max().unwrap_or(0), all.iter().map(|m| m.gas.hive_root_peak).max().unwrap_or(0));
     let n = all.len() as f32;
     let shifts = |k: usize| all.iter().filter(|m| m.gas.shorts == k).count();

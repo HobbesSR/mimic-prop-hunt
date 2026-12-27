@@ -1239,7 +1239,9 @@ impl Sim {
                 }
                 // The legs only go backwards, so it has to aim its back at shelter, and it aims badly.
                 if let Some(to) = b.shade {
-                    input.yaw = turn(me.yaw, (me.pos - to).yaw(), 3.0);
+                    input.yaw = turn(me.yaw, (me.pos - to).yaw(), REPEL_TURN);
+                } else {
+                    self.back_out(&me, &mut input);
                 }
             }
             return input;
@@ -1480,6 +1482,27 @@ impl Sim {
             from = to;
         }
         cost < 0.0
+    }
+
+    /// A leak has no jet to face. If we back into a wall in the mist, turn
+    /// and strafe until the way behind opens. Keep going through the faint
+    /// fringe so a swerve across the edge can't reverse the turn.
+    fn back_out(&self, me: &Actor, input: &mut Input) {
+        let turning = me.input.mx.abs() == 1.0;
+        if !me.in_mist && !turning { return; }
+        let facing = V2::facing(me.yaw);
+        if self.nav.is_free(me.pos - facing * BLOCK_STEP) || self.gas.spray_at(me.pos) == 0.0 { return; }
+
+        let side = facing.perp() * BLOCK_STEP;
+        let clear = |p| self.nav.is_free(p) && self.gas.spray_at(p) <= BURST_BITE;
+        input.mx = if turning {
+            me.input.mx
+        } else if !clear(me.pos + side) && clear(me.pos - side) {
+            -1.0
+        } else {
+            1.0
+        };
+        input.yaw += input.mx * REPEL_TURN * DT;
     }
 
     fn spray_cover(&self, me: &Actor) -> Option<V2> {
