@@ -30,7 +30,7 @@ applyPalette();
 const $ = (s) => document.querySelector(s);
 const query = new URLSearchParams(location.search);
 
-const settings = { sensitivity: 1, volume: 0.8, music: 0.7, quality: 'medium', crew: 4, hive: 3, name: '', invert: false, fov: 74, ride: true, calm: false };
+const settings = { sensitivity: 1, volume: 0.8, music: 0.7, quality: 'medium', crew: 4, hive: 3, name: '', invert: false, fov: 74, ride: true, calm: false, continuous: false };
 try {
   const saved = JSON.parse(localStorage.getItem('mimic-hunt') ?? '{}');
   // Before the game had a setting for motion, Windows with its animations off skipped the lift scenes for you.
@@ -191,7 +191,7 @@ function practise(id, watch) {
   } catch (error) {
     session?.close();
     console.error(error);
-    home('Could not set up this drill. Try another from First shift.');
+    home('Could not set up this drill. Try another from Tutorials.');
     return;
   }
   game.team = session.team;
@@ -264,7 +264,7 @@ function finish(view) {
   input.release();
   hud.stop();
   audio.quiet();
-  document.body.classList.remove('staged');
+  closeStage();
   show('over');
 }
 
@@ -402,6 +402,13 @@ $('#calm').value = settings.calm ? 'on' : 'off';
 $('#calm').addEventListener('input', () => { settings.calm = $('#calm').value === 'on'; remember(); still(); });
 $('#ride').value = settings.ride ? 'on' : 'off';
 $('#ride').addEventListener('input', () => { settings.ride = $('#ride').value === 'on'; remember(); });
+const continuous = $('#continuous');
+continuous.checked = settings.continuous;
+continuous.addEventListener('change', () => {
+  settings.continuous = continuous.checked;
+  if (coach.film) coach.film.continuous = continuous.checked;
+  remember();
+});
 bind('#crew', 'crew');
 bind('#hive', 'hive');
 bind('#name', 'name', (v) => send({ t: 'name', name: v }));
@@ -633,15 +640,16 @@ function stageFor(live) {
 function skip() {
   const { stage } = game;
   if (!stage.skip || game.paused || stage.t < 0.4) return;
-  if (stage.opening) { closeStage(); aimAsActor(game.session); game.veil = 1; } else finish(game.view);
+  if (stage.opening) { closeStage(1); aimAsActor(game.session); } else finish(game.view);
 }
-function closeStage() {
+function closeStage(fade = 0) {
   game.stage = null;
-  // Whatever was pressed on the way down was not meant for the mine.
+  game.veil = fade;
   input.taps = input.mouse = 0;
-  document.body.classList.remove('staged');
+  // The report stops the world clock. Clear the curtain before a replay can take over.
+  drawStage(0);
 }
-function drawStage(dt, { stage }) {
+function drawStage(dt, stage) {
   game.veil = Math.max(0, game.veil - dt * 2.5);
   document.body.classList.toggle('staged', !!stage);
   $('#veil').style.opacity = Math.max(stage?.fade ?? 0, game.veil);
@@ -677,7 +685,7 @@ function tick(dt) {
     const { turn } = view.stage;
     input.yaw += typeof turn === 'number' ? turn : wrap(turn.to - input.yaw) * turn.part;
   }
-  drawStage(dt, view);
+  drawStage(dt, view.stage);
   falseEchoes(dt, view);
   if (!game.stage && !frame) fieldCalls(view, game.view?.snap);
   game.view = view;
@@ -700,7 +708,7 @@ function tick(dt) {
   const hive = view.actors.get(view.snap.slot)?.mimic;
   for (const e of view.events) audio.play(e, view.snap.slot, hive);
   if (training) {
-    coach.update(session, frame);
+    coach.update(session, frame, hud.mapOn ? null : view, renderer);
     if (!frame && session.readyForDebrief) debrief(session);
     return;
   }

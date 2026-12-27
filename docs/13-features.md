@@ -32,8 +32,8 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Pull a friend out by hand, swinging after the weak side of the arms. Light widens it | Built. The swing is new and not yet played by people. [Trial](42.3.43-arms-and-far-rooms.md) | [14.8](14.8-pulling-free.md) |
 | One trunk from the lift, rooms hung off it, dim ends, optional cuts between them and small workings at the ends | Built | [14.4](14.4-lift-and-objectives.md#finding-a-route), [22.6](22.6-mine-and-light.md#the-mine) |
 | A way in and a way out: the ride down, and an ending for each outcome | Built. Each side sees its own | [22.3.1](22.3.1-stages.md) |
-| Watch an encounter, try it, then see the other side | Built. An illustrated guide, a sign index and First shift drills that hold at each cue | [22.3.4](22.3.4-first-shift.md) |
-| A report that replays the shift and shows every hiding place | Built. Edited highlights, a map to scrub, solo films and a shelf of bot stories | [22.3.2](22.3.2-the-report.md) |
+| Watch an encounter, try it, then see the other side | Built. An illustrated guide, a sign index and interactive tutorials that wait at each cue | [22.3.4](22.3.4-first-shift.md) |
+| A report that replays the shift and shows every hiding place | Built. Whole shift map, optional highlights, solo films and a shelf of bot stories | [22.3.2](22.3.2-the-report.md) |
 | Music around the shift, and a voice on the radio | Built. No music between the ride and the lift call | [22.3.3](22.3.3-score-and-radio.md) |
 | Ranks, first titles and a way back into recent mines | Built. Kept in the browser | [22.3](22.3-client.md#between-shifts) |
 | A richium quota | Built | [14.4](14.4-lift-and-objectives.md) |

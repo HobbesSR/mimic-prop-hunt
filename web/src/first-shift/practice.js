@@ -150,6 +150,7 @@ export class Practice extends LocalSession {
     const step = this.action;
     if (!step) return { title: this.recording ? 'Your turn' : 'Drill complete', hint: this.lesson.end };
     if (me.work) {
+      if (me.work.job === JOB.seat && step.key === 'F') return { key: 'Release E', title: 'Keep the cell', hint: 'Let go of E to stop putting the cell back. Tap F to light your way.' };
       if (step.demo === BTN.draw || step.demo === BTN.fire) return { ...step, key: 'Release E', hint: 'Pull your hands free so you can draw the can with R.' };
       if (step.demo === BTN.alt && !this.body.mimic) return { ...step, key: 'Release E', hint: 'Pull your hand out, then check the closed lid with the scanner.' };
       if (me.work.job === JOB.callLift && !hand(me.work).mx) {

@@ -268,11 +268,8 @@ export class Screening {
     if ($('#story-line').textContent !== text) $('#story-line').textContent = text;
     // A paused film needs a fresh WebGL frame when resizing clears the canvas.
     if (this.frame?.time === reel.time) {
-      if (this.size !== renderer.size) {
-        renderer.draw(0, this.frame.view, this.frame.look, []);
-        this.size = renderer.size;
-      }
-      return;
+      if (this.size === renderer.size) return;
+      this.frame = null;
     }
     const next = picture(hunter ? take.hunter : take, reel.time, this.frame, wide);
     if (take.cut.type === 'ending' && next.view.snap.outcome === OUTCOME.escaped) {
@@ -284,7 +281,7 @@ export class Screening {
       next.view = still;
     }
     const { view, look } = next;
-    renderer.draw(this.playing ? dt : 0, view, look, this.frame ? null : []);
+    renderer.draw(this.playing && this.frame ? dt : 0, view, look, next.history);
     updateCrew(this.crew, view.snap);
     const { me, slot } = view.snap;
     const trace = $('#story-trace');

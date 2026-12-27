@@ -623,60 +623,65 @@ export class Renderer {
 
   // ---- Events ----
 
-  ping(x, z, { range, speed = 10, strength = 1, color, tail = 1.1, privateTo, sonar }) {
-    this.pings.push({ x, z, t: 0, range, speed, strength, color, tail, privateTo, sonar });
+  ping(x, z, { range, speed = 10, strength = 1, color, tail = 1.1, privateTo, sonar }, age = 0) {
+    this.pings.push({ x, z, t: age, range, speed, strength, color, tail, privateTo, sonar });
     if (this.pings.length > MAX_PINGS) {
       const expendable = this.pings.findIndex((p) => p.sonar == null);
       this.pings.splice(Math.max(0, expendable), 1);
     }
   }
 
-  react(e, view) {
-    const P = this.particles, self = view.snap.slot;
+  // A camera cut brings back sound rings at their recorded age. Kicks and
+  // particle bursts belong only to an event the player sees happen.
+  #sound(e, self, age) {
+    const ring = settings => this.ping(e.x, e.z, settings, age);
     switch (e.what) {
       case 'planted': case 'bloom': case 'sporeHit':
-        this.ping(e.x, e.z, { range: 5, speed: 6, color: [0.44, 0.96, 0.76], strength: 0.65 });
-        P.burst(e.what === 'planted' ? 14 : 30, { x: e.x, z: e.z, y: e.what === 'bloom' ? e.b * 0.21 : 0.32, spread: 0.83, vy: 1.4,
-          gravity: 3.2, life: 0.83, jitter: 0.13, size: 0.053, color: [1.1, 0.56, 0.04] });
+        ring({ range: 5, speed: 6, color: [0.44, 0.96, 0.76], strength: 0.65 });
         break;
       case 'rupture': case 'sealed':
-        this.ping(e.x, e.z, { range: 10, speed: 10, color: [0.3, 1.0, 0.6], strength: 0.83 });
+        ring({ range: 10, speed: 10, color: [0.3, 1.0, 0.6], strength: 0.83 });
         break;
       case 'made': case 'sabotage':
-        this.ping(e.x, e.z, { range: 9, speed: 10, color: [0.97, 0.53, 0.14], strength: 0.7 });
+        ring({ range: 9, speed: 10, color: [0.97, 0.53, 0.14], strength: 0.7 });
         break;
       case 'fieldCall':
-        this.ping(e.x, e.z, { range: 8, speed: 12, color: [1, 0.64, 0.19], strength: e.b ? 0.65 : 1, tail: 0.87 });
+        ring({ range: 8, speed: 12, color: [1, 0.64, 0.19], strength: e.b ? 0.65 : 1, tail: 0.87 });
         break;
-      case 'footstep': this.ping(e.x, e.z, { range: 4 + 6 * e.b, color: [0.22, 0.75, 1.0], strength: 0.5 + 0.6 * e.b }); break;
+      case 'footstep': ring({ range: 4 + 6 * e.b, color: [0.22, 0.75, 1.0], strength: 0.5 + 0.6 * e.b }); break;
       case 'falseStep': {
         // The second foot rings longer and carries the green of the repellent.
         const color = e.b ? [0.12, 1.0, 0.55] : [0.22, 0.75, 1.0];
-        this.ping(e.x, e.z, { range: 5, color, strength: 0.86, tail: e.b ? 0.54 : 1.1, privateTo: self });
+        ring({ range: 5, color, strength: 0.86, tail: e.b ? 0.54 : 1.1, privateTo: self });
         break;
       }
-      case 'motor': this.ping(e.x, e.z, { range: 6 + 5 * e.b, speed: 9, color: [0.55, 0.62, 0.9], strength: 0.4 + 0.5 * e.b, tail: 0.8 }); break;
-      case 'landed': case 'gate': this.ping(e.x, e.z, { range: 15, speed: 13, color: [1.0, 0.72, 0.36], strength: 1.1, tail: 0.6 }); break;
-      case 'heartbeat': this.ping(e.x, e.z, { range: 4.5, speed: 6, color: [1.0, 0.10, 0.16], strength: 0.9 }); break;
-      case 'rummage': this.ping(e.x, e.z, { range: 7, color: [1.0, 0.66, 0.22], strength: 0.8 }); break;
-      case 'draw': this.ping(e.x, e.z, { range: 3.6, color: [0.36, 1.0, 0.69], strength: 0.55 }); break;
-      case 'pick': {
-        this.ping(e.x, e.z, { range: 11, color: [1.0, 0.66, 0.22], strength: 1.1 });
-        if (e.a === self) this.cam.kick = 0.5;
-        break;
-      }
-      case 'skitter': if (e.a !== self) this.ping(e.x, e.z, { range: 3, color: [0.5, 0.2, 0.7], strength: 0.4 }); break;
+      case 'motor': ring({ range: 6 + 5 * e.b, speed: 9, color: [0.55, 0.62, 0.9], strength: 0.4 + 0.5 * e.b, tail: 0.8 }); break;
+      case 'landed': case 'gate': ring({ range: 15, speed: 13, color: [1.0, 0.72, 0.36], strength: 1.1, tail: 0.6 }); break;
+      case 'heartbeat': ring({ range: 4.5, speed: 6, color: [1.0, 0.10, 0.16], strength: 0.9 }); break;
+      case 'rummage': ring({ range: 7, color: [1.0, 0.66, 0.22], strength: 0.8 }); break;
+      case 'draw': ring({ range: 3.6, color: [0.36, 1.0, 0.69], strength: 0.55 }); break;
+      case 'pick': ring({ range: 11, color: [1.0, 0.66, 0.22], strength: 1.1 }); break;
+      case 'skitter': if (e.a !== self) ring({ range: 3, color: [0.5, 0.2, 0.7], strength: 0.4 }); break;
       // However far it goes, it gets there in the same time and lingers for as long.
-      case 'sonar': this.ping(e.x, e.z, { range: e.b, speed: e.b * 1.18, color: [0.62, 0.36, 1.0], strength: 1.5, tail: 3.1 / e.b, sonar: e.a }); break;
-      case 'spray': {
-        this.ping(e.x, e.z, { range: 7, color: [0.3, 1.0, 0.6], strength: 1 });
-        if (e.a === self) this.cam.kick = 1;
+      case 'sonar': ring({ range: e.b, speed: e.b * 1.18, color: [0.62, 0.36, 1.0], strength: 1.5, tail: 3.1 / e.b, sonar: e.a }); break;
+      case 'spray': ring({ range: 7, color: [0.3, 1.0, 0.6], strength: 1 }); break;
+      case 'snare': case 'grapple': ring({ range: 9, color: [1, 0.2, 0.3], strength: 1.3 }); break;
+    }
+  }
+
+  react(e, view) {
+    const P = this.particles, self = view.snap.slot;
+    this.#sound(e, self);
+    switch (e.what) {
+      case 'planted': case 'bloom': case 'sporeHit':
+        P.burst(e.what === 'planted' ? 14 : 30, { x: e.x, z: e.z, y: e.what === 'bloom' ? e.b * 0.21 : 0.32, spread: 0.83, vy: 1.4,
+          gravity: 3.2, life: 0.83, jitter: 0.13, size: 0.053, color: [1.1, 0.56, 0.04] });
         break;
-      }
+      case 'pick': if (e.a === self) this.cam.kick = 0.5; break;
+      case 'spray': if (e.a === self) this.cam.kick = 1; break;
       case 'misted': P.burst(60, { x: e.x, y: 0.7, z: e.z, spread: 2.2, vy: 0.8, color: [0.12, 0.5, 0.26], size: 0.11, life: 1.2, drag: 2, grow: 2, jitter: 0.4 }); break;
       case 'seared': P.burst(26, { x: e.x, y: 0.7, z: e.z, spread: 1.7, vy: 1.1, color: [3.2, 0.8, 0.2], size: 0.026, life: 0.7, gravity: 4 }); break;
       case 'eaten': P.burst(22, { x: e.x, y: 0.9, z: e.z, spread: 1.3, vy: 0.8, color: [1.3, 0.54, 0.21], size: 0.025, life: 0.65, gravity: 5, jitter: 0.19 }); break;
-      case 'snare': case 'grapple': this.ping(e.x, e.z, { range: 9, color: [1, 0.2, 0.3], strength: 1.3 }); break;
       case 'coreFed': P.burst(50, { x: e.x, y: 1.1, z: e.z, spread: 1.6, vy: 1.2, color: [0.4, 1.3, 2.4], size: 0.03, life: 0.9, gravity: 2 }); break;
       case 'loot': if (e.a > 0) P.burst(16, { x: e.x, y: 0.9, z: e.z, spread: 0.6, vy: 0.9, color: [0.9, 0.8, 0.5], size: 0.02, life: 0.7 }); break;
       case 'twitch': this.shakes.set(e.a, 1); break;
@@ -727,11 +732,7 @@ export class Renderer {
     this.jets.live.clear();
     this.particles.live.length = 0;
     this.pings.length = 0;
-    for (const { event, age } of history) {
-      if (!['sonar', 'fieldCall', 'footstep', 'rummage', 'heartbeat', 'snare', 'grapple'].includes(event.what)) continue;
-      this.react(event, view);
-      this.pings.at(-1).t = age;
-    }
+    for (const { event, age } of history) this.#sound(event, view.snap.slot, age);
   }
 
   draw(dt, view, look, history = null) {

@@ -25,7 +25,7 @@ Learn the way home first. Yellow signs lead back to the **Shaft**. Hold **Tab** 
 
 **Go in pairs.** One carries. One draws spray with **R**. With both hands full, drawing spray drops your load.
 
-In **First shift → Miners**, watch a job, then choose **Try it**. Each scene waits for you. **Workshop** and **Mimics** show how to keep the mine alive or tear it apart.
+In **Tutorials → Miners**, watch a job, then choose **Try it**. The film waits at each step. Turn on **Continuous** to watch straight through. **Workshop** and **Mimics** show how to keep the mine alive or tear it apart.
 
 ## Inside the toolbox
 
@@ -58,7 +58,7 @@ In **How to play**, flip the picture, look up a mark in **Signs** or open **Full
 
 In **Shift stories → Two clear scans**, pause as **Vance** checks the toolbox. Switch to **Hush**. See how the hunter fights to keep the trace flat. Now watch **Okafor**. There’s one burst left in that can.
 
-Your own report has **Highlights** on the map. Jump to the ambushes and saves or follow the **Whole shift**. After solo play, pick a chapter or a **hiding place** and choose **Watch in 3D**. See who walked past.
+Your report opens on the **Whole shift**. Follow the trails to see where the crew split up. Choose **Highlights** to jump to an ambush or a rescue. After solo play, pick a chapter or a **hiding place** and choose **Watch in 3D** to see who walked past.
 
 ## Join a friend
 

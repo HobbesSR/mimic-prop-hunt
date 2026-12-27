@@ -8,6 +8,7 @@ import { hand } from '../web/src/first-shift/hand.js';
 import { gesture } from '../web/src/gestures.js';
 import { diagram, lessonArt, lessonPreview, picture, rows, takeaways } from '../web/src/illustrations.js';
 import { Practice } from '../web/src/first-shift/practice.js';
+import { swingTo } from '../web/src/struggle.js';
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
 const lesson = id => lessons.find(item => item.id === id);
@@ -248,4 +249,42 @@ test('every guide card has illustrated rows with drawable subjects and gestures'
       if (key) assert.ok(gesture(key), `${scene}: ${key}`);
     }
   }
+});
+
+test('Lights out needs the cell and a lit headlamp, in either order', () => {
+  for (const early of [false, true]) {
+    const r = new Practice(core, lesson('cell'));
+    try {
+      if (early) r.step({ ...idle(r), buttons: BTN.lamp });
+      drive(r, s => s.now.me.core ? idle(s) : demonstrate(s), 600);
+      assert.ok(r.now.me.core);
+      if (!early) {
+        assert.equal(r.passed, false);
+        assert.equal(r.hint().key, 'F');
+        r.step({ ...idle(r), buttons: BTN.lamp });
+      }
+      assert.ok(r.now.me.lamp && r.passed);
+    } finally { r.close(); }
+  }
+});
+
+test('an unlit hand rescue completes the drill', () => {
+  const r = new Practice(core, lesson('haul'));
+  try {
+    let freed;
+    r.step({ ...idle(r), buttons: BTN.use });
+    for (let i = 0; i < 1200 && !r.finished; i++) {
+      const c = r.now.me.contest;
+      r.step({ ...idle(r), yaw: c ? swingTo(c, c.side) : r.body.yaw });
+      freed = r.now.events.find(e => e.what === 'freed');
+      if (freed) break;
+    }
+    assert.ok(freed, 'the partner is freed');
+    assert.equal(freed.b, r.slot, 'the learner made the rescue');
+    assert.equal(r.body.lamp, false);
+    assert.equal(r.now.actors.find(actor => actor.slot === r.slots[1]).held, 0);
+    assert.equal(r.passed, true, `stuck at step ${r.index + 1}`);
+    for (let i = 0; i < 120 && !r.readyForDebrief; i++) r.step(idle(r));
+    assert.equal(r.readyForDebrief, true);
+  } finally { r.close(); }
 });

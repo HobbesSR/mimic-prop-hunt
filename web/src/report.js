@@ -158,7 +158,7 @@ export class Report {
     $('#hides-title').hidden = !best.length;
     this.#marks();
     this.titles = titles;
-    this.#play(this.cuts.length ? 0 : null);
+    this.#play(null);
     return titles;
   }
   close() {

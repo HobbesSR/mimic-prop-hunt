@@ -562,9 +562,9 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #drills .watch-try { gap: .25rem; color: var(--mist); font-size: 1.1rem; }
 #drills .watch-try b { margin-inline: .54em; font-size: 1.24em; }
 .courses { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5vw; }
-.courses > div, #coach { --ink: var(--amber); }
+.courses > div, #coach, #tutorial-lead { --ink: var(--amber); }
 .courses > div:has(#workshop-lessons) { --ink: var(--mist); }
-.courses > div:has(#mimic-lessons), #coach.mimic { --ink: var(--bruise); }
+.courses > div:has(#mimic-lessons), #coach.mimic, #hud.mimic #tutorial-lead { --ink: var(--bruise); }
 .courses h3 { position: relative; margin: 0; height: clamp(5.1rem, 16vh, 9rem); overflow: hidden; border-radius: .24rem .24rem 0 0; }
 .courses h3 img { width: 100%; height: 100%; object-fit: cover; }
 .courses h3 img:is([src$="-bud.webp"], [src$="-crown.webp"]) { object-position: 50% 25%; }
@@ -630,7 +630,27 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
   position: absolute; top: 1.35rem; left: 1.8rem; width: max-content; max-width: min(32rem, 53vw); padding: .66rem 1rem;
   background: #0e191ef5; border: 1px solid #e9dfc752; border-left: 4px solid var(--ink); text-shadow: 0 1px 3px #000;
 }
-#take { color: var(--ink); white-space: pre; }
+#instruction .eyebrow { display: flex; align-items: center; gap: .42rem; color: var(--ink); }
+#instruction .eyebrow .glyph { display: block; width: 1.18rem; height: 1.18rem; }
+.watching #instruction [data-sign=keys], body:not(.watching) #instruction [data-sign=film] { display: none; }
+#take { white-space: pre; }
+#tutorial-lead { inset: 0; width: 100%; height: 100%; fill: none; stroke-linejoin: round; stroke: #080d10b3; stroke-width: 4; }
+#tutorial-lead use { stroke: var(--ink); stroke-width: 1.8; }
+#tutorial-lead circle { fill: #0b141ad9; stroke: var(--ink); stroke-width: 2; }
+#tutorial-lead circle + circle { fill: var(--ink); stroke: none; }
+#lesson-focus {
+  position: absolute; left: 50%; top: 58%; translate: -50%; display: flex; align-items: center;
+  gap: .42rem; padding: .35rem .7rem; background: #071016f5; border: 1px solid var(--ink);
+  border-radius: .3rem; font-size: 1.15rem;
+}
+#lesson-focus kbd { padding: 0; border: 0; }
+#lesson-focus .subject { width: 2.7rem; height: 2.7rem; }
+#lesson-focus .mini { height: 100%; }
+#lesson-focus:not(.done) > i { display: none; }
+#lesson-focus.done { --ink: var(--mist); color: var(--mist); }
+#lesson-focus.done .key-face { color: var(--mist); background: #133629; }
+#lesson-focus > i .glyph { display: block; width: 1.35rem; height: 1.35rem; }
+.training:has(#lesson-focus:not([hidden])) #hud #prompt { display: none; }
 .direction { display: flex; align-items: center; gap: .85rem; }
 .direction h3 { margin: .12rem 0 0; font-size: 1.35rem; line-height: 1.2; }
 .demonstration { --size: 4rem; display: flex; flex: none; align-items: center; gap: .3rem; }
@@ -711,7 +731,9 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 .training.wide-shot #hud, .training:has(#menu:not([hidden])) #hud { visibility: hidden; }
 .training #hud #plan { left: 44%; }
 .training.watching #hud #plan { bottom: 5.7rem; }
-.training:has(#map.on) #instruction { width: min(32rem, 40vw); }
+@media (min-width: 906px) {
+  .training:has(#map.on) #instruction { width: min(32rem, 40vw); }
+}
 .training:has(#map.on) :is(#practice-keys, #hud #top) { display: none; }
 @media (max-height: 680px), (max-width: 880px) {
   #instruction { top: 0.8rem; left: 1rem; padding: 0.5rem 0.8rem; }
@@ -731,8 +753,12 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 }
 @media (max-width: 905px) {
   #instruction { max-width: min(29rem, 60vw); }
+  .training #hud #plan { top: 5.8rem; left: 0; }
   #projector [data-drills] span { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
   #film-clock { display: none; }
+}
+@media (max-width: 780px) {
+  .training #hud #top { display: none; }
 }
 @media (max-width: 700px) {
   #learned { display: none; }
@@ -741,7 +767,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
   #home .friends [data-open=settings] { margin-left: 0; }
   #instruction { max-width: calc(100vw - 2rem); }
   .direction { gap: .6rem; }
-  .training #hud #top { display: none; }
+  .training.watching #hud #plan { bottom: 7.5rem; }
   .training #hud #alarm.committed { top: 32%; }
   #practice-keys { top: auto; bottom: 1rem; right: 1rem; font-size: 0.86rem; }
   #projector { flex-wrap: wrap; justify-content: center; }
@@ -751,11 +777,21 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 }
 
 @media (max-width: 560px) {
+  .training.watching #hud :is(#miner-kit, #mimic-kit) { display: none; }
   #projector [data-film=play] span { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
   #projector [data-film=play] { min-width: 2.75rem; }
   .demonstration { --size: 2.7rem; }
   .direction h3 { font-size: 1rem; }
-  #take { font-size: .72rem; }
+  #instruction .eyebrow { gap: .25rem; letter-spacing: .05em; }
+  #take { font-size: .72rem; white-space: normal; }
+}
+@media (max-width: 440px) {
+  #instruction { left: .5rem; max-width: calc(100vw - 1rem); padding-inline: .48rem; }
+  .direction { gap: .4rem; }
+  .direction h3 { overflow-wrap: anywhere; }
+  #projector { inset-inline: .5rem; padding: .35rem; gap: .22rem; }
+  #projector button, #projector [data-film=play], #projector #try { min-width: 2.2rem; padding-inline: .23rem; }
+  #projector #try [data-sign=mouse] { display: none; }
 }
 
 /* ---- In play ---- */

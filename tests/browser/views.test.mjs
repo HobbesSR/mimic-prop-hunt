@@ -105,6 +105,26 @@ test('a trusted scan and the work that follows are visible when rewinding a feat
   assert.equal(await page.isVisible('#story-work'), false);
   await page.click('#story-camera');
   await page.waitForSelector('#story-work');
+  // At the same instant Hush sees the noise of Vance opening the toolbox.
+  // A frozen camera change or seek should bring the rings back in silence.
+  await page.click('#story-hunter');
+  await page.waitForSelector('#story-hunter[aria-pressed=true]');
+  const echoes = () => page.evaluate(() => {
+    const { screening, renderer } = mh;
+    const miner = screening.takes[screening.reel.index].slot;
+    return {
+      rings: renderer.pings.map(p => [p.x, p.z, p.t]),
+      reaching: renderer.bodies.get(String(miner)).work.bend > 0,
+      sounds: screening.frame.view.events.length,
+    };
+  });
+  const still = await echoes();
+  assert.ok(still.reaching && still.rings.some(([, , age]) => age > 0));
+  assert.equal(still.sounds, 0);
+  await seek(time + 0.5);
+  await page.waitForFunction(() => mh.screening.frame);
+  assert.deepEqual(await echoes(), still);
+  await page.click('#story-camera');
   await seek(time - 1);
   await page.waitForSelector('#story-trace[data-state=scan]');
   assert.equal(await page.isVisible('#story-work'), false);

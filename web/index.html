@@ -11,6 +11,10 @@
 <canvas id="view" aria-label="The mine"></canvas>
 
 <div id="hud" hidden>
+  <svg id="tutorial-lead" hidden aria-hidden="true">
+    <path id="lead-line"></path><use href="#lead-line"></use>
+    <g><circle r="9"></circle><circle r="3.5"></circle></g>
+  </svg>
   <div id="top"></div>
   <p id="dispatch" aria-live="polite"></p>
   <div id="task"><div id="task-route" class="route" aria-hidden="true"></div><p id="task-main"></p><p id="task-note"></p><p id="fault"></p></div>
@@ -26,7 +30,7 @@
   <div id="prompt"><i></i><kbd></kbd><span></span><div></div></div>
   <div id="miner-kit">
     <div id="worn"><div id="plate"></div><div><div id="specialist"></div><div id="tool-use"></div></div></div>
-    <div class="row" id="lamp"><label><em data-sign="lamp"></em><kbd>F</kbd></label><span></span></div>
+    <div class="row" id="lamp"><label><em data-sign="headlamp"></em><kbd>F</kbd></label><span></span></div>
     <div class="bar" id="fuel"><label><em data-sign="fuel"></em>Fuel</label><i></i></div>
     <div class="row"><label><em data-sign="spray"></em>Spray</label><span id="charges" class="pips"></span><span id="can"></span></div>
     <div class="row"><label><em data-sign="flare"></em>Flares</label><span id="flares"></span></div>
@@ -78,7 +82,10 @@
   <p id="stage-skip" hidden><kbd>Space</kbd> Skip</p>
 </div>
 
-<aside id="coach" hidden aria-label="First shift">
+<aside id="coach" hidden aria-label="Tutorial">
+  <div id="lesson-focus" hidden aria-hidden="true">
+    <kbd></kbd><div class="subject"></div><b></b><i data-sign="clear"></i>
+  </div>
   <div id="instruction">
     <div class="direction">
       <div class="demonstration">
@@ -88,7 +95,7 @@
         <kbd id="gesture"></kbd>
         <div id="outcome" class="subject" aria-hidden="true" hidden></div>
       </div>
-      <div><p id="take" class="eyebrow"></p><h3 id="action"></h3></div>
+      <div><p class="eyebrow"><i data-sign="film"></i><i data-sign="keys"></i><span id="take"></span></p><h3 id="action"></h3></div>
       <button id="show-tip" aria-label="Show the full tip" aria-controls="tip" aria-expanded="false" aria-keyshortcuts="H"><kbd>H</kbd>?</button>
     </div>
     <p id="tip"></p>
@@ -98,7 +105,7 @@
   </div>
   <p id="practice-keys"><kbd>Esc</kbd> <i data-sign="pause"></i><span class="spoken">Pause</span> <kbd>Backspace</kbd> <i data-sign="replay"></i><span class="spoken">Retry</span></p>
   <div id="projector" hidden>
-    <button data-drills><i data-sign="return"></i><span>All drills</span></button>
+    <button data-drills><i data-sign="return"></i><span>Tutorials</span></button>
     <button data-film="back" aria-label="Previous step" title="Previous step"><i data-sign="step"></i></button>
     <button data-film="play" aria-describedby="action tip film-prompt"><i data-sign="play"></i><i data-sign="pause"></i><span>Continue</span></button>
     <button data-film="forward" aria-label="Next step" title="Next step"><i data-sign="step"></i></button>
@@ -130,7 +137,7 @@
     </div>
     <div class="library">
       <button data-open="how"><i data-sign="guide"></i>How to play</button>
-      <button id="first-shift" data-drills><span class="watch-try" aria-hidden="true"><i data-sign="film"></i>→<i data-sign="keys"></i><i data-sign="mouse"></i></span>First shift <span id="learned"></span></button>
+      <button id="first-shift" data-drills><span class="watch-try" aria-hidden="true"><i data-sign="film"></i>→<i data-sign="keys"></i><i data-sign="mouse"></i></span>Tutorials <span id="learned"></span></button>
       <button data-open="stories"><i data-sign="projector"></i>Shift stories</button>
     </div>
     <div class="friends">
@@ -160,7 +167,7 @@
 
   <section id="drills" hidden>
     <header>
-      <h2>First shift</h2>
+      <h2>Tutorials</h2>
       <p class="watch-try"><i data-sign="film"></i> Watch <b aria-hidden="true">→</b> <i data-sign="keys"></i><i data-sign="mouse"></i> Try it</p>
       <button data-quit><i data-sign="return"></i> Main menu</button>
     </header>
@@ -205,7 +212,7 @@
       <button data-film-for><i data-sign="replay"></i> Watch again</button>
     </div>
     <div class="friends">
-      <button data-drills><i data-sign="film"></i> All drills</button>
+      <button data-drills><i data-sign="film"></i> Tutorials</button>
       <button id="other-role" data-film-for hidden></button>
       <button id="graduate" data-play></button>
       <button data-quit><i data-sign="return"></i> Main menu</button>
@@ -229,7 +236,7 @@
         <button role="tab" data-guide="miner" aria-controls="how-miner" data-mark="miner">Miners</button>
         <button role="tab" data-guide="mimic" aria-controls="how-mimic" data-mark="mimic">Mimics</button>
       </div>
-      <button data-drills data-mark="play">First shift</button>
+      <button data-drills data-mark="play">Tutorials</button>
       <button data-open="home">← Back</button>
     </div>
     <div class="guide-page">
@@ -283,7 +290,7 @@
             <h3>Out of spray? Pull together</h3>
             <p>Put down a load with <kbd>Q</kbd>. Tap <kbd>E</kbd> beside a pinned friend. Swing the mouse or hold <kbd>A</kbd> or <kbd>D</kbd> <strong>with the pull</strong>.</p>
             <p>Follow the <strong>amber arrow</strong>. Green means you found the weak side. Move again when the arrow returns.</p>
-            <p>Shine your <kbd>F</kbd> headlamp at the hunter to loosen its arms. A second rescuer helps too. Be ready to move as soon as your friend is free.</p>
+            <p>For an easier pull, shine your headlamp at the hunter with <kbd>F</kbd> or bring a second rescuer. Be ready to move as soon as your friend is free.</p>
           </article>
           <article data-film="search" data-mark="flare" data-scenes="search find" hidden>
             <h3>What pays for the risk?</h3>
@@ -295,7 +302,7 @@
             <h3>Take a light off the wall</h3>
             <p>A <i data-sign="cell"></i> <strong>cell</strong> lights one region. Hold <kbd>E</kbd> at its blue cradle and work the bolt. Take the cell and the lamps here go dark. The machines keep running.</p>
             <p>Know the route home before you pull. Hold <kbd>Tab</kbd> to check the trunk. A mimic runs faster in darkness. A loaded miner moves more slowly.</p>
-            <p>Use <kbd>F</kbd> to light the way. Your lamp, sprints and scans share fuel. Walk with the lamp off to recover a little.</p>
+            <p>Tap <kbd>F</kbd> to switch on your <i data-sign="headlamp"></i> <strong>headlamp</strong>. Your lamp, sprints and scans share fuel. Walk with the lamp off to recover a little.</p>
           </article>
           <article data-film="relight" data-mark="lamp" data-scenes="empty relit" hidden>
             <h3>When to put a cell back</h3>
@@ -453,7 +460,7 @@
         <dt>R</dt><dd data-picture="spray">Draw repellent</dd>
         <dt>Left mouse</dt><dd data-picture="spray">Spray when ready</dd>
         <dt>G</dt><dd data-picture="flare">Throw a flare</dd>
-        <dt>F</dt><dd data-picture="lamp">Switch headlamp</dd>
+        <dt>F</dt><dd data-picture="headlamp">Switch headlamp</dd>
         <dt>Q</dt><dd data-picture="drop">Put down a load</dd>
         <dt>T</dt><dd data-picture="rally">Call the crew</dd>
         <dt>Hold Tab</dt><dd data-picture="plan">Map</dd>
@@ -500,7 +507,7 @@
       <button id="resume" class="go">Resume</button>
       <button data-practise hidden>Restart drill</button>
       <button data-film-for hidden>Watch again</button>
-      <button data-drills hidden>All drills</button>
+      <button data-drills hidden>Tutorials</button>
       <button data-open="how">How to play</button>
       <button data-open="settings">Settings</button>
       <button data-quit>Leave the game</button>
@@ -535,8 +542,8 @@
       </div>
       <figure id="replay">
         <div id="edit-mode" role="group" aria-label="Replay mode">
-          <button id="watch-cuts"><i data-sign="film"></i> Highlights</button>
           <button id="watch-whole"><i data-sign="plan"></i> Whole shift</button>
+          <button id="watch-cuts"><i data-sign="film"></i> Highlights</button>
           <button id="watch-film" hidden><span data-sign="projector"></span> Watch in 3D</button>
         </div>
         <nav id="chapters" aria-label="Highlights"></nav>

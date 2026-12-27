@@ -283,6 +283,9 @@ export class MinerBody {
     }
   }
   update(dt, time, pose, { cutaway = 0, threat, sleeves = false, seen = true, position = pose, scenery, snap, take, hit, wheels, drag, dragged }) {
+    // A paused cut can land halfway through a reach. Give the fresh suit
+    // one settling pass so its hands get to the work before the frame holds.
+    if (this.job === undefined && dt === 0) dt = 0.25;
     this.torso.visible = this.pelvis.visible = !sleeves;
     this.legs[0].thigh.visible = this.legs[1].thigh.visible = !sleeves;
     this.material.uniforms.uCutaway.value = cutaway;

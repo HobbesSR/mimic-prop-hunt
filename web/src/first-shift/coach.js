@@ -1,4 +1,4 @@
-import { BTN } from '../core.js';
+import { BTN, JOB } from '../core.js';
 import { courses, lessons } from './course.js';
 import { lessonArt, lessonPreview, routeArt, showPicture, takeaways } from '../illustrations.js';
 import { svg } from '../glyphs.js';
@@ -35,7 +35,20 @@ function say(selector, text) {
   if (node.textContent !== text) node.textContent = text;
 }
 
-/** Only the local checklist survives closing a drill. */
+// Where the ordinary prompt offers a competing action, use the same
+// control and picture as the card. Leave live progress to the HUD.
+function signal(cue, view, icon, done) {
+  const focus = $('#lesson-focus');
+  const me = view?.snap.me;
+  focus.hidden = !cue?.signal || !me || me.job !== JOB.none || cue.demo === BTN.alt && me.scan < 0;
+  if (focus.hidden) return;
+  showGesture(focus.querySelector('kbd'), cue.key);
+  showPicture(focus.querySelector('.subject'), icon);
+  say('#lesson-focus > b', cue.signal);
+  focus.classList.toggle('done', done);
+}
+
+/** A coaching card and a line to its subject, in local lessons only. */
 export class Coach {
   constructor(storage) {
     this.storage = storage;
@@ -45,12 +58,21 @@ export class Coach {
       if (Array.isArray(saved)) this.done = new Set(saved);
     } catch { /* A private window still has the checklist for this visit. */ }
     this.catalogue();
+    // Re-read the card when a caption wraps or a tip opens, never for each
+    // camera movement. The projected point uses the same CSS pixels.
+    const card = $('#instruction'), controls = $('#projector');
+    const resize = new ResizeObserver(() => {
+      this.card = card.getBoundingClientRect();
+      this.controls = controls.getBoundingClientRect();
+    });
+    resize.observe($('#coach'));
+    resize.observe(card);
+    resize.observe(controls);
     $('#show-tip').onclick = () => {
       this.expanded = !this.expanded;
       $('#show-tip').setAttribute('aria-expanded', String(this.expanded));
       $('#show-tip').setAttribute('aria-label', this.expanded ? 'Hide the full tip' : 'Show the full tip');
     };
-    $('#continuous').onchange = e => { if (this.film) this.film.continuous = e.target.checked; };
     $('#film-time').oninput = e => this.film?.seek(e.target.valueAsNumber);
     $('#film-time').onkeydown = e => {
       if (e.code !== 'Space') return;
@@ -85,11 +107,12 @@ export class Coach {
       }
     }
     say('#learned', count + ' / ' + lessons.length);
-    $('#first-shift').setAttribute('aria-label', `First shift · Watch and practise · ${count} of ${lessons.length} complete`);
+    $('#first-shift').setAttribute('aria-label', `Tutorials · Watch and practise · ${count} of ${lessons.length} complete`);
   }
 
   start(r, film) {
     this.film = film;
+    this.part = null;
     this.expanded = false;
     $('#show-tip').setAttribute('aria-expanded', 'false');
     $('#show-tip').setAttribute('aria-label', 'Show the full tip');
@@ -115,9 +138,9 @@ export class Coach {
     $('#projector').hidden = !film;
     if (!film) return;
     const back = $('#projector [data-drills]');
-    back.title = film.fromGuide ? 'Field guide' : 'All drills';
+    back.title = film.fromGuide ? 'Field guide' : 'Tutorials';
     back.querySelector('span').textContent = back.title;
-    $('#continuous').checked = film.continuous;
+    film.continuous = $('#continuous').checked;
     $('#film-time').max = film.length;
     $('#film-time').value = 0;
     $('[data-film="play"]').focus();
@@ -132,6 +155,7 @@ export class Coach {
     this.film = null;
     document.body.classList.remove('training', 'watching', 'wide-shot', 'show-grid', 'await-release');
     $('#coach').hidden = true;
+    $('#tutorial-lead').setAttribute('hidden', '');
     say('#film-announcement', '');
   }
 
@@ -150,14 +174,50 @@ export class Coach {
     }
   }
 
-  update(r, frame) {
+  #point(target, view, renderer) {
+    const lead = $('#tutorial-lead');
+    const { me } = view?.snap ?? {};
+    const at = target && me && !me.work && !me.contest && target(renderer.scenery, view);
+    const p = at && renderer.project(at.x, at.y, at.z);
+    const box = this.card;
+    const eye = view?.actors.get(view.snap.slot);
+    const floor = this.controls?.top || innerHeight;
+    const visible = p && box && p.x > 10 && p.x < innerWidth - 10 && p.y > 10 && p.y < floor - 12
+      && (p.y > box.bottom + 20 || p.x > box.right + 20)
+      && eye && renderer.game.reach(eye.x, eye.z, at.x, at.z) > 0.95;
+    lead.toggleAttribute('hidden', !visible);
+    if (!visible) return;
+    const x = Math.round(p.x), y = Math.round(p.y);
+    const start = y > box.bottom + 20
+      ? `M${Math.round(box.left + box.width * 0.64)} ${Math.round(box.bottom)}v14`
+      : `M${Math.round(box.right)} ${Math.round(box.top + box.height / 2)}h14`;
+    $('#lead-line').setAttribute('d', `${start}L${x} ${y}`);
+    lead.querySelector('g').setAttribute('transform', `translate(${x} ${y})`);
+  }
+
+  update(r, frame, view, renderer) {
     const film = this.film;
-    const { title, hint, key: gesture, completed } = frame?.cue ?? r.hint();
+    const cue = frame?.cue ?? r.hint();
+    const { title, hint, key: gesture, completed } = cue;
     const part = frame?.part ?? r.index;
     const total = r.lesson.steps.length;
     const art = lessonArt[r.lesson.id];
     const [before, result] = part >= total ? ['clear'] : art.steps[Math.max(0, part)];
-    const expectedKey = r.lesson.steps[part]?.key;
+    const step = r.lesson.steps[part];
+    const expectedKey = step?.key;
+    const done = part >= total;
+    this.#point(!completed && !frame?.look.free && (cue.target ?? step?.target), view, renderer);
+    if (done) signal(r.lesson.steps.at(-1), view, art.steps.at(-1)[1], true);
+    else signal(cue, view, gesture === expectedKey ? result : before, false);
+    if (this.part !== part) {
+      this.part = part;
+      this.accent?.cancel();
+      if (step && !renderer.calm) {
+        this.accent = $('#instruction').animate([
+          { outline: '3px solid var(--ink)' }, { outline: '3px solid transparent' },
+        ], { duration: 850, easing: 'ease-out' });
+      }
+    }
     // Turning back to a missed target or releasing a button is a correction,
     // not the action that earns the pictured result.
     const [from, to] = part < 0 ? lessonPreview(r.lesson.id) : cueImages(gesture, expectedKey, completed ? result : before, result);
@@ -168,7 +228,7 @@ export class Coach {
     const role = frame?.reverse ? 'Miner’s view' : r.team === 'mimic' ? 'Mimic' : 'Miner';
     const progress = part < 0 ? '▶' : part >= total ? '✓' : (part + 1) + ' / ' + total;
     const speed = frame?.speed === 0.5 ? ' ½×' : frame?.speed > 1 ? ' ' + frame.speed + '×' : '';
-    say('#take', (film ? role : 'Your turn') + '   ·   ' + progress + speed);
+    say('#take', (film ? role : 'Tutorial') + '   ·   ' + progress + speed);
     say('#action', title);
     say('#tip', !this.expanded && part < 0 ? art.why : hint);
     $('#tip').hidden = !this.expanded && part >= 0;

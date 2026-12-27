@@ -17,20 +17,20 @@ const full = { x: 75.95, z: 33.29, handle: 6 };
 const dark = { x: 48.45, z: 70.59, handle: 10 };
 const byPress = miner(74.4, 37.4, -0.36, -0.3);
 const byPump = { ...miner(44.6, 71, -1.46, -0.2), lamp: true };
-const socket = miner(52, 7.77, 0, -0.3);
+const socket = miner(52, 7.77, 0, -0.54);
 const pump = { ...miner(46.25, 71.55, Math.PI, -0.3), lamp: true };
 const seam = miner(72.3, 12.35, -0.32, -0.53);
 const entrance = miner(47.4, 19, -0.27, -0.2);
 const cart = { x: 49.35, z: 11.95 };
 const callBox = miner(50.74, 12.1, 0, -0.2);
 const crimper = miner(56.24, 12.1, -Math.PI / 2, -0.18);
-const kitBench = miner(56.21, 28.75, Math.PI / 2, -0.18);
+const kitBench = miner(56.7, 28.75, Math.PI / 2, -0.23);
 const valve = { ...miner(74.75, 30.25, -Math.PI / 2, -0.34), lamp: true };
-const cutter = hunter(kitBench.x, kitBench.z, kitBench.yaw, { native: true });
+const cutter = hunter(56.21, kitBench.z, kitBench.yaw, { native: true });
 const spare = miner(48, 14, 0, 0);
 const quarry = miner(44, 14.23, 0, -0.1);
 const captor = hunter(44, 15.4, 0, { kind: 0 });
-// No lamp reaches this corner, so a headlamp makes all the difference.
+// A dark corner where the headlamp can help, even with no spray.
 const den = hunter(31, 49.5, 0, { kind: 0 });
 const caught = miner(den.x, den.z - 1.17, 0, -0.1);
 const helper = { ...miner(den.x - 0.95, den.z - 2.05, -2.7, -0.3), lamp: false };
@@ -51,28 +51,49 @@ const fixture = (r, what, sector) => r.game.scenery().stations.findIndex(s => s.
 const event = what => r => r.now.events.some(e => e.what === what);
 // Slow the hand enough to follow each change of direction.
 const work = r => hand(r.now.me.work, 1 / 3);
-const pull = (title, hint, passed) => ({ key: 'Hold E', title, hint, demo: work, passed, guide: lineUp });
-const scan = (title, hint, passed) => ({ key: 'Hold right mouse', title, hint, demo: BTN.alt, passed, guide: lineUp });
+const pull = (title, hint, passed, target) => ({ key: 'Hold E', title, hint, demo: work, passed, target, guide: lineUp });
+const scan = (title, hint, passed, target) => ({
+  key: 'Hold right mouse', title, hint, demo: BTN.alt, passed, target, guide: lineUp, signal: 'Scan',
+});
+
+// Aim at the same physical feature after a turn, a sidestep or a film seek.
+// The locker mark belongs to the staged door, even before anyone has scanned it.
+const spot = (object, y) => object && { x: object.x, y, z: object.z };
+const lid = scene => spot(scene.props[chest], 0.94);
+const door = () => spot(locker, 1.45);
+const cell = () => spot(full, 1);
+const ring = () => spot(dark, 0.72);
+const load = () => spot(cart, 0.86);
+const partner = (_, view) => spot(view.actors.get(view.snap.actors.find(a => a.held)?.slot), 1.25);
+const root = (_, view) => spot(view.snap.clouds.find(c => c.stage), 0.28);
+const station = (what, sector, y, offset = 0) => scene => {
+  const st = scene.stations.find(s => s.what === what && s.sector === sector);
+  return st && { x: st.x + offset * Math.cos(st.yaw), y, z: st.z - offset * Math.sin(st.yaw) };
+};
+// The handwheel and the kit rack are on opposite sides of the same bench.
+const press = station(STATION.kitBench, 1, 1.56, -0.27);
+const rack = station(STATION.kitBench, 1, 1.07, 0.27);
 const draw = {
   key: 'R', title: 'Draw your spray', hint: 'Let go of E. Tap R and wait for the can to come up.',
   demo: BTN.draw, passed: r => r.body.tool === TOOL.spray && r.now.me.job !== JOB.draw,
 };
 // Look down at what the pick has cut, and take hold of it.
 const liftHeap = {
-  key: 'E', title: 'Pick up the richium', hint: 'Let go of E, look down at the lumps and tap E. They take both arms.',
+  key: 'E', title: 'Pick up the richium', target: (_, view) => spot(view.snap.heaps[0], 0.055), hint: 'Let go of E, look down at the lumps and tap E. They take both arms.',
   demo(r) {
     const heap = r.now.heaps[0];
     if (!heap) return {};
     const turn = turnTo(r, heap), dip = Math.atan2(-1.37, Math.hypot(r.body.x - heap.x, r.body.z - heap.z)) - r.body.pitch;
     const near = Math.abs(turn) < 0.05 && Math.abs(dip) < 0.05;
-    return { yaw: r.body.yaw + turn * 0.12, pitch: r.body.pitch + dip * 0.12, buttons: near && r.since % 2 ? BTN.use : 0 };
+    // Let the eye settle on the loose gold before the hands cover it.
+    return { yaw: r.body.yaw + turn * 0.12, pitch: r.body.pitch + dip * 0.12, buttons: near && r.since >= 150 ? BTN.use : 0 };
   },
-  guide: r => r.now.me.focus === FOCUS.heap ? null : { key: 'Mouse ↓', title: 'Pick up the richium', hint: 'Look down at the lumps in front of the seam.' },
+  guide: r => r.now.me.focus === FOCUS.heap ? null : { key: 'Mouse ↓', title: 'Look down for the richium', signal: 'Look down', hint: 'Look down at the lumps in front of the seam.' },
   passed: r => r.now.me.ore > 1,
 };
 const atCart = r => r.now.me.offer === JOB.deposit || r.now.me.job === JOB.deposit;
 const walkToCart = {
-  key: 'W', title: 'Bring it home', hint: 'You can’t run with it. Hold Tab for the map if you lose your way. Walk to the ore cart on its rails, to the right of the gate.',
+  key: 'W', title: 'Bring it home', target: load, hint: 'You can’t run with it. Hold Tab for the map if you lose your way. Walk to the ore cart on its rails, to the right of the gate.',
   demo: { mz: 1, pitch: -0.42 }, delay: 130,
   guide: r => r.recording && r.since < 118
     ? { map: true, key: 'Hold Tab', title: 'Find the Shaft', hint: 'The white arrow is you. Follow the main tunnel down the map to the lift.' } : lookBack(r, cart),
@@ -101,11 +122,15 @@ function lookBack(r, target) {
 
 // Use the original sight line, even if a learner is now aiming at a
 // different prop. Never ask the core which prop is a hunter.
+function ahead(start, distance) {
+  return { x: start.x - distance * Math.sin(start.yaw), z: start.z - distance * Math.cos(start.yaw) };
+}
+
 function lineUp(r) {
   const { me } = r.now;
   if (me.job !== JOB.none) return;
   const start = r.cast[0];
-  const point = { x: start.x - 1.6 * Math.sin(start.yaw), z: start.z - 1.6 * Math.cos(start.yaw) };
+  const point = ahead(start, 1.6);
   const turn = lookBack(r, point);
   if (turn) return turn;
   if (me.offer || r.action.demo === BTN.alt && me.scan >= 0) return;
@@ -125,6 +150,15 @@ const walkTo = cradle => r => {
   const turn = Math.max(-0.026, Math.min(0.026, angle * 0.12));
   return { yaw: r.body.yaw + turn, pitch: r.body.pitch + (-0.35 - r.body.pitch) * 0.08 };
 };
+
+// The empty cradle is still lit by the cell in your hands. Turn toward
+// the dark aisle, give the eye time to adjust, then show the lamp's beam.
+function lightTheAisle(r) {
+  if (r.since >= 156) return BTN.lamp;
+  const t = Math.min(1, (r.since - 30) / 80);
+  const turn = t * t * (3 - 2 * t);
+  return { yaw: byPress.yaw + 1.14 * turn, pitch: -0.35 + 0.21 * turn };
+}
 
 const at = cradle => r => r.now.me.focus === FOCUS.prop && r.now.me.focusId === cradle.handle;
 const approach = (cradle, title, face, walk) => r => {
@@ -245,8 +279,8 @@ const crew = [
     intro: 'The lift needs power cells. Some are under closed lids. A hunter can wear the same lid and wait for your hand.',
     cast: [stash], shot: [83.93, 1.5, 16.37, 86.3, 0.7, 15.75],
     steps: [
-      scan('Read the crate', 'A scan costs fuel and time, but keeps your eyes up. Hold until the trace settles. A still hunter can fool it.', r => r.now.events.some(e => e.what === 'scanClear' && e.a === chest)),
-      pull('Slide the bolt', 'Trace each bend with the mouse or arrow keys. Release E to look up. The last pull puts your hand inside.', event('loot')),
+      scan('Scan the crate', 'A scan costs fuel and time, but keeps your eyes up. Hold until the trace settles. A still hunter can fool it.', r => r.now.events.some(e => e.what === 'scanClear' && e.a === chest), lid),
+      pull('Slide the bolt', 'Trace each bend with the mouse or arrow keys. Release E to look up. The last pull puts your hand inside.', event('loot'), lid),
     ],
     failed: r => r.index === 0 && r.now.used[chest] ? 'You reached inside before scanning. Check the crate first, while you can still see the room.' : '',
     end: 'The harness leaves your hands free for spray. Finding a tool also earns fuel or, if the tin won’t fit, a flare. Trade places so one miner always covers the other.',
@@ -260,8 +294,8 @@ const crew = [
       r.cue(1, 0);
     },
     steps: [
-      scan('Check the locker', 'Aim at the locker. Hold until you get a reading.', event('scanMimic')),
-      { key: 'Left mouse', title: 'Drive it off', hint: 'The scan exposed a hunter. Spray it before the outline fades.',
+      scan('Scan the locker', 'Aim at the locker. Hold until you get a reading.', event('scanMimic'), door),
+      { key: 'Left mouse', title: 'Drive it off', target: door, hint: 'The scan exposed a hunter. Spray it before the outline fades.',
         demo: BTN.fire, guide: r => lookBack(r, locker), passed: event('repelled') },
     ],
     failed(r) {
@@ -272,16 +306,16 @@ const crew = [
     end: 'The locker was bait. A hunter can also bluff a clear scan. Stand guard whenever a partner opens a lid.',
   },
   {
-    id: 'cell', title: 'Lights out', skill: 'Carry a cell',
-    intro: 'This cell lights the whole region, and does nothing else. The lift wants it more.',
+    id: 'cell', title: 'Lights out', skill: 'Cell and headlamp',
+    intro: 'Take the blue cell for the lift. When the room goes dark, switch on your headlamp.',
     cast: [byPress], shot: [73.28, 1.62, 35.59, 75.94, 0.95, 33.35],
     steps: [
       { key: 'W', title: 'Approach the blue cell', hint: 'Stop when the pull prompt appears.',
-        demo: walkTo(full), delay: 50, guide: toCell, passed: at(full) },
-      { ...pull('Pull the blue cell', 'Keep E down through the last turn. Watch what happens to the lights.', r => r.now.me.core),
+        demo: walkTo(full), delay: 50, guide: toCell, target: cell, passed: at(full) },
+      { ...pull('Pull the blue cell', 'Keep E down through the last turn. Watch what happens to the lights.', r => r.now.me.core, cell),
         guide: toCell },
-      { key: 'F', title: 'Light your way out', hint: 'Release E and tap F. Your lamp and your sprint share fuel.',
-        demo: BTN.lamp, passed: r => r.now.me.lamp && r.now.me.core },
+      { key: 'F', title: 'Switch on your headlamp', hint: 'Keep the cell. Release E and tap F. Your headlamp, scans and sprints share fuel.',
+        demo: lightTheAisle, delay: 30, signal: 'Headlamp', passed: r => r.now.me.lamp && r.now.me.core },
     ],
     failed: r => r.index === 2 && !r.now.me.core ? 'The cell left your hands. Keep it with you and switch on your headlamp.' : '',
     end: 'The machines run on without it. Carry it to a socket by the lift, or to a cradle whose region is dark. Drawing spray drops it. You can’t run with a cell unless you wear the harness, so a teammate with a full can makes a good escort.',
@@ -292,10 +326,10 @@ const crew = [
     cast: [seam], radius: 10, shot: [73.64, 1.5, 13.37, 72.53, 0.97, 11.51],
     prepare(r) { r.perform(s => s.now.heaps[0]?.lumps === 1, work); },
     steps: [
-      pull('Break out a lump', 'Guide the pick onto each gold crystal with the mouse or arrow keys. The lump falls in front of the seam.', r => r.now.heaps[0]?.lumps > 1),
+      pull('Break out a lump', 'Guide the pick onto each gold crystal with the mouse or arrow keys. The lump falls in front of the seam.', r => r.now.heaps[0]?.lumps > 1, () => spot(ahead(seam, 1.35), 1)),
       { ...liftHeap, cut: r => r.place([entrance]) },
       walkToCart,
-      { ...pull('Load the cart', 'Hold E and tip it in. Watch the quota.', event('oreBanked')),
+      { ...pull('Load the cart', 'Hold E and tip it in. Watch the quota.', event('oreBanked'), load),
         guide: r => atCart(r) ? null : lookBack(r, cart) ?? walkToCart },
       { ...draw, hint: 'Your arms are free again. Let go of E, then tap R and wait for the can to come up.' },
     ],
@@ -315,9 +349,9 @@ const crew = [
     },
     steps: [
       draw,
-      { key: 'W', title: 'Close the gap', hint: 'Walk toward the red outline. Stop when the prompt names your partner.',
+      { key: 'W', title: 'Close the gap', target: partner, hint: 'Walk toward the red outline. Stop when the prompt names your partner.',
         demo: { mz: 1 }, guide: r => lookBack(r, captor), passed: r => r.now.actors.some(a => a.sprayRescue) },
-      { key: 'Left mouse', title: 'Spray the hunter', hint: 'Aim low at the red outline. Fire when the prompt names your partner.',
+      { key: 'Left mouse', title: 'Spray the hunter', target: partner, hint: 'Aim low at the red outline. Fire when the prompt names your partner.',
         demo: BTN.fire, guide: r => lookBack(r, captor), passed: r => r.now.events.some(e => e.what === 'freed' && e.b === r.slot) },
     ],
     failed: r => r.now.events.some(e => e.what === 'eaten') ? 'Too late. You can spray during the snare, before the grip tightens.' : noCan(r),
@@ -325,7 +359,7 @@ const crew = [
   },
   {
     id: 'haul', title: 'Bare hands', skill: 'Pull a friend free', opposite: 'clutch',
-    intro: 'Your partner is caught and your can is empty. You still have two hands and a lamp.',
+    intro: 'Your can is empty. Grab your partner and follow the swing to pull them free.',
     cast: [helper, caught, den], shot: [33.2, 1.14, 50, 31, 1.06, 48.85],
     prepare(r) {
       r.game.spend(r.slot);
@@ -333,15 +367,14 @@ const crew = [
       r.settle(s => s.now.me.offer === JOB.pull);
     },
     steps: [
-      { key: 'E', title: 'Take hold', hint: 'Tap E beside your partner. It takes both hands, and your back is open while you pull.',
+      { key: 'E', title: 'Take hold', target: partner, hint: 'Tap E beside your partner. It takes both hands, and your back is open while you pull.',
         demo: BTN.use, passed: r => r.now.me.job === JOB.pull },
-      { key: 'F', title: 'Light the hunter', hint: 'Put your lamp on it. The more light on the hunter, the looser its arms.',
-        demo: BTN.lamp, passed: r => r.body.lamp },
-      { key: 'Mouse', title: 'Swing with them', hint: 'Your partner is dragged from side to side. Swing the mouse to stay with them, and the arms come open.',
-        demo: swing(), passed: r => r.now.events.some(e => e.what === 'freed' && e.b === r.slot) },
+      { key: 'Mouse', title: 'Follow the swing', hint: 'Move the mouse with the arrow. Keep it green to pull your partner free.',
+        demo: swing(), passed: r => r.now.events.some(e => e.what === 'freed' && e.b === r.slot),
+        guide: r => r.now.me.job === JOB.pull ? null : r.lesson.steps[0] },
     ],
-    failed: r => r.now.events.some(e => e.what === 'eaten') ? 'The hunter held on. Keep the lamp on it, and keep your partner in the middle of your view.' : '',
-    end: 'A pull costs nothing but time. In good light it usually works. In the dark it seldom does, unless somebody pulls with you.',
+    failed: r => r.now.events.some(e => e.what === 'eaten') ? 'The hunter held on. Follow the arrow as it changes sides. Your headlamp can help.' : '',
+    end: 'Follow the swing to break the grip. In the dark, a headlamp on the hunter or a second rescuer makes the pull easier.',
   },
   {
     id: 'lift', title: 'Last cage out', skill: 'Call and board',
@@ -349,8 +382,8 @@ const crew = [
     cast: [socket], shot: [53.65, 1.5, 8.17, 52.05, 1.16, 6.48],
     prepare(r) { r.game.lastCell(r.slot); },
     steps: [
-      { ...pull('Seat the last cell', 'Hold E and slide the cell down into the socket.', event('coreFed')), cut: r => r.place([callBox]) },
-      { ...pull('Call the lift', 'Follow the lit arrow. When the clock appears, stop moving and keep E down.', r => r.now.lift === LIFT_STATE.called),
+      { ...pull('Seat the last cell', 'Hold E and slide the cell down into the socket.', event('coreFed'), () => spot(ahead(socket, 1.35), 0.91)), cut: r => r.place([callBox]) },
+      { ...pull('Call the lift', 'Follow the lit arrow. When the clock appears, stop moving and keep E down.', r => r.now.lift === LIFT_STATE.called, station(STATION.lift, 0, 1.28)),
         cut: atGate },
       { key: 'Wait', title: 'At the gate', hint: 'We skipped the defence. In a match you’ll have to hold out while the lift rises.',
         demo: 0, passed: r => r.now.lift === LIFT_STATE.open },
@@ -377,8 +410,8 @@ const workshop = [
     },
     steps: [
       { key: 'W', title: 'Find the red ring', hint: 'It shows across a dark room, though thick gas smothers it. Stop when the prompt appears.',
-        demo: walkTo(dark), delay: 50, guide: toRing, passed: at(dark) },
-      { ...pull('Seat the cell', 'Hold E and slide the cell down into the cradle.', r => r.now.regions[5].lit), guide: toRing },
+        demo: walkTo(dark), delay: 50, guide: toRing, target: ring, passed: at(dark) },
+      { ...pull('Seat the cell', 'Hold E and slide the cell down into the cradle.', r => r.now.regions[5].lit, ring), guide: toRing },
     ],
     failed: r => !r.now.me.core && !r.now.regions[5].cell ? 'The cell left your hands. Keep hold of it and put it in the cradle.' : '',
     end: 'Hunters are weaker in the light. The sockets by the lift are cradles too, so you can borrow a cell back whenever a region needs it.',
@@ -388,9 +421,9 @@ const workshop = [
     intro: 'Machines start broken. Take the crimper to make a repair kit. Later, the kit maker can do it for you.',
     cast: [crimper], shot: [55.3, 1.58, 13.5, 57.56, 1.15, 11.6],
     steps: [
-      { key: 'E', title: 'Take the crimper', hint: 'Tap its peg on the tool wall. You can carry one tool at a time.',
+      { key: 'E', title: 'Take the crimper', target: station(STATION.crimper, 0, 1.49), hint: 'Tap its peg on the tool wall. You can carry one tool at a time.',
         demo: BTN.use, guide: lineUp, passed: r => r.body.kit === KIT.crimper, cut: r => r.place([kitBench]) },
-      pull('Make a repair kit', 'Match the numbers. Keep E down until all four pairs light up.', event('kitMade')),
+      pull('Make a repair kit', 'Match the numbers. Keep E down until all four pairs light up.', event('kitMade'), press),
     ],
     end: 'Kits cost nothing but time, and the rack holds three. Fill it early. Whoever wears the wrench will need them.',
   },
@@ -403,9 +436,9 @@ const workshop = [
       r.rehearse(1, 0);
     },
     steps: [
-      { key: 'E', title: 'Take a repair kit', hint: 'Tap E at the rack. It fills both arms, and drawing spray drops it.',
+      { key: 'E', title: 'Take a repair kit', target: rack, hint: 'Tap E at the rack. It fills both arms, and drawing spray drops it.',
         demo: BTN.use, guide: lineUp, passed: r => r.now.me.parts, cut: r => r.place([pump]) },
-      pull('Bridge the leads', 'Follow the dotted arrow. Keep E down as each wire locks in.', event('repaired')),
+      pull('Bridge the leads', 'Follow the dotted arrow. Keep E down as each wire locks in.', event('repaired'), station(STATION.machine, 5, 1.13)),
     ],
     failed: r => r.index && !r.now.me.parts && !event('repaired')(r) ? 'You dropped the kit. Keep your spray holstered until the machine is mended.' : '',
     end: 'The pump feeds the taps, then the tank. Get it running early. A wrench alone can mend either bench.',
@@ -419,21 +452,21 @@ const workshop = [
       r.rehearse(90, 0);
     },
     steps: [
-      pull('Turn the orange wheel', 'Keep E down. Move the mouse or press the lit arrow. A wrench halves the turns.', event('sealed')),
+      pull('Turn the orange wheel', 'Keep E down. Move the mouse or press the lit arrow. A wrench halves the turns.', event('sealed'), station(STATION.valve, 1, 1.1)),
     ],
     end: 'The leak has stopped. No spray gets past here until somebody mends the pipe with the wrench and a kit. While it leaks, the cloud keeps hunters away.',
   },
   {
     id: 'isolate', title: 'Save the grid', skill: 'Cut off a short',
     intro: 'The lamps here went out when the cradle broke. Its short is draining every other room too. Stop the sparks first.',
-    cast: [{ ...miner(74.65, full.z, -Math.PI / 2, -0.43), lamp: true }], shot: [73.8, 1.6, 34.28, full.x, 1, full.z],
+    cast: [{ ...miner(74.65, full.z, -Math.PI / 2, -0.64), lamp: true }], shot: [73.8, 1.6, 34.28, full.x, 1, full.z],
     prepare(r) {
       r.game.break(fixture(r, STATION.receptacle, 1));
       r.rehearse(90, 0);
     },
     steps: [
       pull('Cut off the short', 'Keep E down. Follow the lit arrow on the red wheel. The room stays dark until the repair.',
-        r => r.now.regions[1].dead && !r.now.regions[1].shorting),
+        r => r.now.regions[1].dead && !r.now.regions[1].shorting, () => spot(full, 0.53)),
     ],
     end: 'The sparks have stopped. The rest of the grid can recover. Bring a wrench and a repair kit to get this cradle working again.',
   },
@@ -444,9 +477,9 @@ const workshop = [
     ending: [34.71, 1.57, 65.31, 31.53, 0.64, 64.46], endingSpeed: 3,
     prepare(r) { growRoot(r, 2); },
     steps: [
-      { key: 'Left mouse', title: 'Shrink the cluster', hint: 'Aim at the root and fire once. The mist alone can’t prune it.',
+      { key: 'Left mouse', title: 'Shrink the cluster', target: root, hint: 'Aim at the root and fire once. The mist alone can’t prune it.',
         demo: BTN.fire, passed: event('sporeHit'), guide: r => lookBack(r, r.now.clouds.find(c => c.stage)) },
-      { key: 'Left mouse', title: 'Finish the root', hint: 'Release and click again before the bud starts growing back.',
+      { key: 'Left mouse', title: 'Finish the root', target: root, hint: 'Release and click again before the bud starts growing back.',
         demo: BTN.fire, passed: r => r.now.events.some(e => e.what === 'sporeHit' && e.b === 0),
         guide: r => r.now.me.job === JOB.spray ? { key: 'Release left mouse', title: 'Can cycling', hint: 'Let go of left mouse. Wait for the can to show Ready.' } : null },
     ],
@@ -468,7 +501,7 @@ const workshop = [
       r.game.gear(r.slot, KIT.drill);
     },
     steps: [
-      { key: 'Hold E', title: 'Seat the bit', hint: 'Aim at the foot. The drill spins up once, then takes one stage at a time. Keep holding.',
+      { key: 'Hold E', title: 'Seat the bit', target: root, hint: 'Aim at the foot. The drill spins up once, then takes one stage at a time. Keep holding.',
         demo: BTN.use, guide: lineUp, passed: event('sporeHit') },
       { key: 'Keep holding E', title: 'Cut through the bud', hint: 'Watch the stage count fall. If you let go, your cuts stay but the bit needs to spin up again.',
         demo: BTN.use, delay: 0, guide: lineUp, passed: r => r.now.events.some(e => e.what === 'sporeHit' && !e.b) },
@@ -484,7 +517,7 @@ const hive = [
     cast: [copy, spare], shot: [24.7, 1.25, 16.29, 23.28, 0.72, 18.58],
     change: [25, 0.88, 16.85, 23.38, 0.8, 18.56],
     steps: [
-      { key: 'E', title: 'Copy the crate', hint: 'Look at a crate and tap E. Your feet root while the new skin grows.',
+      { key: 'E', title: 'Copy the crate', target: () => spot(ahead(copy, 1.35), 0.94), hint: 'Look at a crate and tap E. Your feet root while the new skin grows.',
         demo: BTN.use, guide: lineUp, passed: r => !r.body.native && r.body.kind === 0 && r.now.me.job === JOB.none },
       { key: 'F', title: 'Shut your lid', hint: 'You copied an open crate. Shut it so a miner has a reason to reach inside.',
         demo: BTN.lamp, passed: r => !r.body.used },
@@ -609,7 +642,7 @@ const hive = [
     cast: [cutter, spare], shot: [54.78, 1.12, 31.14, 55.41, 0.85, 28.71],
     prepare(r) { r.settle(s => !s.now.sabotage); },
     steps: [
-      { key: 'Hold E', title: 'Tear up the bench', hint: 'Keep facing the bench and hold E until it gives.',
+      { key: 'Hold E', title: 'Tear up the bench', target: press, hint: 'Keep facing the bench and hold E until it gives.',
         demo: BTN.use, guide: lineUp, passed: r => r.now.shop.press.broken },
     ],
     end: 'The rack stays shut until the wrench arrives. Watch for kits already in their hands. While your claws rest, plant a spore by a machine.',

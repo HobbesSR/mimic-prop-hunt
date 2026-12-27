@@ -116,7 +116,7 @@ export function showPicture(element, subject) {
 // with no input (such as an approaching rescue) only needs the subject.
 export const lessonArt = {
   search: { photo: 'search', steps: [['case', 'scan'], ['bolt', 'harness']], why: 'Keep a friend watching your back.' },
-  cell: { photo: 'cell', preview: ['cell', 'lampOff'], steps: [['walker', 'cell'], ['cell', 'lampOff'], ['lampOff', 'lamp']], why: 'The lamps go with the cell.' },
+  cell: { photo: 'cell', preview: ['cell', 'lampOff'], steps: [['walker', 'cell'], ['cell', 'lampOff'], ['lampOff', 'headlamp']], why: 'Take the cell, then switch on your headlamp.' },
   relight: { photo: 'empty', preview: ['cell', 'lamp'], steps: [['hauler', 'socket'], ['cell', 'lamp']], why: 'Light the way for a teammate.' },
   ore: { photo: 'ore', preview: ['heap', 'cart'], steps: [['seam', 'heap'], ['heap', 'hauler'], ['hauler', 'cart'], ['heap', 'cart'], ['miner', 'spray']], why: 'The cart pays for your ride.' },
   kit: { photo: 'wall', preview: ['crimper', 'kit'], steps: [['hook', 'crimper'], ['crimper', 'kit']], why: 'Make a kit for the wrench.' },
@@ -126,7 +126,7 @@ export const lessonArt = {
   prune: { photo: 'bud', preview: ['spray', 'cleared'], steps: [['smaller', 'bud'], ['bud', 'cleared']], why: 'A surviving bud grows back.' },
   drill: { photo: 'crown', preview: ['drill', 'cleared'], steps: [['drill', 'smaller'], ['smaller', 'cleared']], why: 'Save spray. Spend time.' },
   rescue: { photo: 'rescue', preview: ['spray', 'freed'], steps: [['miner', 'spray'], ['walker', 'grip'], ['spray', 'freed']], why: 'A single hit can save them.' },
-  haul: { photo: 'pull', preview: ['hand', 'freed'], steps: [['grip', 'hand'], ['miner', 'lamp'], ['hand', 'freed']], why: 'Follow the swing to break the grip.' },
+  haul: { photo: 'pull', preview: ['hand', 'freed'], steps: [['grip', 'hand'], ['hand', 'freed']], why: 'Follow the swing to break the grip.' },
   decoy: { photo: 'locker', preview: ['locker', 'mimic'], steps: [['locker', 'scan'], ['spray', 'mimic']], why: 'A pulse exposes the hunter.' },
   lift: { photo: 'gate', preview: ['call', 'aboard'], steps: [['cell', 'fed'], ['call', 'lift'], ['lift', 'rise'], ['walker', 'aboard']], why: 'The crew needs just one rider.' },
   copy: { photo: 'copy', preview: ['shell', 'hiding'], steps: [['open-case', 'shell'], ['open-case', 'case'], ['shell', 'hiding'], ['hiding', 'sonar']], why: 'Become the box they need.' },
@@ -147,10 +147,10 @@ export function lessonPreview(id) {
 export const takeaways = {
   search: ['miner', 'R', 'spray', 'Cover the opener'],
   decoy: ['trusted', '', 'spray', 'A clear scan can lie'],
-  cell: ['cell', 'E + mouse', 'socket', 'Seat it at the lift'],
+  cell: ['lampOff', 'F', 'headlamp', 'Switch on your headlamp'],
   ore: [['fed', 'loaded'], '', 'call', 'Both unlock the call'],
   rescue: ['walker', 'W', 'freed', 'Run together'],
-  haul: ['grip', 'F', 'lamp', 'Light weakens its grip'],
+  haul: ['hand', 'Mouse', 'freed', 'Follow the swing'],
   lift: ['walker', 'W', 'aboard', 'One rider wins'],
   relight: ['cell', 'E + mouse', 'lift', 'Take it home later'],
   kit: [['wrench', 'kit'], 'E + mouse', 'pump', 'Mend a machine'],
@@ -198,8 +198,8 @@ export const rows = {
   ],
   'rescue pull': [
     ['grip', 'E', 'hand', 'Take hold'],
-    ['hand', 'A or D', 'freed', 'Pull with the swing'],
     takeaways.haul,
+    ['grip', 'F', 'headlamp', 'Light makes it easier'],
   ],
   'search find': [
     [...searchForCell(), 'Find a cell…'],
@@ -208,8 +208,8 @@ export const rows = {
   ],
   'cell carry': [
     ['cell', 'E + mouse', 'hauler', 'Take it. Lights out.'],
-    ['miner', 'F', 'lamp', 'Light your way'],
     takeaways.cell,
+    ['cell', 'E + mouse', 'socket', 'Seat it at the lift'],
   ],
   'empty relit': [
     ['shade', 'Mouse', 'socket', 'Look for a red ring'],

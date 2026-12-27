@@ -21,7 +21,7 @@ Written for agents first. A fresh session should reach the one or two documents 
 | Cut a story, find a bot shift or change the report | [22.3.2](22.3.2-the-report.md) |
 | Edit models, joints, surfaces or the level plan in Blender | [22.4.2](22.4.2-assets.md) |
 | Change menus, HUD, input or sound | [22.3](22.3-client.md) |
-| Change the field guide, First shift films or practice drills | [22.3.4](22.3.4-first-shift.md) |
+| Change the field guide, tutorial films or practice drills | [22.3.4](22.3.4-first-shift.md) |
 | Change the mine, props, loot or lamps | [22.6](22.6-mine-and-light.md) |
 | Change the bots | [22.7](22.7-bots.md) |
 | Change multiplayer | [22.5](22.5-server.md) |

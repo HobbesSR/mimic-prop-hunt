@@ -111,6 +111,21 @@ export function tripod(game, { cut, frames }) {
   return best;
 }
 
+// The longest sonar return fades in under two seconds. Use only this
+// hunter’s own samples. The first frame can contain events from before
+// the cut, when the event cursor still belonged to the previous shot.
+function recentSounds(frames, cursor, time) {
+  let first = cursor;
+  while (first > 1 && time - snapshotTime(frames[first - 1]) < 2) first--;
+  const history = [];
+  for (let i = Math.max(1, first); i <= cursor; i++) {
+    if (eventSequence(frames[i]) === eventSequence(frames[i - 1])) continue;
+    const snap = decode(frames[i]);
+    for (const event of snap.events) history.push({ event, age: time - snap.time });
+  }
+  return history;
+}
+
 /** Decode just the frames on either side of the playhead, emitting sounds
  * once on forward play and resetting the renderer on any cut or scrub. */
 export function picture(take, time, previous, wide) {
@@ -132,5 +147,7 @@ export function picture(take, time, previous, wide) {
   const me = actors.get(before.slot);
   const look = wide ? { free: take.camera } : { yaw: me.yaw, pitch: me.pitch };
   const view = { actors, snap: before, events, harm: null, lead: 0 };
-  return { time, view, look, cursor, before, next };
+  let history = null;
+  if (!previous) history = me.mimic && !wide ? recentSounds(frames, cursor, time) : [];
+  return { time, view, look, cursor, before, next, history };
 }
