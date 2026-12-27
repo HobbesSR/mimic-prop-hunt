@@ -13,11 +13,13 @@ import { stage } from './last-pull.mjs';
 import { BTN, JOB, KINDS, LIFT, TICK, decode, loadCore } from '../web/src/core.js';
 import { hand } from '../web/src/first-shift/hand.js';
 import { sectorAt } from '../web/src/regions.js';
+import { wrap } from '../web/src/session.js';
 
 const { values, positionals } = parseArgs({ options: { draft: { type: 'boolean' }, encode: { type: 'boolean' } }, allowPositionals: true }), { draft } = values;
 const W = 924, H = 396, SCALE = 2, OUT = '.shots/loop';
-/** Frames of the dissolve, how much a pixel has to change to be drawn again, over three channels, and colours in a shot. */
-const MELT = 5, QUIET = 26, COLOURS = 160;
+/** Frames of the dissolve, how much a pixel has to change to be drawn again, over three channels, how far
+ * off it may stay once the picture stands still, how little counts as still, and colours in a shot. */
+const MELT = 5, QUIET = 26, REST = 13, STILL = 5, COLOURS = 160;
 const CREW = 4, HIVE = 3, HUNTER = 6, TOOLBOX = KINDS.findIndex((k) => k.name === 'toolbox');
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
 const facing = (from, to) => Math.atan2(from.x - to.x, from.z - to.z), away = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -90,7 +92,10 @@ function copying() {
     if (a?.kind === TOOLBOX && !a.native && s.me.job === JOB.none) mark('grown');
     if (a?.set >= 1) mark('set');
     const low = Math.atan2(0.4 - 0.7, away(box, real));
-    return a?.native || s.me.job ? { buttons: t === 12 ? BTN.use : 0, yaw: to, pitch: low } : { buttons: !a?.set && t % 40 === 0 ? BTN.set : 0, yaw: real.yaw, pitch: low };
+    if (a?.native || s.me.job) return { buttons: t === 40 ? BTN.use : 0, yaw: to, pitch: low };
+    // A body turns its back on the view. Line the copy up with the real one before it folds, as the next shot has it.
+    const square = a && Math.abs(wrap(a.body - real.yaw)) < 0.01;
+    return { buttons: square && !a.set && t % 4 === 0 ? BTN.set : 0, yaw: real.yaw + Math.PI, pitch: low };
   });
 }
 const mine = mining(), cell = pulling(), copy = copying();
@@ -145,7 +150,6 @@ for (const name of wanted) if (!shots[name]) throw new Error(`No shot called ${n
 
 /** Everything below runs in the page. */
 function prepare({ shot, cradle, seed, crew, hive, dt, W, H }) {
-  window.requestAnimationFrame = () => 0;
   mh.renderer.setQuality('high');
   Object.assign(mh.settings, { crew, hive, ride: false });
   mh.solo('spectate', seed);
@@ -194,6 +198,7 @@ function prepare({ shot, cradle, seed, crew, hive, dt, W, H }) {
   }
   globalThis.capture = (tick) => {
     while (t < tick) step(!!shot.home || t > shot.ticks[0] - 100);
+    if (!shot.home && session.now.tick !== t) throw new Error(`The page is at tick ${session.now.tick} and the rehearsal at ${t}`);
     place();
     mh.tick(0);
   };
@@ -226,7 +231,8 @@ function join(gifs) {
 
 /**
  * One palette for each shot, and a pixel that has hardly changed keeps its colour, since a GIF only stores what
- * changes. The end dissolves into the beginning.
+ * changes. It catches up when the picture under it stands still, or whatever moved would leave a ghost behind. The
+ * end dissolves into the beginning.
  */
 function encode(names) {
   const size = W * H * 3, ffmpeg = (args) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...args]);
@@ -234,14 +240,18 @@ function encode(names) {
   names.forEach((name, k) => {
     ffmpeg(['-i', `${OUT}/${name}-%03d.png`, '-vf', `scale=${W}:${H}:flags=lanczos`, '-pix_fmt', 'rgb24', '-f', 'rawvideo', `${OUT}/${name}.raw`]);
     const film = readFileSync(`${OUT}/${name}.raw`), n = film.length / size;
+    let last;
     first ??= Uint8Array.from(film.subarray(0, size));
     for (let f = 0; f < n; f++) {
       const now = film.subarray(f * size, (f + 1) * size), before = f ? film.subarray((f - 1) * size, f * size) : null;
       const part = k === names.length - 1 ? Math.max(0, f - (n - 1 - MELT)) / (MELT + 1) : 0;
       if (part) for (let i = 0; i < size; i++) now[i] += (first[i] - now[i]) * part;
+      const drawn = Uint8Array.from(now), far = (a, b, i) => Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
       if (before) for (let i = 0; i < size; i += 3) {
-        if (Math.abs(now[i] - before[i]) + Math.abs(now[i + 1] - before[i + 1]) + Math.abs(now[i + 2] - before[i + 2]) < QUIET) now.set(before.subarray(i, i + 3), i);
+        const off = far(now, before, i);
+        if (off < QUIET && (off <= REST || far(now, last, i) > STILL)) { now[i] = before[i]; now[i + 1] = before[i + 1]; now[i + 2] = before[i + 2]; }
       }
+      last = drawn;
     }
     writeFileSync(`${OUT}/${name}.raw`, film);
   });
@@ -262,6 +272,8 @@ try {
     for (let name; (name = queue.shift());) {
       const shot = shots[name], page = await open(`&seed=${seed}`), [from, till] = shot.ticks, n = draft ? 4 : shot.frames;
       await page.waitForFunction(() => globalThis.mh?.game.view, null, { timeout: 20000 });
+      // A frame the page has already asked for would play a few ticks of its own once the scene is set.
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => { window.requestAnimationFrame = () => 0; setTimeout(done, 60); })));
       await page.evaluate(prepare, { shot, cradle: bluff.cradle, seed, crew: CREW, hive: HIVE, dt: TICK, W: W * SCALE, H: H * SCALE });
       for (let i = 0; i < n; i++) {
         const u = i / (n - 1);
