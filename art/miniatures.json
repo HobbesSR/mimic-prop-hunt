@@ -57,7 +57,7 @@
   "portraits": {
     "hauler": {"lesson": "lift", "step": -1, "offset": 43, "angle": 2.42, "height": 0.92, "exposure": 1.55},
     "walker": {"lesson": "lift", "step": 3, "offset": 57, "lead": 19, "angle": 2.05, "height": 0.86, "exposure": 1.8},
-    "grip": {"lesson": "clutch", "step": 1, "offset": 14, "lead": 28, "angle": 1.85, "height": 0.9, "exposure": 3.6, "paired": true},
+    "grip": {"lesson": "clutch", "step": 1, "offset": 14, "lead": 28, "angle": 2.78, "height": 0.9, "distance": 4.5, "exposure": 10, "paired": true},
     "mimic": {"lesson": "copy", "step": -1, "offset": 32, "angle": 2.77, "height": 0.92},
     "shell": {"lesson": "copy", "step": 2, "offset": 12, "angle": 0.66, "height": 0.63, "cameraHeight": 3.55, "distance": 6.2, "exposure": 3.95}
   }

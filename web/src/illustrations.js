@@ -15,6 +15,7 @@ const props = new Map(Object.entries(miniatures.models)
   .map(([key, recipe]) => [recipe.models[0], key]));
 
 export const propPicture = kind => props.get(KINDS[kind]?.name);
+export const searchForCell = (lid = 'case') => [lid, 'E + mouse', 'cell'];
 
 const fixtures = {
   [STATION.bench]: 'bench', [STATION.kitBench]: 'kitBench', [STATION.receptacle]: 'socket',
@@ -183,7 +184,7 @@ export const rows = {
   'rescue spray': [
     ['mimic', 'Mouse', 'eye', 'Face the lunge'],
     ['miner', 'R', 'spray', 'Draw before it grabs'],
-    ['spray', 'Left mouse', 'target', 'Fire before the grip closes'],
+    ['spray', 'Hold left mouse', 'target', 'Fire before the grip closes'],
   ],
   'retreat spray': [
     ['miner', 'R', 'spray', 'A friend draws'],
@@ -196,7 +197,7 @@ export const rows = {
     takeaways.haul,
   ],
   'search find': [
-    ['case', 'E + mouse', 'cell', 'Find a cell…'],
+    [...searchForCell(), 'Find a cell…'],
     ['harness', '', 'fuel', '…or gear and fuel'],
     ['flare', 'G', 'lamp', 'Tank full? Throw a flare'],
   ],

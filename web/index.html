@@ -17,7 +17,7 @@
   <ol id="feed" aria-live="polite"></ol>
   <div id="cross"></div>
   <div id="trace" class="scanner"><canvas width="260" height="70"></canvas><p></p></div>
-  <div id="alarm"><p id="alarm-main"></p><p id="alarm-note"></p><i></i></div>
+  <div id="alarm"><div id="alarm-route" class="route" aria-hidden="true"></div><p id="alarm-main"></p><p id="alarm-note"></p><i></i></div>
   <div id="burn" hidden><span></span><i></i></div>
   <div id="found">
     <b></b><span></span>
@@ -61,7 +61,7 @@
     <div><kbd>A</kbd><span><b></b><i></i></span><kbd>D</kbd></div>
     <strong></strong>
   </div>
-  <div id="tug"><i></i><i></i><p></p><strong></strong></div>
+  <div id="tug"><i></i><i></i><p><span id="swing"></span><span></span></p><strong></strong></div>
   <div id="ways"></div>
   <div id="marks"></div>
   <div id="after"><h2>Eaten</h2><p id="after-note"></p><p class="keys"></p><p id="after-watch"></p></div>
@@ -281,8 +281,8 @@
           </article>
           <article data-film="haul" data-mark="hand" data-scenes="rescue pull" hidden>
             <h3>Out of spray? Pull together</h3>
-            <p>Tap <kbd>E</kbd> beside a pinned friend. Watch which way the arms drag them. Swing the mouse or hold <kbd>A</kbd> or <kbd>D</kbd> <strong>with the pull</strong>.</p>
-            <p>Amber means the arms are tightening. Green means you found the weak side. Follow it when the hunter changes direction.</p>
+            <p>Put down a load with <kbd>Q</kbd>. Tap <kbd>E</kbd> beside a pinned friend. Swing the mouse or hold <kbd>A</kbd> or <kbd>D</kbd> <strong>with the pull</strong>.</p>
+            <p>Follow the <strong>amber arrow</strong>. Green means you found the weak side. Move again when the arrow returns.</p>
             <p>Shine your <kbd>F</kbd> headlamp at the hunter to loosen its arms. A second rescuer helps too. Be ready to move as soon as your friend is free.</p>
           </article>
           <article data-film="search" data-mark="flare" data-scenes="search find" hidden>

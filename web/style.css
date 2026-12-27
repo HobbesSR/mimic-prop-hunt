@@ -158,8 +158,11 @@ button.go:hover { background: #ffc26a; }
   background: var(--bone); color: var(--enamel); line-height: 1; font-variant-numeric: tabular-nums;
 }
 .example > .valve-number { position: absolute; right: -.16rem; bottom: .03rem; font-size: .94rem; box-shadow: 0 0 0 2px var(--enamel); }
-.example:is(.aboard, .stowaway) > span { top: 0; bottom: auto; right: -3%; }
-.example:is(.aboard, .stowaway) img + img { position: absolute; bottom: 3%; width: 46%; height: 65%; left: 19%; filter: drop-shadow(0 0 2px #050505); }
+.example:is(.aboard, .stowaway) > span { top: 0; bottom: auto; right: -3%; width: 43%; }
+.subject .example:is(.aboard, .stowaway) img + img {
+  position: absolute; bottom: 2%; width: 81%; height: 86%; left: 1%;
+  filter: brightness(1.55) drop-shadow(0 0 2px #050505);
+}
 .example.lost .mini { rotate: 50deg; opacity: .68; }
 .growth { color: var(--mist); }
 .growth .mini { transform-origin: 50% 70%; scale: .9; translate: 0 -10%; }
@@ -276,7 +279,6 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #honours li { display: flex; gap: .75rem; align-items: center; border-left: 3px solid #e9dfc738; padding-left: .65rem; }
 #honours .subject { width: 3rem; height: 2.85rem; flex: none; }
 .report .subject :is(.mini, .example) { height: 100%; min-height: 0; }
-.report .subject :is(.aboard, .stowaway) img + img { height: 65%; }
 #honours li.you { border-color: var(--bone); }
 #honours b { font-size: 1.2rem; margin-right: 0.6rem; }
 #honours p { color: #cfc6b1; }
@@ -665,6 +667,8 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 .training #hud #alarm { top: 23%; }
 .training #hud #alarm.committed { top: 4.5rem; left: auto; right: 1.8rem; text-align: right; }
 .training.watching #hud #alarm.committed { top: 1.4rem; }
+/* The coach already shows this action in the opposite corner. */
+.training #hud #alarm.committed #alarm-route { display: none; }
 .training.watching #hud :is(#miner-kit, #mimic-kit) { bottom: 6.4rem; }
 .training #hud #work { padding: 8rem 0 1.5rem; }
 .training #hud #work canvas { width: min(92vw, 121vh); }
@@ -734,11 +738,13 @@ body:not(.training) #top, #hud #dispatch {
   position: relative; grid-area: 1 / 2; left: auto; translate: none; justify-self: center;
 }
 #hud #dispatch { grid-row: 2; margin-top: .55rem; }
-#hud :is(#task, #feed) {
+#hud :is(#task, #feed), body:not(.training, .staged) #hud #alarm.committed {
   position: relative; grid-row: 1 / 3; margin: 1.25rem var(--edge);
   max-width: min(20rem, calc(100% - 2 * var(--edge))); min-width: 0;
 }
-#hud #task { grid-column: 1; justify-self: start; }
+#hud #task, body:not(.training, .staged) #hud #alarm.committed { grid-column: 1; justify-self: start; }
+body:not(.training, .staged) #hud #alarm.committed { inset: auto; }
+body:not(.training) #hud #alarm:not(.committed) { top: auto; bottom: 54%; }
 #hud #feed { grid-column: 3; justify-self: end; }
 #work { display: none; inset: 0; place-items: center; background: radial-gradient(ellipse, #08080bee 30%, #08070b5c 79%, #0c0909ab); }
 #work canvas { width: min(95vw, 157vh); filter: drop-shadow(0 1.1rem 1rem #0009); }
@@ -845,9 +851,10 @@ body:not(.calm) #top.shorting .grid { animation: beat 1.3s ease-in-out infinite;
 }
 #dispatch.order .route, .order .load { display: flex; align-items: center; gap: .26rem; }
 #dispatch.order .route { --size: clamp(1.9rem, 4vw, 3.2rem); justify-content: center; }
-.order .load { border-right: 1px solid #ead9c84d; padding-right: .5rem; margin-right: .2rem; font-variant-numeric: tabular-nums; }
-.order .load:first-child { color: var(--cell); }
-.order .load:nth-child(2) { color: var(--amber); }
+.order .load { font-variant-numeric: tabular-nums; }
+.order .load.cell { color: var(--cell); }
+.order .load.heap { color: var(--amber); }
+#dispatch.order .route > b { color: var(--bone); margin-inline: .12rem; }
 #task-main { font-size: 1.25rem; font-weight: 600; text-wrap: balance; }
 #task-note { color: #cfc6b1; text-wrap: pretty; }
 #feed { list-style: none; padding: 0; display: grid; justify-items: end; gap: .22rem; }
@@ -920,15 +927,22 @@ body.calm #found.on { animation: none; }
 .scanner.found p { color: var(--raw); font-size: 1.3rem; }
 #alarm { left: 50%; top: 24%; translate: -50%; text-align: center; opacity: 0; }
 #alarm.on { opacity: 1; }
+#alarm-route {
+  display: inline-flex; align-items: center; gap: .28rem; --size: 3.6rem; max-width: 100%; margin-bottom: .3rem;
+  padding: .35rem .62rem; border-radius: .3rem; background: #0a1014e6; color: var(--bone);
+}
+#alarm-route .subject:has(.key-face) { font-size: 1.48rem; }
+#alarm.committed #alarm-route { --size: 3.12rem; gap: .16rem; }
+#alarm.committed #alarm-route .subject:has(.key-face) { font-size: 1rem; }
 #alarm-main { font-size: 2.6rem; font-weight: 700; color: #fff; line-height: 1.1; }
 #alarm-note { font-size: 1.15rem; }
-#alarm i { position: relative; display: block; height: 5px; margin-top: 0.7rem; background: var(--raw); transform-origin: left; border-radius: 3px; }
+#alarm > i { position: relative; display: block; height: 5px; margin-top: 0.7rem; background: var(--raw); transform-origin: left; border-radius: 3px; }
 #alarm::before { content: ""; position: absolute; inset: auto 0 0; height: 5px; border-radius: 3px; background: #170e09c9; box-shadow: 0 1px 5px #0008; }
 #alarm.committed { left: 1.8rem; top: 1.4rem; translate: none; width: min(14rem, 29vw); text-align: left; }
 #alarm.committed #alarm-main { font-size: 1.7rem; }
 #alarm.committed #alarm-note { font-size: 1rem; margin-top: 0.15rem; text-wrap: pretty; }
 #alarm.breakaway #alarm-main, #prompt.breakaway { color: var(--mist); }
-#alarm.breakaway i, #prompt.breakaway > i { background: var(--mist); }
+#alarm.breakaway > i, #prompt.breakaway > i { background: var(--mist); }
 #burn { --tone: var(--amber); left: 50%; bottom: 19%; translate: -50%; text-align: center; font-weight: 600; width: 13rem; }
 #burn::after, #burn i { content: ""; display: block; height: 5px; border-radius: 2px; }
 #burn::after { margin-top: 0.3rem; background: #170e09c9; box-shadow: 0 1px 5px #0008; }
@@ -1048,11 +1062,20 @@ body.calm :is(#pod .heart, #pod.ripe .ring) { animation: none; }
 #tug::after { inset: 0 0 0 auto; scale: -1 1; }
 #tug i { position: absolute; inset: 0 auto 0 0; width: 24vw; opacity: var(--left, 0); background: radial-gradient(100% 62% at 0 50%, rgb(var(--glow) / 0.75), rgb(var(--glow) / 0.22) 45%, transparent); mix-blend-mode: screen; }
 #tug i + i { inset: 0 0 0 auto; opacity: var(--right, 0); scale: -1 1; }
-#tug p { position: absolute; inset: auto 0 13%; font-size: 1.25rem; font-weight: 600; }
+#tug p {
+  display: flex; align-items: center; justify-content: center; gap: .4em;
+  position: absolute; inset: auto 0 max(13%, 10% + 1.6rem); font-size: 1.25rem; font-weight: 600;
+}
+#swing:not([hidden]) { background: #0a1014d4; border-radius: .22rem; padding: .2rem .38rem; color: rgb(var(--glow)); }
+#swing .look { font-size: 1.55em; line-height: 1; }
 #tug strong { position: absolute; inset: auto 0 10%; color: var(--dust); transition: opacity 1s; }
 #tug.known strong { opacity: 0; }
 .training.watching #hud #tug p { bottom: 7.4rem; }
 .training.watching #hud #tug strong { bottom: 5.6rem; }
+@media (max-width: 700px) {
+  .training.watching #hud #tug strong { display: none; }
+  .training.watching #hud #tug p { bottom: 7.65rem; }
+}
 #ways { inset: 0; }
 #ways > div { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 0.35rem; height: 1.5rem; margin: -0.75rem; opacity: 0.8; color: var(--ink); white-space: nowrap; font-size: 0.88rem; font-weight: 600; }
 #ways > div[hidden] { display: none; }
@@ -1257,7 +1280,7 @@ body.calm :is(#pod .heart, #pod.ripe .ring) { animation: none; }
   #feed { font-size: .93rem; }
 }
 @media (max-width: 900px), (max-height: 520px) {
-  #hud :is(#task, #feed) { margin-top: .8rem; font-size: .88rem; }
+  #hud :is(#task, #feed), body:not(.training, .staged) #hud #alarm.committed { margin-top: .8rem; font-size: .88rem; }
   #miner-kit, #mimic-kit { left: 1rem; }
   #task-route { --size: 2.1rem; gap: .12rem; }
   #task-route .subject:has(.key-face) { font-size: .8rem; }
@@ -1268,17 +1291,27 @@ body.calm :is(#pod .heart, #pod.ripe .ring) { animation: none; }
   #dispatch.order .route { --size: 1.9rem; }
   #hud #dispatch { margin-top: .3rem; }
   #task-main { font-size: 1.02rem; }
-  #alarm.committed { top: 0.8rem; left: 1rem; }
   #alarm.committed #alarm-main { font-size: 1.3rem; }
+  #alarm-route { --size: 2.5rem; }
+  #alarm-route .subject:has(.key-face) { font-size: 1.22rem; }
+  #alarm.committed #alarm-route { --size: min(2.6rem, 6.2vw); }
+  #alarm-main { font-size: 1.95rem; }
+  #tug p { font-size: 1.08rem; }
   #top { font-size: 0.8rem; top: 0; }
   #top .glass { zoom: 0.72; }
 }
 @media (max-width: 760px) {
   #top .glass { zoom: .62; }
   #task-main { font-size: .92rem; }
+  #tug p { font-size: 1rem; }
+  #tug strong { font-size: .88rem; }
+  #swing:not([hidden]) + span { display: none; }
   #feed li { flex-wrap: wrap; justify-content: flex-end; }
   #feed li:nth-last-child(n+3) { display: none; }
   #task-route { --size: 1.85rem; padding-inline: .15rem; }
+  #task-route > b, #alarm.committed #alarm-route > b { font-size: 1rem; }
+  #dispatch.order .route, .order .load { gap: .06rem; }
+  #dispatch.order .route > b { margin: 0; }
 }
 @media (max-height: 505px) {
   #hud.mimic:has(#prompt.copy.on) #dispatch { visibility: hidden; }

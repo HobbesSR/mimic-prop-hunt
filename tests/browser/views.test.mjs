@@ -1,7 +1,7 @@
 // What each side is shown, checked a frame at a time.
 import assert from 'node:assert/strict';
 import { browser } from './page.mjs';
-import { FOCUS, JOB, KINDS, decode } from '../../web/src/core.js';
+import { FOCUS, JOB, KINDS, LIFT_STATE, decode } from '../../web/src/core.js';
 
 const { test, ready } = await browser();
 
@@ -180,13 +180,16 @@ test('a bite clears the scanner, turns the view once and holds the aim to the hu
     tick(1 / 60);
     const clear = trace();
     view.events = [];
-    Object.assign(view.snap.me, { held: 1, heldBy: hunter.slot });
+    miner.tool = 0;
+    Object.assign(view.snap.me, { held: 1, heldBy: hunter.slot, charges: 1 });
     tick(1 / 60);
     const snared = trace();
+    const quickDraw = !!document.querySelector('#alarm.on .key-face.hold .mouse');
     for (let i = 1; i < 12; i++) tick(1 / 60);
     const turned = Math.cos(renderer.camera.rotation.y);
     hunter.grip = view.snap.me.held = 2;
     for (let i = 0; i < 40; i++) tick(1 / 60);
+    const pinned = !!document.querySelector('#alarm.on img[src$="item-miner.webp"]') && !document.querySelector('#alarm .key-face');
     // Pinned, a small turn of the mouse stays where it was put. A big one stops at the edge of the grip.
     input.yaw = Math.PI + 0.25;
     const aim = input.yaw;
@@ -199,9 +202,11 @@ test('a bite clears the scanner, turns the view once and holds the aim to the hu
     input.yaw += 0.75;
     const free = input.yaw;
     tick(1 / 60);
-    return { traces: [clear, snared, trace()], turned, moved, held, freed: input.yaw - free, camera: renderer.camera.rotation.y - free };
+    return { traces: [clear, snared, trace()], quickDraw, pinned, turned, moved, held, freed: input.yaw - free, camera: renderer.camera.rotation.y - free };
   });
   assert.deepEqual(result.traces, [true, false, false]);
+  assert.ok(result.quickDraw, 'hold the trigger as the can comes up');
+  assert.ok(result.pinned, 'only a teammate can act once the grip closes');
   assert.ok(result.turned < -0.97);
   assert.equal(result.moved, 0);
   assert.ok(result.held > 0.3 && result.held < 0.5, `held to the hunter: ${result.held}`);
@@ -210,9 +215,9 @@ test('a bite clears the scanner, turns the view once and holds the aim to the hu
   await page.close();
 });
 
-test('a rescue takes priority over a spore in the same spray cone', async () => {
+test('a rescue takes priority over a spore in the same spray cone and an open lift', async () => {
   const page = await ready('&seed=7');
-  const prompts = await page.evaluate(() => {
+  const prompts = await page.evaluate(open => {
     mh.solo('miner', 7);
     const { game, input, tick } = mh;
     const view = game.session.frame(1 / 60, input);
@@ -229,13 +234,16 @@ test('a rescue takes priority over a spore in the same spray cone', async () => 
     };
     const alone = prompt();
     friend.sprayRescue = true;
+    snap.lift = open;
     const both = prompt();
+    const save = !!document.querySelector('#task-route .freed') && !!document.querySelector('#task-route .mouse');
     self.tool = 0;
     const draw = prompt();
     snap.me.charges = 0;
     const empty = prompt();
-    return { alone, both, draw, empty, lamp: document.querySelector('#lamp span').textContent };
-  });
+    return { alone, both, save, draw, empty, lamp: document.querySelector('#lamp span').textContent };
+  }, LIFT_STATE.open);
+  assert.ok(prompts.save, 'the pictured action agrees with the prompt during boarding');
   assert.equal(prompts.alone, 'Kill the root');
   assert.match(prompts.both, /^Free .+ · Kill root$/);
   assert.match(prompts.draw, /^Draw spray to free /);

@@ -28,7 +28,10 @@ try {
   await page.addStyleTag({ content: `
     #coach, #hud > :not([data-subject]) { display: none !important; }
     #hud [data-subject], #hud [data-subject] * { animation: none !important; transition: none !important; }
-    .training.watching #hud #alarm.committed { top: 7%; right: 15%; }
+    .training.watching #hud #alarm.committed { top: 7%; right: 15%; width: max-content; }
+    .training.watching #hud #alarm.committed #alarm-route { display: inline-flex; }
+    #alarm-main, #alarm-note, #tug p > span:last-child, #tug strong { display: none; }
+    #hud #tug #swing { font-size: 2rem; }
     #hud #pod { bottom: .5rem; }
     #hud #pod .ring { opacity: 1; }
     #hud #found.on { opacity: 1; }

@@ -86,6 +86,9 @@ export class Film {
         view.events = snap.events;
         view.harm = null;
       }
+      // The hunter can swing either way until an arm reaches its limit.
+      // Keep the demonstrator's choice even when the film jumps backwards.
+      if (view.snap.me.contest) view.swing = r.way ?? 0;
       this.frames.push({ view, look, cue, part, speed, reverse, buttons: r.buttons });
       if (r.passed && r.since >= out) break;
     }

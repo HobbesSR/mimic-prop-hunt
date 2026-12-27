@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { OUTCOME, decode, loadCore } from '../web/src/core.js';
-import { picture } from '../web/src/illustrations.js';
+import { routeArt } from '../web/src/illustrations.js';
 import { dispatchLine, radioCue, unfound, welcome } from '../web/src/dispatch.js';
 import { SCENES, endingScene, reportScene } from '../web/src/score.js';
 
@@ -58,7 +58,7 @@ test('the radio makes sense all the way through a match, on both sides', () => {
           if (!line) continue;
           said.add(line);
           const [topic, steps] = radioCue(e, snap, scenery, actors.get(slot).mimic);
-          assert.ok(topic && steps.length > 0 && steps.every(picture), e.what);
+          assert.ok(topic && steps.length > 0 && routeArt(steps), e.what);
         }
         after[k] = snap.events.at(-1)?.seq ?? after[k];
         return snap.outcome;

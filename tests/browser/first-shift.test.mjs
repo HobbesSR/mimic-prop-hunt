@@ -1,5 +1,6 @@
 ﻿import assert from 'node:assert/strict';
 import { browser } from './page.mjs';
+import { plates } from '../../web/src/field-plates.js';
 
 const { test, ready } = await browser();
 
@@ -210,6 +211,25 @@ test('a film leads to a practised drill without recording a shift', async () => 
   await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view);
   assert.equal(await page.evaluate(() => document.body.classList.contains('training') || document.body.classList.contains('watching')), false);
   assert.equal(await page.isVisible('#coach'), false);
+  await page.close();
+});
+
+test('the two rescue pictures keep opposite directions when scrubbed backwards', async () => {
+  const page = await ready('&seed=7');
+  await page.click('#first-shift');
+  for (const [plate, arrow] of [[plates.pull, '→'], [plates.clutch, '←']]) {
+    await page.click(`#drills [data-film-for="${plate.lesson}"]`);
+    const [frame, end] = await page.evaluate(({ cut, fraction }) => {
+      const { cuts, length } = mh.coach.film;
+      return [Math.round(cuts[cut] + fraction * ((cuts[cut + 1] ?? length) - cuts[cut])), length];
+    }, plate);
+    for (const at of [frame, end, frame]) {
+      await page.fill('#film-time', String(at));
+      await page.waitForFunction(i => mh.game.view.snap === mh.coach.film.frames[i].view.snap, at);
+      if (at === frame) assert.equal(await page.textContent('#tug.on #swing .look'), arrow);
+    }
+    await page.keyboard.press('Escape');
+  }
   await page.close();
 });
 

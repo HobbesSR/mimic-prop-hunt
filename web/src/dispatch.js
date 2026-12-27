@@ -1,5 +1,5 @@
 // The voice on the radio, and the one the hive hears. They only say what both sides are already told.
-import { fixturePicture, tapPicture } from './illustrations.js';
+import { fixturePicture, searchForCell, tapPicture } from './illustrations.js';
 import { KIT, STATION } from './core.js';
 import { MACHINES, SECTORS, lastLegs, list } from './regions.js';
 const NUMBER = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
@@ -45,7 +45,7 @@ export function radioCue(e, snap, scenery, hive) {
   }
   if (e.what === 'coreFed' || e.what === 'oreBanked') {
     if (hive) return ['order', ['cell', 'socket']];
-    if (snap.cores < snap.coresNeeded) return ['order', snap.toFind === snap.coresNeeded - snap.cores ? ['case', 'cell'] : ['cell', 'socket']];
+    if (snap.cores < snap.coresNeeded) return ['order', snap.toFind === snap.coresNeeded - snap.cores ? searchForCell() : ['cell', 'socket']];
     if (snap.ore < snap.quota) return ['order', ['heap', 'cart']];
     return ['order', ['call', 'lift']];
   }
