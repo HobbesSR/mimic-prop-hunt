@@ -143,7 +143,7 @@ impl Job {
     }
 
     /// Over at the press of a key.
-    fn at_once(self) -> bool {
+    pub fn at_once(self) -> bool {
         matches!(self, Job::Equip(_) | Job::Kit(_))
     }
 
@@ -294,6 +294,8 @@ pub enum What {
     CutOff,
     /// For the searcher alone. Fuel added, or a flare if the tin would spill.
     Provisioned,
+    /// Back on the rack. Only the crimper makes a new kit.
+    KitReturned,
 }
 
 /// Who gets to know.
@@ -1682,7 +1684,7 @@ impl Sim {
                 a.parts = !a.parts;
                 let took = a.parts;
                 if took { self.shop.kits -= 1 } else { self.shop.kits += 1 }
-                self.emit(if took { What::KitTaken } else { What::KitMade }, To::All, i as f32, self.shop.kits as f32, at);
+                self.emit(if took { What::KitTaken } else { What::KitReturned }, To::All, i as f32, self.shop.kits as f32, at);
                 return;
             }
             Job::Seal(s) | Job::Fit(s) => {

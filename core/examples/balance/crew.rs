@@ -1,6 +1,7 @@
 use super::Match;
+use mimic_core::map::Station;
 use mimic_core::math::V2;
-use mimic_core::sim::{DT, Grip, Held, Job, Lift, Sim};
+use mimic_core::sim::{DT, Event, Focus, Grip, Held, Job, Lift, Sim, What, btn};
 
 #[derive(Default)]
 pub struct Crew {
@@ -10,6 +11,9 @@ pub struct Crew {
     rapid: u64,
     idle: Bouts,
     stationary: Bouts,
+    missed_tap: Bouts,
+    retakes: u64,
+    repeated: u64,
 }
 
 #[derive(Default)]
@@ -48,11 +52,16 @@ impl Bouts {
     }
 }
 
+#[derive(Default)]
 struct Miner {
     lamp: bool,
     last_switch: Option<u32>,
     idle: Option<Bout>,
     stationary: Option<Bout>,
+    missed_tap: Option<Bout>,
+    last_take: Option<u32>,
+    returned: bool,
+    consecutive: usize,
 }
 
 pub struct Sample {
@@ -65,7 +74,7 @@ impl Sample {
         Self {
             stats: Crew::default(),
             miners: sim.actors.iter().take(miners).map(|a| Miner {
-                lamp: a.lamp, last_switch: None, idle: None, stationary: None,
+                lamp: a.lamp, ..Miner::default()
             }).collect(),
         }
     }
@@ -88,6 +97,27 @@ impl Sample {
                 && sim.lift == Lift::Waiting && actor.stagger <= 0.0 && actor.job == Job::None;
             self.stats.stationary.sample(&mut state.stationary, eligible, actor.pos, sim.tick, slot);
             self.stats.idle.sample(&mut state.idle, eligible && actor.brain.idle(), actor.pos, sim.tick, slot);
+            let holding = eligible && actor.before & btn::USE != 0
+                && matches!(actor.focus, Focus::Station(s) if actor.brain.goal_station() == Some(s))
+                && sim.offer(slot, actor.focus).is_some_and(Job::at_once);
+            self.stats.missed_tap.sample(&mut state.missed_tap, holding, actor.pos, sim.tick, slot);
+        }
+    }
+
+    pub fn observe(&mut self, sim: &Sim, e: &Event) {
+        let slot = e.a as usize;
+        match e.what {
+            What::KitReturned => self.miners[slot].returned = true,
+            What::KitTaken if matches!(sim.actors[slot].focus, Focus::Station(s) if sim.map.stations[s].what == Station::KitBench) => {
+                let state = &mut self.miners[slot];
+                let again = state.returned && state.last_take.is_some_and(|t| sim.tick - t <= 300);
+                state.consecutive = if again { state.consecutive + 1 } else { 1 };
+                self.stats.retakes += u64::from(again);
+                self.stats.repeated += u64::from(state.consecutive == 3);
+                state.last_take = Some(sim.tick);
+                state.returned = false;
+            }
+            _ => {}
         }
     }
 
@@ -95,6 +125,7 @@ impl Sample {
         for (slot, miner) in self.miners.iter_mut().enumerate() {
             self.stats.idle.end(miner.idle.take(), slot);
             self.stats.stationary.end(miner.stationary.take(), slot);
+            self.stats.missed_tap.end(miner.missed_tap.take(), slot);
         }
         self.stats
     }
@@ -106,7 +137,8 @@ pub fn report(all: &[Match]) {
         sum(|c| c.enabled) as f64 * DT as f64, sum(|c| c.switches), sum(|c| c.rapid),
         sum(|c| c.stutter) as f64 * DT as f64);
     for (label, select) in [("idle", (|c: &Crew| &c.idle) as fn(&Crew) -> &Bouts),
-                            ("stationary", |c: &Crew| &c.stationary)] {
+                            ("stationary", |c: &Crew| &c.stationary),
+                            ("missed tap", |c: &Crew| &c.missed_tap)] {
         let count: u64 = all.iter().map(|m| select(&m.crew).count).sum();
         let ticks: u64 = all.iter().map(|m| select(&m.crew).ticks).sum();
         let worst = all.iter().filter_map(|m| select(&m.crew).worst.map(|b| (m.seed, b)))
@@ -117,4 +149,5 @@ pub fn report(all: &[Match]) {
         }
         println!();
     }
+    println!("crew rapid kit retakes {}, runs of three or more {}", sum(|c| c.retakes), sum(|c| c.repeated));
 }

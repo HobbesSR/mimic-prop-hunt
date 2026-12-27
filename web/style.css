@@ -670,6 +670,8 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 /* The coach already shows this action in the opposite corner. */
 .training #hud #alarm.committed #alarm-route { display: none; }
 .training.watching #hud :is(#miner-kit, #mimic-kit) { bottom: 6.4rem; }
+/* The job has finished. Only letting go can move the drill on. */
+.training.await-release #hud #prompt { display: none; }
 .training #hud #work { padding: 8rem 0 1.5rem; }
 .training #hud #work canvas { width: min(92vw, 121vh); }
 .training.watching #hud #work { padding-bottom: 6rem; }
@@ -1293,6 +1295,7 @@ body.calm :is(#pod .heart, #pod.ripe .ring) { animation: none; }
 @media (max-width: 900px), (max-height: 520px) {
   #hud :is(#task, #feed), body:not(.training, .staged) #hud #alarm.committed { margin-top: .8rem; font-size: .88rem; }
   #miner-kit, #mimic-kit { left: 1rem; }
+  #hud:has(#prompt.on) #tool-use { display: none; }
   #task-route { --size: 2.1rem; gap: .12rem; }
   #task-route .subject:has(.key-face) { font-size: .8rem; }
   #task-note { display: none; }

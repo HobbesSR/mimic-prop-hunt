@@ -262,7 +262,7 @@ impl Story {
                 self.say(sim, format!("   {who} {} {}. {}/{} in", if e.what == What::CoreTaken { "takes a cell from" } else { "goes into" },
                     if lift { "a socket by the lift".into() } else { format!("{place} (lamps {})", if sim.dark[sim.map.sector_at(e.pos)] { "out" } else { "lit" }) }, sim.cells_in(), sim.cells_wanted()));
             }
-            What::OreBanked | What::Sealed | What::Collared | What::KitMade | What::KitTaken | What::FlareThrown | What::Relight | What::Rally =>
+            What::OreBanked | What::Sealed | What::Collared | What::KitMade | What::KitReturned | What::KitTaken | What::FlareThrown | What::Relight | What::Rally =>
                 self.say(sim, format!("   {} {:?} in {place}", self.who(a), e.what)),
             What::OreTaken | What::OreDropped => self.say(sim, format!("   {} {} {b} richium in {place}", self.who(a), if e.what == What::OreTaken { "picks up" } else { "drops" })),
             What::KitLost => { self.say(sim, format!("   {}'s {:?} is torn in {place}", self.who(a), [Kit::None, Kit::Wrench, Kit::Harness, Kit::Drill, Kit::Crimper][b])); self.chain("harness torn"); }

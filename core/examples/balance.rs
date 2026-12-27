@@ -527,6 +527,7 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
             }
         }
         for e in sim.events.iter().filter(|e| e.seq > last) {
+            if let Some(sample) = &mut crew_sample { sample.observe(&sim, e); }
             if let Some(sample) = &mut gas_sample { sample.observe(&sim, e, &mut gas_stats); }
             if let Some(sample) = &mut works_sample { sample.observe(&sim, e, &mut works_stats); }
             if let Some(sample) = &mut pace_sample { sample.observe(&sim, e); }

@@ -89,9 +89,10 @@ export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
   }
   if (what === STATION.kitBench) {
     if (shop.press.broken) return mend('Kit bench');
-    if (parts) return shop.kits < KIT_RACK ? ['E', 'Hang the repair kit up', 0] : ['', 'The rack is full', 0];
-    if (kit === KIT.crimper && shop.kits < KIT_RACK) return ['E', 'Hold to make a repair kit', 0];
-    if (shop.kits) return ['E', 'Take a repair kit', 0];
+    const rack = (text, from, to) => ['E', text, 0, { rack: [from, to], kits: shop.kits }];
+    if (parts) return shop.kits < KIT_RACK ? rack('Put the kit back', 'kit', 'kitBench') : ['', 'The rack is full', 0];
+    if (kit === KIT.crimper && shop.kits < KIT_RACK) return rack('Make a repair kit', 'crimper', 'kit');
+    if (shop.kits) return rack('Take a repair kit', 'kitBench', 'kit');
     return ['', 'No repair kits on the rack', 0, { needs: ['crimper'] }];
   }
   const id = peg[what], item = gear[id];

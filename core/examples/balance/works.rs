@@ -28,6 +28,7 @@ pub(super) struct Works {
     /// What the lift was still waiting for when the shift ended without a call.
     short: Option<(i32, i32)>,
     made: usize,
+    returned: usize,
     taken: usize,
     finds: [usize; 8],
     find_times: Vec<f32>,
@@ -88,6 +89,7 @@ impl Sample {
                 stats.ready = Some((crew.clone().map(|a| a.charges as usize).sum(), sim.stock() as usize, crew.count()));
             }
             What::KitMade if a >= 0.0 => stats.made += 1,
+            What::KitReturned => stats.returned += 1,
             What::KitTaken => stats.taken += 1,
             What::Collared => stats.collars += 1,
             What::Salvaged => {
@@ -129,7 +131,8 @@ pub(super) fn report(all: &[Match]) {
         "works shifts with no call {}: cells missing in {}, richium missing in {}, nothing but the call in {}",
         short.len(), lacking(&|s| s.0 > 0), lacking(&|s| s.1 > 0), lacking(&|s| *s == (0, 0))
     );
-    println!("works kits hung up {:.2} a match, taken {:.2}; collars fitted {:.2}", each(&|w| w.made), each(&|w| w.taken), each(&|w| w.collars));
+    println!("works kits made {:.2} a match, returned {:.2}, taken {:.2}, collars fitted {:.2}",
+        each(&|w| w.made), each(&|w| w.returned), each(&|w| w.taken), each(&|w| w.collars));
     let found: Vec<_> = FINDS.iter().enumerate().skip(1).map(|(k, name)| format!("{name} {:.2}", each(&|w| w.finds[k]))).collect();
     println!("works finds a match: {}; median time {}", found.join(", "), median(&mut times(&|w| w.find_times.clone()), "s"));
     let ready: Vec<_> = all.iter().filter_map(|m| m.works.ready).collect();

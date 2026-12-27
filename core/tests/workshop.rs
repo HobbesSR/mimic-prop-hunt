@@ -525,6 +525,12 @@ fn only_the_crimper_makes_a_kit_and_only_the_wrench_uses_one() {
     // Anybody can carry one, in both hands.
     equip(&mut sim, 1, Station::KitBench);
     assert!(sim.actors[1].parts && sim.shop.kits == KIT_RACK - 1);
+    let before = sim.event_seq;
+    tap(&mut sim, 1, at);
+    assert!(!sim.actors[1].parts && sim.shop.kits == KIT_RACK);
+    assert!(sim.events.iter().any(|e| e.seq > before && e.what == What::KitReturned && e.a == 1.0));
+    assert!(!sim.events.iter().any(|e| e.seq > before && e.what == What::KitMade));
+    tap(&mut sim, 1, at);
     let machine = mended(&mut sim, REFINERY);
     eat_through(&mut sim, machine);
     assert!(sim.works[machine].broken);

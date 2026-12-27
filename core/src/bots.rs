@@ -557,7 +557,11 @@ impl Sim {
             }
             b.pause = 0.0;
             self.take_role(i, b, &me);
-            b.plan = self.share_out(i, b);
+            // Choose the repair with the plan that sent me for the kit.
+            // A fresh plan rules me out because both hands are full.
+            let collected = me.parts && (matches!(b.goal, Goal::Take(_))
+                || b.goal == Goal::Visit(self.map.station(Station::KitBench)));
+            if !collected { b.plan = self.share_out(i, b); }
             let goal = self.choose(i, b);
             let limit = match goal {
                 Goal::Board if self.lift == Lift::Waiting => 5.0,
@@ -1049,7 +1053,14 @@ impl Sim {
             }
             Goal::Mine(_) | Goal::Uproot(_) => input.buttons |= btn::USE,
             Goal::Visit(s) if (self.map.stations[s].bay().is_some() || self.map.stations[s].what == Station::Receptacle) && me.focus != Focus::Station(s) => b.stuck += DT,
-            Goal::Visit(_) => input.buttons |= btn::USE,
+            Goal::Visit(s) => {
+                // A press during a draw is lost. Tap the rack or peg
+                // with free hands, but keep holding for longer jobs.
+                let tap = self.offer(i, Focus::Station(s)).is_some_and(Job::at_once);
+                if !tap || me.job == Job::None && me.before & btn::USE == 0 {
+                    input.buttons |= btn::USE;
+                }
+            }
             Goal::Take(_) if matches!(me.focus, Focus::Core(_) | Focus::Kit(_) | Focus::Heap(_) | Focus::Tool(_)) => {
                 if self.tick.is_multiple_of(2) {
                     input.buttons |= btn::USE;
@@ -2043,6 +2054,39 @@ mod tests {
         sim.lift = Lift::Called(20.0);
         let me = sim.actors[4].clone();
         assert!((4..7).all(|i| sim.worth_a_spring(i, &mut Brain::default(), &me, 0)));
+    }
+
+    #[test]
+    fn a_wrench_can_take_a_kit_after_drawing_spray_and_keep_the_job() {
+        let mut sim = Sim::new(42, 2, 1);
+        let bench = sim.map.station(Station::KitBench);
+        let pump = sim.map.stations.iter().position(|s| s.what == Station::Machine && s.sector == EXCAVATION).unwrap();
+        sim.works.fill(Default::default());
+        sim.works[pump].broken = true;
+        sim.shop.kits = 1;
+        sim.ore = sim.quota;
+        sim.actors[1].human = true;
+        sim.actors[2].human = true;
+
+        let rack = &sim.map.stations[bench];
+        let miner = &mut sim.actors[0];
+        miner.kit = Kit::Wrench;
+        miner.pos = rack.pos - V2::facing(rack.yaw) * 1.1;
+        miner.yaw = rack.yaw;
+        miner.pitch = -0.36;
+        miner.brain.go(Goal::Visit(bench), 10.0);
+        sim.start(0, Job::Draw, DRAW_SPRAY);
+        for _ in 0..60 {
+            sim.step();
+            if sim.actors[0].parts { break; }
+        }
+        assert!(sim.actors[0].parts);
+
+        // Only the pump needs a kit. Free hands elsewhere in the crew
+        // must not cause the wrench to put it straight back on the rack.
+        for _ in 0..15 { sim.step(); }
+        assert!(sim.actors[0].parts);
+        assert_eq!(sim.actors[0].brain.goal, Goal::Visit(pump));
     }
 
     #[test]

@@ -115,7 +115,7 @@ export const lessonArt = {
   relight: { photo: 'empty', preview: ['cell', 'lamp'], steps: [['hauler', 'socket'], ['cell', 'lamp']], why: 'Light the way for a teammate.' },
   ore: { photo: 'ore', preview: ['heap', 'cart'], steps: [['seam', 'heap'], ['heap', 'hauler'], ['hauler', 'cart'], ['heap', 'cart'], ['miner', 'spray']], why: 'The cart pays for your ride.' },
   kit: { photo: 'wall', preview: ['crimper', 'kit'], steps: [['hook', 'crimper'], ['crimper', 'kit']], why: 'Make a kit for the wrench.' },
-  repair: { photo: 'repair', preview: ['wrench', 'pump'], steps: [['rack', 'kit'], ['wrench', 'pump']], why: 'Get spray flowing to the tank.' },
+  repair: { photo: 'repair', preview: ['wrench', 'pump'], steps: [['kitBench', 'kit'], ['wrench', 'pump']], why: 'Get spray flowing to the tank.' },
   valve: { photo: 'leak', steps: [['leaking', 'shut']], why: 'Stop the tank draining.' },
   isolate: { photo: 'sparks', steps: [['short', 'isolated']], why: 'One short can darken the mine.' },
   prune: { photo: 'bud', preview: ['spray', 'cleared'], steps: [['smaller', 'bud'], ['bud', 'cleared']], why: 'A surviving bud grows back.' },
@@ -229,8 +229,8 @@ export const rows = {
   ],
   'wire pump': [
     ['crimper', 'E + mouse', 'kit', 'Match the numbers'],
-    ['wrench', 'E', 'kit', 'Take it off the rack'],
-    ['pump', 'E + mouse', 'spray', 'Mend the pump'],
+    ['kitBench', 'E', 'kit', 'Take it off the rack'],
+    [['wrench', 'kit'], 'E + mouse', 'pump', 'Mend the pump'],
   ],
   'leak valve': [
     ['leak', 'Hold Tab', 'leaking', 'Find the leak'],

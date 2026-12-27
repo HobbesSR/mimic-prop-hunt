@@ -124,8 +124,8 @@ impl Witness {
             What::ScanClear if a == i => say("  the scan says it is only a prop".into()),
             What::Bluffed if a == i || b == i => say(format!("  {} beats the scan by {}", whom(a), whom(b))),
             What::Loot if e.to == To::One(i) => say("  opens a lid".into()),
-            What::CoreTaken | What::CoreFed | What::KitMade | What::Repaired | What::Sealed | What::Collared | What::OreBanked if a != i && i < self.miners => {}
-            What::CoreTaken | What::CoreFed | What::KitMade | What::Sealed | What::Collared | What::OreBanked if a == i => say(format!("  {:?}", e.what)),
+            What::CoreTaken | What::CoreFed | What::KitMade | What::KitReturned | What::Repaired | What::Sealed | What::Collared | What::OreBanked if a != i && i < self.miners => {}
+            What::CoreTaken | What::CoreFed | What::KitMade | What::KitReturned | What::Sealed | What::Collared | What::OreBanked if a == i => say(format!("  {:?}", e.what)),
             What::Repaired if a == i => say(format!("  mends the {:?}", sim.map.stations[b].what)),
             What::Sabotage => say(format!("## the {:?} in {place} breaks, {far:.0} m away{}", sim.map.stations[a].what, if b == i { ". Its own work" } else { "" })),
             What::Shorted => say(format!("## the cradle in {place} shorts, {far:.0} m away")),

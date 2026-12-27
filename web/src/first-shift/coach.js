@@ -130,7 +130,7 @@ export class Coach {
 
   stop() {
     this.film = null;
-    document.body.classList.remove('training', 'watching', 'wide-shot', 'show-grid');
+    document.body.classList.remove('training', 'watching', 'wide-shot', 'show-grid', 'await-release');
     $('#coach').hidden = true;
     say('#film-announcement', '');
   }
@@ -179,6 +179,7 @@ export class Coach {
     const expected = gesture?.startsWith('E + ') ? BTN.use : cues[gesture];
     keys.classList.toggle('press', !!(pressed & expected));
     document.body.classList.toggle('wide-shot', !!frame?.look.free);
+    document.body.classList.toggle('await-release', !!completed);
     if (!film) return;
     $('#other-view').hidden = !r.lesson.opposite || part < total;
     $('#film-time').value = film.cursor;

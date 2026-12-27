@@ -83,6 +83,11 @@ function wanted(more, card) {
       + `<span><i class="need${more.equipped ? ' have' : ''}" style="--ink:${drill.ink}">${svg(drill.icon)}</i>${drill.name}</span>`;
   }
   if (more?.fit) return `<span class="route" aria-hidden="true">${routeArt(['collar', more.fit])}</span>` + facts(card ?? {});
+  if (more?.rack) {
+    return `<span class="route" aria-hidden="true">${routeArt(more.rack)}</span>
+      <span aria-hidden="true">${pips(more.kits, KIT_RACK)}</span>
+      <span class="spoken">${more.kits} of ${KIT_RACK} kits on the rack</span>`;
+  }
   if (more?.uses) {
     const item = gear[more.uses];
     const pickup = more.from ? [more.from, item.icon] : [item.icon];
@@ -286,6 +291,7 @@ export class Hud {
       }
       case 'collared': this.feed(`${subject} protected the ${SECTORS[e.b]} line`, relief, SECTORS[e.b], 'collar', tapPicture(this.scenery, e.b)); break;
       case 'kitMade': if (!hive) this.feed(`${subject} made a repair kit`, 'good', subject, 'kitBench', 'kit'); break;
+      case 'kitReturned': if (!hive) this.feed(`${subject} put a repair kit back`, 'good', subject, 'kit', 'kitBench'); break;
       case 'kitTaken': if (you) this.feed('You have a repair kit. Drawing spray drops it', 'good', subject, 'kit'); break;
       case 'kitDropped': if (you) this.feed('You put the repair kit down', '', subject, 'kit', 'drop'); break;
       case 'oreTaken': if (!hive) this.feed(`${subject} carrying ${e.b} richium`, you ? 'good' : '', `${subject} · ${e.b}`, 'heap'); break;
@@ -816,7 +822,7 @@ export class Hud {
     // "Already empty" is no thing to say to somebody who has just emptied it.
     const p = renderer.find.on && !told?.[0] ? null : told;
     // Standing at a place says the same of it as looking at it from afar.
-    const here = p && !me.mimic && !p[3]?.uses && m.job === JOB.none && !rescue && !m.guarding && m.focus === FOCUS.station && !peg[this.scenery.stations[m.focusId].what] ? describe(this.scenery.stations[m.focusId], s, this.scenery, me) : null;
+    const here = p && !me.mimic && !p[3]?.uses && !p[3]?.rack && m.job === JOB.none && !rescue && !m.guarding && m.focus === FOCUS.station && !peg[this.scenery.stations[m.focusId].what] ? describe(this.scenery.stations[m.focusId], s, this.scenery, me) : null;
     this.#class('#prompt', 'on', p);
     this.#class('#prompt', 'spore', p?.[3]?.spore);
     this.#class('#prompt', 'breakaway', me.mimic && m.breakaway > 0 && m.job === JOB.none);
