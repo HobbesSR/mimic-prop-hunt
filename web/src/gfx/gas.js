@@ -62,7 +62,7 @@ export class Spores {
     this.beds = [this.grow()];
   }
 
-  update(dt, s, particles, mimic) {
+  update(dt, s, particles, mimic, seeking) {
     const live = s.clouds.filter(c => c.kind === GAS.spore && c.stage);
     while (this.beds.length < live.length) this.beds.push(this.grow());
     for (const [i, plant] of this.beds.entries()) {
@@ -75,7 +75,7 @@ export class Spores {
       const breath = Math.sin(s.time * (2.6 + stage * 0.55) + phase);
       const spread = [0, 0.46, 0.77, 1][stage] + (stage < 3 ? growth * 0.12 : 0);
       const scale = [0, 0.35, 0.65, 1][stage] + (stage < 3 ? growth * 0.19 : 0);
-      if (x !== root.position.x || z !== root.position.z) {
+      if (seeking || x !== root.position.x || z !== root.position.z) {
         root.position.set(x, 0, z);
         sac.position.copy(root.position);
         root.rotation.y = sac.rotation.y = angle;

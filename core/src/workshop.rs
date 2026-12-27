@@ -321,6 +321,14 @@ impl Sim {
             }
         }
         self.emit(What::Salvaged, To::All, i as f32, loot as u8 as f32, at);
+        // A tool you cannot wear or a collar for the crew still pays the searcher.
+        // No roll here. A box has one prize and the finder's share, once.
+        if !matches!(loot, Loot::Core | Loot::Can | Loot::Empty) {
+            let a = &mut self.actors[i];
+            let fuel = if a.fuel + CACHE_FUEL <= FUEL_MAX { CACHE_FUEL } else { 0.0 };
+            if fuel > 0.0 { a.fuel += fuel } else { a.flares += 1 }
+            self.emit(What::Provisioned, To::One(i), i as f32, fuel, at);
+        }
     }
 
     /// How many of a tool are still out there under a lid. Every shift hides the same number.

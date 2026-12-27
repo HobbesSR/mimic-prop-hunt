@@ -9,12 +9,12 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
 /** The first thing anyone hears. */
 export const welcome = ({ snap, actors }) => (actors.get(snap.slot)?.mimic
-  ? 'They woke us. Find a shell. Stay hidden to grow a spore.'
-  : `The lift wants ${plural(snap.coresNeeded - snap.cores, 'cell')} and ${snap.quota} richium. Watch the furniture.`);
+  ? 'Copy a prop. Fold into it and wait for a hand.'
+  : `The lift wants ${plural(snap.coresNeeded - snap.cores, 'cell')} and ${snap.quota} richium. Call it from the gate.`);
 
 /** The second: some of those cells are nowhere on the map, and nothing is making spray. */
 export const unfound = ({ snap, actors }) => (actors.get(snap.slot)?.mimic || !snap.toFind ? null
-  : `${count(snap.toFind)} of those cells ${snap.toFind === 1 ? 'is' : 'are'} shut in a box somewhere. Mend the pump, or you’ll run dry.`);
+  : `${count(snap.toFind)} of those cells ${snap.toFind === 1 ? 'is' : 'are'} under lids. Fix the pump for spray.`);
 
 /** What the crew has left to live on. */
 const tank = (snap) => (snap.stock ? `${cap(plural(snap.stock, 'spray'))} in the tank` : 'The tank’s dry');

@@ -1,4 +1,12 @@
+import { BTN } from '../core.js';
 import { lessons } from './course.js';
+import { lessonArt, picture } from '../illustrations.js';
+import { showGesture } from '../gestures.js';
+
+const cues = {
+  'Left mouse': BTN.fire, 'Right mouse': BTN.alt, 'Hold right mouse': BTN.alt,
+  Space: BTN.set, R: BTN.draw, F: BTN.lamp, G: BTN.flare, E: BTN.use, 'Hold E': BTN.use, 'Keep holding E': BTN.use,
+};
 
 const $ = s => document.querySelector(s);
 const key = 'mimic-first-shift';
@@ -20,6 +28,12 @@ export class Coach {
       if (Array.isArray(saved)) this.done = new Set(saved);
     } catch { /* A private window still has the checklist for this visit. */ }
     this.catalogue();
+    $('#show-tip').onclick = () => {
+      this.expanded = !this.expanded;
+      $('#show-tip').setAttribute('aria-expanded', String(this.expanded));
+      $('#show-tip').setAttribute('aria-label', this.expanded ? 'Hide the full tip' : 'Show the full tip');
+    };
+    $('#continuous').onchange = e => { if (this.film) this.film.continuous = e.target.checked; };
     $('#film-time').oninput = e => this.film?.seek(e.target.valueAsNumber);
     $('#film-time').onkeydown = e => {
       if (e.code !== 'Space') return;
@@ -44,11 +58,14 @@ export class Coach {
         button.setAttribute('aria-label', lesson.title + ' · ' + lesson.skill + (done ? ' · Complete' : ''));
         const number = document.createElement('span');
         number.textContent = done ? '✓' : two(i + 1);
+        const still = new Image();
+        still.alt = '';
+        still.loading = 'lazy';
+        still.src = 'assets/guide-' + lessonArt[lesson.id].photo + '.webp';
         const title = document.createElement('b');
-        title.textContent = lesson.title;
-        const skill = document.createElement('small');
-        skill.textContent = lesson.skill;
-        button.append(number, title, skill);
+        title.textContent = lesson.skill;
+        button.title = lesson.title;
+        button.append(number, still, title);
         item.append(button);
         list.append(item);
       }
@@ -58,12 +75,18 @@ export class Coach {
 
   start(r, film) {
     this.film = film;
+    this.subject = null;
+    this.expanded = false;
+    $('#show-tip').hidden = !film;
+    $('#show-tip').setAttribute('aria-expanded', 'false');
+    $('#show-tip').setAttribute('aria-label', 'Show the full tip');
     const other = lessons.find(l => l.id === r.lesson.opposite);
     for (const button of [$('#other-view'), $('#other-role')]) {
       button.hidden = !other;
       if (other) {
         button.dataset.filmFor = other.id;
-        button.textContent = 'Other side · ' + other.title;
+        button.textContent = '⇄ Other side';
+        button.title = other.skill;
       }
     }
     $('#other-view').hidden = true;
@@ -73,10 +96,15 @@ export class Coach {
     $('#coach').hidden = false;
     $('#coach').className = r.team;
     $('#practice-keys').hidden = !!film;
+    $('#film-prompt').hidden = !film;
+    say('#film-announcement', '');
     $('#projector').hidden = !film;
     if (!film) return;
+    say('#projector [data-drills]', film.fromGuide ? 'Field guide' : 'All drills');
+    $('#continuous').checked = film.continuous;
     $('#film-time').max = film.length;
     $('#film-time').value = 0;
+    $('[data-film="play"]').focus();
     $('#cuts').replaceChildren(...film.cuts.slice(1).map(n => {
       const tick = document.createElement('i');
       tick.style.left = 100 * n / film.length + '%';
@@ -88,6 +116,7 @@ export class Coach {
     this.film = null;
     document.body.classList.remove('training', 'watching', 'wide-shot', 'show-grid');
     $('#coach').hidden = true;
+    say('#film-announcement', '');
   }
 
   control(command) {
@@ -96,7 +125,7 @@ export class Coach {
     if (command === 'forward') film.skip(1);
     if (command === 'replay') film.replay();
     if (command === 'play') {
-      if (film.cursor === film.length) film.replay();
+      if (film.cursor === film.length) { film.replay(); film.playing = true; }
       else film.playing = !film.playing;
     }
   }
@@ -106,15 +135,27 @@ export class Coach {
     const { title, hint, key: gesture } = frame?.cue ?? r.hint();
     const part = frame?.part ?? r.index;
     const total = r.lesson.steps.length;
+    const art = lessonArt[r.lesson.id];
+    const target = part >= total ? 'clear' : art.steps[Math.max(0, part)];
+    if (this.subject !== target) {
+      this.subject = target;
+      $('#subject').innerHTML = picture(target);
+    }
     const role = frame?.reverse ? 'Miner’s view' : r.team === 'mimic' ? 'Mimic' : 'Miner';
-    const progress = part < 0 ? 'First shift' : part >= total ? 'End' : (part + 1) + ' / ' + total;
+    const progress = part < 0 ? '▶' : part >= total ? '✓' : (part + 1) + ' / ' + total;
     const speed = frame?.speed === 0.5 ? ' ½×' : frame?.speed > 1 ? ' ' + frame.speed + '×' : '';
-    const mode = film ? 'Watch' + speed : 'Your turn';
-    say('#take', [role, mode, progress].join('   ·   '));
+    say('#take', (film ? role : 'Your turn') + '   ·   ' + progress + speed);
     say('#action', title);
-    say('#tip', hint);
-    say('#gesture', gesture ?? '');
-    $('#gesture').hidden = !gesture;
+    const brief = film && !this.expanded;
+    say('#tip', brief ? art.why : hint);
+    // Full instructions are always available during practice. While watching,
+    // hold the illustration on screen and let the reader open the text.
+    $('#tip').hidden = brief && part >= 0;
+    const keys = $('#gesture');
+    showGesture(keys, gesture);
+    const pressed = frame?.buttons ?? r.buttons;
+    const expected = gesture?.startsWith('E + ') ? BTN.use : cues[gesture];
+    keys.classList.toggle('press', !!(pressed & expected));
     document.body.classList.toggle('wide-shot', !!frame?.look.free);
     if (!film) return;
     $('#other-view').hidden = !r.lesson.opposite || part < total;
@@ -122,7 +163,11 @@ export class Coach {
     const readout = time(film.cursor) + ' / ' + time(film.length);
     say('#film-clock', readout);
     $('#film-time').setAttribute('aria-valuetext', readout);
-    say('[data-film="play"]', film.playing ? 'Pause' : 'Play');
+    const prompt = film.playing ? 'Watch the action' : film.cursor === film.length ? 'Ready to practise?' : 'Read the cue, then Continue';
+    say('#film-prompt', prompt);
+    say('#film-announcement', film.playing ? '' : [title, gesture, hint, prompt].filter(Boolean).join('. '));
+    $('[data-film="play"]').setAttribute('aria-pressed', String(film.playing));
+    say('[data-film="play"]', film.playing ? 'Pause' : film.cursor === film.length ? 'Play again' : 'Continue');
   }
 
   debrief(r) {

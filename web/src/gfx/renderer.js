@@ -1,4 +1,5 @@
 // Turns a session's view into a picture.
+import { INK } from '../palette.js';
 import * as THREE from 'three';
 import { CART_ROLL, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KIT, KIT_RACK, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, ease, lerp, wrap } from '../session.js';
@@ -22,6 +23,7 @@ import { NEEDS, callAge, fault, gear, peg } from '../workshop.js';
 import { kitGeometry, rackSlot, tornHarness } from './workshop.js';
 import { stringLights } from './strings.js';
 import { plumb, tankSign } from './spray-line.js';
+import { gatePlates, label, lettering, liftBoard } from './boards.js';
 import { Spinners } from './spinners.js';
 import { reaches, stoppage } from '../spray-line.js';
 import { Find } from './find.js';
@@ -360,18 +362,20 @@ export class Renderer {
       const { c, g, texture } = this.#canvas(512, 72);
       g.fillStyle = '#0b0d0f'; g.fillRect(0, 0, c.width, c.height);
       g.fillStyle = SECTOR_PAINT[to]; g.fillRect(0, 0, 14, c.height);
-      g.font = '600 46px "Bahnschrift", "DIN Alternate", "Arial Narrow", sans-serif';
       g.textBaseline = 'middle';
       // Walking out of a room west of the trunk, the lift is on the left and the caves are on the right.
       const [lift, caves] = !d.alongX ? ['↑ Lift', ''] : side < 0 ? ['← Lift', `${SECTORS[5]} →`] : ['Lift →', `← ${SECTORS[5]}`];
       const [first, last] = to ? [SECTORS[to], ''] : gate && side < 0 ? ['Workings ↑', ''] : side < 0 || !d.alongX ? [lift, caves] : [caves, lift];
-      const small = g.font.replace('46px', '30px');
       for (const [text, x, align] of [[first, 34, 'left'], [last, 494, 'right']]) {
-        g.fillStyle = text === caves ? SECTOR_PAINT[5] : SECTOR_PAINT[to];
+        if (!text) continue;
+        g.fillStyle = text === lift ? INK.lift : text === caves ? SECTOR_PAINT[5] : SECTOR_PAINT[to];
         g.textAlign = align;
-        if (text === caves) g.font = small;
+        g.font = lettering(text === caves ? 30 : 46, 600);
         g.fillText(text, x, 39);
-        g.font = small.replace('30px', '46px');
+        if (text === lift) {
+          const end = align === 'left' ? x + g.measureText(text).width + 10 : x - g.measureText(text).width - 54;
+          paint(g, 'lift', end, 14, 44, INK.lift);
+        }
       }
       const m = this.#panel(texture, 1.7, 0.24, 0.55);
       m.position.set(d.x + across[0] * side * 0.315, 2.72, d.z + across[1] * side * 0.315);
@@ -480,10 +484,10 @@ export class Renderer {
       paint(g, 'spray', 58, 26, 140, '#46524c');
       paint(g, needs[0], 52, 176, 62, BROKEN); paint(g, 'broken', 142, 176, 62, BROKEN);
     } else if (needs.length) {
-      paint(g, icon, 14, 80, 96, '#7dffb0'); paint(g, needs[0], 150, 80, 96, '#7dffb0');
-      g.strokeStyle = '#7dffb0'; g.lineWidth = 10; g.lineCap = g.lineJoin = 'round';
+      paint(g, icon, 14, 80, 96, INK.mist); paint(g, needs[0], 150, 80, 96, INK.mist);
+      g.strokeStyle = INK.mist; g.lineWidth = 10; g.lineCap = g.lineJoin = 'round';
       g.beginPath(); g.moveTo(120, 108); g.lineTo(138, 128); g.lineTo(120, 148); g.stroke();
-    } else if (icon) paint(g, icon, 48, 48, 160, '#7dffb0');
+    } else if (icon) paint(g, icon, 48, 48, 160, INK.mist);
     this.mineResources.add(texture);
     this.plateArt.set(key, texture);
     return texture;
@@ -552,13 +556,13 @@ export class Renderer {
       g.fillStyle = '#091012'; g.fillRect(0, 0, 448, 128);
       paint(g, broken ? 'broken' : item?.icon ?? (kits ? 'kit' : 'bench'), 14, 20, 88, ink, '#091012');
       g.textAlign = 'left';
-      g.font = 'bold 46px Bahnschrift, sans-serif';
+      g.font = lettering(46);
       g.fillStyle = ink;
       g.fillText(item ? item.name.toUpperCase() : kits ? 'REPAIR KITS' : 'REPAIR', 118, 55, 316);
       // On the right, what the tool is for, or what the bench is waiting for.
       const beside = broken ? [['wrench', NEEDS.wrench.ink]] : item ? item.uses.map(([icon]) => [icon, ink]) : kits ? [['crimper', color]] : [['harness', NEEDS.harness.ink]];
       beside.forEach(([icon, tone], i) => paint(g, icon, 432 - 44 * (beside.length - i), 74, 38, tone, '#091012'));
-      g.font = '600 33px Bahnschrift, sans-serif';
+      g.font = lettering(33, 600);
       g.fillStyle = online && n ? '#edfcf5' : '#adb4af';
       g.fillText(status, 118, 106, 300 - 44 * beside.length);
       texture.needsUpdate = true;
@@ -608,24 +612,20 @@ export class Renderer {
 
   /** What to look for: the call box by the gate, and the two banks of sockets behind the cage. */
   #liftSigns() {
-    const sign = (text, w, color) => {
-      const { g, texture } = this.#canvas(w, 120);
-      g.fillStyle = color;
-      g.fillRect(0, 0, w, 120);
-      g.fillStyle = '#12161a';
-      g.font = 'bold 84px "Bahnschrift", sans-serif';
-      g.textAlign = 'center';
-      g.fillText(text, w / 2, 90, w - 34);
+    const sign = (plate) => {
+      const { g, texture } = this.#canvas(plate.width, 120);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      label(g, plate);
       return texture;
     };
-    const call = this.stations.find((s) => s.what === STATION.lift), art = sign('CALL LIFT', 460, '#ffb330');
+    const call = this.stations.find((s) => s.what === STATION.lift), art = sign(gatePlates.call);
     for (const side of [-1, 1]) {
       const face = this.#panel(art, 0.78, 0.2);
       call.mesh.add(face);
       face.position.set(0.14, 1.83, side * 0.012);
       face.rotation.y = side < 0 ? Math.PI : 0;
     }
-    const power = sign('LIFT POWER', 520, '#57b9f2');
+    const power = sign(gatePlates.bank);
     // Clear of the pipes, which come down beside the far one.
     for (const { x, z } of banks(this.scenery)) this.#panel(power, 1.3, 0.3).position.set(x + 0.42 * Math.sign(LIFT.x - x), 2.05, z - 0.3);
   }
@@ -633,6 +633,7 @@ export class Renderer {
   /** The board over the lift gate: what the company still wants before it will bring you up. */
   #board() {
     this.boardArt = this.#canvas(768, 256);
+    this.boardArt.texture.colorSpace = THREE.SRGBColorSpace;
     this.boardKey = '';
     const m = this.#panel(this.boardArt.texture, 3.3, 1.1, 0.8);
     m.position.set(LIFT.x, 3.62, LIFT.z + LIFT.half + 0.16);
@@ -642,27 +643,7 @@ export class Renderer {
     const key = [s.cores, s.ore, s.lift, Math.ceil(s.liftT), charge].join();
     if (key === this.boardKey) return;
     this.boardKey = key;
-    const { c, g, texture } = this.boardArt;
-    const font = (px, w = 600) => { g.font = `${w} ${px}px "Bahnschrift", "DIN Alternate", "Arial Narrow", sans-serif`; };
-    g.fillStyle = '#080a0b'; g.fillRect(0, 0, c.width, c.height);
-    g.textBaseline = 'alphabetic';
-    const [main, note] = s.lift === LIFT_STATE.called ? [`Lift in ${Math.ceil(s.liftT)}`, 'Stay close to the gate']
-      : s.lift === LIFT_STATE.open ? [`Doors close in ${Math.ceil(s.liftT)}`, 'Get in'] : [null, null];
-    if (main) {
-      g.fillStyle = '#ffb347'; font(92); g.fillText(main, 34, 128);
-      g.fillStyle = '#c9c2b0'; font(44, 400); g.fillText(note, 36, 206);
-    } else {
-      g.fillStyle = '#c9c2b0'; font(34, 400); g.fillText('Power cells', 34, 52); g.fillText('Richium', 34, 168);
-      const pips = (x, n, lit, on, off) => { for (let i = 0; i < n; i++) { g.fillStyle = i < lit ? on : off; g.fillRect(x + i * 46, 68, 38, 40); } };
-      pips(34, s.coresNeeded, s.cores, '#4fb8ff', '#1b2730');
-      g.fillStyle = '#2a2114'; g.fillRect(34, 184, 430, 40);
-      g.fillStyle = '#ffae3d'; g.fillRect(34, 184, 430 * Math.min(1, s.ore / s.quota), 40);
-      g.fillStyle = '#e9dfc7'; font(40); g.fillText(`${s.ore} of ${s.quota}`, 482, 218);
-      g.fillStyle = charge < 25 ? '#ff5a3c' : '#e9dfc7';
-      font(34); g.fillText('GRID', 560, 47);
-      font(74); g.fillText(charge ? `${charge}%` : 'DOWN', 560, 118);
-    }
-    texture.needsUpdate = true;
+    liftBoard(this.boardArt, s, charge);
   }
 
   /** The cart's rails, through the gate and onto the car, and the load that comes up the tub. */
@@ -754,12 +735,17 @@ export class Renderer {
     gl.compile(this.scene, this.camera);
     gl.compile(this.spares, this.camera);
     for (const pass of this.post.passes) gl.compile(pass.scene, pass.camera);
+    // The first find draws the object offscreen, then its card over the finished frame.
+    gl.setRenderTarget(this.find.target);
+    gl.compile(this.find.scene, this.find.camera);
     gl.setRenderTarget(null);
+    gl.compile(this.find.flat, this.find.camera);
   }
 
   /** Move a recorded view to another instant without carrying a jet,
    * an open lid or the previous camera through the cut. */
   #seek(view, history) {
+    this.find.clear();
     this.time = view.snap.time;
     this.#cage(view.snap, view.stage, 1);
     this.lastSlot = null;
@@ -799,7 +785,7 @@ export class Renderer {
     this.#people(dt, view, me, look);
     this.#falseCrew(dt, view);
     this.air.update(snap);
-    this.spores.update(dt, snap, this.particles, hive);
+    this.spores.update(dt, snap, this.particles, hive, !!history);
     const target = hive && !look.free && !view.stage && snap.me.site;
     shared.uPlant.value.set(target ? target.x : -1, target ? target.z : -1);
     this.#fixtures(dt, snap, view.stage);
@@ -830,7 +816,8 @@ export class Renderer {
     lens.uDaze.value = hive && !outside ? Math.max(lens.uSpray.value, still ? 0 : ringing) : 0;
     lens.uSwim.value = still ? 0 : this.time;
     lens.uGray.value += ((me && !me.alive && !view.stage ? (snap.me.fate && c.mourned > 5 ? 0.12 : 0.75) : 0) - lens.uGray.value) * ease(2, dt);
-    lens.uExposure.value = hive ? 1.55 : 1.3;
+    lens.uExposure.value = look.free?.exposure ?? (hive ? 1.55 : 1.3);
+    lens.uHazeWeight.value = look.free?.haze ?? 1;
 
     const gl = this.gl;
     if (shared.uHeadOn.value > 0) {
@@ -971,7 +958,7 @@ export class Renderer {
     if (on) {
       const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
       // A jump of view is a cut. Easing from straight behind would never leave it.
-      if (this.headDir.dot(dir) < 0) this.headDir.copy(dir);
+      if (firstView || this.headDir.dot(dir) < 0) this.headDir.copy(dir);
       this.headDir.lerp(dir, ease(16, dt)).normalize();
       const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
       const at = shared.uHead.value.copy(cam.position).addScaledVector(right, 0.14);

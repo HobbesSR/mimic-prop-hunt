@@ -1,11 +1,14 @@
 // The shift, told back: a map that replays where everyone went, and every place something hid.
+import { picture } from './illustrations.js';
+import { INK } from './palette.js';
 import { KINDS, LIFT, SIZE } from './core.js';
 import { clock, hidingPlaces, honours, moments, tell } from './honours.js';
+import { highlights, Reel } from './stories.js';
 import { floorPlan, onPlan } from './map.js';
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, text = '', cls = '') => { const e = document.createElement(tag); e.textContent = text; e.className = cls; return e; };
-const MINER = '#ffae3d', MIMIC = '#b78cff', CATCH = '#ff5a3c', CORE = '#4fb8ff', BONE = '#e9dfc7';
+const MINER = INK.amber, MIMIC = INK.bruise, CATCH = INK.raw, CORE = INK.cell, BONE = INK.bone;
 /** Trails sit a step deeper than the dots at the end of them. */
 const TRAIL = { miner: '217 138 36', mimic: '154 107 255' };
 /** Seconds a whole match takes to play back, and seconds of trail behind each dot. */
@@ -18,19 +21,36 @@ export class Report {
     this.bar = $('#replay-time');
     this.t = 0;
     this.playing = false;
-    this.bar.addEventListener('input', () => { this.playing = false; this.pick = null; this.seek(Number(this.bar.value)); });
+    this.bar.addEventListener('input', () => {
+      this.#mode(false);
+      this.playing = false;
+      this.seek(Number(this.bar.value));
+    });
+    $('#watch-cuts').addEventListener('click', () => this.#play(0));
+    $('#watch-whole').addEventListener('click', () => this.#play(null));
     $('#replay-play').addEventListener('click', () => {
-      if (this.t >= this.report.time - 0.1) this.t = 0;
+      if (this.reel?.ended) this.reel.select(0);
+      else if (!this.reel && this.t >= this.report.time - 0.1) this.t = 0;
       this.playing = !this.playing; this.pick = null;
-      this.#step(performance.now(), true);
+      this.#start();
     });
     this.canvas.addEventListener('pointermove', (e) => this.#hover(e));
-    this.canvas.addEventListener('pointerleave', () => { this.over = null; this.draw(); });
+    this.canvas.addEventListener('pointerleave', () => { this.over = null; if (this.report) this.seek(this.t); });
   }
 
   /** `mine` holds every slot this player has been in, because the dead come back as someone else. */
   open({ report, scenery, actors, name, mine }) {
     Object.assign(this, { report, scenery, actors, mine, name, over: null, pick: null, t: 0, playing: true });
+    this.cuts = highlights(report, name, mine);
+    $('#edit-mode').hidden = !this.cuts.length;
+    $('#chapters').replaceChildren(...this.cuts.map((cut, index) => {
+      const button = el('button');
+      button.innerHTML = `<span class="subject" aria-hidden="true">${picture(cut.subject)}</span>${clock(cut.time)}`;
+      button.title = cut.title;
+      button.setAttribute('aria-label', cut.title + ' · ' + clock(cut.time));
+      button.addEventListener('click', () => this.#play(index));
+      return button;
+    }));
     this.places = hidingPlaces(report);
     this.moments = moments(report, name);
     this.deaths = this.moments.filter((m) => m.what === 'eaten');
@@ -45,38 +65,72 @@ export class Report {
     $('#hides').replaceChildren(...best.map((h) => {
       const li = el('li'), b = el('button');
       b.append(el('span', name(h.slot), 'mimic'), document.createTextNode(` ${tell(h, name)}`));
-      b.addEventListener('click', () => { this.playing = false; this.pick = h; this.seek(h.from + h.time * 0.6); });
+      b.addEventListener('click', () => { this.#mode(false); this.playing = false; this.pick = h; this.seek(h.from + h.time * 0.6); });
       li.append(b);
       return li;
     }));
     $('#hides-title').hidden = !best.length;
     this.#marks();
     this.titles = titles;
-    this.#step(performance.now(), true);
+    this.#play(this.cuts.length ? 0 : null);
     return titles;
   }
-  close() { this.playing = false; this.report = null; }
+  close() {
+    cancelAnimationFrame(this.frame);
+    this.playing = false;
+    this.report = null;
+  }
+
+  #mode(edited) {
+    this.over = this.pick = null;
+    this.reel = edited ? new Reel(this.cuts) : null;
+    $('#watch-cuts').setAttribute('aria-pressed', String(edited));
+    $('#watch-whole').setAttribute('aria-pressed', String(!edited));
+    $('#chapters').hidden = !edited;
+  }
+  #play(index) {
+    this.#mode(index !== null);
+    this.reel?.select(index);
+    this.t = this.reel?.time ?? 0;
+    this.playing = true;
+    this.#start();
+  }
+  #start() {
+    cancelAnimationFrame(this.frame);
+    this.#step(performance.now(), true);
+  }
 
   #mimic(slot) { return this.actors.find((a) => a.slot === slot)?.mimic; }
   #step(now, first) {
     if (!this.report) return;
     const dt = first ? 0 : Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
-    if (this.playing) {
+    if (this.reel) {
+      if (this.playing) this.reel.step(dt);
+      this.t = this.reel.time;
+      if (this.reel.ended) this.playing = false;
+    } else if (this.playing) {
       this.t += dt * this.report.time / LENGTH;
       if (this.t >= this.report.time) { this.t = this.report.time; this.playing = false; }
     }
     this.seek(this.t);
-    if (this.playing) requestAnimationFrame((n) => this.#step(n));
+    if (this.playing) this.frame = requestAnimationFrame((n) => this.#step(n));
   }
   seek(t) {
     this.t = t;
     this.bar.value = t;
     this.bar.setAttribute('aria-valuetext', clock(t));
-    $('#replay-play').textContent = this.playing ? 'Pause' : t >= this.report.time - 0.1 ? 'Replay' : 'Play';
+    const ended = this.reel ? this.reel.ended : t >= this.report.time - 0.1;
+    $('#replay-play').textContent = this.playing ? 'Pause' : ended ? 'Replay' : 'Play';
+    const cut = this.reel?.current;
+    $('#replay-title').textContent = cut ? cut.title : '';
+    if (cut) {
+      const buttons = $('#chapters').children;
+      for (let i = 0; i < buttons.length; i++) buttons[i].setAttribute('aria-current', String(this.reel.index === i));
+    }
     $('#replay-clock').textContent = clock(t);
     const last = this.moments.findLast((m) => m.time <= t && t - m.time < 14);
-    $('#replay-note').textContent = this.pick ? `${this.name(this.pick.slot)}: ${tell(this.pick, this.name)}` : last?.text ?? '';
+    $('#replay-note').textContent = this.pick ? `${this.name(this.pick.slot)}: ${tell(this.pick, this.name)}` : this.reel?.caption ?? last?.text ?? '';
     this.draw();
   }
 
@@ -114,7 +168,15 @@ export class Report {
     g.strokeStyle = MINER; g.lineWidth = 2;
     g.strokeRect(...onPlan(LIFT.x + LIFT.half, LIFT.z + LIFT.half).map((v) => v * k), LIFT.half * 2 * k, LIFT.half * 2 * k);
 
-    const over = t >= report.time - 0.1, focus = this.over ?? this.pick;
+    const cut = this.reel?.current;
+    const over = !cut && t >= report.time - 0.1, focus = this.over ?? this.pick;
+    if (cut) {
+      const [x, y] = at(cut);
+      g.fillStyle = '#fff1bc11';
+      g.strokeStyle = '#f3dc9fa0';
+      g.lineWidth = 2;
+      g.beginPath(); g.arc(x, y, 4 * k, 0, 2 * Math.PI); g.fill(); g.stroke();
+    }
     // At the end the best places stand out and the rest are a pattern behind them.
     this.places.forEach((h, i) => {
       if (h.from > t) return;
@@ -131,17 +193,22 @@ export class Report {
       if (over || t - m.time < 14) this.#label(g, this.name(m.a), x, y - 13, BONE);
     }
     if (!over) {
-      // The player's own name gets its place first.
-      for (const a of [...this.actors].sort((p, q) => this.mine.has(q.slot) - this.mine.has(p.slot))) {
+      const priority = a => (cut?.cast.includes(a.slot) ? 2 : 0) + this.mine.has(a.slot);
+      for (const a of [...this.actors].sort((p, q) => priority(q) - priority(p))) {
         const p = this.#at(a.slot, t);
         if (!p || p.doing >= 4) continue;
         const mine = this.mine.has(a.slot), [x, y] = at(p);
+        const featured = cut?.cast.includes(a.slot);
+        if (featured) {
+          g.strokeStyle = '#fff'; g.lineWidth = 2;
+          g.beginPath(); g.arc(x, y, 12, 0, 2 * Math.PI); g.stroke();
+        }
         g.fillStyle = a.mimic ? MIMIC : MINER; g.strokeStyle = mine ? '#fff' : '#0b0d0f'; g.lineWidth = mine ? 3 : 2;
         g.beginPath();
         // Two shapes, so the sides can be told apart without the colours.
         if (a.mimic) { g.moveTo(x, y - 8); g.lineTo(x + 8, y); g.lineTo(x, y + 8); g.lineTo(x - 8, y); g.closePath(); } else g.arc(x, y, 6.5, 0, 2 * Math.PI);
         g.fill(); g.stroke();
-        this.#label(g, this.name(a.slot), x, y + 24, mine ? '#fff' : BONE, 14);
+        if (!cut?.cast.length || featured || mine) this.#label(g, this.name(a.slot), x, y + 28, mine || featured ? '#fff' : BONE, featured ? 24 : 19);
       }
     }
   }
@@ -167,12 +234,13 @@ export class Report {
       g.beginPath(); g.moveTo(u * k, v * k); g.lineTo(u2 * k, v2 * k); g.stroke();
     }
   }
-  #label(g, text, x, y, color, px = 16) {
+  #label(g, text, x, y, color, px = 21) {
+    y = Math.max(px, Math.min(this.canvas.height - 6, y));
     g.font = `600 ${px}px ${FONT}`; g.textAlign = 'center';
     const half = g.measureText(text).width / 2 + 4;
     x = Math.max(half, Math.min(this.canvas.width - half, x));
     // Two people side by side: stack the names, and leave out what still will not fit.
-    const free = [0, px + 2, -px - 22, 2 * px + 4].map((d) => y + d).find((at) => !this.labels.some((l) => Math.abs(l.y - at) < px && Math.abs(l.x - x) < l.half + half));
+    const free = [0, px + 2, -px - 22, 2 * px + 4].map((d) => y + d).find((at) => at >= px && at <= this.canvas.height - 5 && !this.labels.some((l) => Math.abs(l.y - at) < px && Math.abs(l.x - x) < l.half + half));
     if (free === undefined) return;
     y = free;
     this.labels.push({ x, y, half });

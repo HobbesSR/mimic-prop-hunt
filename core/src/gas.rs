@@ -218,30 +218,40 @@ impl Sim {
         self.emit(What::Planted, To::All, 0.0, 0.0, pos);
     }
 
+    /// A box screens the foot of a spore however it got there.
+    pub(crate) fn sees_root(&self, miner: &Actor, pos: V2) -> bool {
+        let (from, eye) = (miner.pos, miner.eye());
+        self.map.sees_floor(from, eye, pos) && !self.actors.iter().any(|a| {
+            a.hidden() && a.disguise().solid().ray(from, eye, pos - from, 0.12 - eye, 0.0).is_some_and(|t| t < 1.0)
+        })
+    }
+
     pub(crate) fn spore_in_reach(&self, miner: &Actor, s: &Spore) -> bool {
         let pos = s.gas.pos;
         s.stage > 0 && spray_reaches(&self.map, miner.pos, V2::facing(miner.yaw), pos)
-            && self.map.sees_floor(miner.pos, miner.eye(), pos)
+            && self.sees_root(miner, pos)
     }
 
     pub(crate) fn spray_spores(&mut self, by: usize) {
         for j in 0..self.gas.spores.len() {
             if self.spore_in_reach(&self.actors[by], &self.gas.spores[j]) {
-                let s = &mut self.gas.spores[j];
-                s.stage -= 1;
-                s.age = -SPORE_REST;
-                let (stage, pos) = (s.stage, s.gas.pos);
-                self.emit(What::SporeHit, To::All, by as f32, stage as f32, pos);
+                self.cut_stage(by, j);
             }
         }
     }
 
-    /// The drill goes in beside the stem and takes the root out whole, whatever stage it had reached.
-    pub(crate) fn uproot(&mut self, i: usize, id: usize) {
-        let Some(s) = self.gas.spores.iter_mut().find(|s| s.id == id) else { return };
-        (s.stage, s.age) = (0, 0.0);
-        let pos = s.gas.pos;
-        self.emit(What::SporeHit, To::All, i as f32, 0.0, pos);
+    pub(crate) fn drill_stage(&mut self, by: usize, id: usize) -> usize {
+        let Some(j) = self.gas.spores.iter().position(|s| s.id == id && s.stage > 0) else { return 0 };
+        self.cut_stage(by, j)
+    }
+
+    fn cut_stage(&mut self, by: usize, j: usize) -> usize {
+        let s = &mut self.gas.spores[j];
+        s.stage -= 1;
+        s.age = -SPORE_REST;
+        let (stage, pos) = (s.stage, s.gas.pos);
+        self.emit(What::SporeHit, To::All, by as f32, stage as f32, pos);
+        stage
     }
 
     pub(crate) fn seal(&mut self, i: usize, station: usize) {

@@ -1,5 +1,6 @@
 import { JOB, TICK } from '../core.js';
 import { clamp } from '../session.js';
+import { FIND } from '../gfx/find.js';
 import { fieldCalls } from '../workshop.js';
 
 const INTRO = 144;
@@ -39,12 +40,13 @@ export class Film {
   constructor(r, still = false) {
     this.frames = [];
     this.cuts = [];
-    this.playing = true;
+    this.playing = false;
+    this.continuous = false;
     this.time = this.cursor = 0;
     r.recording = true;
     r.elapsed = r.since = -INTRO;
     const pilot = { sample: () => demonstrate(r) };
-    let last = null, light = null;
+    let last = null, lastCue = null, light = null;
     while (!r.failure && r.elapsed < 45 / TICK) {
       const intro = r.elapsed < 0;
       const part = intro ? -1 : r.index;
@@ -57,6 +59,12 @@ export class Film {
       const out = OUTRO * (r.lesson.endingSpeed ?? 1);
       const progress = intro ? 1 + r.elapsed / INTRO : r.passed ? r.since / out : r.now.me.jobT;
       const cue = intro ? { title: r.lesson.title, hint: r.lesson.intro } : r.hint();
+      // Progress readings change every tick but belong to one instruction.
+      const cueTitle = cue.title.replace(/ ? \d+%$/, '');
+      if (lastCue !== null && lastCue !== cueTitle && this.cuts.at(-1) !== this.frames.length) {
+        this.cuts.push(this.frames.length);
+      }
+      lastCue = cueTitle;
       // A long incubation can pass quickly and a fleeting scan in slow
       // motion. The simulation still advances one ordinary tick at a time.
       const speed = r.passed ? r.lesson.endingSpeed ?? 1 : r.action.speed?.(r) ?? 1;
@@ -78,7 +86,7 @@ export class Film {
         view.events = snap.events;
         view.harm = null;
       }
-      this.frames.push({ view, look, cue, part, speed, reverse });
+      this.frames.push({ view, look, cue, part, speed, reverse, buttons: r.buttons });
       if (r.passed && r.since >= out) break;
     }
     if (!r.passed) throw new Error('Could not demonstrate ' + r.lesson.id + ' step ' + (r.index + 1) + '. ' + r.failure);
@@ -98,14 +106,16 @@ export class Film {
 
   replay() {
     this.seek(0);
-    this.playing = true;
   }
 
   frame(dt) {
     const first = this.cursor;
     if (this.playing) {
-      this.time = Math.min(this.length, this.time + dt * FPS);
+      const target = Math.min(this.length, this.time + dt * FPS);
+      const nextCut = this.continuous ? undefined : this.cuts.find(c => c > this.cursor && c <= target);
+      this.time = nextCut ?? target;
       this.cursor = Math.floor(this.time);
+      if (nextCut !== undefined) this.playing = false;
       if (this.cursor === this.length) this.playing = false;
     }
     const at = this.frames[this.cursor];
@@ -118,14 +128,14 @@ export class Film {
     return { ...at, history, quiet, view: { ...at.view, events } };
   }
 
-  // Seek restores the scanner and sound rings without replaying audio.
+  // Seek restores the scanner, recent finds and sound rings without replaying audio.
   history(index) {
     const now = this.frames[index].view.snap.time;
     const history = [];
     for (let i = index; i >= 0; i--) {
       const { snap, events } = this.frames[i].view;
       const age = now - snap.time;
-      if (age > 2.5) break;
+      if (age > FIND.seconds) break;
       for (const event of events) history.push({ event, age });
     }
     return history.reverse();

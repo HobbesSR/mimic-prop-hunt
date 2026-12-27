@@ -16,6 +16,9 @@ pub(super) struct Workshop {
     grapples: [usize; 2],
     equipped: [usize; 5],
     switches: usize,
+    equip_sources: [[usize; 2]; 2], // at peg or elsewhere, changed or unchanged
+    transitions: [[usize; 5]; 5],
+    repeat: Option<(u32, usize)>,
     wearers: [usize; 5],
     use_ticks: [u64; 5],
     rebuilt: [usize; 5],
@@ -152,6 +155,12 @@ impl Sample {
         match e.what {
             What::Equipped if b < 5 => {
                 stats.equipped[b] += 1;
+                let old = self.kits[a] as usize;
+                let wall = sim.map.stations.iter().any(|s| s.bay().is_some() && s.pos.dist(e.pos) < 0.01);
+                let unchanged = old == b;
+                stats.equip_sources[!wall as usize][unchanged as usize] += 1;
+                stats.transitions[old][b] += 1;
+                if unchanged { stats.repeat.get_or_insert((sim.tick, a)); }
                 stats.switches += (b != 0 && self.kits[a] != Kit::None) as usize;
             }
             What::Rebuilt if b < 5 => stats.rebuilt[b] += 1,
@@ -212,6 +221,16 @@ pub(super) fn report(all: &[Match], miners: usize, mimics: usize) {
     println!("a shift hauls {:.0} m on a harness and {:.0} m by hand. {:.1} torn, {:.1} rebuilt, {:.0} s with none that works",
         mean(|s| s.hauled[0]), mean(|s| s.hauled[1]), mean(|s| s.torn as f32), mean(|s| s.rebuilt[Kit::Harness as usize] as f32), mean(|s| s.without));
     println!("tool swaps {}", sum(|s| s.switches));
+    for (source, name) in ["at a peg", "elsewhere"].into_iter().enumerate() {
+        println!("{name} equips: {} changed kit, {} unchanged kit", all.iter().map(|m| m.workshop.equip_sources[source][0]).sum::<usize>(), all.iter().map(|m| m.workshop.equip_sources[source][1]).sum::<usize>());
+    }
+    for (old, name) in ["none", "wrench", "harness", "drill", "crimper"].into_iter().enumerate() {
+        let counts: Vec<_> = (0..5).map(|new| all.iter().map(|m| m.workshop.transitions[old][new]).sum::<usize>()).collect();
+        println!("{name} transitions to none/wrench/harness/drill/crimper: {counts:?}");
+    }
+    if let Some((seed, (tick, miner))) = all.iter().find_map(|m| m.workshop.repeat.map(|r| (m.seed, r))) {
+        println!("unchanged equip: node tools/replay.mjs {seed} {miners} {mimics} {tick} {miner}");
+    }
     if let Some((seed, (tick, miner, hunter))) = all.iter().find_map(|m| m.workshop.replay.map(|r| (m.seed, r))) {
         println!("heard decoy lid: node tools/replay.mjs {seed} {miners} {mimics} {tick} {miner} {hunter}");
     }

@@ -3,24 +3,25 @@
 //
 // The two sides see the same field call. Everything about its presentation
 // comes from the snapshot position and time, never the identity of the source.
+import { INK } from './palette.js';
 import { KIT, KIT_RACK, LOOT, ORE_CAP, STATION } from './core.js';
 
 /** Each tool: its sign in glyphs.js, the colour it is painted, and the signs of what it is for. */
 export const gear = {
-  [KIT.wrench]: { name: 'Line wrench', short: 'Wrench', perk: 'Mends whatever breaks', ink: '#ff9966', icon: 'wrench',
+  [KIT.wrench]: { name: 'Line wrench', short: 'Wrench', perk: 'Mends whatever breaks', ink: INK.wrench, icon: 'wrench',
     uses: [['machine', 'Machines'], ['valve', 'Pipes'], ['kitBench', 'Benches']] },
-  [KIT.harness]: { name: 'Haul harness', short: 'Harness', perk: 'Two loads, at a run', ink: '#74f7cf', icon: 'harness',
+  [KIT.harness]: { name: 'Haul harness', short: 'Harness', perk: 'Two loads, at a run', ink: INK.harness, icon: 'harness',
     uses: [['cell', 'Cells'], ['heap', 'Cut richium']] },
-  [KIT.drill]: { name: 'Rock drill', short: 'Drill', perk: 'Cuts whole seams, digs out roots', ink: '#ffd563', icon: 'drill',
-    uses: [['seam', 'Seams'], ['root', 'Roots']] },
-  [KIT.crimper]: { name: 'Crimper', short: 'Crimper', perk: 'Makes repair kits', ink: '#f2e3b3', icon: 'crimper',
+  [KIT.drill]: { name: 'Rock drill', short: 'Drill', perk: 'Cuts whole seams, digs out roots', ink: INK.drill, icon: 'drill',
+    uses: [['seam', 'Seams'], ['spore', 'Spore roots']] },
+  [KIT.crimper]: { name: 'Crimper', short: 'Crimper', perk: 'Makes repair kits', ink: INK.crimper, icon: 'crimper',
     uses: [['kit', 'Repair kits']] },
 };
 /** Everything a job can ask of a miner, by its sign. A repair kit is the colour of the tool that makes it. */
 export const NEEDS = {
   ...Object.fromEntries(Object.values(gear).map(({ icon, short, ink }) => [icon, { name: short, ink }])),
   kit: { name: 'Repair kit', ink: gear[KIT.crimper].ink },
-  hand: { name: 'Free hands', ink: '#e9dfc7' },
+  hand: { name: 'Free hands', ink: INK.bone },
 };
 
 /**

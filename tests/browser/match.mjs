@@ -26,6 +26,21 @@ export async function wholeMatch(team) {
     assert.ok(end.outcome > 0 && end.title && end.rows >= 9 && end.titles >= 2 && end.places > 0, JSON.stringify(end));
     // The replay runs by itself. A hiding place stops it at the moment something was in there.
     await page.waitForFunction(() => Number(document.querySelector('#replay-time').value) > 5);
+    await page.click('#watch-whole');
+    await page.waitForFunction(() => Number(document.querySelector('#replay-time').value) > 1);
+    await page.click('#watch-cuts');
+    assert.ok(await page.locator('#chapters button').count() > 0);
+    if (team === 'miner') {
+      await page.click('#watch-film');
+      await page.waitForSelector('#story-controls');
+      await page.click('#story-pause');
+      const time = await page.inputValue('#story-time');
+      await page.click('#story-camera');
+      await page.waitForFunction(() => document.querySelector('#story-camera').textContent === 'Wide shot');
+      assert.equal(await page.inputValue('#story-time'), time);
+      await page.click('#story-exit');
+      await page.waitForSelector('#over:not([hidden])');
+    }
     await page.click('#hides button');
     const held = await page.inputValue('#replay-time');
     assert.match(await page.textContent('#replay-note'), / as an? /);

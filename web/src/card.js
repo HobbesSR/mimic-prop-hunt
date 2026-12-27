@@ -1,15 +1,16 @@
 // One short card for every place in the mine: what it is, what it belongs to, how it is doing, and what it wants. The
 // marks open it when you look at them and the prompt when you stand there, always in that order and in the same signs.
+import { INK } from './palette.js';
 import { KIT_RACK, STATION, yields } from './core.js';
 import { BROKEN, markup, svg } from './glyphs.js';
 import { MACHINES, SECTORS, SECTOR_PAINT, placeName, sectorAt } from './regions.js';
 import { reaches, stoppage } from './spray-line.js';
 import { NEEDS, fault, gear, has, oreRoom } from './workshop.js';
 
-export const SPRAY = '#7dffb0', CELL = '#6cc4ff', ORE = '#ffae3d', LIFT_INK = '#ffc05a';
+export const SPRAY = INK.mist, CELL = INK.cell, ORE = INK.amber, LIFT_INK = INK.lift;
 
 const region = (sector) => ({ paint: SECTOR_PAINT[sector], text: placeName(sector) });
-const product = { heap: ['Richium', ORE], spray: ['Spray', SPRAY], kit: ['Repair kits', NEEDS.kit.ink], power: ['Grid', '#ffd27d'] };
+const product = { heap: ['Richium', ORE], spray: ['Spray', SPRAY], kit: ['Repair kits', NEEDS.kit.ink], power: ['Grid', INK.lamp] };
 const gives = (icon) => ({ icon, text: product[icon][0], ink: product[icon][1] });
 const LIFT_OF = { icon: 'lift', text: 'Lift', ink: LIFT_INK };
 const good = (text) => ({ tone: 'good', text }), idle = (text) => ({ tone: 'idle', text }), bad = (text) => ({ tone: 'bad', text });
@@ -62,8 +63,8 @@ export function describe(at, s, scenery, me, kind) {
       const tap = !at.sector ? 'Running' : r.tap >= 1 ? '1 spray' : r.tap > 0 ? `Filling ${Math.floor(r.tap * 100)}%` : 'Filling';
       return card('valve', SPRAY, 'Spray pipe', [region(at.sector), gives('spray')], dry && r.tap < 1 ? idle('Dry') : good([tap, r.collar ? 'Collared' : worn].filter(Boolean).join(' · ')), dry ? [culprit(stoppage(s, scenery))] : []);
     }
-    case STATION.receptacle: return card('power', '#ffd27d', 'Cradle', [region(at.sector), { icon: 'lamp', text: 'Lamps', ink: '#ffd27d' }], good('Whole'));
-    case STATION.strings: return card('lamp', '#ffd27d', 'String lights', [region(at.sector)], r.lit ? good('On') : idle('No power'));
+    case STATION.receptacle: return card('power', INK.lamp, 'Cradle', [region(at.sector), { icon: 'lamp', text: 'Lamps', ink: INK.lamp }], good('Whole'));
+    case STATION.strings: return card('lamp', INK.lamp, 'String lights', [region(at.sector)], r.lit ? good('On') : idle('No power'));
     default: return null;
   }
 }

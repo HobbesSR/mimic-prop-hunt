@@ -12,7 +12,7 @@ export const MACHINES = {
   2: { name: 'Still', sign: 'still', icon: 'spray', does: 'Adds spray to the tank', gives: 'It adds spray to the crew’s tank, a little at a time.', lost: 'It won’t top up the tank' },
   3: { name: 'Kit maker', sign: 'maker', icon: 'kit', does: 'Makes repair kits', gives: 'It hangs a repair kit on the rack at once, and goes on making them.', lost: 'No more kits from Maintenance' },
   4: { name: 'Batteries', sign: 'battery', icon: 'power', does: 'Steady the grid', gives: 'They soak up half of every short.', lost: 'A short will take the grid twice as fast' },
-  5: { name: 'Pump', sign: 'pump', icon: 'spray', does: 'Fills the spray tank', gives: 'It fills the crew’s tank, and a tap in every region on the way.', lost: 'Nothing fills the tank' },
+  5: { name: 'Pump', sign: 'pump', icon: 'spray', does: 'Fills the spray tank', gives: 'It fills the crew’s tank, and a tap in every region on the way.', lost: 'The line stops filling the taps and tank' },
 };
 
 const rows = new WeakMap();

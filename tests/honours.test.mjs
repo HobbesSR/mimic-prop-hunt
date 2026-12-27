@@ -3,21 +3,73 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { END, decode, loadCore, readReport } from '../web/src/core.js';
+import { highlights, Reel } from '../web/src/stories.js';
+import { castNames } from '../web/src/cast.js';
+import { features, storyFrom } from '../web/src/screening.js';
 import { fateLine, hidingPlaces, honours, moments, tell } from '../web/src/honours.js';
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
 const name = (slot) => `N${slot}`;
 const stories = new Map();
 /** A whole match, played once and read by every test that wants it. */
-function played(seed) {
-  if (stories.has(seed)) return stories.get(seed);
-  const game = core.newGame(seed, 4, 3);
+function played(seed, miners = 4, mimics = 3) {
+  const key = `${seed}/${miners}/${mimics}`;
+  if (stories.has(key)) return stories.get(key);
+  const game = core.newGame(seed, miners, mimics);
   for (let i = 0; i < 72000; i++) { game.step(); if (i % 60 === 0 && decode(game.snapshot(0)).outcome) break; }
   const story = { report: readReport(game.report()), actors: decode(game.snapshot(0)).actors };
   game.free();
-  stories.set(seed, story);
+  stories.set(key, story);
   return story;
 }
+
+test('a trusted lid, a hand inside and a rescue become one cut with a held ending', () => {
+  const report = {
+    time: 42,
+    hides: [{ slot: 4, end: END.opened, kind: 0, from: 3, to: 37.99, trusted: 1 }],
+    beats: [
+      { time: 36, what: 'bluffed', a: 0, b: 4 },
+      { time: 38, what: 'grapple', a: 0, b: 104, x: 12, z: 25 },
+      { time: 42, what: 'freed', a: 0, b: 1 },
+    ],
+  };
+  const cuts = highlights(report, name);
+  assert.equal(cuts.length, 1);
+  const reel = new Reel(cuts);
+  assert.equal(reel.current.type, 'trap');
+  assert.deepEqual(reel.current.cast, [0, 4, 1]);
+  assert.match(reel.caption, /N0 reaches into a crate/);
+  reel.step(9);
+  assert.match(reel.caption, /bluff.*N1 frees N0/);
+  reel.step(1);
+  assert.equal(reel.ended, false);
+  reel.step(3);
+  assert.ok(reel.ended);
+  reel.select(0);
+  assert.ok(!reel.ended && reel.time < reel.current.time);
+});
+
+test('the featured shifts still deliver the moments on their posters after tuning', () => {
+  const [life, relay, carts] = features.map(({ seed, miners, mimics, cover }) => {
+    const { report, actors } = played(seed, miners, mimics);
+    const cuts = highlights(report, castNames(actors));
+    assert.ok(cuts[cover], `Revisit the cover for seed ${seed}`);
+    return cuts;
+  });
+  const bluff = life.find(c => c.type === 'trap' && c.reading?.result === 'clear');
+  assert.match(bluff.lead, /Vance.*crate.*Hush/);
+  assert.match(bluff.result, /Lindqvist frees Vance/);
+  assert.ok(life.some(c => c.subject === 'cell' && c.time > bluff.time && c.result.includes('Vance loads')));
+  assert.match(relay.map(c => c.result).join(' '), /Okafor frees Vance.*Vance frees Ruiz.*Ruiz frees Okafor/);
+  assert.equal(carts.filter(c => c.type === 'trap' && c.subject === 'wagon').length, 3);
+  assert.match(carts.at(-1).result, /6 miners escape/);
+});
+
+test('only valid story links can start a simulation', () => {
+  const parse = s => storyFrom(new URLSearchParams(s));
+  assert.deepEqual(parse('story=4294967295'), { seed: 4294967295, miners: 4, mimics: 3 });
+  for (const query of ['', 'story=', 'story=0.5', 'story=4294967296', 'story=2&miners=9', 'story=3&mimics=5']) assert.equal(parse(query), undefined);
+});
 
 test('a finished match always has titles, each given once and no more than two to a person', () => {
   for (let seed = 1; seed <= 12; seed++) {

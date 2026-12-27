@@ -4,6 +4,34 @@ import { browser } from './page.mjs';
 
 const { test, ready } = await browser();
 
+test('a trusted scan and the work that follows are visible when rewinding a featured shift', async () => {
+  const page = await ready('&seed=7');
+  await page.click('#home [data-open=stories]');
+  await page.locator('#shelf a').first().click();
+  await page.waitForSelector('#story-controls', { timeout: 45000 });
+  const { index, time } = await page.evaluate(() => {
+    const cuts = mh.screening.reel.cuts;
+    const index = cuts.findIndex(cut => cut.type === 'trap' && cut.reading);
+    return { index, time: cuts[index].reading.time };
+  });
+  await page.locator('#story-index button').nth(index).click();
+  const seek = async t => page.locator('#story-time').evaluate((slider, seconds) => {
+    slider.value = seconds;
+    slider.dispatchEvent(new Event('input'));
+  }, t);
+  await seek(time + 0.5);
+  await page.waitForSelector('#story-trace[data-state=clear]');
+  assert.equal(await page.isVisible('#story-work'), false);
+  await page.click('#story-camera');
+  await page.waitForSelector('#story-work');
+  await seek(time - 1);
+  await page.waitForSelector('#story-trace[data-state=scan]');
+  assert.equal(await page.isVisible('#story-work'), false);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#shelf');
+  await page.close();
+});
+
 test('a bite clears the scanner, turns the view once and holds the aim to the hunter until the grip opens', async () => {
   const page = await ready('&seed=7');
   const result = await page.evaluate(() => {

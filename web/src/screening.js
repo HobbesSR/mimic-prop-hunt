@@ -1,0 +1,228 @@
+// The projection owns neither the current match nor the player's record.
+// Returning to a debrief leaves the original map and its playhead in place.
+import { OUTCOME, TOOL, JOB, decode, readReport } from './core.js';
+import { drawTrace } from './trace.js';
+import { Mechanism } from './mechanism.js';
+import { picture as illustration } from './illustrations.js';
+import { svg } from './glyphs.js';
+import { clock } from './honours.js';
+import { castNames } from './cast.js';
+import { mineName } from './record.js';
+import { highlights, Reel } from './stories.js';
+import { finishBots, recordCuts, tripod, picture } from './footage.js';
+
+const $ = s => document.querySelector(s);
+
+export const features = [
+  { seed: 3382862190, miners: 4, mimics: 3, title: 'A life for a cell', cover: 1,
+    hook: 'Vance trusts a clear scan. Watch what a rescue buys the crew.' },
+  { seed: 3384184663, miners: 3, mimics: 3, title: 'Pass it on', cover: 1,
+    hook: 'Okafor saves Vance. Vance saves Ruiz. Can they keep it going?' },
+  { seed: 3385554650, miners: 6, mimics: 4, title: 'Six tickets up', cover: 4,
+    hook: 'Three mine carts. Three ambushes. How many can still make the lift?' },
+];
+
+export function storyFrom(query) {
+  const read = (key, fallback) => {
+    const s = query.get(key);
+    if (s === null) return fallback;
+    return /^\d+$/.test(s) ? Number(s) : NaN;
+  };
+  const seed = read('story'), miners = read('miners', 4), mimics = read('mimics', 3);
+  if (seed >= 0 && seed <= 0xffffffff && miners >= 1 && miners <= 8 && mimics >= 1 && mimics <= 4) {
+    return { seed, miners, mimics };
+  }
+}
+
+export function shelf(watch) {
+  for (const feature of features) {
+    const { seed, miners, mimics, title, hook } = feature;
+    const card = document.createElement('a');
+    card.href = `?story=${seed}&miners=${miners}&mimics=${mimics}`;
+    card.innerHTML = `<img alt="" loading="lazy" src="assets/story-${seed}.webp">
+      <small>${mineName(seed)} · ${miners} v ${mimics}</small><b>${title}</b><p>${hook}</p>`;
+    card.addEventListener('click', event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      watch(feature);
+    });
+    $('#shelf').append(card);
+  }
+}
+
+function verdict(snap) {
+  const escaped = snap.actors.filter(a => !a.mimic && a.escaped).length;
+  return {
+    [OUTCOME.escaped]: `${escaped} of ${snap.actors.filter(a => !a.mimic).length} miners escaped.${snap.stowaway ? ' A mimic rode up with them.' : ''}`,
+    [OUTCOME.eaten]: 'The hive ate the entire crew.',
+    [OUTCOME.dark]: 'The crew ran out of time.',
+    [OUTCOME.abandoned]: 'The lift left empty.',
+  }[snap.outcome];
+}
+
+export class Screening {
+  constructor(audio, onExit) {
+    this.audio = audio;
+    this.range = $('#story-time');
+    this.range.addEventListener('input', () => {
+      this.reel.seek(Number(this.range.value));
+      this.play(false);
+      this.frame = null;
+    });
+    $('#story-previous').onclick = () => this.select(this.reel.index - 1);
+    $('#story-next').onclick = () => this.select(this.reel.index + 1);
+    $('#story-pause').onclick = () => this.toggle();
+    $('#story-camera').onclick = () => {
+      this.wide = !this.wide;
+      this.frame = null;
+      this.audio.quiet();
+    };
+    $('#story-exit').onclick = onExit;
+  }
+
+  async open(core, session, original) {
+    const { game, inputLog } = session;
+    const job = this.active = {};
+    $('#screening').hidden = false;
+    $('#story-controls').hidden = true;
+    $('#projecting').hidden = false;
+    $('#story-source').textContent = inputLog ? 'Your shift' : 'Shift stories';
+    $('#story-mine').textContent = `${mineName(game.seed)} · ${game.miners} v ${game.mimics}`;
+    $('#story-exit').textContent = inputLog ? 'Back to report' : 'All stories';
+    $('#story-exit').focus({ preventScroll: true });
+    const pause = async label => {
+      $('#projecting').textContent = label;
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (job !== this.active) throw new Error('Closed');
+    };
+    try {
+      const report = original?.data ?? await finishBots(game, t => pause('Finding the turning points · ' + clock(t)));
+      const last = decode(game.snapshot(0));
+      const name = castNames(last.actors);
+      const cuts = original?.cuts ?? highlights(readReport(report), name);
+      if (!cuts.length) throw new Error('No encounters to show in this shift.');
+      const takes = await recordCuts(core, { ...game, inputLog }, report, cuts,
+        t => pause('Cutting the film · ' + Math.floor(100 * t / last.time) + '%'));
+      if (job !== this.active) return;
+      this.ending = verdict(last);
+      this.takes = takes;
+      this.game = game;
+      for (const take of takes) {
+        take.camera = tripod(game, take);
+        take.witness = name(take.cut.cast[0] ?? 0);
+      }
+      this.reel = new Reel(cuts);
+      $('#story-index').replaceChildren(...cuts.map((cut, i) => {
+        const b = document.createElement('button');
+        b.innerHTML = `<span class="subject" aria-hidden="true">${illustration(cut.subject)}</span>
+          <span><small>${clock(cut.time)}</small></span>`;
+        b.lastElementChild.append(cut.title);
+        b.title = `${clock(cut.time)} · ${cut.title}`;
+        b.setAttribute('aria-label', b.title);
+        b.onclick = () => this.select(i);
+        return b;
+      }));
+      $('#projecting').hidden = true;
+      $('#story-controls').hidden = false;
+      this.wide = true;
+      this.select(0);
+      $('#story-pause').focus({ preventScroll: true });
+    } catch (error) {
+      if (job === this.active) {
+        $('#projecting').textContent = error.message;
+        console.error(error);
+      }
+    }
+  }
+
+  close() {
+    this.active = this.frame = this.reel = this.takes = this.game = null;
+    this.audio.quiet();
+    $('#screening').hidden = true;
+  }
+
+  key(code) {
+    if (code === 'Escape') $('#story-exit').click();
+    if (!this.reel || document.activeElement === this.range) return;
+    if (code === 'ArrowLeft') this.select(this.reel.index - 1);
+    if (code === 'ArrowRight') this.select(this.reel.index + 1);
+    if (code === 'Space' && !(document.activeElement instanceof HTMLButtonElement)) this.toggle();
+  }
+  select(index) {
+    if (!this.takes[index]) return;
+    this.reel.select(index);
+    this.frame = null;
+    this.play(true);
+  }
+  toggle() {
+    if (this.reel.ended) this.select(0);
+    else this.play(!this.playing);
+  }
+  play(on) {
+    this.playing = on;
+    if (!on) this.audio.quiet();
+    const label = on ? 'Pause' : this.reel.ended ? 'Replay' : 'Play';
+    $('#story-pause').innerHTML = svg(label.toLowerCase()) + label;
+  }
+  draw(dt, renderer) {
+    const reel = this.reel;
+    if (!reel) return;
+    const before = reel.index;
+    if (this.playing) reel.step(dt);
+    if (this.playing && reel.ended) this.play(false);
+    if (reel.index !== before) this.frame = null;
+    const take = this.takes[reel.index];
+    const { title, from, to } = reel.current;
+    if (!this.frame) {
+      this.audio.quiet();
+      this.range.min = from;
+      this.range.max = to;
+      $('#story-previous').disabled = !reel.index;
+      $('#story-next').disabled = reel.index === this.takes.length - 1;
+      const camera = $('#story-camera');
+      camera.innerHTML = svg(this.wide ? 'eye' : 'target');
+      camera.append(this.wide ? `${take.witness}’s view` : 'Wide shot');
+      $('#story-count').textContent = `Moment ${reel.index + 1} / ${this.takes.length} · ${this.wide ? 'Wide shot' : take.witness}`;
+      $('#story-title').textContent = title;
+      [...$('#story-index').children].forEach((button, i) => button.setAttribute('aria-current', String(i === reel.index)));
+    }
+    this.range.value = reel.time;
+    const stamp = clock(reel.time);
+    this.range.setAttribute('aria-valuetext', stamp);
+    if ($('#story-clock').textContent !== stamp) $('#story-clock').textContent = stamp;
+    const text = reel.ended ? (reel.current.type === 'ending' ? this.ending : `${reel.caption}  ${this.ending}`) : reel.caption;
+    if ($('#story-line').textContent !== text) $('#story-line').textContent = text;
+    // A paused film needs a fresh WebGL frame when resizing clears the canvas.
+    if (this.frame?.time === reel.time) {
+      if (this.size !== renderer.size) {
+        renderer.draw(0, this.frame.view, this.frame.look, []);
+        this.size = renderer.size;
+      }
+      return;
+    }
+    const next = picture(take, reel.time, this.frame, this.wide);
+    const { view, look } = next;
+    renderer.draw(this.playing ? dt : 0, view, look, this.frame ? null : []);
+    const { me, slot } = view.snap;
+    const trace = $('#story-trace');
+    const { reading } = reel.current;
+    const showing = reading && reel.time >= reading.time && reel.time < reading.time + 2.2;
+    trace.hidden = me.job !== JOB.scan && !showing;
+    if (!trace.hidden) drawTrace(trace, view.snap, reading);
+    const panel = $('#story-work');
+    panel.hidden = this.wide || !me.work;
+    if (!panel.hidden) {
+      this.mechanism ??= new Mechanism(panel);
+      const actor = view.actors.get(slot);
+      const what = me.job === JOB.seal ? renderer.scenery.stations[me.work.id].what : undefined;
+      const ready = me.charges > 0 && actor.tool !== TOOL.spray && !me.laden;
+      this.mechanism.draw({ ...me.work, what }, take.witness, ready, actor.kit);
+    }
+    this.size = renderer.size;
+    this.frame = next;
+    if (this.playing) {
+      this.audio.update(dt, view, look, this.game);
+      for (const event of view.events) this.audio.play(event, view.snap.slot, false);
+    }
+  }
+}

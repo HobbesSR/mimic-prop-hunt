@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 42;
+export const VERSION = 43;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
@@ -22,7 +22,7 @@ export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanSt
   'snare', 'grapple', 'eaten', 'freed', 'rummage', 'loot', 'pick', 'ore', 'coreTaken', 'coreFed', 'oreBanked', 'blackout', 'relight',
   'act', 'liftCalled', 'liftHere', 'liftGone', 'flareThrown', 'twitch', 'phantom', 'heartbeat', 'resupplied', 'sabotage', 'over',
   'morph', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'seared', 'recovered', 'misted', 'draw', 'ready', 'mirage', 'made',
-  'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared', 'tookHold', 'strike', 'oreTaken', 'oreDropped', 'shorted', 'cutOff'];
+  'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared', 'tookHold', 'strike', 'oreTaken', 'oreDropped', 'shorted', 'cutOff', 'provisioned'];
 export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, deposit: 6, callLift: 7, spray: 8, draw: 9, sabotage: 10, morph: 11, seat: 12, shed: 14, spring: 15,
   equip: 16, repair: 17, rebuild: 18, seal: 19, assemble: 20, kit: 21, fit: 22, pull: 23, uproot: 24 };
 export const changingShape = (job) => job === JOB.morph || job === JOB.shed;
@@ -210,9 +210,13 @@ const readFate = (f) => (f[0] < 0 ? null : {
   by: f[0], kind: f[1], used: f[2] === 1, native: f[3] === 1, how: f[4], waited: f[5], passes: f[6], yours: f[7], lied: f[8] === 1,
 });
 
+// The film can keep packed snapshots and inspect their timing without decoding every actor.
+export const snapshotTime = f => f[1];
+export const eventSequence = f => f[34];
+
 export function decode(f) {
   const s = {
-    tick: f[0], time: f[1], outcome: f[2], act: f[3], clock: f[4], ambient: f[5],
+    tick: f[0], time: snapshotTime(f), outcome: f[2], act: f[3], clock: f[4], ambient: f[5],
     cores: f[6], coresNeeded: f[7], ore: f[8], quota: f[9], lift: f[10], liftT: f[11],
     slot: f[12], ack: f[13], sabotage: f[14], stowaway: f[15] === 1,
     power: Array.from(f.subarray(16, 24)),
@@ -231,7 +235,7 @@ export function decode(f) {
     },
     /** How steady the grid is, 1 down to 0, and how many cradles are dragging on it. */
     grid: f[84], shorts: f[85], toFind: f[86], cloudReach: f[88],
-    eta: f[32], canCall: f[33] === 1, eventSeq: f[34], stock: f[37],
+    eta: f[32], canCall: f[33] === 1, eventSeq: eventSequence(f), stock: f[37],
   };
   const [actors, disguised, loose, flares, cleared, events, props, veins] = f.subarray(24, 32);
   const m = f.subarray(HEAD + 5, HEAD + SELF);
@@ -295,7 +299,7 @@ export function decode(f) {
   s.clouds = take(f[87], 6, (p) => {
     const cloud = { kind: p[0], x: p[1], z: p[2], level: p[3] };
     if (p[0] === GAS.pipe) Object.assign(cloud, { station: p[4], leaking: !!p[5] });
-    if (p[0] === GAS.spore) Object.assign(cloud, { stage: p[4] & 3, own: !!(p[4] & 4), inCone: !!(p[4] & 8), growth: p[5] });
+    if (p[0] === GAS.spore) Object.assign(cloud, { stage: p[4] & 3, own: !!(p[4] & 4), inCone: !!(p[4] & 8), sighted: !!(p[4] & 16), drilling: !!(p[4] & 32), growth: p[5] });
     return cloud;
   });
   s.events = take(events, 6, (e) => ({ seq: e[0], what: WHAT[e[1]], a: e[2], b: e[3], x: e[4], z: e[5] }));

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GRIP, HELD, JOB, KIT, TOOL } from '../core.js';
 import { clamp, ease, wrap } from '../session.js';
-import { SUITS } from './models.js';
+import { SUITS } from '../cast.js';
 import { formOf } from './shells.js';
 import { Molt } from './morph.js';
 import { Footwork } from './footwork.js';

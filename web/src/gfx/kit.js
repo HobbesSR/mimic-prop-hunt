@@ -40,8 +40,8 @@ export class MinerKit extends Group {
     const idle = me.tool !== TOOL.spray && !work && !core;
     const pick = drill ? idle || mining : me.tool === TOOL.pick && !work && !own;
     const { x: pitch, y: yaw } = camera.rotation;
+    const follow = this.pose ? ease(17, dt) : 1;
     const p = this.pose ??= { spray: ready ? 0 : -1, pick: 0, scan: core ? -1 : 0, wrench: 0, use: 0, needle: 0, pitch, yaw };
-    const follow = ease(17, dt);
 
     // Drawing is timed by the game. Come up out of the holster, clear
     // the belt and level the nozzle by the click, even on a slow frame.

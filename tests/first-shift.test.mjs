@@ -5,6 +5,8 @@ import { BTN, OUTCOME, decode, loadCore } from '../web/src/core.js';
 import { lessons } from '../web/src/first-shift/course.js';
 import { demonstrate, Film } from '../web/src/first-shift/film.js';
 import { hand } from '../web/src/first-shift/hand.js';
+import { gesture } from '../web/src/gestures.js';
+import { diagram, lessonArt, picture, rows } from '../web/src/illustrations.js';
 import { Practice } from '../web/src/first-shift/practice.js';
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
@@ -18,11 +20,22 @@ test('every lesson records a film and can be completed through live inputs', () 
   for (const item of lessons) {
     const recording = new Practice(core, item);
     try {
+      const art = lessonArt[item.id];
+      assert.ok(art?.photo && art.why, item.id);
+      assert.equal(art.steps.length, item.steps.length, item.id);
+      for (const subject of art.steps) assert.ok(picture(subject), item.id);
       const film = new Film(recording);
       assert.ok(film.length > 0, item.id);
-      assert.equal(film.cuts.length, item.steps.length + 2, item.id);
+      assert.ok(film.cuts.length >= item.steps.length + 2, item.id);
+      if (item.id === 'call') {
+        for (const title of ['Steer into green', 'Let go']) {
+          assert.ok(film.cuts.some(index => film.frames[index].cue.title === title), title);
+        }
+      }
+      if (item.id === 'root') assert.ok(film.cuts.length < 20, 'progress updates do not become holds');
       for (const frame of film.frames) {
         assert.ok(frame.cue.title && frame.cue.hint, item.id);
+        if (frame.cue.key) assert.ok(gesture(frame.cue.key), `${item.id}: ${frame.cue.key}`);
         if (frame.reverse) {
           assert.ok(frame.view.snap.disguised.length, item.id);
           assert.ok(![...frame.view.actors.values()].some(a => a.mimic), item.id);
@@ -38,6 +51,14 @@ test('every lesson records a film and can be completed through live inputs', () 
       assert.ok(film.cursor > previous, item.id);
       film.replay();
       assert.equal(film.cursor, 0);
+      assert.equal(film.playing, false);
+      film.playing = true;
+      film.frame(100);
+      assert.equal(film.cursor, film.cuts[1]);
+      assert.equal(film.playing, false);
+      film.replay();
+      film.continuous = true;
+      film.playing = true;
       const expected = film.frames.slice(1).flatMap(frame => frame.view.events);
       const heard = [];
       while (film.playing) heard.push(...film.frame(1 / 30).view.events);
@@ -126,6 +147,28 @@ test('a failed search starts over in a fresh attempt', () => {
   } finally { failed.close(); }
 });
 
+test('the spore cue follows direct sight with either tool and stays on an active cut', () => {
+  for (const id of ['prune', 'drill']) {
+    const r = new Practice(core, lesson(id));
+    try {
+      const aimed = idle(r);
+      const root = () => r.now.clouds.find(c => c.stage);
+      assert.equal(root().sighted, true);
+      assert.equal(root().drilling, false);
+      r.step({ ...aimed, yaw: aimed.yaw + Math.PI });
+      assert.equal(root().sighted, false);
+      r.step({ ...aimed, buttons: BTN.use });
+      assert.equal(root().sighted, true);
+      assert.equal(root().drilling, id === 'drill');
+      if (id === 'drill') {
+        r.step({ ...aimed, buttons: BTN.use, pitch: 0.7 });
+        assert.equal(root().sighted, false);
+        assert.equal(root().drilling, true);
+      }
+    } finally { r.close(); }
+  }
+});
+
 test('the opposing locker encounters preserve the disguise and play their own outcomes', () => {
   for (const [id, outcome] of [['decoy', 'scanMimic'], ['call', 'grapple']]) {
     const r = new Practice(core, lesson(id));
@@ -164,4 +207,18 @@ test('a headlamp loosens the arms, and all three see the same struggle', () => {
     assert.ok(Math.abs(mine.side + hive.side) < 1e-6 && Math.abs(mine.side - theirs.side) < 1e-6);
     assert.equal(mine.hands, 1);
   } finally { dark.close(); lit.close(); }
+});
+
+test('every guide card has illustrated rows with drawable subjects and gestures', async () => {
+  const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
+  const scenes = [...html.matchAll(/<article[^>]*data-scenes="([^"]+)"/g)].map(match => match[1]);
+  assert.ok(scenes.length);
+  for (const scene of scenes) {
+    assert.ok(rows[scene]?.length, scene);
+    assert.ok(diagram(scene), scene);
+    for (const [from, key, to, caption] of rows[scene]) {
+      assert.ok(picture(from) && picture(to) && caption, scene);
+      if (key) assert.ok(gesture(key), `${scene}: ${key}`);
+    }
+  }
 });

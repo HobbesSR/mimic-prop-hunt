@@ -12,16 +12,20 @@ import { Record, mineName } from './record.js';
 import { Pace } from './pace.js';
 import { hidingPlaces } from './honours.js';
 import { Report } from './report.js';
+import { Screening, shelf, storyFrom } from './screening.js';
 import { endingScene, reportScene } from './score.js';
 import { RideDown, ending } from './stage.js';
-import { NEEDS, fieldCalls } from './workshop.js';
+import { fieldCalls } from './workshop.js';
 import { Lock, grip } from './struggle.js';
-import { BROKEN, svg } from './glyphs.js';
+import { svg } from './glyphs.js';
+import { applyPalette, SIGN_INK } from './palette.js';
+import { bindGuide, guide } from './guide.js';
 import { lessons } from './first-shift/course.js';
 import { Practice } from './first-shift/practice.js';
 import { Film } from './first-shift/film.js';
 import { Coach } from './first-shift/coach.js';
 
+applyPalette();
 const $ = (s) => document.querySelector(s);
 const query = new URLSearchParams(location.search);
 
@@ -42,6 +46,7 @@ try { storage = localStorage; } catch { /* As above. */ }
 const record = new Record(storage);
 const coach = new Coach(storage);
 const told = new Report();
+const screening = new Screening(audio, closeStory);
 let core, renderer;
 
 /** `menu` shows a bot match behind the title. */
@@ -52,23 +57,20 @@ const game = { mode: 'menu', session: null, view: null, paused: false, team: 'mi
 const screens = [...document.querySelectorAll('#menu > section')];
 for (const e of document.querySelectorAll('[data-sign]')) {
   e.innerHTML = svg(e.dataset.sign);
-  e.style.color = e.dataset.sign === 'broken' ? BROKEN : NEEDS[e.dataset.sign]?.ink ?? '';
+  e.style.color = SIGN_INK[e.dataset.sign] ?? '';
 }
+bindGuide();
+shelf(setup => {
+  audio.start();
+  watchStory(setup);
+});
 let back = 'home';
 function show(id) {
   $('#menu').hidden = !id;
   for (const s of screens) s.hidden = s.id !== id;
   if (id && id !== 'how' && id !== 'settings') back = id;
-  if (id === 'how') {
-    guide(game.team);
-    $('#how [data-drills]').hidden = back !== 'home';
-  }
+  if (id === 'how') guide(game.team, back === 'home');
   if (id === 'home') remembered();
-}
-/** One side of the rules at a time. It opens on the side being played. */
-function guide(side) {
-  for (const b of document.querySelectorAll('[data-guide]')) b.setAttribute('aria-selected', b.dataset.guide === side);
-  for (const s of ['miner', 'mimic']) $(`#how-${s}`).hidden = s !== side;
 }
 /** The home screen's memory of the last few shifts. */
 function remembered() {
@@ -117,10 +119,33 @@ function aimAsActor(session) {
   input.pitch = a.native ? -0.16 : 0;
 }
 function attract(as = seed()) { enter(new LocalSession(core, { seed: as, miners: 5, mimics: 3, team: 'spectate', awake: waking(query.get('wake')) }), 'menu'); }
+function watchStory(setup) {
+  if (setup) {
+    enter(new LocalSession(core, { ...setup, team: 'spectate' }), 'menu');
+  } else {
+    told.playing = false;
+    told.seek(told.t);
+  }
+  show(null);
+  const original = setup ? null : { data: game.session.game.report(), cuts: told.cuts };
+  screening.open(core, game.session, original);
+}
+function closeStory() {
+  screening.close();
+  if (game.mode === 'solo') {
+    show('over');
+    $('#watch-film').focus({ preventScroll: true });
+  } else {
+    attract();
+    show('stories');
+    $('#shelf a').focus({ preventScroll: true });
+  }
+}
+
 function solo(team, as = seed()) {
   game.team = team;
   audio.start();
-  enter(new LocalSession(core, { seed: as, miners: settings.crew, mimics: settings.hive, team, awake: waking(query.get('wake')) }), 'solo', settings.ride ? { skip: true } : null);
+  enter(new LocalSession(core, { seed: as, miners: settings.crew, mimics: settings.hive, team, record: true, awake: waking(query.get('wake')) }), 'solo', settings.ride ? { skip: true } : null);
   show(null);
   input.lock();
 }
@@ -134,12 +159,17 @@ function home(text = '') {
 }
 
 function drills() {
+  const returnToGuide = coach.film?.fromGuide;
   if (game.mode === 'practice') {
     input.active = false;
     input.release();
     attract();
   }
-  show('drills');
+  if (returnToGuide) {
+    back = 'home';
+    show('how');
+    $('#watch-topic').focus();
+  } else show('drills');
 }
 
 function practise(id, watch) {
@@ -147,7 +177,10 @@ function practise(id, watch) {
   let session, film;
   try {
     session = new Practice(core, lesson);
-    if (watch) film = new Film(session, renderer.calm);
+    if (watch) {
+      film = new Film(session, renderer.calm);
+      film.fromGuide = !$('#how').hidden;
+    }
   } catch (error) {
     session?.close();
     console.error(error);
@@ -236,6 +269,7 @@ function finish(view) {
   const report = story && readReport(story), titles = !story ? [] : told.open({ report, scenery: renderer.scenery, actors: all, name: (slot) => hud.name(actors.get(slot)), mine: game.seats });
   written(view, report, titles);
   $('.report').classList.toggle('untold', !story);
+  $('#watch-film').hidden = !story || !game.session.inputLog || !told.cuts.length;
   $('#again').textContent = game.mode === 'net' ? 'Back to the lobby' : 'Play again';
   $('#swap').hidden = $('#same').hidden = game.mode === 'net';
   $('#swap').textContent = game.team === 'miner' ? 'Play as a mimic' : 'Play as a miner';
@@ -330,6 +364,7 @@ document.addEventListener('click', (e) => {
   else if ('filmFor' in b.dataset) practise(b.dataset.filmFor, true);
   else if ('practise' in b.dataset) practise(b.dataset.practise, false);
   else if (b.dataset.film) coach.control(b.dataset.film);
+  else if (b.id === 'watch-film') watchStory();
   else if (open) show(open === 'home' ? back : open);
   else if (side) send({ t: 'side', team: side });
   else if ('host' in b.dataset) connect({ t: 'host' });
@@ -370,6 +405,7 @@ bind('#hive', 'hive');
 bind('#name', 'name', (v) => send({ t: 'name', name: v }));
 
 input.onKey = (code, down) => {
+  if (screening.active) { if (down) screening.key(code); return; }
   if (game.mode === 'menu' || game.paused) return;
   if (game.mode === 'practice') {
     if (!coach.film && code === 'Tab') hud.mapOn = down;
@@ -568,7 +604,7 @@ function score() {
     scene = 'siege';
     s.tension = snap.lift === LIFT_STATE.open ? 1 : clamp(1 - snap.liftT / snap.eta, 0, 1) * 0.6;
   }
-  if (game.mode === 'practice' || game.paused && game.mode === 'solo') scene = null;
+  if (screening.active || game.mode === 'practice' || game.paused && game.mode === 'solo') scene = null;
   s.play(scene, fade);
   s.update();
 }
@@ -613,6 +649,7 @@ function drawStage(dt, { stage }) {
 }
 
 function tick(dt) {
+  if (screening.active) return screening.draw(dt, renderer);
   const { session } = game;
   const training = game.mode === 'practice';
   if (!session || (game.paused && (game.mode === 'solo' || training))) return;
@@ -682,8 +719,13 @@ try {
   renderer = new Renderer($('#view'), settings.quality, surfaces);
   renderer.fov = settings.fov;
   still();
-  attract();
-  show('home');
+  const story = storyFrom(query);
+  if (story) watchStory(story);
+  else {
+    attract();
+    show('home');
+    if (query.has('story')) notice('Choose a valid seed, 1–8 miners and 1–4 mimics.');
+  }
   requestAnimationFrame(frame);
   $('#boot').classList.add('done');
 } catch (error) {
@@ -692,4 +734,4 @@ try {
 }
 
 // Handles for tools/shots.mjs and the browser test.
-if (query.has('debug')) Object.assign(globalThis, { mh: { game, input, hud, audio, settings, solo, show, attract, coach, get renderer() { return renderer; }, tick, skip } });
+if (query.has('debug')) Object.assign(globalThis, { mh: { game, input, hud, audio, settings, solo, show, attract, coach, screening, get renderer() { return renderer; }, tick, skip } });

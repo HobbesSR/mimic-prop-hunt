@@ -1,9 +1,11 @@
 // Close-ups of the hardware under a miner's hands. Only the simulation moves a part.
 import { JOB, KIT, STATION } from './core.js';
+import { INK, SIGN_INK } from './palette.js';
+import { paint } from './glyphs.js';
 import { seam, pick } from './seam.js';
 
 const WIDTH = 1000, HEIGHT = 590;
-const amber = '#ffb340', mint = '#82ffcd';
+const amber = INK.amber, mint = INK.mist;
 const scale = 414;
 const px = (p) => 500 + p.x * scale;
 const py = (p) => 291 - p.z * scale;
@@ -75,7 +77,35 @@ function patina(g, seed) {
   }
 }
 
-function housing(g, title, part, seed, controls, draw) {
+// Read the bottom rail from the held key through either hand motion,
+// then the escape from the job and the emergency draw.
+function controls(g, dial, draw) {
+  const back = '#111819';
+  const face = (x, key, ink) => {
+    plate(g, x, 506, 33, 30, 4, ink);
+    type(g, key, x + 16.5, 522, 21, back, 'center');
+  };
+  face(105, 'E', amber);
+  plate(g, 105, 539, 33, 3, 1, amber);
+  type(g, 'Hold', 148, 523, 20, INK.lamp);
+  type(g, '+', 218, 522, 27, INK.bone, 'center');
+  paint(g, 'mouse', 239, 503, 38, INK.bone, back);
+  type(g, '/', 298, 523, 23, INK.dust, 'center');
+  const keys = dial ? ['←', '→'] : ['←', '↑', '↓', '→'];
+  for (const [i, direction] of keys.entries()) face(323 + i * 38, direction, INK.bone);
+
+  const release = draw ? 553 : 702;
+  face(release, 'E', INK.mist);
+  arrow(g, release + 46, 521, -Math.PI / 2, 7, INK.mist);
+  type(g, 'Release', release + 63, 523, 20, INK.mist);
+  paint(g, 'eye', release + 146, 504, 36, INK.mist, back);
+  if (draw) {
+    face(786, 'R', amber);
+    paint(g, 'spray', 838, 503, 38, INK.mist, back);
+  }
+}
+
+function housing(g, title, part, seed, sign, draw, dial = false) {
   g.clearRect(0, 0, WIDTH, HEIGHT);
   plate(g, 16, 18, 968, 564, 45, '#0c1011');
   plate(g, 18, 9, 964, 560, 43, wash(g, 0, 9, 0, 569, '#b6af94', '#3e494b', '#222625', '#6e6456'));
@@ -108,18 +138,15 @@ function housing(g, title, part, seed, controls, draw) {
   patina(g, seed);
   g.shadowColor = '#100f11';
   g.shadowOffsetY = 2;
-  type(g, title, 90, 62, 33, '#fff3da');
+  paint(g, sign, 90, 42, 39, SIGN_INK[sign] ?? INK.bone, '#31393a');
+  type(g, title, 142, 62, 33, '#fff3da');
   type(g, part.toUpperCase(), 620, 63, 18, '#cdc6b6', 'right');
   g.shadowOffsetY = 0;
   plate(g, 650, 41, 263, 41, 6, '#616967');
   plate(g, 650, 39, 263, 41, 6, '#101516');
   plate(g, 85, 500, 830, 48, 7, '#59605a');
   plate(g, 85, 498, 830, 48, 7, '#111819');
-  plate(g, 104, 506, 33, 31, 4, amber);
-  type(g, 'E', 120, 523, 21, '#291b0b', 'center');
-  type(g, 'Hold', 149, 523, 20, '#ffe7b6');
-  type(g, controls, 236, 523, 20, '#f4f2df');
-  type(g, draw ? 'Release E to look up   ·   R  Draw spray' : 'Release E to look up', 891, 523, 18, draw ? '#ffe7b6' : '#babcb5', 'right');
+  controls(g, dial, draw);
 }
 
 function rail(g, points, thickness, stroke, offset = 0) {
@@ -591,19 +618,19 @@ export class Mechanism {
     if (this.key !== key) {
       const bg = this.back.getContext('2d');
       if (latch) {
-        housing(bg, returning ? 'Slide the cell back' : 'Slide the bolt', part, work.id, 'Move mouse or arrow keys', canDraw);
+        housing(bg, returning ? 'Slide the cell back' : 'Slide the bolt', part, work.id, returning ? 'cell' : 'bolt', canDraw);
         keyway(bg, work.track, returning);
       } else if (valve) {
-        housing(bg, job === JOB.fit ? 'Bolt the collar on' : work.what === STATION.receptacle ? 'Cut off the short' : 'Shut the valve', part, work.id, 'Mouse / keys to turn', canDraw);
+        housing(bg, job === JOB.fit ? 'Bolt the collar on' : work.what === STATION.receptacle ? 'Cut off the short' : 'Shut the valve', part, work.id, work.what === STATION.receptacle ? 'power' : 'valve', canDraw);
       } else if (mine) {
-        housing(bg, powered ? 'Drill the gold' : 'Aim at the gold', part, work.id, 'Move mouse or arrow keys', canDraw);
+        housing(bg, powered ? 'Drill the gold' : 'Aim at the gold', part, work.id, 'seam', canDraw);
         const points = work.track.slice(1).map((p) => [px(p), py(p)]);
         seam(bg, points, work.stop, grain(work.id));
       } else if (patch) {
-        housing(bg, { [JOB.repair]: 'Mend it', [JOB.rebuild]: 'Mend the tool', [JOB.assemble]: 'Make a repair kit' }[job], part, work.id, 'Mouse / WASD to connect', canDraw);
+        housing(bg, { [JOB.repair]: 'Mend it', [JOB.rebuild]: 'Mend the tool', [JOB.assemble]: 'Make a repair kit' }[job], part, work.id, job === JOB.assemble ? 'crimper' : 'wrench', canDraw);
         patchBay(bg, work);
       } else {
-        housing(bg, 'Steady in green', part, work.id, 'Move mouse or use  ←  →');
+        housing(bg, 'Steady in green', part, work.id, job === JOB.callLift ? 'call' : 'spray', canDraw, true);
         dialFace(bg, notch);
       }
       this.key = key;

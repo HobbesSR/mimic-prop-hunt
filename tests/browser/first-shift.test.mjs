@@ -3,6 +3,67 @@ import { browser } from './page.mjs';
 
 const { test, ready } = await browser();
 
+test('the field guide compares both views, then returns from the film to the spore page', async () => {
+  const page = await ready('&seed=7');
+  await page.click('#home [data-open=how]');
+  const cards = page.locator('#how-miner article');
+  const index = await cards.evaluateAll(list => list.findIndex(c => c.dataset.film === 'drill'));
+  assert.ok(index >= 0);
+  await page.selectOption('#chapter', { index: index + 1 });
+  const still = () => page.getAttribute('#field-plate img', 'src');
+  const first = await still();
+  await page.click('#flip');
+  assert.notEqual(await still(), first);
+  await page.click('#watch-topic');
+  const at = await page.evaluate(() => mh.coach.film.frames.findIndex(frame => frame.view.snap.clouds.some(c => c.drilling)));
+  assert.ok(at > 0);
+  await page.fill('#film-time', String(at));
+  await page.waitForSelector('#prompt.spore.on');
+  assert.match(await page.textContent('#prompt'), /Stage 3.*Rock drill/i);
+  assert.equal(await page.locator('#prompt .glyph').count(), 2);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#how:not([hidden])');
+  assert.equal(await cards.nth(index).isVisible(), true);
+  await page.close();
+});
+
+test('signs open their card and picture instructions survive the film round trip', async () => {
+  const page = await ready('&seed=7');
+  await page.click('#home [data-open=how]');
+  await page.click('#guide-index');
+  assert.equal(await page.getAttribute('#guide-index', 'aria-expanded'), 'true');
+  await page.getByRole('button', { name: 'Power cell', exact: true }).click();
+  assert.equal(await page.locator('#how-miner article[data-mark=cell]').isVisible(), true);
+  assert.equal(await page.getAttribute('#guide-index', 'aria-expanded'), 'false');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'guide-index');
+  assert.ok(await page.locator('#how-miner article[data-mark=cell] .diagram .operation .key-face').count());
+  const plate = page.locator('#field-plate img');
+  assert.equal(await plate.getAttribute('alt'), '');
+  assert.equal(await plate.evaluate(img => img.decode().then(() => img.naturalWidth > 0)), true);
+  await page.click('#guide-read');
+  assert.equal(await page.getAttribute('#guide-read', 'aria-pressed'), 'true');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getAttribute('#guide-read', 'aria-pressed'), 'false');
+  await page.click('#watch-topic');
+  await page.waitForFunction(() => mh.coach.film && mh.coach.film.cuts.length > 1);
+  await page.fill('#film-time', String(await page.evaluate(() => mh.coach.film.cuts[1])));
+  await page.waitForFunction(() => !document.querySelector('#gesture').hidden);
+  assert.ok(await page.locator('#subject img, #subject svg').count());
+  assert.ok(await page.locator('#gesture .key-face').count());
+  assert.ok(await page.textContent('#gesture .spoken'));
+  assert.equal(await page.isHidden('#tip'), true);
+  await page.click('#show-tip');
+  assert.equal(await page.getAttribute('#show-tip', 'aria-expanded'), 'true');
+  await page.waitForSelector('#tip:not([hidden])');
+  await page.click('#show-tip');
+  assert.equal(await page.getAttribute('#show-tip', 'aria-expanded'), 'false');
+  await page.waitForSelector('#tip[hidden]', { state: 'attached' });
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#how:not([hidden])');
+  assert.equal(await page.locator('#how-miner article[data-mark=cell]').isVisible(), true);
+  await page.close();
+});
+
 test('scrubbing past the rescue releases the tendrils and leaves the checklist alone', async () => {
   const page = await ready('&seed=1');
   await page.click('#home [data-open=how]');
@@ -28,25 +89,48 @@ test('scrubbing past the rescue releases the tendrils and leaves the checklist a
   await page.close();
 });
 
+test('film controls work with a keyboard and announce held cues', async () => {
+  const page = await ready('&seed=7');
+  await page.click('#first-shift');
+  await page.click('#drills [data-film-for="call"]');
+  await page.waitForFunction(() => mh.coach.film && document.querySelector('#film-announcement').textContent.includes('Read the cue'));
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.film), 'play');
+  assert.ok((await page.textContent('#film-announcement')).includes(await page.textContent('#action')));
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => mh.coach.film.cursor === mh.coach.film.cuts[1] && !mh.coach.film.playing);
+  await page.focus('#continuous');
+  await page.keyboard.press('Space');
+  assert.equal(await page.isChecked('#continuous'), true);
+  assert.equal(await page.evaluate(() => mh.coach.film.playing), false);
+  await page.focus('[data-film="play"]');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => mh.coach.film.cursor === mh.coach.film.length && !mh.coach.film.playing, null, { timeout: 30000 });
+  await page.click('[data-film="replay"]');
+  await page.waitForFunction(() => mh.coach.film.cursor === 0 && !mh.coach.film.playing);
+  assert.equal(await page.isChecked('#continuous'), true);
+  await page.close();
+});
+
 test('a film leads to a practised drill without recording a shift', async () => {
   const page = await ready('&seed=7');
   await page.click('#first-shift');
   await page.click('#drills [data-film-for="short"]');
   await page.waitForFunction(() => document.body.classList.contains('watching') && Number(document.querySelector('#film-time').max) > 0);
 
+  assert.equal(await page.textContent('[data-film="play"]'), 'Continue');
   await page.click('[data-film="play"]');
-  await page.waitForFunction(() => document.querySelector('[data-film="play"]').textContent === 'Play');
+  await page.waitForFunction(() => document.querySelector('[data-film="play"]').textContent === 'Continue');
   const end = await page.getAttribute('#film-time', 'max');
   await page.fill('#film-time', end);
   assert.equal(await page.inputValue('#film-time'), end);
   await page.click('[data-film="back"]');
   await page.waitForFunction(max => Number(document.querySelector('#film-time').value) < Number(max), end);
-  assert.equal(await page.textContent('[data-film="play"]'), 'Play');
+  assert.equal(await page.textContent('[data-film="play"]'), 'Continue');
   const beforePlay = Number(await page.inputValue('#film-time'));
   await page.click('[data-film="play"]');
   await page.waitForFunction(frame => Number(document.querySelector('#film-time').value) > frame, beforePlay);
   await page.click('[data-film="play"]');
-  await page.waitForFunction(() => document.querySelector('[data-film="play"]').textContent === 'Play');
+  await page.waitForFunction(() => document.querySelector('[data-film="play"]').textContent === 'Continue');
 
   await page.click('#try');
   await page.waitForFunction(() => document.body.classList.contains('training') && !document.body.classList.contains('watching'));

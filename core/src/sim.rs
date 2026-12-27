@@ -292,6 +292,8 @@ pub enum What {
     /// A region's receptacle has gone, and is dragging the grid down. Then somebody has cut it off.
     Shorted,
     CutOff,
+    /// For the searcher alone. Fuel added, or a flare if the tin would spill.
+    Provisioned,
 }
 
 /// Who gets to know.
@@ -1360,7 +1362,7 @@ impl Sim {
 
     /// What a miner is looking at, within `reach`.
     pub fn aim(&self, i: usize, reach: f32) -> Focus {
-        match self.sight(i, reach) {
+        match self.sight(i, reach, false) {
             // Whoever is at a broken cradle is at its works, unless all they could do is take the cell out of it.
             Focus::Prop(h) if reach <= REACH + 0.5 => match self.works_of(h) {
                 Some((s, sector)) if self.works[s].broken && self.actors[i].team == Team::Miner
@@ -1377,7 +1379,17 @@ impl Sim {
         Some((self.map.receptacle(sector)?, sector))
     }
 
-    fn sight(&self, i: usize, reach: f32) -> Focus {
+    /// Identify the work before the miner has the right tool. A look never changes what E does.
+    pub(crate) fn sighted_root(&self, i: usize) -> Option<usize> {
+        let a = &self.actors[i];
+        if !a.alive || a.team != Team::Miner || self.gas.spores.is_empty() { return None; }
+        match self.sight(i, ROOT_SIGHT, true) {
+            Focus::Root(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    fn sight(&self, i: usize, reach: f32, inspect: bool) -> Focus {
         let a = &self.actors[i];
         let (o, oy) = (a.pos, a.eye());
         let flat = a.pitch.cos();
@@ -1402,7 +1414,7 @@ impl Sim {
                 offer(m.disguise().solid().ray(o, oy, d, dy, 0.08), Focus::Prop(DISGUISED + j));
             }
         }
-        if reach <= REACH + 0.5 {
+        if inspect || reach <= REACH + 0.5 {
             // A cradle stands in front of its own works.
             for (j, s) in self.map.stations.iter().enumerate().filter(|(_, s)| s.what != Station::Receptacle) {
                 let hit = match s.bay() {
@@ -1423,9 +1435,16 @@ impl Sim {
             for (j, t) in self.tools.iter().enumerate() {
                 offer(ball(t.at, 0.25, 0.55), Focus::Tool(j));
             }
-            if a.kit == Kit::Drill {
+            if inspect || a.kit == Kit::Drill {
                 for s in self.gas.spores.iter().filter(|s| s.stage > 0) {
-                    offer(ball(s.gas.pos, 0.25, 0.6), Focus::Root(s.id));
+                    let at = s.gas.pos;
+                    let hit = ball(at, 0.25, 0.6).or_else(|| {
+                        // The crown can catch the eye. The bit still needs the foot.
+                        if inspect { ball(at, 0.36 * s.stage as f32, 0.45) } else { None }
+                    });
+                    if let Some(t) = hit && t < reach && self.sees_root(a, at) {
+                        offer(Some(t), Focus::Root(s.id));
+                    }
                 }
             }
             // Lumps lie close by the seam they came out of. Whoever looks down at them means them.
@@ -1590,7 +1609,8 @@ impl Sim {
                     let left = (self.tick / 7 + h as u32).is_multiple_of(2);
                     self.actors[h - DISGUISED].needle = if left { -BREATH_START } else { BREATH_START };
                 }
-                self.start(i, Job::Scan(h), act.scan * if self.actors[i].light > 0.6 { 0.85 } else { 1.0 });
+                let credit = if self.actors[i].light > SCAN_LIGHT { SCAN_CREDIT } else { 0.0 };
+                self.start(i, Job::Scan(h), SEARCH + (act.scan_extra - credit).max(0.0));
                 self.emit(What::ScanStart, To::All, i as f32, h as f32, self.actors[i].pos);
             }
         }
@@ -1699,7 +1719,7 @@ impl Sim {
             Job::Uproot(_) => {
                 self.actors[i].tool = Tool::Pick;
                 self.actors[i].work = Work::default();
-                UPROOT
+                UPROOT_SETUP + UPROOT_STAGE
             }
             Job::Mine(v) => {
                 let vein = &self.map.veins[v];
@@ -1798,7 +1818,7 @@ impl Sim {
             }
             Job::Scan(h) => {
                 let near = self.prop(h).is_some_and(|p| p.pos.dist(pos) < SCAN_RANGE + 1.5);
-                if !scanning || !near {
+                if !scanning || !near || self.actors[i].fuel < self.tune().scan_fuel {
                     self.actors[i].job = Job::None;
                 } else if done {
                     self.actors[i].job = Job::None;
@@ -1905,7 +1925,12 @@ impl Sim {
             }
             Job::Uproot(id) => {
                 self.emit(What::Pick, To::All, i as f32, BLOWS as f32, pos);
-                self.uproot(i, id);
+                if self.drill_stage(i, id) > 0 {
+                    // The bit is seated. Releasing E or losing the root ends this run.
+                    self.actors[i].job = job;
+                    self.actors[i].job_len += UPROOT_STAGE;
+                }
+                return;
             }
             Job::Resupply(s) => {
                 let full = self.tune().charges;

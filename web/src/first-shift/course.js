@@ -25,7 +25,7 @@ const cart = { x: 49.35, z: 11.95 };
 const callBox = miner(50.74, 12.1, 0, -0.2);
 const crimper = miner(56.24, 12.1, -Math.PI / 2, -0.18);
 const kitBench = miner(56.21, 28.75, Math.PI / 2, -0.18);
-const valve = miner(74.75, 30.25, -Math.PI / 2, -0.34);
+const valve = { ...miner(74.75, 30.25, -Math.PI / 2, -0.34), lamp: true };
 const cutter = hunter(kitBench.x, kitBench.z, kitBench.yaw, { native: true });
 const spare = miner(48, 14, 0, 0);
 const quarry = miner(44, 14.23, 0, -0.1);
@@ -228,17 +228,28 @@ function investigate(r) {
   }
 }
 
+// Let the same root grow in both demonstrations. Place the miner by its foot after it matures.
+function growRoot(r, stage) {
+  r.settle(s => s.partner().me.incubation === 1);
+  r.rehearse(1, 0, BTN.flare);
+  r.rehearse(1, 0, 0);
+  r.settle(s => s.now.clouds.some(c => c.stage === stage));
+  const bud = r.now.clouds.find(c => c.stage);
+  const worker = miner(bud.x, bud.z - 1.5, Math.PI, -0.72);
+  r.place([{ ...worker, lamp: true }, { ...planter, x: spare.x, z: spare.z }]);
+}
+
 const crew = [
   {
     id: 'search', title: 'Check the lid', skill: 'Scan and search',
-    intro: 'Every shut lid holds something good. A shut lid could also have teeth.',
+    intro: 'The lift needs power cells. Some are under closed lids. A hunter can wear the same lid and wait for your hand.',
     cast: [stash], shot: [83.93, 1.5, 16.37, 86.3, 0.7, 15.75],
     steps: [
-      scan('Read the crate', 'Keep the cross on the lid until the scan finishes.', r => r.now.events.some(e => e.what === 'scanClear' && e.a === chest)),
-      pull('Slide the bolt', 'Follow the lit path with the mouse or arrow keys. Let go of E to pull out.', event('loot')),
+      scan('Read the crate', 'A scan costs fuel and time, but keeps your eyes up. Hold until the trace settles. A still hunter can fool it.', r => r.now.events.some(e => e.what === 'scanClear' && e.a === chest)),
+      pull('Slide the bolt', 'Trace each bend with the mouse or arrow keys. Release E to look up. The last pull puts your hand inside.', event('loot')),
     ],
     failed: r => r.index === 0 && r.now.used[chest] ? 'You reached inside before scanning. Check the crate first, while you can still see the room.' : '',
-    end: 'A haul harness. The hook for it on the tool wall is empty, because whoever dug this place never came back. The lift needs power cells that are shut in boxes too, so somebody has to go looking. Every find lasts the whole shift, and early ones pay off most.',
+    end: 'The harness leaves your hands free for spray. Finding a tool also earns fuel or, if the tin won’t fit, a flare. Trade places so one miner always covers the other.',
   },
   {
     id: 'cell', title: 'Lights out', skill: 'Carry a cell by headlamp',
@@ -329,17 +340,25 @@ const crew = [
     end: 'The leak has stopped. No spray gets past here until somebody mends the pipe with the wrench and a kit. While it leaks, the cloud keeps hunters away.',
   },
   {
+    id: 'isolate', title: 'Save the grid', skill: 'Cut off a short',
+    intro: 'The lamps here went out when the cradle broke. Its short is draining every other room too. Stop the sparks first.',
+    cast: [{ ...miner(74.65, full.z, -Math.PI / 2, -0.43), lamp: true }], shot: [73.8, 1.6, 34.28, full.x, 1, full.z],
+    prepare(r) {
+      r.game.break(fixture(r, STATION.receptacle, 1));
+      r.rehearse(90, 0);
+    },
+    steps: [
+      pull('Cut off the short', 'Hold E and steer through the turns. Anyone with empty hands can isolate a broken cradle. A wrench makes it faster.',
+        r => r.now.regions[1].dead && !r.now.regions[1].shorting),
+    ],
+    end: 'The sparks have stopped. The rest of the grid can recover. Bring a wrench and a repair kit to get this cradle working again.',
+  },
+  {
     id: 'prune', title: 'Cut it back', skill: 'Kill a growing spore', opposite: 'root',
     intro: 'This growth is two stages deep. Its gas eats machines, pipes and the cradles that feed the lamps. Two direct shots can kill it.',
     cast: [spare, { ...planter, set: 0.999 }], shot: [33.43, 1.25, 63.47, 31.5, 0.65, 64.84],
     ending: [34.71, 1.57, 65.31, 31.53, 0.64, 64.46], endingSpeed: 3,
-    prepare(r) {
-      r.settle(s => s.partner().me.incubation === 1);
-      r.rehearse(1, 0, BTN.flare);
-      r.rehearse(1, 0, 0);
-      r.settle(s => s.now.clouds.some(c => c.stage === 2));
-      r.place([miner(planter.x, planter.z, planter.yaw, -0.46), { ...planter, x: spare.x, z: spare.z }]);
-    },
+    prepare(r) { growRoot(r, 2); },
     steps: [
       { key: 'Left mouse', title: 'Shrink the cluster', hint: 'Aim at the root and fire once. The mist alone can’t prune it.',
         demo: BTN.fire, passed: event('sporeHit'), guide: r => lookBack(r, r.now.clouds.find(c => c.stage)) },
@@ -354,7 +373,23 @@ const crew = [
       }
       return '';
     },
-    end: 'The gas clears gradually. Each stage needs its own shot, so catching a bud early saves spray.',
+    end: 'The fog clears slowly. Spray costs one shot per stage. Use the rock drill on a larger root to save your last shot for a rescue.',
+  },
+  {
+    id: 'drill', title: 'Down to the root', skill: 'Clear a crown with the rock drill',
+    intro: 'Three stages, only two sprays. This miner found a rock drill under a lid. Look for the spore and drill signs at the foot of the growth.',
+    cast: [spare, { ...planter, set: 0.999 }], shot: [33.43, 1.25, 63.47, 31.5, 0.65, 64.84],
+    prepare(r) {
+      growRoot(r, 3);
+      r.game.gear(r.slot, KIT.drill);
+    },
+    steps: [
+      { key: 'Hold E', title: 'Seat the bit', hint: 'Aim at the foot. The drill spins up once, then takes one stage at a time. Keep holding.',
+        demo: BTN.use, guide: lineUp, passed: event('sporeHit') },
+      { key: 'Keep holding E', title: 'Cut through the bud', hint: 'Watch the stage count fall. If you let go, your cuts stay but the bit needs to spin up again.',
+        demo: BTN.use, delay: 0, guide: lineUp, passed: r => r.now.events.some(e => e.what === 'sporeHit' && !e.b) },
+    ],
+    end: 'The last cut kills the root. You kept both sprays, but the drill was loud. Check behind you before moving on.',
   },
   {
     id: 'rescue', title: 'Get them out', skill: 'Draw and rescue', opposite: 'retreat',
@@ -441,13 +476,15 @@ const crew = [
 
 const hive = [
   {
-    id: 'copy', title: 'Wear the room', skill: 'Copy, fold and listen',
+    id: 'copy', title: 'Wear the room', skill: 'Copy a crate and hide',
     intro: 'A bare hunter is quick and burns easily. Steal a shape to lie in wait.',
     cast: [copy, spare], shot: [24.7, 1.25, 16.29, 23.28, 0.72, 18.58],
     change: [25, 0.88, 16.85, 23.38, 0.8, 18.56],
     steps: [
       { key: 'E', title: 'Copy the crate', hint: 'Look at a crate and tap E. Your feet root while the new skin grows.',
         demo: BTN.use, guide: lineUp, passed: r => !r.body.native && r.body.kind === 0 && r.now.me.job === JOB.none },
+      { key: 'F', title: 'Shut your lid', hint: 'You copied an open crate. Shut it so a miner has a reason to reach inside.',
+        demo: BTN.lamp, passed: r => !r.body.used },
       fold,
       { key: 'Right mouse', title: 'Pulse the dark', hidden: true, hint: 'Stay folded. Send a pulse to trace the room. A miner can hear it too.',
         demo: BTN.alt, passed: event('sonar') },
@@ -580,7 +617,7 @@ const hive = [
     cast: [locker, { ...passer, z: 56.95, yaw: Math.PI * 0.45 }], shot: [51.09, 1.5, 59.49, 48, 1.05, 59.1],
     direct: investigate,
     steps: [
-      { key: 'A or D', title: 'Bluff the scan', hint: 'When the needle appears, steer it into green and let go. Stay folded.',
+      { key: 'A or D', title: 'Bluff the scan', hint: 'Hold A or D until the needle reaches green. Let go and correct any drift. Stay folded.',
         guide: bluffGuide, speed: r => r.now.me.scanned ? 0.5 : 1,
         demo(r) {
           const { scanned, needle } = r.now.me;
@@ -590,7 +627,7 @@ const hive = [
       { key: 'Wait', title: 'Let them finish', hint: 'Stay folded. Follow the latch bar and let the miner make the last pull.',
         demo: 0, passed: r => r.now.events.some(e => e.what === 'grapple' && e.b === 100 + r.slot) },
     ],
-    failed: r => event('scanMimic')(r) ? 'They read your pulse. Tap A to move left or D to move right, then let go inside the green band.' : lostShell(r),
+    failed: r => event('scanMimic')(r) ? 'They read your pulse. Hold A to move left or D to move right. Let go inside the green band.' : lostShell(r),
     end: 'They opened the trap themselves. The grip locked at once. Watch the other miners for a rescue spray.',
   },
 ];

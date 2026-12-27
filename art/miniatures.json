@@ -1,0 +1,38 @@
+{
+  "models": {
+    "cell": {"library": "crew", "models": ["core"]},
+    "socket": {"library": "props", "models": ["cell cradle"], "omit": ["Contents"]},
+    "heap": {"library": "mine", "models": ["ore.load"], "omit": ["Bed"]},
+    "cart": {"library": "mine", "models": ["station.11"]},
+    "lift": {"library": "mine", "models": ["lift.cage", "lift.platform", "lift.gate"]},
+    "box": {"library": "props", "models": ["toolbox"]},
+    "case": {"library": "props", "models": ["crate"]},
+    "call": {"library": "mine", "models": ["station.0"]},
+    "seam": {"library": "mine", "models": ["vein.0"]},
+    "scan": {"library": "crew", "models": ["scanner"]},
+    "spray": {"library": "crew", "models": ["sprayer"]},
+    "drill": {"library": "mine", "models": ["kit.3"]},
+    "wrench": {"library": "mine", "models": ["kit.1"]},
+    "harness": {"library": "mine", "models": ["kit.2"]},
+    "crimper": {"library": "mine", "models": ["kit.4"]},
+    "kit": {"library": "mine", "models": ["repair.kit"]},
+    "pick": {"library": "crew", "models": ["pick"], "view": [6, 8, 6]},
+    "spore": {"library": "mine", "models": ["spore.root", "spore.sac"]},
+    "valve": {"library": "mine", "models": ["station.7", "valve.wheel"], "offsets": {"valve.wheel": [0, -0.285, 1.18]}},
+    "pump": {"library": "mine", "models": ["machine.5"]},
+    "bench": {"library": "mine", "models": ["station.6"]},
+    "kitBench": {"library": "mine", "models": ["station.9"]},
+    "flare": {"library": "crew", "models": ["flare"]},
+    "miner": {"library": "crew", "models": ["head"], "view": [6, 8, 4]},
+    "back": {"library": "crew", "models": ["head"], "view": [6, -8, 4]},
+    "wagon": {"library": "props", "models": ["ore cart"]},
+    "locker": {"library": "props", "models": ["locker"]}
+  },
+  "portraits": {
+    "hauler": {"lesson": "lift", "step": -1, "offset": 43, "angle": 2.42, "height": 0.92, "exposure": 1.55},
+    "walker": {"lesson": "lift", "step": 3, "offset": 57, "lead": 19, "angle": 2.05, "height": 0.86, "exposure": 1.8},
+    "grip": {"lesson": "clutch", "step": 1, "offset": 14, "lead": 28, "angle": 1.85, "height": 0.9, "exposure": 3.6, "paired": true},
+    "mimic": {"lesson": "copy", "step": -1, "offset": 32, "angle": 2.77, "height": 0.92},
+    "shell": {"lesson": "copy", "step": 2, "offset": 12, "angle": 1.22, "height": 0.63, "exposure": 3.2}
+  }
+}

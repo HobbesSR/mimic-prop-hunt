@@ -29,9 +29,11 @@ impl Sim {
         self.actors.iter().filter(|a| a.team == Team::Miner && a.alive).count()
     }
 
-    /// Sprays it would take to fill every can.
-    fn thirst(&self) -> f32 {
-        self.actors.iter().filter(|a| a.free_miner()).map(|a| (self.tune().charges - a.charges).max(0)).sum::<i32>() as f32
+    /// Can we fill the crew's cans and still leave something for the next trip?
+    fn short_of_spray(&self) -> bool {
+        let thirst: i32 = self.actors.iter().filter(|a| a.free_miner())
+            .map(|a| (self.tune().charges - a.charges).max(0)).sum();
+        self.stock() < thirst as f32 + SPRAY_RESERVE
     }
 
     /// Whether a region can give up its cell: nobody has any more to do by its light, it gives none, or time is short.
@@ -118,11 +120,10 @@ impl Sim {
             Station::KitBench => 96.0,
             // Nobody misses it until there is something to put on it.
             Station::Bench => if self.shop.broken.is_empty() && !self.harness_down() { 40.0 } else { 88.0 },
-            // Nothing depends on a machine, but the crew that gets the pump going early has spray to spend later. The
-            // still comes next: no burst pipe can cut it off. Then whatever saves a trip.
+            // While the tank covers the crew, prefer the still. A burst pipe cannot cut it off.
             Station::Machine => match at.sector {
-                EXCAVATION => 92.0,
-                REFINERY => if self.stock() < self.thirst() + 4.0 { 84.0 } else { 62.0 },
+                EXCAVATION => if self.short_of_spray() { PUMP_URGENT } else { PUMP_SPARE },
+                REFINERY => if self.short_of_spray() { 84.0 } else { 62.0 },
                 PROCESSING if self.quota - self.ore > 3 => 68.0,
                 // They only matter while something shorts, and then a good deal.
                 QUARTERS if !self.blackout() => 52.0 + SHORT_PANIC * (1.0 - self.grid),
@@ -131,7 +132,7 @@ impl Sim {
                 _ => 0.0,
             },
             // Nothing passes a broken pipe. With a full tank it can wait for something worse.
-            Station::Valve if self.running(EXCAVATION) => if self.stock() < self.thirst() + 4.0 { 86.0 } else { 66.0 },
+            Station::Valve if self.running(EXCAVATION) => if self.short_of_spray() { 86.0 } else { 66.0 },
             Station::Strings if !self.dark[at.sector] => 56.0,
             // The short first, and then the light, for as long as anybody has work to do by it.
             Station::Receptacle if self.shorted[at.sector] => 88.0,
@@ -144,6 +145,11 @@ impl Sim {
 
     /// What the miner with the wrench or the crimper owes everyone else, ahead of any other work.
     pub(super) fn duty(&self, i: usize, b: &Brain, me: &Actor) -> Option<Goal> {
+        // In the last act or a blackout, once one order is full the lift
+        // comes first. Use a kit already in hand. Anyone can still cut a short.
+        if !me.parts && self.late() && (self.ore >= self.quota || self.cells_in() >= self.cells_wanted()) {
+            return None;
+        }
         let taken = |g: Goal| self.theirs(i, b, g);
         let mending = !self.leave_to(i, b, Role::Mender);
         let bench = self.map.station(Station::KitBench);

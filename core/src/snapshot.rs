@@ -182,7 +182,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         // How many cells, a repair kit, whether the hands are full of any of it, and whether a harness is taking the weight.
         (me.cells as u32 | (me.parts as u32) << 2 | (me.laden() as u32) << 3 | (me.harnessed() as u32) << 4) as f32,
         me.job.code(),
-        progress(me),
+        progress(sim, me),
         focus,
         id,
         offer,
@@ -281,7 +281,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
             a.pitch,
             flags as f32,
             a.job.code(),
-            progress(a),
+            progress(sim, a),
             a.kind as f32,
             a.tint as f32,
             flag(a.used),
@@ -329,10 +329,12 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         let c = &p.cloud;
         out.extend_from_slice(&[0.0, c.pos.x, c.pos.z, c.level, p.station as f32, flag(p.leaking)]);
     }
+    let sighted = sim.sighted_root(slot);
     for s in &sim.gas.spores {
         // Only the hunter who planted it can tell which is theirs.
         let lined_up = miner && sim.spore_in_reach(me, s);
-        let buds = s.stage as f32 + 4.0 * flag(s.owner == slot) + 8.0 * flag(lined_up);
+        let buds = s.stage as f32 + 4.0 * flag(s.owner == slot) + 8.0 * flag(lined_up)
+            + 16.0 * flag(sighted == Some(s.id)) + 32.0 * flag(me.job == Job::Uproot(s.id));
         let growth = if s.stage + 1 == SPORE_LEVEL.len() { 1.0 } else { (s.age / SPORE_GROW).max(0.0) };
         out.extend_from_slice(&[1.0, s.gas.pos.x, s.gas.pos.z, s.gas.level, buds, growth]);
     }
@@ -365,10 +367,15 @@ fn write_contest(sim: &Sim, slot: usize, out: &mut Vec<f32>) {
     out.extend_from_slice(&[tug.hold, sim.pullers(v) as f32, tug.centre() * side, tug.half(sim.actors[m].exposure), lean, pull, sim.straight(slot, m, v)]);
 }
 
-fn progress(a: &Actor) -> f32 {
+fn progress(sim: &Sim, a: &Actor) -> f32 {
     match a.job {
         Job::None => 0.0,
         Job::Spring { .. } => 1.0 - a.set,
+        Job::Uproot(id) => {
+            // job_len marks the next cut. Other miners can help, and a bud can still bloom.
+            let later = sim.gas.living(id).map_or(0, |s| s.stage - 1);
+            (a.job_t / (a.job_len + later as f32 * UPROOT_STAGE)).min(1.0)
+        }
         _ if a.just_holding() => (a.job_t / a.job_len.max(0.01)).min(1.0),
         Job::Search(_) | Job::Seat(_) => a.work.stop as f32 / a.work.last as f32,
         job if job.turning() => a.work.latch_progress(),

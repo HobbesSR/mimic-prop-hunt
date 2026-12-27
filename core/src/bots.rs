@@ -26,6 +26,11 @@ struct Contact {
     when: f32,
     facing: Option<V2>,
     working: bool,
+    hauling: bool,
+    laden: bool,
+    head_down: bool,
+    bright: Option<bool>,
+    dark: Option<bool>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -613,7 +618,9 @@ impl Sim {
             Goal::Drop => a.carrying(),
             Goal::Visit(s) => match self.offer(i, Focus::Station(s)) {
                 // One crimper is enough for anybody, and two of them reaching for it is a race.
-                Some(Job::Equip(_)) => (self.map.stations[s].what.kit() != a.kit || a.torn()) && !(self.map.stations[s].what == Station::Crimper && self.worn(i, Kit::Crimper)),
+                Some(Job::Equip(_)) => (self.map.stations[s].what.kit() != a.kit
+                    || a.torn() && self.shop.available(Kit::Harness) > 0 && self.shop.next_wear(Kit::Harness as usize - 1) < 1.0)
+                    && !(self.map.stations[s].what == Station::Crimper && self.worn(i, Kit::Crimper)),
                 // Take one to use it, or hang it up because nothing needs it.
                 Some(Job::Kit(_)) => a.kit != Kit::Crimper && (self.duty(i, b, a) == Some(b.goal)),
                 Some(_) => true,
@@ -973,6 +980,11 @@ impl Sim {
             Goal::Take(_) if matches!(me.focus, Focus::Core(_) | Focus::Kit(_) | Focus::Heap(_) | Focus::Tool(_)) => {
                 if self.tick.is_multiple_of(2) {
                     input.buttons |= btn::USE;
+                    // A floor exchange leaves the old tool in the same place.
+                    // Replan after this attempt instead of taking it straight back.
+                    if matches!(me.focus, Focus::Tool(_)) {
+                        b.go(Goal::Idle, 0.0);
+                    }
                 }
             }
             Goal::Take(_) => {
@@ -1550,7 +1562,12 @@ impl Sim {
                         .map(|c| (a.pos - c.at).norm())
                 };
                 let working = a.job.mechanism() != Focus::None || matches!(a.job, Job::Scan(_));
-                b.heard[j] = Some(Contact { at: a.pos, when: self.time, facing, working });
+                let hauling = visible && a.hauling();
+                let laden = visible && a.laden();
+                let head_down = a.head_down();
+                let bright = visible.then(|| self.lamps_on(a.pos) >= SEAR);
+                let dark = visible.then(|| self.light_at(a.pos) < DARK);
+                b.heard[j] = Some(Contact { at: a.pos, when: self.time, facing, working, hauling, laden, head_down, bright, dark });
             }
         }
     }
@@ -1583,11 +1600,11 @@ impl Sim {
 
     /// From cover it can afford to choose. Out in the open, or once the lift is on its way, it takes what it can get.
     fn worth_a_spring(&mut self, i: usize, b: &mut Brain, me: &Actor, v: usize) -> bool {
-        let quarry = &self.actors[v];
         if !me.hidden() || self.lift != Lift::Waiting {
             return true;
         }
-        let doing = if quarry.head_down() { 0 } else if quarry.laden() { 1 } else { 2 };
+        let contact = b.heard.get(v).copied().flatten().filter(|c| c.when > self.time - TRACK_FOR);
+        let doing = if contact.is_some_and(|c| c.head_down) { 0 } else if contact.is_some_and(|c| c.laden) { 1 } else { 2 };
         if b.passer.is_none_or(|p| (p.0, p.1) != (v, doing)) {
             let odds = self.nature(i).spring[doing];
             b.passer = Some((v, doing, self.rng.chance(odds)));
@@ -1631,21 +1648,21 @@ impl Sim {
         if self.prowling() {
             let (v, c) = self.closest_heard(b, from, 60.0)?;
             let taken = self.actors.iter().any(|a| a.victim() == Some(v));
-            return (!taken && self.lamps_on(c.at) < SEAR && self.rng.chance(0.6)).then_some(Goal::Hunt(v));
+            return (!taken && c.bright != Some(true) && self.rng.chance(0.6)).then_some(Goal::Hunt(v));
         }
         let nature = self.nature(i);
         let near = [10.0, 13.0, 18.0][self.act];
         // A chaser that can see a load will go further for it than for anybody nearer.
         let load = b.recent(self.time).filter(|_| nature.stalk[1] > 0.0)
-            .find(|(v, c)| c.facing.is_some() && self.actors[*v].hauling() && c.at.dist(from) < near * SCENT);
+            .find(|(_, c)| c.hauling && c.at.dist(from) < near * SCENT);
         let (v, c) = load.or_else(|| self.closest_heard(b, from, near))?;
         let alone = !b.recent(self.time).any(|(j, other)| j != v && other.at.dist(c.at) < 6.0);
         // With their head down it makes no odds which way they face.
         let turned = c.working || c.facing.is_none_or(|f| f.dot((from - c.at).norm()) < 0.3);
         let nerve = [0.3, 0.45, 0.7][self.act] * nature.stalk[!c.working as usize]
-            * if c.working && self.light_at(c.at) < DARK { DARK_NERVE } else { 1.0 } * if alone { 1.0 } else { 0.5 };
+            * if c.working && c.dark == Some(true) { DARK_NERVE } else { 1.0 } * if alone { 1.0 } else { 0.5 };
         let taken = self.actors.iter().any(|a| a.victim() == Some(v));
-        (!taken && turned && self.lamps_on(c.at) < SEAR && self.rng.chance(nerve)).then_some(Goal::Hunt(v))
+        (!taken && turned && c.bright != Some(true) && self.rng.chance(nerve)).then_some(Goal::Hunt(v))
     }
 
     /// With nothing lit there is nothing to hide from, and nobody lies in wait for ever. The hive comes for the crew.
@@ -1759,6 +1776,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_floor_tool_pickup_finishes_the_take_goal() {
+        let mut sim = Sim::new(42, 2, 1);
+        let mut miner = sim.actors[0].clone();
+        miner.kit = Kit::Crimper;
+        miner.focus = Focus::Tool(0);
+        let at = miner.pos;
+        sim.tools.push(LeftTool { kit: Kit::Harness, at, wear: 0.0 });
+        sim.tick = 2;
+        let mut b = Brain { goal: Goal::Take(at), ..Brain::default() };
+        let mut input = Input::default();
+        sim.pursue(0, &mut b, &mut input, &miner);
+        assert_ne!(input.buttons & btn::USE, 0);
+        assert_eq!(b.goal, Goal::Idle);
+    }
+
+    #[test]
+    fn a_torn_harness_is_not_rehung_without_a_sound_replacement() {
+        let mut sim = Sim::new(42, 1, 1);
+        let peg = sim.map.station(Station::Harness);
+        sim.actors[0].kit = Kit::Harness;
+        sim.actors[0].wear = 1.0;
+        sim.shop.rack[Kit::Harness as usize - 1] = 0;
+        sim.shop.hang(Kit::Harness, 1.0);
+        let b = Brain { goal: Goal::Visit(peg), ..Brain::default() };
+        assert!(!sim.still_wants(0, &b));
+        sim.shop.hang(Kit::Harness, 0.0);
+        assert!(sim.still_wants(0, &b));
+    }
+
+    #[test]
     fn a_trapper_lets_everybody_by_and_a_stalker_waits_for_a_head_to_go_down() {
         let mut sim = Sim::new(42, 4, 3);
         let bodies: Vec<usize> = (4..7).map(|i| sim.strain(i)).collect();
@@ -1769,7 +1816,12 @@ mod tests {
             let me = sim.actors[i].clone();
             let takes = |sim: &mut Sim, job: Job| {
                 (sim.actors[0].job, sim.actors[0].tool) = (job, Tool::Hands);
-                sim.worth_a_spring(i, &mut Brain::default(), &me, 0)
+                let mut listener = me.clone();
+                listener.pos = sim.actors[0].pos + v2(0.0, 1.0);
+                sim.tick = i as u32;
+                let mut brain = Brain::default();
+                sim.listen(i, &mut brain, &listener);
+                sim.worth_a_spring(i, &mut brain, &me, 0)
             };
             match sim.strain(i) {
                 0 => assert!(sim.baiting(i, &me) && !takes(&mut sim, Job::Mine(0)) && !takes(&mut sim, Job::None)),
@@ -1781,6 +1833,33 @@ mod tests {
         sim.lift = Lift::Called(20.0);
         let me = sim.actors[4].clone();
         assert!((4..7).all(|i| sim.worth_a_spring(i, &mut Brain::default(), &me, 0)));
+    }
+
+    #[test]
+    fn the_last_load_can_wait_for_a_kit_in_hand_but_not_a_new_errand() {
+        let mut sim = Sim::new(42, 3, 1);
+        let bench = sim.map.station(Station::KitBench);
+        for work in &mut sim.works { work.broken = false; }
+        let mut me = sim.actors[0].clone();
+        me.kit = Kit::Wrench;
+        me.pos = sim.map.stations[bench].pos;
+        sim.works[bench].broken = true;
+        let b = Brain::default();
+        let duty = |s: &Sim, a: &Actor| s.duty(0, &b, a);
+        sim.ore = sim.quota;
+        assert_eq!(duty(&sim, &me), Some(Goal::Visit(bench)));
+        sim.clock = ACT3_AT;
+        assert_eq!(duty(&sim, &me), None);
+        sim.ore -= 1;
+        assert_eq!(duty(&sim, &me), Some(Goal::Visit(bench)));
+        for &h in &sim.map.sockets { sim.map.props[h].used = false; }
+        assert_eq!(duty(&sim, &me), None);
+
+        // Finishing a kit needs a machine. The kit bench itself takes bare hands.
+        let pump = sim.map.stations.iter().position(|s| s.what == Station::Machine && s.sector == EXCAVATION).unwrap();
+        sim.works[pump].broken = true;
+        me.parts = true;
+        assert_eq!(duty(&sim, &me), Some(Goal::Visit(pump)));
     }
 
     #[test]
@@ -1843,6 +1922,7 @@ mod tests {
         sim.listen(1, &mut b, &hunter);
         let sound = b.heard[0].unwrap();
         assert!(sound.working && sound.facing.is_none());
+        assert!(!sound.hauling && !sound.laden && sound.bright.is_none() && sound.dark.is_none());
 
         let miner = &mut sim.actors[0];
         miner.job = Job::None;
@@ -1858,6 +1938,61 @@ mod tests {
         assert!(last.working && last.facing.is_none());
         sim.time += TRACK_FOR;
         assert!(sim.closest_heard(&b, hunter.pos, 20.0).is_none());
+    }
+
+    #[test]
+    fn stalking_uses_observations_instead_of_live_miner_state() {
+        let mut sim = Sim::new(7, 1, 1);
+        let from = LIFT + v2(0.0, 5.0);
+        let contact = Contact {
+            at: LIFT, when: 0.0, facing: None, working: true,
+            hauling: false, laden: false, head_down: false, bright: Some(true), dark: Some(false),
+        };
+        let mut b = Brain { heard: vec![Some(contact)], ..Brain::default() };
+        sim.time = 1.0;
+        assert!(sim.stalk(1, &b, from).is_none());
+        b.heard[0].as_mut().unwrap().bright = None;
+        assert!((0..100).any(|_| sim.stalk(1, &b, from).is_some()));
+    }
+
+    #[test]
+    fn a_hidden_hunter_uses_the_last_work_sound_for_its_spring() {
+        let mut sim = Sim::new(42, 4, 3);
+        let i = (4..7).find(|&i| sim.strain(i) == 2).unwrap();
+        let mut me = sim.actors[i].clone();
+        (me.native, me.set, me.setting) = (false, 1.0, true);
+        let contact = Contact {
+            at: LIFT, when: 0.0, facing: None, working: false,
+            hauling: false, laden: false, head_down: false, bright: None, dark: None,
+        };
+        let mut b = Brain { heard: vec![Some(contact)], ..Brain::default() };
+        sim.time = 1.0;
+        sim.actors[0].job = Job::Mine(0);
+        assert!(!sim.worth_a_spring(i, &mut b, &me, 0));
+        b.heard[0].as_mut().unwrap().head_down = true;
+        assert!(sim.worth_a_spring(i, &mut b, &me, 0));
+    }
+
+    #[test]
+    fn a_sound_does_not_reveal_a_new_load() {
+        let mut sim = Sim::new(42, 4, 3);
+        let i = (4..7).find(|&i| sim.strain(i) == 1).unwrap();
+        let from = LIFT;
+        let contact = Contact {
+            at: from + v2(0.0, 11.0), when: 0.0, facing: Some(v2(0.0, 1.0)), working: true,
+            hauling: false, laden: false, head_down: true, bright: None, dark: None,
+        };
+        let b = Brain { heard: vec![Some(contact)], ..Brain::default() };
+        sim.time = 1.0;
+        for seed in 1..=40 {
+            sim.rng = Rng::new(seed);
+            let rng = sim.rng.clone();
+            sim.actors[0].ore = 0;
+            let before = sim.stalk(i, &b, from);
+            sim.rng = rng;
+            sim.actors[0].ore = 1;
+            assert_eq!(sim.stalk(i, &b, from), before);
+        }
     }
 
     #[test]

@@ -1,0 +1,222 @@
+// A pictured instruction reads from left to right: object, input, outcome.
+// The card's two photographs identify it even when the reader switches sides.
+import miniatures from '../../art/miniatures.json' with { type: 'json' };
+import { svg } from './glyphs.js';
+import { INK, SIGN_INK } from './palette.js';
+import { gesture } from './gestures.js';
+
+const objects = new Set([...Object.keys(miniatures.models), ...Object.keys(miniatures.portraits)]);
+
+// The same load, creature or plant can change state during an instruction.
+const examples = {
+  aboard: ['lift', 'rise', INK.mist],
+  emptyLift: ['lift', 'barred', INK.raw],
+  hiding: ['case', 'mimic', INK.bruise],
+  freed: ['walker', 'clear', INK.mist],
+  lost: ['miner', 'skull', INK.raw],
+};
+const stages = { grown: 3, smaller: 2, bud: 1, cleared: 0 };
+
+export function pips(n, of) {
+  return `<span class="pips">${Array.from({ length: of }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
+}
+
+export function picture(name) {
+  if (Array.isArray(name)) return name.map(picture).join('<b>+</b>');
+  if (Object.hasOwn(stages, name)) {
+    const stage = stages[name];
+    return `<span class="growth stage-${stage}">${picture('spore')}${stage ? '' : svg('clear')}${pips(stage, 3)}</span>`;
+  }
+  if (examples[name]) {
+    const [model, mark, ink] = examples[name];
+    return `<span class="example ${name}">${picture(model)}${name === 'aboard' ? picture('walker') : ''}
+      <span style="color:${ink}">${svg(mark)}</span></span>`;
+  }
+  if (objects.has(name)) return `<img class="mini" src="assets/item-${name}.webp" alt="">`;
+  return `<i style="color:${SIGN_INK[name] ?? INK.bone}">${svg(name)}</i>`;
+}
+
+// The photograph on the drill list and the subject of each step, in course order.
+export const lessonArt = {
+  search: { photo: 'search', steps: ['scan', 'bolt'], why: 'Keep a friend watching your back.' },
+  cell: { photo: 'cell', steps: ['cell', 'cell', 'lamp'], why: 'The lamps go with the cell.' },
+  relight: { photo: 'empty', steps: ['socket', 'cell'], why: 'Light the way for a teammate.' },
+  ore: { photo: 'ore', steps: ['pick', 'heap', 'cart', 'cart', 'spray'], why: 'The cart pays for your ride.' },
+  kit: { photo: 'wall', steps: ['crimper', 'kitBench'], why: 'Make a kit for the wrench.' },
+  repair: { photo: 'repair', steps: ['kit', 'wrench'], why: 'Get spray flowing to the tank.' },
+  valve: { photo: 'leak', steps: ['valve'], why: 'Stop the tank draining.' },
+  isolate: { photo: 'sparks', steps: ['power'], why: 'One short can darken the mine.' },
+  prune: { photo: 'bud', steps: ['spray', 'spore'], why: 'A surviving bud grows back.' },
+  drill: { photo: 'crown', steps: ['drill', 'spore'], why: 'Save spray. Spend time.' },
+  rescue: { photo: 'rescue', steps: ['spray', 'pinned', 'target'], why: 'A single hit can save them.' },
+  haul: { photo: 'pull', steps: ['hand', 'lamp', 'pinned'], why: 'Follow the swing to break the grip.' },
+  decoy: { photo: 'locker', steps: ['locker', 'spray'], why: 'A pulse exposes the hunter.' },
+  lift: { photo: 'gate', steps: ['cell', 'call', 'wait', 'lift'], why: 'The crew needs just one rider.' },
+  copy: { photo: 'copy', steps: ['mimic', 'case', 'shell', 'sonar'], why: 'Become the box they need.' },
+  root: { photo: 'root', steps: ['box', 'sonar', 'spore', 'target'], why: 'Make their next repair expensive.' },
+  short: { photo: 'short', steps: ['kitBench'], why: 'Stop the crew making repair kits.' },
+  spring: { photo: 'spring', steps: ['back', 'mimic'], why: 'Face the back of the helmet.' },
+  retreat: { photo: 'retreat', steps: ['miner', 'spray', 'shade', 'wait', 'mimic'], why: 'Darkness helps you recover.' },
+  clutch: { photo: 'clutch', steps: ['miner', 'hand', 'pinned'], why: 'Pull the other way.' },
+  call: { photo: 'latch', steps: ['scan', 'bolt'], why: 'Make a hunter read clear.' },
+};
+
+export const rows = {
+  'lift cart': [
+    ['cell', 'E + mouse', 'socket', 'Fill the sockets'],
+    ['heap', 'Hold E', 'cart', 'Load the cart'],
+    ['call', 'E + mouse', 'clear', 'Call the lift'],
+    ['walker', 'W', 'aboard', 'One rider wins'],
+  ],
+  'search bolt': [
+    ['miner', 'R', 'spray', 'One covers'],
+    ['case', 'E + mouse', 'bolt', 'One opens'],
+    ['bolt', 'Release E', 'eye', 'Check before the last pull'],
+  ],
+  'scan expose': [
+    ['case', 'Hold right mouse', 'scan', 'Costs time and fuel'],
+    ['scan', '', 'mimic', 'A pulse exposes it'],
+    ['clear', '', 'spray', 'Even clear can lie'],
+  ],
+  'rescue spray': [
+    ['mimic', 'Mouse', 'eye', 'Face the lunge'],
+    ['miner', 'R', 'spray', 'Draw before it grabs'],
+    ['spray', 'Left mouse', 'target', 'Fire before the grip closes'],
+  ],
+  'retreat spray': [
+    ['miner', 'R', 'spray', 'A friend draws'],
+    ['spray', 'Left mouse', 'mimic', 'Hit the arms'],
+    ['walker', 'W', 'freed', 'Run together'],
+  ],
+  'rescue pull': [
+    ['grip', 'E', 'hand', 'Take hold'],
+    ['hand', 'A or D', 'freed', 'Pull with the swing'],
+    ['lamp', 'F', 'mimic', 'Light weakens its grip'],
+  ],
+  'search find': [
+    ['case', 'E + mouse', 'cell', 'Find a cell…'],
+    ['harness', '', 'fuel', '…or gear and fuel'],
+    ['flare', 'G', 'lamp', 'Tank full? Throw a flare'],
+  ],
+  'cell carry': [
+    ['cell', 'E + mouse', 'hauler', 'Take it. Lights out.'],
+    ['miner', 'F', 'lamp', 'Light your way'],
+    ['cell', 'E + mouse', 'socket', 'Seat it at the lift'],
+  ],
+  'empty relit': [
+    ['shade', 'Hold Tab', 'socket', 'Find a red ring'],
+    ['cell', 'E + mouse', 'lamp', 'Relight this route'],
+    ['cell', 'E + mouse', 'lift', 'Take it home later'],
+  ],
+  'ore pick': [
+    ['pick', 'E + mouse', 'seam', 'Aim at the gold'],
+    ['drill', 'Hold E', 'heap', 'Drill the whole seam'],
+    ['heap', 'E', 'miner', 'Look down. Pick up.'],
+  ],
+  'heap cart': [
+    ['heap', 'Q', 'hand', 'Drop a load'],
+    ['harness', 'E', ['heap', 'cell'], 'Carry two at speed'],
+    ['heap', 'Hold E', 'cart', 'Unload at the gate'],
+  ],
+  'wall kit': [
+    ['hook', 'E', 'crimper', 'Take one tool'],
+    ['crimper', 'E + mouse', 'kit', 'Make a kit'],
+    [['wrench', 'kit'], 'E + mouse', 'pump', 'Mend a machine'],
+  ],
+  'wire pump': [
+    ['crimper', 'E + mouse', 'kit', 'Match the numbers'],
+    ['wrench', 'E', 'kit', 'Take it off the rack'],
+    ['pump', 'E + mouse', 'spray', 'Mend the pump'],
+  ],
+  'leak valve': [
+    ['valve', 'E + mouse', 'clear', 'Shut the leak'],
+    [['wrench', 'kit'], 'E + mouse', 'valve', 'Mend the pipe'],
+    ['valve', 'E + mouse', 'spray', 'Refill at a full tap'],
+  ],
+  'repair kit': [
+    ['press', '', 'heap', 'Processing makes ore'],
+    ['still', '', 'spray', 'Refinery adds spray'],
+    ['maker', '', 'kit', 'Maintenance makes kits'],
+  ],
+  'bud crown': [
+    ['walker', 'R', 'spray', 'Aim at the root'],
+    ['grown', 'Left mouse', 'smaller', 'One shot per stage'],
+    ['smaller', 'Left mouse', 'bud', 'Keep it shrinking'],
+    ['bud', 'Left mouse', 'cleared', 'Kill the root'],
+  ],
+  'crown cut': [
+    ['drill', 'Mouse', 'target', 'Aim at the foot'],
+    ['grown', 'Hold E', 'smaller', 'Spin up and cut'],
+    ['smaller', 'Keep holding E', 'bud', 'Keep holding'],
+    ['bud', 'Keep holding E', 'cleared', 'Finish the root'],
+  ],
+  'sparks isolate': [
+    ['broken', '', 'power', 'A short drains the grid'],
+    ['hand', 'E + mouse', 'socket', 'Cut off the short'],
+    [['wrench', 'kit'], 'E + mouse', 'lamp', 'Restore the cradle'],
+  ],
+  'dial gate': [
+    ['spray', 'R', 'target', 'Cover the caller'],
+    ['call', 'E + mouse', 'clear', 'Hold in green'],
+    ['walker', 'W', 'aboard', 'Board before it leaves'],
+  ],
+  'copy shell': [
+    [['mimic', 'case'], 'E', 'shell', 'Copy the crate'],
+    ['shell', 'Space', 'hiding', 'Fold with lid shut'],
+    ['hiding', 'Wait', 'grip', 'Catch the opener'],
+    ['grip', 'Wait', 'lost', 'Eat every miner'],
+  ],
+  'echo latch': [
+    ['box', 'Wait', 'sonar', 'Listen for steps'],
+    ['sonar', 'Right mouse', 'miner', 'Ping. They hear it too.'],
+    ['shell', 'F', 'case', 'Shut an open lid'],
+  ],
+  'bluff latch': [
+    ['scan', 'A or D', 'clear', 'Steer into green'],
+    ['clear', 'Wait', 'box', 'Let go. Correct drift.'],
+    ['bolt', 'Wait', 'grip', 'Wait for the last pull'],
+  ],
+  'spring lunge': [
+    ['box', 'Wait', 'back', 'Wait for their back'],
+    ['mimic', 'Left mouse', 'grip', 'Spring from behind'],
+    ['bolt', 'Left mouse', 'grip', 'Busy hands are exposed'],
+  ],
+  'catch clutch': [
+    ['grip', '', 'hand', 'Watch the rescuer'],
+    ['grip', 'Mouse', 'lost', 'Swing against the pull'],
+    [['mimic', 'mimic'], 'Left mouse', 'back', 'Partner grabs rescuer'],
+  ],
+  'root crown': [
+    ['box', 'Wait', 'spore', 'Stay folded to ripen'],
+    ['target', 'G', 'bud', 'Plant on clear floor'],
+    ['bud', 'Wait', 'grown', 'Gas eats nearby machines'],
+  ],
+  'short pump': [
+    ['spore', '', 'pump', 'Cut the supply'],
+    ['spore', '', 'socket', 'Start a short'],
+    ['kitBench', 'Hold E', 'broken', 'Wreck the kit bench'],
+  ],
+  'retreat shade': [
+    ['spray', 'A or D', 'shade', 'Steer into shade'],
+    ['mimic', 'Wait', 'clear', 'Let the ringing fade'],
+    ['shell', 'R', 'mimic', 'Shed to run'],
+  ],
+  'shell short': [
+    ['hiding', 'Wait', 'grip', 'Ambush the opener'],
+    ['shell', 'R', 'mimic', 'Run bare in darkness'],
+    ['harness', 'Left mouse', 'heap', 'Pin them to spill cargo'],
+  ],
+  'console gate': [
+    ['call', 'Wait', 'lift', 'Watch the gate'],
+    ['walker', '', 'aboard', 'They need one rider'],
+    ['back', 'Left mouse', 'grip', 'Stop them boarding'],
+    ['grip', 'Wait', 'emptyLift', 'Leave the cage empty'],
+  ],
+};
+
+export function diagram(scenes) {
+  return rows[scenes].map(([from, key, to, caption]) =>
+    `<li><span class="subject" aria-hidden="true">${picture(from)}</span>
+      <span class="operation" title="${key}">${gesture(key)}<span class="spoken">${key}</span></span>
+      <span class="subject" aria-hidden="true">${picture(to)}</span><span>${caption}</span></li>`).join('');
+}

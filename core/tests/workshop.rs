@@ -145,6 +145,29 @@ fn stock_scales_and_equipment_can_be_swapped_and_returned() {
 }
 
 #[test]
+fn a_find_for_the_crew_pays_the_searcher_once_too() {
+    for (loot, fuel, flares) in [
+        (Loot::Collar, FUEL_MAX, 1),
+        (Loot::Drill, FUEL_MAX - CACHE_FUEL, 0),
+        (Loot::Core, FUEL_MAX, 0),
+    ] {
+        let mut sim = stage(3);
+        let lid = sim.map.props.iter().position(|p| p.can_be_case() && p.loot == loot).unwrap();
+        sim.actors[0].kit = Kit::Wrench;
+        sim.actors[0].fuel = fuel;
+        work_at(&mut sim, 0, Focus::Prop(lid));
+        assert_eq!(sim.actors[0].fuel, FUEL_MAX);
+        assert_eq!(sim.actors[0].flares, flares);
+        assert_eq!(sim.actors[1].flares, 0);
+        assert_eq!(sim.offer(0, Focus::Prop(lid)), None);
+        assert_eq!(sim.shop.collars, u8::from(loot == Loot::Collar));
+        assert_eq!(sim.tools.len(), usize::from(loot == Loot::Drill));
+        let receipts: Vec<_> = sim.events.iter().filter(|e| e.what == What::Provisioned).map(|e| e.to).collect();
+        if loot == Loot::Core { assert!(receipts.is_empty()) } else { assert_eq!(receipts, [To::One(0)]) }
+    }
+}
+
+#[test]
 fn every_shift_deals_the_same_finds_and_no_lid_is_empty() {
     for crew in [1, 4, 8] {
         let mut dealt = vec![];
@@ -684,7 +707,7 @@ fn at_a_root(sim: &mut Sim) -> (usize, Input) {
 }
 
 #[test]
-fn the_drill_grinds_a_root_out_without_a_spray() {
+fn the_drill_grinds_a_stage_at_a_time_without_a_spray() {
     let mut sim = stage(3);
     let (id, aim) = at_a_root(&mut sim);
     let sprays = sim.actors[0].charges;
@@ -697,9 +720,39 @@ fn the_drill_grinds_a_root_out_without_a_spray() {
     sim.steer(0, Input { buttons: btn::USE, ..aim });
     sim.step();
     assert!(matches!(sim.actors[0].job, Job::Uproot(_)) && !sim.actors[0].head_down());
-    for _ in 0..(UPROOT / DT) as usize + 2 { sim.step(); }
+    let mut ticks = 1;
+    for remaining in (0..3).rev() {
+        let when = UPROOT_SETUP + (3 - remaining) as f32 * UPROOT_STAGE;
+        while ticks as f32 * DT < when - DT {
+            assert_eq!(sim.gas.living(id).unwrap().stage, remaining + 1);
+            sim.step();
+            ticks += 1;
+        }
+        for _ in 0..2 { sim.step(); ticks += 1; }
+        assert_eq!(sim.gas.living(id).map_or(0, |s| s.stage), remaining);
+    }
     assert!(sim.gas.living(id).is_none());
     assert_eq!(sim.actors[0].charges, sprays);
+}
+
+#[test]
+fn lifting_the_bit_keeps_the_cut_but_costs_another_setup() {
+    let mut sim = stage(3);
+    let (id, aim) = at_a_root(&mut sim);
+    sim.steer(0, aim);
+    sim.step();
+    let drill = Input { buttons: btn::USE, ..aim };
+    sim.steer(0, drill);
+    for _ in 0..((UPROOT_SETUP + UPROOT_STAGE) / DT) as usize + 3 { sim.step(); }
+    sim.steer(0, aim);
+    sim.step();
+    assert_eq!(sim.actors[0].job, Job::None);
+    assert_eq!(sim.gas.living(id).unwrap().stage, 2);
+    sim.steer(0, drill);
+    for _ in 0..(UPROOT_STAGE / DT) as usize + 3 { sim.step(); }
+    assert_eq!(sim.gas.living(id).unwrap().stage, 2);
+    for _ in 0..((UPROOT_SETUP + UPROOT_STAGE) / DT) as usize { sim.step(); }
+    assert!(sim.gas.living(id).is_none());
 }
 
 #[test]
