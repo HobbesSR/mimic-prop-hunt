@@ -1,5 +1,5 @@
 //! Pulling somebody out of a hunter's arms by hand.
-use mimic_core::map::LIFT;
+use mimic_core::map::{LIFT, LIFT_HALF};
 use mimic_core::math::*;
 use mimic_core::pull::*;
 use mimic_core::sim::*;
@@ -68,6 +68,32 @@ fn a_pull_counts_most_in_the_middle_and_a_wrench_moves_it() {
     assert!((0.0..0.1).contains(&t.read(0.3 + t.half(0.5) * 0.95, 0.5)) && t.read(0.3 + t.half(0.5) * 1.05, 0.5) < 0.0);
     assert!(tug(0.3, -1.0).centre() < 0.3 - 0.9 * TWIST, "the hunter drags it off");
     assert!(tug(0.9, 1.0).centre() <= 1.0 && tug(-0.9, -1.0).centre() >= -1.0, "and never out of reach");
+}
+
+#[test]
+fn hands_need_the_open_gate_but_spray_passes_through_the_mesh() {
+    for side in [v2(-1.0, 0.0), v2(0.0, 1.0)] {
+        let (mut sim, m, v) = stage();
+        let panel = LIFT + side * LIFT_HALF;
+        sim.actors[0].pos = panel - side * 0.8;
+        sim.actors[v].pos = panel + side * 0.8;
+        sim.actors[m].pos = sim.actors[v].pos + side * HAUL_GAP;
+        sim.actors[m].input.yaw = (side * -1.0).yaw();
+        assert_eq!(sim.can_pull(0), None, "closed cage");
+
+        sim.lift = Lift::Open(LIFT_HOLD);
+        if side.z > 0.0 {
+            assert_eq!(sim.can_pull(0), Some(v));
+            tap(&mut sim, 0);
+            assert_eq!(sim.actors[0].job, Job::Pull(v));
+        } else {
+            assert_eq!(sim.can_pull(0), None, "side wall");
+            sim.actors[0].charges = 1;
+            sim.steer(0, Input { buttons: btn::FIRE, yaw: side.yaw(), ..Input::default() });
+            for _ in 0..(0.3 / DT) as usize { sim.step(); }
+            assert!(sim.actors[v].free() && sim.actors[m].repelled > 0.0);
+        }
+    }
 }
 
 #[test]

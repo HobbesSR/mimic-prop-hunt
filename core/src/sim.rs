@@ -998,7 +998,7 @@ impl Sim {
 
     /// Sight and spray pass through the mesh. Hands and tendrils must go
     /// through the gate. The unnormalised ray reaches the other actor at t=1.
-    fn through_bars(&self, from: V2, to: V2) -> bool {
+    pub(crate) fn through_bars(&self, from: V2, to: V2) -> bool {
         self.cage_walls().iter().any(|panel| panel.ray(from, 1.0, to - from, 0.0, 0.0).is_some_and(|t| t <= 1.0))
     }
 

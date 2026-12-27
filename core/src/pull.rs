@@ -59,7 +59,7 @@ pub fn swing_to(middle: f32, lean: f32) -> f32 {
 impl Sim {
     pub fn pull_reaches(&self, i: usize, v: usize) -> bool {
         let (a, b) = (self.actors[i].pos, self.actors[v].pos);
-        a.dist(b) < PULL_REACH && self.map.sees(a, b)
+        a.dist(b) < PULL_REACH && !self.through_bars(a, b) && self.map.sees(a, b)
     }
 
     /// Somebody pinned within reach, for a miner with both hands free.

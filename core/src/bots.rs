@@ -188,6 +188,9 @@ impl Brain {
     }
 }
 
+/// Meet the ordinary routes here before boarding or after leaving the lift.
+const LIFT_APPROACH: V2 = v2(LIFT.x, LIFT.z + (LIFT_HALF + 1.3));
+
 fn turn(from: f32, to: f32, rate: f32) -> f32 {
     from + clamp(wrap_angle(to - from), -rate * DT, rate * DT)
 }
@@ -283,6 +286,13 @@ impl Sim {
     /// The direction to walk to reach a place, or `None` once within `stop` of it.
     fn route(&mut self, i: usize, b: &mut Brain, to: V2, stop: f32) -> Option<V2> {
         let pos = self.actors[i].pos;
+        // The floor plan treats the whole lift as solid. Head for the
+        // opening even when a friend seems close across the mesh.
+        if let Goal::Rescue(j) = b.goal && matches!(self.lift, Lift::Open(_))
+            && Self::aboard(pos) && !Self::aboard(to) && !self.pull_reaches(i, j)
+        {
+            return Some((LIFT_APPROACH - pos).norm());
+        }
         if pos.dist(to) < stop {
             return None;
         }
@@ -500,7 +510,7 @@ impl Sim {
             let caught = (0..self.actors.len())
                 .filter(|&j| j != i && self.actors[j].alive && matches!(self.actors[j].held, Held::Grappled(_)))
                 .map(|j| (me.pos.dist(self.actors[j].pos), j))
-                .filter(|(d, _)| *d < range)
+                .filter(|(d, j)| *d < range && self.can_attempt_rescue(i, *j))
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((d, j)) = caught {
                 // Two on the way are enough, unless they have further to come than this one.
@@ -688,7 +698,8 @@ impl Sim {
                 Some(_) => true,
                 None => false,
             },
-            Goal::Rescue(j) => self.actors[j].alive && matches!(self.actors[j].held, Held::Grappled(_)),
+            Goal::Rescue(j) => self.actors[j].alive && matches!(self.actors[j].held, Held::Grappled(_))
+                && self.can_attempt_rescue(i, j),
             Goal::Flee(p) => a.pos.dist(p) > 1.0,
             Goal::Follow(j) => {
                 let other = &self.actors[j];
@@ -961,7 +972,7 @@ impl Sim {
             Goal::Visit(s) if self.map.stations[s].what == Station::Cart => (self.map.stations[s].pos, 0.8, 1.35),
             Goal::Visit(s) if self.map.stations[s].bay().is_some() => (self.map.stations[s].pos - V2::facing(self.map.stations[s].yaw) * 1.3, 1.35, 0.55),
             Goal::Visit(s) => (self.map.stations[s].pos, 1.15, 1.35),
-            Goal::Rescue(j) => (self.actors[j].pos, 0.8, 1.9),
+            Goal::Rescue(j) => (self.actors[j].pos, 0.8, PULL_REACH),
             Goal::Flee(p) => (p, 1.4, 0.6),
             Goal::Follow(j) => (self.actors[j].pos, 1.4, 2.6),
             Goal::Board => return self.board(i, b, input, me),
@@ -1119,8 +1130,27 @@ impl Sim {
         LIFT + v2(angle.sin(), angle.cos().abs()) * 4.6
     }
 
+    /// A rider who leaves needs a partner to hold the lift, and time for
+    /// a trip through the gate and back. Budget at a walk to allow for the pull.
+    fn can_attempt_rescue(&self, i: usize, j: usize) -> bool {
+        let Lift::Open(left) = self.lift else { return true };
+        let pos = self.actors[i].pos;
+        let friend = self.actors[j].pos;
+        if !Self::aboard(pos) || Self::aboard(friend) || self.pull_reaches(i, j) { return true; }
+
+        // A crowd can't all get through the gate at once. Leave the
+        // approach to the two nearest hands.
+        let distance = pos.dist(friend);
+        let ahead = self.mates(i).filter(|(_, a)| a.free_miner() && a.pos.dist(friend) < distance);
+        if ahead.take(2).count() == 2 { return false; }
+
+        let gate = LIFT + v2(0.0, LIFT_HALF);
+        let round_trip = pos.dist(gate) + 2.0 * gate.dist(friend);
+        left * WALK > round_trip && self.mates(i).any(|(_, a)| a.free_miner() && Self::aboard(a.pos))
+    }
+
     fn board(&mut self, i: usize, b: &mut Brain, input: &mut Input, me: &Actor) {
-        let door = LIFT + v2(0.0, LIFT_HALF + 1.3);
+        let door = LIFT_APPROACH;
         if matches!(self.lift, Lift::Open(_)) {
             // Once aligned, back all the way in. A circle around the approach point
             // can send miners at either edge of the doorway back out mid-step.
@@ -1875,6 +1905,60 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rider_goes_out_through_the_gate_to_help_a_friend() {
+        let gate = LIFT + v2(0.0, LIFT_HALF);
+        let side = LIFT - v2(LIFT_HALF, 0.0);
+        for (rider, friend, hunter) in [
+            (LIFT - v2(1.5, 1.4), gate + v2(0.0, 3.0), gate + v2(0.0, 3.6)),
+            (side + v2(0.8, 0.0), side - v2(0.8, 0.0), side - v2(1.7, 0.0)),
+        ] {
+            let mut sim = Sim::new(42, 3, 1);
+            for (slot, a) in sim.actors.iter_mut().enumerate() {
+                a.human = slot != 0;
+                a.charges = 0;
+            }
+            sim.actors[0].pos = rider;
+            sim.actors[1].pos = LIFT + v2(1.5, 0.3);
+            sim.actors[2].pos = friend;
+            sim.actors[3].pos = hunter;
+            sim.grapple(3, 2, false);
+            sim.lift = Lift::Open(LIFT_HOLD);
+            sim.actors[0].brain.go(Goal::Rescue(2), 9.0);
+            let mut crossed = false;
+            for _ in 0..(4.0 / DT) as usize {
+                sim.step();
+                crossed |= sim.actors[0].pos.z > gate.z;
+                if sim.actors[0].job == Job::Pull(2) { break; }
+            }
+            assert!(crossed);
+            assert_eq!(sim.actors[0].job, Job::Pull(2));
+        }
+    }
+
+    #[test]
+    fn a_rider_checks_the_clock_and_who_will_stay_behind() {
+        let mut sim = Sim::new(42, 4, 1);
+        let gate = LIFT + v2(0.0, LIFT_HALF);
+        sim.actors[0].pos = LIFT;
+        sim.actors[1].pos = gate + v2(0.0, 1.0);
+        sim.actors[2].pos = gate + v2(0.0, 6.0);
+        sim.actors[3].pos = gate + v2(12.0, 0.0);
+        sim.grapple(4, 2, false);
+        sim.lift = Lift::Open(LIFT_HOLD);
+        assert!(!sim.can_attempt_rescue(0, 2), "the last rider should stay");
+        sim.actors[1].pos = LIFT + v2(1.4, 0.5);
+        assert!(sim.can_attempt_rescue(0, 2));
+        sim.actors[3].pos = gate + v2(0.0, 3.0);
+        assert!(!sim.can_attempt_rescue(0, 2), "two closer miners can go");
+        sim.actors[3].pos = gate + v2(12.0, 0.0);
+        sim.lift = Lift::Open(1.0);
+        assert!(!sim.can_attempt_rescue(0, 2), "too late to make it back");
+        sim.actors[0].pos = gate - v2(0.0, 0.4);
+        sim.actors[2].pos = gate + v2(0.0, 0.4);
+        assert!(sim.can_attempt_rescue(0, 2), "a friend is already within arm's reach");
+    }
 
     #[test]
     fn a_full_crew_backs_into_the_cage_with_room_for_every_rider() {
