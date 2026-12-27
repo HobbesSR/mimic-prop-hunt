@@ -127,6 +127,21 @@ function regulator(site, position) {
   return { yaw, support, control: centre.clone(), wheel: { centre, radius, shaft, sweep, front } };
 }
 
+// There is one kit bench. Pair its leads with the operators in order across
+// the worktop, so two miners approaching from opposite sides never cross arms.
+export function rightLead(site, pose, actors) {
+  const cos = Math.cos(site.yaw), sin = Math.sin(site.yaw);
+  const along = p => (p.x - site.x) * cos - (p.z - site.z) * sin;
+  const x = along(pose);
+  let balance = 0;
+  for (const other of actors ?? []) {
+    if (other.slot === pose.slot || other.job !== JOB.assemble) continue;
+    const offset = x - along(other);
+    balance += Math.sign(offset || other.slot - pose.slot);
+  }
+  return balance ? balance > 0 : x > 0;
+}
+
 export function contacts(job, site, scenery, position, helping) {
   const dx = position.x - site.x, dz = position.z - site.z;
   const yaw = Math.atan2(dx, dz);
@@ -136,6 +151,18 @@ export function contacts(job, site, scenery, position, helping) {
     return { yaw, haul: site.slot, support, control };
   }
   if (site.what != null) {
+    if (job === JOB.assemble) {
+      // The ferrules at the front of the press are a mirrored pair.
+      const control = stationGeometry(site).userData.dock.clone();
+      if (helping) control.x = -control.x;
+      control.applyAxisAngle(up, site.yaw).add(a.set(site.x, 0, site.z));
+      // At the edge of reach the operator draws out a flexible lead.
+      const x = position.x - control.x, z = position.z - control.z;
+      const depth = Math.hypot(x, z);
+      const span = depth > 1.54 ? depth - 1.4 : 0;
+      if (span) control.addScaledVector(a.set(x, 0, z), span / depth);
+      return { yaw: Math.atan2(x, z), control, support: control, crimp: true, span };
+    }
     if (!helping && job === JOB.seal && site.what === STATION.valve) {
       const local = a.set(dx, 0, dz).applyAxisAngle(up, -site.yaw);
       if (local.z > 0.285) {

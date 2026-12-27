@@ -4,7 +4,7 @@
 // The two sides see the same field call. Everything about its presentation
 // comes from the snapshot position and time, never the identity of the source.
 import { INK } from './palette.js';
-import { KIT, KIT_RACK, LOOT, ORE_CAP, STATION } from './core.js';
+import { JOB, KIT, KIT_RACK, LOOT, ORE_CAP, STATION } from './core.js';
 
 /** Each tool: its sign in glyphs.js, the colour it is painted, and the signs of what it is for. */
 export const gear = {
@@ -17,6 +17,13 @@ export const gear = {
   [KIT.crimper]: { name: 'Crimper', short: 'Crimper', perk: 'Makes repair kits', ink: INK.crimper, icon: 'crimper',
     uses: [['kit', 'Repair kits']] },
 };
+
+const mending = new Set([JOB.repair, JOB.rebuild, JOB.seal, JOB.fit]);
+/** The tool a job puts to use, if this miner wears the right one. */
+export function inUse({ job, kit }) {
+  return kit === KIT.wrench && mending.has(job) || kit === KIT.crimper && job === JOB.assemble ? kit : KIT.none;
+}
+
 /** Everything a job can ask of a miner, by its sign. A repair kit is the colour of the tool that makes it. */
 export const NEEDS = {
   ...Object.fromEntries(Object.values(gear).map(({ icon, short, ink }) => [icon, { name: short, ink }])),

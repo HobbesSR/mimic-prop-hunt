@@ -3,10 +3,11 @@
 import { Group, MathUtils, Mesh } from 'three';
 import { HELD, JOB, KIT, TOOL } from '../core.js';
 import { clamp, ease, lerp, wrap } from '../session.js';
+import { inUse } from '../workshop.js';
 import { burden, carryInView, cellInHand } from './cell.js';
 import { model } from './models.js';
 import { objectMaterial } from './shaders.js';
-import { inUse, kitGeometry, toolInHand, toolSleeves } from './workshop.js';
+import { kitGeometry, toolInHand, toolSleeves } from './workshop.js';
 
 const { smoothstep } = MathUtils;
 
@@ -102,7 +103,7 @@ export class MinerKit extends Group {
       const at = p.use, slack = 1 - at;
       this.wrench.position.set(0.25 + 0.06 * slack + bx, -0.55 - 0.02 * slack - (1 - p.wrench) * 0.45 + by - 0.012 * swing * slack, -0.64 + 0.02 * slack - 0.034 * swing * slack);
       this.wrench.rotation.set(0.18 - (0.42 + run * 0.2) * slack, -0.12 - 0.3 * slack + turn * 0.3, -0.24 + 0.1 * slack + (reduced || !patch ? 0 : Math.sin(jobT * Math.PI * 5) * 0.10));
-      toolSleeves(this.wrench, body, false);
+      toolSleeves(this.wrench, body, patch === KIT.crimper);
     }
 
     const read = Math.max(0, p.scan);

@@ -335,6 +335,39 @@ test('the last strike keeps the cut end of the sleeve out of the widest view', (
   }
 });
 
+test('the two press leads stay on their own side and both gloves follow the crimper', () => {
+  const bench = { x: 2, z: 1, yaw: Math.PI / 2, what: STATION.kitBench };
+  const local = (x, z) => ({ ...miner, x: bench.x + z, z: bench.z - x, yaw: bench.yaw, kit: KIT.crimper, job: JOB.assemble });
+  const operators = [{ ...local(0.38, 2.48), slot: 2, crouch: true }, local(-0.38, 1.24)];
+  const context = { scenery: { stations: [bench] }, snap: { actors: operators }, wheels: new Map() };
+  const suits = operators.map(pose => new MinerBody(pose.slot));
+  for (let i = 0; i < 90; i++) {
+    context.wheels.clear();
+    for (const [index, pose] of operators.entries()) {
+      const suit = suits[index];
+      suit.update(TICK, i * TICK, { ...pose, jobT: i / 90 }, context);
+      const tool = suit.wrench;
+      const tip = tool.localToWorld(tool.geometry.userData.tip.clone());
+      const dock = model('station.9').userData.dock.clone();
+      if (index === 0) dock.x = -dock.x;
+      dock.applyAxisAngle(new Vector3(0, 1, 0), bench.yaw).add(new Vector3(bench.x, 0, bench.z));
+      assert.equal(suit.plug.visible, index === 0);
+      if (suit.plug.visible) {
+        assert.ok(suit.lead.localToWorld(new Vector3(0, 0, -1)).distanceTo(dock) < 0.001);
+        assert.ok(suit.plug.getWorldPosition(new Vector3()).distanceTo(tip) < 0.001);
+      } else assert.ok(dock.distanceTo(tip) < 0.001);
+      if (i < 24) continue;
+      for (const [j, arm] of suit.arms.entries()) {
+        const wrist = tool.localToWorld(atHandle(new Vector3(), tool, j ? 1 : -1));
+        assert.ok(wrist.distanceTo(arm.hand.getWorldPosition(new Vector3())) < 0.001);
+      }
+    }
+  }
+  suits[0].update(TICK, 1.5, miner, context);
+  assert.equal(suits[0].plug.visible, false);
+  for (const suit of suits) suit.dispose();
+});
+
 test('one operator turns the actual crank and a helper braces the casing', () => {
   const wheels = new Map(), first = new MinerBody(1), second = new MinerBody(2);
   const desk = { x: 0, z: -1.07, yaw: 0, what: STATION.lift };

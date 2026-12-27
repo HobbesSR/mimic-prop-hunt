@@ -390,7 +390,7 @@ const workshop = [
     steps: [
       { key: 'E', title: 'Take the crimper', hint: 'Tap its peg on the tool wall. You can carry one tool at a time.',
         demo: BTN.use, guide: lineUp, passed: r => r.body.kit === KIT.crimper, cut: r => r.place([kitBench]) },
-      pull('Make a repair kit', 'Steer each loose end to its numbered socket and hold it there until it catches.', event('kitMade')),
+      pull('Make a repair kit', 'Match the numbers. Keep E down until all four pairs light up.', event('kitMade')),
     ],
     end: 'Kits cost nothing but time, and the rack holds three. Fill it early. Whoever wears the wrench will need them.',
   },
@@ -405,7 +405,7 @@ const workshop = [
     steps: [
       { key: 'E', title: 'Take a repair kit', hint: 'Tap E at the rack. It fills both arms, and drawing spray drops it.',
         demo: BTN.use, guide: lineUp, passed: r => r.now.me.parts, cut: r => r.place([pump]) },
-      pull('Bridge the leads', 'Pull the wrench across to the far side and hold it there until it catches.', event('repaired')),
+      pull('Bridge the leads', 'Follow the dotted arrow. Keep E down as each wire locks in.', event('repaired')),
     ],
     failed: r => r.index && !r.now.me.parts && !event('repaired')(r) ? 'You dropped the kit. Keep your spray holstered until the machine is mended.' : '',
     end: 'The pump feeds the taps, then the tank. Get it running early. A wrench alone can mend either bench.',

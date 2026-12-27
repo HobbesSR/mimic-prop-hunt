@@ -14,7 +14,7 @@
     "drill": {"library": "mine", "models": ["kit.3"]},
     "wrench": {"library": "mine", "models": ["kit.1"]},
     "harness": {"library": "mine", "models": ["kit.2"]},
-    "crimper": {"library": "mine", "models": ["kit.4"]},
+    "crimper": {"library": "mine", "models": ["kit.4"], "view": [3, -10, 3.5]},
     "kit": {"library": "mine", "models": ["repair.kit"]},
     "pick": {"library": "crew", "models": ["pick"], "view": [6, 8, 6]},
     "spore": {"library": "mine", "models": ["spore.root", "spore.sac"]},
@@ -53,6 +53,11 @@
     "stack": {"library": "props", "models": ["crate stack"]},
     "desk": {"library": "props", "models": ["desk"], "opens": true},
     "drum": {"library": "props", "models": ["cable drum"]}
+  },
+  "workshop": {
+    "wrench": {"column": 0, "tip": [222, 123], "scale": 0.47},
+    "drill": {"column": 1, "tip": [256, 89], "scale": 0.425, "turn": 180, "twoHands": true},
+    "crimper": {"column": 2, "tip": [256, 64], "pin": 184}
   },
   "portraits": {
     "hauler": {"lesson": "lift", "step": -1, "offset": 43, "angle": 2.42, "height": 0.92, "exposure": 1.55},

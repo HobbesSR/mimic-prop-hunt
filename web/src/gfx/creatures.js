@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { GRIP, HELD, JOB, KIT, TOOL } from '../core.js';
 import { clamp, ease, wrap } from '../session.js';
 import { SUITS } from '../cast.js';
+import { inUse } from '../workshop.js';
+import { model } from './models.js';
 import { formOf } from './shells.js';
 import { Molt } from './morph.js';
 import { Footwork } from './footwork.js';
@@ -16,7 +18,7 @@ import { Colony } from './colony.js';
 import { Grasp } from './grasp.js';
 import { curl, foldKnee, glove, gripFrame, minerParts, tuck } from './crew.js';
 import { objectMaterial } from './shaders.js';
-import { inUse, kitGeometry, tornHarness } from './workshop.js';
+import { kitGeometry, tornHarness } from './workshop.js';
 
 const { smoothstep, lerp } = THREE.MathUtils;
 const bracePoint = new THREE.Vector3(), reach = new THREE.Vector3(), pole = new THREE.Vector3();
@@ -222,7 +224,9 @@ export class MinerBody {
     this.barePick = parts.pick;
     this.stowed = mesh(kitGeometry(KIT.harness), this.torso, 0, 0, 0);
     this.wrench = mesh(kitGeometry(KIT.wrench), this.chest, 0, 0, 0);
-    this.stowed.visible = this.wrench.visible = false;
+    this.plug = mesh(model('repair.plug'), this.root, 0, 0, 0);
+    this.lead = mesh(model('repair.lead'), this.plug, 0, 0, 0);
+    this.stowed.visible = this.wrench.visible = this.plug.visible = false;
     this.hooks = new Hooks(this.torso, mesh);
     this.scan = mesh(parts.scanner, this.arms[0].lower, 0, 0, 0);
     this.scan.material = objectMaterial({ hinged: true });
@@ -307,7 +311,7 @@ export class MinerBody {
     cell.prepare(dt, pose, position, hauling ? null : this.site, take);
     this.hooks.sort(pose, take);
     const site = cell.socket ? null : this.site;
-    work.prepare(dt, pose, position, scenery, site, hit, wheels);
+    work.prepare(dt, pose, position, scenery, site, hit, wheels, snap?.actors);
     const lifting = cell.active && pose.held !== HELD.grappled;
     this.#equip(pose, lifting);
     // Turn from the previous pose. Blending two absolute yaws can flip a
@@ -513,6 +517,7 @@ export class MinerBody {
     this.pick.visible = !pinned && !lifting && (work.mining || own || (!work.active && pose.tool === TOOL.pick));
     this.wrench.visible = !pinned && !lifting && work.active && patch > 0;
     if (this.wrench.visible) this.wrench.geometry = kitGeometry(patch);
+    this.plug.visible = this.wrench.visible && work.marks.span > 0;
     this.stowed.visible = !!pose.kit && !((drill || own) && this.pick.visible) && !this.wrench.visible;
     if (this.stowed.visible) {
       this.stowed.geometry = pose.torn ? tornHarness() : kitGeometry(pose.kit);
@@ -530,10 +535,15 @@ export class MinerBody {
     if (lifting) this.cell.pose(this, dt, pose);
     if (drilling) work.drill(this, pose, time, dt);
     if (this.wrench.visible) work.ratchet(this, dt);
+    if (this.plug.visible) {
+      this.root.worldToLocal(this.plug.position.copy(work.marks.control));
+      this.plug.rotation.y = work.marks.yaw - this.root.rotation.y;
+      this.lead.scale.z = work.marks.span;
+    }
     for (let i = 0; i < 2; i++) {
       const side = i ? 1 : -1;
       if (lifting && side !== this.cell.free) continue;
-      if (drilling || i && this.wrench.visible) continue;
+      if (drilling || this.wrench.visible && (i || work.marks.crimp)) continue;
       if (i && work.mining) work.swing(this, dt);
       else if (work.active && work.marks) work.touch(this, i, dt);
       else if (pose.job === (i ? JOB.spray : JOB.scan)) present(this, pose, side, dt);

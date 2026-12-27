@@ -4,7 +4,7 @@ import { Euler, MathUtils, Quaternion, Vector3 } from 'three';
 import { BLOWS, HELD, JOB, KIT, QUARTERS, TOOL } from '../core.js';
 import { clamp, ease, wrap } from '../session.js';
 import { atHandle, curl, reach } from './crew.js';
-import { contacts } from './worksite.js';
+import { contacts, rightLead } from './worksite.js';
 
 const { smoothstep, lerp } = MathUtils;
 const up = new Vector3(0, 1, 0);
@@ -15,6 +15,13 @@ const facing = new Quaternion(), frame = new Quaternion(), angle = new Euler(0, 
 function close(arm, amount, dt) {
   arm.flex += (amount - arm.flex) * ease(23, dt);
   curl(arm.hand, arm.flex);
+}
+
+function onGrip(arm, tool, side, pressure, dt) {
+  atHandle(point, tool, side).applyQuaternion(tool.quaternion).add(tool.position);
+  facing.copy(tool.quaternion).multiply(arm.grip);
+  reach(arm, point, facing, side, pressure);
+  close(arm, 1, dt);
 }
 
 // The wrist is already in the space of the lower sleeve. Remove the
@@ -57,21 +64,22 @@ export class MinerWork {
     this.index = 0;
   }
 
-  prepare(dt, pose, position, scenery, site, hit, wheels) {
+  prepare(dt, pose, position, scenery, site, hit, wheels, actors) {
     const mining = pose.job === JOB.mine || pose.job === JOB.uproot;
     this.age = hit ? 0 : this.age + dt;
     // The last chip can end the job on the strike itself. Keep the
     // contact through the recoil unless a catch or a tool switch wins.
     const recoil = this.age < 0.22 && pose.tool === TOOL.pick && pose.held !== HELD.grappled && !!this.marks?.strikes;
-    const helping = !!wheels?.has(site);
+    const helping = site && pose.job === JOB.assemble ? rightLead(site, pose, actors) : !!wheels?.has(site);
     const hauling = pose.job === JOB.pull;
     if (hauling && site) {
       // Whoever is caught is dragged about, so look again every frame.
       if (this.marks?.haul !== site.slot) this.progress = 0;
       this.marks = contacts(pose.job, site, scenery, position);
       this.site = site;
-    } else if ((site !== this.site || this.helping !== helping) && !recoil) {
+    } else if ((site !== this.site || this.helping !== helping || this.job !== pose.job) && !recoil) {
       this.site = site;
+      this.job = pose.job;
       this.helping = helping;
       this.marks = site && contacts(pose.job, site, scenery, position, helping);
       this.progress = 0;
@@ -142,7 +150,7 @@ export class MinerWork {
       roll = 0.03 * this.pull + 0.34 * this.yaw;
     } else {
       this.progress += (pose.jobT - this.progress) * blend;
-      const { control, wheel, support } = this.marks;
+      const { control, wheel, support, crimp } = this.marks;
       if (pose.job === JOB.seal && !helping) {
         wheels?.set(site, -pose.jobT * Math.PI / 2 * (pose.kit === KIT.wrench ? QUARTERS / 2 : QUARTERS));
       }
@@ -165,7 +173,9 @@ export class MinerWork {
         Math.hypot(position.x - support.x, position.z - support.z) - 0.07);
       const low = 1 - smoothstep(control.y, 0.65, 1.24);
       this.pull = Math.sin(this.progress * Math.PI * 5);
-      step = clamp(depth - (wheel ? 0.49 : 0.65) + low * 0.071, -0.14, 0.68);
+      // An outstretched crimper lies flat between both wrists and the press.
+      step = crimp ? clamp(depth - 1.02, -0.42, 0.68)
+        : clamp(depth - (wheel ? 0.49 : 0.65) + low * 0.071, -0.14, 0.68);
       drop = 0.045 + low * (wheel ? 0.22 : 0.13);
       bend = 0.15 + low * 0.51 + 0.068 * this.pull;
       twist = aim + 0.093 * this.pull;
@@ -221,26 +231,22 @@ export class MinerWork {
       pick.position.set(0.035, 0.20, -0.39);
       pick.quaternion.setFromEuler(angle.set(Math.PI / 2 - 0.30 + body.swing * 0.018, -0.07, -0.035));
     }
-    for (const [i, arm] of body.arms.entries()) {
-      const side = i ? 1 : -1;
-      atHandle(point, pick, side).applyQuaternion(pick.quaternion).add(pick.position);
-      facing.copy(pick.quaternion).multiply(arm.grip);
-      reach(arm, point, facing, side, target ? 1 : ease(24, dt));
-      close(arm, 1, dt);
-    }
+    const pressure = target ? 1 : ease(24, dt);
+    onGrip(body.arms[0], pick, -1, pressure, dt);
+    onGrip(body.arms[1], pick, 1, pressure, dt);
   }
 
   ratchet(body, dt) {
-    const { wrench, chest } = body, arm = body.arms[1];
-    facing.setFromEuler(angle.set(0, this.marks.yaw, this.pull * 0.12));
+    const { wrench, chest, arms } = body;
+    const { crimp, yaw } = this.marks;
+    facing.setFromEuler(angle.set(crimp ? -Math.PI / 2 : 0, yaw, this.pull * 0.12));
     point.copy(wrench.geometry.userData.tip).applyQuaternion(facing);
     wrench.position.copy(this.marks.control).sub(point);
     chest.worldToLocal(wrench.position);
     wrench.quaternion.copy(chest.getWorldQuaternion(frame).invert().multiply(facing));
-    atHandle(point, wrench, 1).applyQuaternion(wrench.quaternion).add(wrench.position);
-    facing.copy(wrench.quaternion).multiply(arm.grip);
-    reach(arm, point, facing, 1, ease(24, dt));
-    close(arm, 1, dt);
+    const pressure = crimp ? 1 : ease(24, dt);
+    if (crimp) onGrip(arms[0], wrench, -1, pressure, dt);
+    onGrip(arms[1], wrench, 1, pressure, dt);
   }
 
   swing(body, dt) {
