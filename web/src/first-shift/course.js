@@ -252,7 +252,27 @@ const crew = [
     end: 'The harness leaves your hands free for spray. Finding a tool also earns fuel or, if the tin won’t fit, a flare. Trade places so one miner always covers the other.',
   },
   {
-    id: 'cell', title: 'Lights out', skill: 'Carry a cell by headlamp',
+    id: 'decoy', title: 'A bad box', skill: 'Expose a mimic', opposite: 'call',
+    intro: 'The lift’s missing cells are under shut lids, and so are its hunters. Scan before committing your hands.',
+    cast: [passer, locker], shot: [49.65, 1.6, 58.05, 48, 1.14, 60.65],
+    prepare(r) {
+      r.cast[0].yaw = Math.PI;
+      r.cue(1, 0);
+    },
+    steps: [
+      scan('Check the locker', 'Aim at the locker. Hold until you get a reading.', event('scanMimic')),
+      { key: 'Left mouse', title: 'Drive it off', hint: 'The scan exposed a hunter. Spray it before the outline fades.',
+        demo: BTN.fire, guide: r => lookBack(r, locker), passed: event('repelled') },
+    ],
+    failed(r) {
+      if (r.now.me.held) return 'That last turn gave it a free grab. Scan the locker before reaching for the bolt.';
+      if (!r.index && event('repelled')(r)) return 'You fired on a hunch. This time get a reading before spending spray.';
+      return noCan(r);
+    },
+    end: 'The locker was bait. A hunter can also bluff a clear scan. Stand guard whenever a partner opens a lid.',
+  },
+  {
+    id: 'cell', title: 'Lights out', skill: 'Carry a cell',
     intro: 'This cell lights the whole region, and does nothing else. The lift wants it more.',
     cast: [byPress], shot: [73.28, 1.62, 35.59, 75.94, 0.95, 33.35],
     steps: [
@@ -267,23 +287,7 @@ const crew = [
     end: 'The machines run on without it. Carry it to a socket by the lift, or to a cradle whose region is dark. Drawing spray drops it. You can’t run with a cell unless you wear the harness, so a teammate with a full can makes a good escort.',
   },
   {
-    id: 'relight', title: 'Let there be light', skill: 'Find an empty cradle and seat a cell',
-    intro: 'Excavation has no cell, so its lamps are dead. An empty cradle has a dim red ring round its rim.',
-    cast: [byPump], shot: [44.87, 1.6, 71.19, 47.77, 1, 70.42],
-    prepare(r) {
-      r.game.gear(r.slot, KIT.none, { core: true });
-      r.rehearse(1, 0);
-    },
-    steps: [
-      { key: 'W', title: 'Find the red ring', hint: 'It shows across a dark room, though thick gas smothers it. Stop when the prompt appears.',
-        demo: walkTo(dark), delay: 50, guide: toRing, passed: at(dark) },
-      { ...pull('Seat the cell', 'Hold E and slide the cell down into the cradle.', r => r.now.regions[5].lit), guide: toRing },
-    ],
-    failed: r => !r.now.me.core && !r.now.regions[5].cell ? 'The cell left your hands. Keep hold of it and put it in the cradle.' : '',
-    end: 'Hunters are weaker in the light. The sockets by the lift are cradles too, so you can borrow a cell back whenever a region needs it.',
-  },
-  {
-    id: 'ore', title: 'Gold in the rock', skill: 'Cut, carry and load richium',
+    id: 'ore', title: 'Gold in the rock', skill: 'Mine and load ore',
     intro: 'One lump of richium cut. Take another from this seam and carry both to the lift.',
     cast: [seam], radius: 10, shot: [73.64, 1.5, 13.37, 72.53, 0.97, 11.51],
     prepare(r) { r.perform(s => s.now.heaps[0]?.lumps === 1, work); },
@@ -300,7 +304,87 @@ const crew = [
     end: 'The cart rides up with you. The lift won’t come until it’s full. One seam is one armful, and anybody can pick up what you cut or drop.',
   },
   {
-    id: 'kit', title: 'The kit maker', skill: 'Take a tool and make a repair kit',
+    id: 'rescue', title: 'Get them out', skill: 'Spray a hunter', opposite: 'retreat',
+    intro: 'Your partner is caught. You’ve just put down the pick. Bring the can up first.',
+    cast: [seam, quarry, captor],
+    shot: [46.2, 1.14, 15.9, 44, 1.06, 14.75],
+    prepare(r) {
+      r.rehearse(3, BTN.use);
+      r.place([escort, quarry, captor]);
+      r.rehearse(1, 0, 0, BTN.fire);
+    },
+    steps: [
+      draw,
+      { key: 'W', title: 'Close the gap', hint: 'Walk toward the red outline. Stop when the prompt names your partner.',
+        demo: { mz: 1 }, guide: r => lookBack(r, captor), passed: r => r.now.actors.some(a => a.sprayRescue) },
+      { key: 'Left mouse', title: 'Spray the hunter', hint: 'Aim low at the red outline. Fire when the prompt names your partner.',
+        demo: BTN.fire, guide: r => lookBack(r, captor), passed: r => r.now.events.some(e => e.what === 'freed' && e.b === r.slot) },
+    ],
+    failed: r => r.now.events.some(e => e.what === 'eaten') ? 'Too late. You can spray during the snare, before the grip tightens.' : noCan(r),
+    end: 'Your spray forced the hunter back. Stay together and move while the mist covers the way out.',
+  },
+  {
+    id: 'haul', title: 'Bare hands', skill: 'Pull a friend free', opposite: 'clutch',
+    intro: 'Your partner is caught and your can is empty. You still have two hands and a lamp.',
+    cast: [helper, caught, den], shot: [33.2, 1.14, 50, 31, 1.06, 48.85],
+    prepare(r) {
+      r.game.spend(r.slot);
+      r.rehearse(1, 0, 0, BTN.fire);
+      r.settle(s => s.now.me.offer === JOB.pull);
+    },
+    steps: [
+      { key: 'E', title: 'Take hold', hint: 'Tap E beside your partner. It takes both hands, and your back is open while you pull.',
+        demo: BTN.use, passed: r => r.now.me.job === JOB.pull },
+      { key: 'F', title: 'Light the hunter', hint: 'Put your lamp on it. The more light on the hunter, the looser its arms.',
+        demo: BTN.lamp, passed: r => r.body.lamp },
+      { key: 'Mouse', title: 'Swing with them', hint: 'Your partner is dragged from side to side. Swing the mouse to stay with them, and the arms come open.',
+        demo: swing(), passed: r => r.now.events.some(e => e.what === 'freed' && e.b === r.slot) },
+    ],
+    failed: r => r.now.events.some(e => e.what === 'eaten') ? 'The hunter held on. Keep the lamp on it, and keep your partner in the middle of your view.' : '',
+    end: 'A pull costs nothing but time. In good light it usually works. In the dark it seldom does, unless somebody pulls with you.',
+  },
+  {
+    id: 'lift', title: 'Last cage out', skill: 'Call and board',
+    intro: 'The cart is full. You’ve brought home the last cell, and one socket is still showing its lamp.',
+    cast: [socket], shot: [53.65, 1.5, 8.17, 52.05, 1.16, 6.48],
+    prepare(r) { r.game.lastCell(r.slot); },
+    steps: [
+      { ...pull('Seat the last cell', 'Hold E and slide the cell down into the socket.', event('coreFed')), cut: r => r.place([callBox]) },
+      { ...pull('Call the lift', 'Steer left or right. Rest the needle in each green stripe on the call box.', r => r.now.lift === LIFT_STATE.called),
+        cut: atGate },
+      { key: 'Wait', title: 'At the gate', hint: 'We skipped the defence. In a match you’ll have to hold out while the lift rises.',
+        demo: 0, passed: r => r.now.lift === LIFT_STATE.open },
+      { key: 'W', title: 'Get inside', hint: 'Go all the way into the cage and stay there until the doors close.',
+        demo: r => ({ mz: r.body.z > LIFT.z + 0.5 ? 1 : 0 }), passed: r => r.body.escaped,
+        guide: r => aboard(r.body) ? { key: 'Wait', title: 'You’re aboard', hint: 'Hold your ground. The gate closes early once the whole crew is inside.' } : lookBack(r, LIFT) },
+    ],
+    failed(r) {
+      if (!r.index && !r.now.me.core) return 'The lift needs that cell. Keep both hands on it until it drops into the socket.';
+      return r.now.outcome ? 'The cage left you behind. Step inside and stay there until the doors close.' : '';
+    },
+    end: 'You made it out. Only free miners inside the cage escape. Save a shot for a last rescue at the gate.',
+  },
+];
+
+const workshop = [
+  {
+    id: 'relight', title: 'Let there be light', skill: 'Relight a room',
+    intro: 'Excavation has no cell, so its lamps are dead. An empty cradle has a dim red ring round its rim.',
+    cast: [byPump], shot: [44.87, 1.6, 71.19, 47.77, 1, 70.42],
+    prepare(r) {
+      r.game.gear(r.slot, KIT.none, { core: true });
+      r.rehearse(1, 0);
+    },
+    steps: [
+      { key: 'W', title: 'Find the red ring', hint: 'It shows across a dark room, though thick gas smothers it. Stop when the prompt appears.',
+        demo: walkTo(dark), delay: 50, guide: toRing, passed: at(dark) },
+      { ...pull('Seat the cell', 'Hold E and slide the cell down into the cradle.', r => r.now.regions[5].lit), guide: toRing },
+    ],
+    failed: r => !r.now.me.core && !r.now.regions[5].cell ? 'The cell left your hands. Keep hold of it and put it in the cradle.' : '',
+    end: 'Hunters are weaker in the light. The sockets by the lift are cradles too, so you can borrow a cell back whenever a region needs it.',
+  },
+  {
+    id: 'kit', title: 'The kit maker', skill: 'Make a kit',
     intro: 'Machines start broken. Take the crimper to make a repair kit. Later, the kit maker can do it for you.',
     cast: [crimper], shot: [55.3, 1.58, 13.5, 57.56, 1.15, 11.6],
     steps: [
@@ -311,7 +395,7 @@ const crew = [
     end: 'Kits cost nothing but time, and the rack holds three. Fill it early. Whoever wears the wrench will need them.',
   },
   {
-    id: 'repair', title: 'Wake the pump', skill: 'Mend a machine', opposite: 'short',
+    id: 'repair', title: 'Wake the pump', skill: 'Mend the pump', opposite: 'short',
     intro: 'Nobody has to mend a machine, but the pump fills the spray line. You have the wrench. All you need is a kit from the bench.',
     cast: [kitBench], shot: [57.36, 1.6, 27.44, 55.15, 1.2, 28.82], radius: 6,
     prepare(r) {
@@ -327,7 +411,7 @@ const crew = [
     end: 'The pump feeds the taps, then the tank. Get it running early. A wrench alone can mend either bench.',
   },
   {
-    id: 'valve', title: 'Under pressure', skill: 'Shut a burst pipe',
+    id: 'valve', title: 'Under pressure', skill: 'Shut a leak',
     intro: 'Roots ate through the spray line. The crew’s spray is pouring into this room, and the tank by the lift is draining.',
     cast: [valve], shot: [73.9, 1.6, 31.6, 75.8, 1.2, 30.25],
     prepare(r) {
@@ -354,7 +438,7 @@ const crew = [
     end: 'The sparks have stopped. The rest of the grid can recover. Bring a wrench and a repair kit to get this cradle working again.',
   },
   {
-    id: 'prune', title: 'Cut it back', skill: 'Kill a growing spore', opposite: 'root',
+    id: 'prune', title: 'Cut it back', skill: 'Spray a root', opposite: 'root',
     intro: 'This growth is two stages deep. Its gas eats machines, pipes and the cradles that feed the lamps. Two direct shots can kill it.',
     cast: [spare, { ...planter, set: 0.999 }], shot: [33.43, 1.25, 63.47, 31.5, 0.65, 64.84],
     ending: [34.71, 1.57, 65.31, 31.53, 0.64, 64.46], endingSpeed: 3,
@@ -376,7 +460,7 @@ const crew = [
     end: 'The fog clears slowly. Spray costs one shot per stage. Use the rock drill on a larger root to save your last shot for a rescue.',
   },
   {
-    id: 'drill', title: 'Down to the root', skill: 'Clear a crown with the rock drill',
+    id: 'drill', title: 'Down to the root', skill: 'Drill a root',
     intro: 'Three stages, only two sprays. This miner found a rock drill under a lid. Look for the spore and drill signs at the foot of the growth.',
     cast: [spare, { ...planter, set: 0.999 }], shot: [33.43, 1.25, 63.47, 31.5, 0.65, 64.84],
     prepare(r) {
@@ -391,92 +475,11 @@ const crew = [
     ],
     end: 'The last cut kills the root. You kept both sprays, but the drill was loud. Check behind you before moving on.',
   },
-  {
-    id: 'rescue', title: 'Get them out', skill: 'Draw and rescue', opposite: 'retreat',
-    intro: 'Your partner is caught. You’ve just put down the pick. Bring the can up first.',
-    cast: [seam, quarry, captor],
-    shot: [46.2, 1.14, 15.9, 44, 1.06, 14.75],
-    prepare(r) {
-      r.rehearse(3, BTN.use);
-      r.place([escort, quarry, captor]);
-      r.rehearse(1, 0, 0, BTN.fire);
-    },
-    steps: [
-      draw,
-      { key: 'W', title: 'Close the gap', hint: 'Walk toward the red outline. Stop when the prompt names your partner.',
-        demo: { mz: 1 }, guide: r => lookBack(r, captor), passed: r => r.now.actors.some(a => a.sprayRescue) },
-      { key: 'Left mouse', title: 'Spray the hunter', hint: 'Aim low at the red outline. Fire when the prompt names your partner.',
-        demo: BTN.fire, guide: r => lookBack(r, captor), passed: r => r.now.events.some(e => e.what === 'freed' && e.b === r.slot) },
-    ],
-    failed: r => r.now.events.some(e => e.what === 'eaten') ? 'Too late. You can spray during the snare, before the grip tightens.' : noCan(r),
-    end: 'Your spray forced the hunter back. Stay together and move while the mist covers the way out.',
-  },
-  {
-    id: 'haul', title: 'Bare hands', skill: 'Pull a friend free without spray', opposite: 'clutch',
-    intro: 'Your partner is caught and your can is empty. You still have two hands and a lamp.',
-    cast: [helper, caught, den], shot: [33.2, 1.14, 50, 31, 1.06, 48.85],
-    prepare(r) {
-      r.game.spend(r.slot);
-      r.rehearse(1, 0, 0, BTN.fire);
-      r.settle(s => s.now.me.offer === JOB.pull);
-    },
-    steps: [
-      { key: 'E', title: 'Take hold', hint: 'Tap E beside your partner. It takes both hands, and your back is open while you pull.',
-        demo: BTN.use, passed: r => r.now.me.job === JOB.pull },
-      { key: 'F', title: 'Light the hunter', hint: 'Put your lamp on it. The more light on the hunter, the looser its arms.',
-        demo: BTN.lamp, passed: r => r.body.lamp },
-      { key: 'Mouse', title: 'Swing with them', hint: 'Your partner is dragged from side to side. Swing the mouse to stay with them, and the arms come open.',
-        demo: swing(), passed: r => r.now.events.some(e => e.what === 'freed' && e.b === r.slot) },
-    ],
-    failed: r => r.now.events.some(e => e.what === 'eaten') ? 'The hunter held on. Keep the lamp on it, and keep your partner in the middle of your view.' : '',
-    end: 'A pull costs nothing but time. In good light it usually works. In the dark it seldom does, unless somebody pulls with you.',
-  },
-  {
-    id: 'decoy', title: 'A bad box', skill: 'Expose an ambush', opposite: 'call',
-    intro: 'The lift’s missing cells are under shut lids, and so are its hunters. Scan before committing your hands.',
-    cast: [passer, locker], shot: [49.65, 1.6, 58.05, 48, 1.14, 60.65],
-    prepare(r) {
-      r.cast[0].yaw = Math.PI;
-      r.cue(1, 0);
-    },
-    steps: [
-      scan('Check the locker', 'Aim at the locker. Hold until you get a reading.', event('scanMimic')),
-      { key: 'Left mouse', title: 'Drive it off', hint: 'The scan exposed a hunter. Spray it before the outline fades.',
-        demo: BTN.fire, guide: r => lookBack(r, locker), passed: event('repelled') },
-    ],
-    failed(r) {
-      if (r.now.me.held) return 'That last turn gave it a free grab. Scan the locker before reaching for the bolt.';
-      if (!r.index && event('repelled')(r)) return 'You fired on a hunch. This time get a reading before spending spray.';
-      return noCan(r);
-    },
-    end: 'The locker was bait. A hunter can also bluff a clear scan. Stand guard whenever a partner opens a lid.',
-  },
-  {
-    id: 'lift', title: 'Last cage out', skill: 'Call the lift and escape',
-    intro: 'The cart is full. You’ve brought home the last cell, and one socket is still showing its lamp.',
-    cast: [socket], shot: [53.65, 1.5, 8.17, 52.05, 1.16, 6.48],
-    prepare(r) { r.game.lastCell(r.slot); },
-    steps: [
-      { ...pull('Seat the last cell', 'Hold E and slide the cell down into the socket.', event('coreFed')), cut: r => r.place([callBox]) },
-      { ...pull('Call the lift', 'Steer left or right. Rest the needle in each green stripe on the call box.', r => r.now.lift === LIFT_STATE.called),
-        cut: atGate },
-      { key: 'Wait', title: 'At the gate', hint: 'We skipped the defence. In a match you’ll have to hold out while the lift rises.',
-        demo: 0, passed: r => r.now.lift === LIFT_STATE.open },
-      { key: 'W', title: 'Get inside', hint: 'Go all the way into the cage and stay there until the doors close.',
-        demo: r => ({ mz: r.body.z > LIFT.z + 0.5 ? 1 : 0 }), passed: r => r.body.escaped,
-        guide: r => aboard(r.body) ? { key: 'Wait', title: 'You’re aboard', hint: 'Hold your ground. The gate closes early once the whole crew is inside.' } : lookBack(r, LIFT) },
-    ],
-    failed(r) {
-      if (!r.index && !r.now.me.core) return 'The lift needs that cell. Keep both hands on it until it drops into the socket.';
-      return r.now.outcome ? 'The cage left you behind. Step inside and stay there until the doors close.' : '';
-    },
-    end: 'You made it out. Only free miners inside the cage escape. Save a shot for a last rescue at the gate.',
-  },
 ];
 
 const hive = [
   {
-    id: 'copy', title: 'Wear the room', skill: 'Copy a crate and hide',
+    id: 'copy', title: 'Wear the room', skill: 'Copy and hide',
     intro: 'A bare hunter is quick and burns easily. Steal a shape to lie in wait.',
     cast: [copy, spare], shot: [24.7, 1.25, 16.29, 23.28, 0.72, 18.58],
     change: [25, 0.88, 16.85, 23.38, 0.8, 18.56],
@@ -497,45 +500,7 @@ const hive = [
     end: 'A folded hunter sees through sound. Distant echoes lose detail. Tap Space to move again or R on your legs to shed the shell.',
   },
   {
-    id: 'root', title: 'Plant a spore', skill: 'Grow a bud in disguise', opposite: 'prune',
-    intro: 'Every full disguise starts a fresh bud. Getting up loses it, even when it’s ripe.',
-    cast: [planter, miner(38.9, 65.3, -Math.PI / 2, -0.12)],
-    shot: [33.36, 1.02, 63.76, 31.5, 0.66, 63.16],
-    ending: [30.05, 0.57, 65.56, 31.5, 0.35, 65],
-    direct: crossSeam,
-    steps: [
-      fold,
-      { key: 'Right mouse', title: 'Listen while the bud grows', hidden: true, hint: 'Pulse from cover. Standing up loses the bud.',
-        demo: BTN.alt, passed: event('sonar') },
-      { hidden: true, demo: 0, guide: budGuide, passed: r => r.now.me.incubation === 1,
-        speed: r => r.now.me.incubation < 0.94 ? 3 : 1 },
-      { key: 'G', title: 'Plant on the floor', hidden: true, hint: 'Aim the ring. Look down to bring it closer. Tap G to plant.',
-        demo: BTN.flare, passed: event('planted'),
-        guide(r) {
-          if (r.now.me.incubation < 1) return budGuide(r);
-          if (!r.now.me.site) return { key: 'Mouse', title: 'Find open ground', hint: 'Turn away from walls and equipment until the aiming ring appears.' };
-          if (r.buttons & BTN.flare) return { key: 'Release G', title: 'Let go of G', hint: 'The bud is ripe now. Tap G again to plant it.' };
-        } },
-    ],
-    failed(r) {
-      if (r.body.native) return 'Shedding the shell cost you the bud. Stay folded until you plant it.';
-      return r.now.me.job === JOB.spring || r.now.me.grip ? 'A grab costs the bud. Let the miner pass and plant on their route.' : '';
-    },
-    end: 'The root grows on its own. Stay folded to earn another bud. Space your roots apart to cover different routes.',
-  },
-  {
-    id: 'short', title: 'Cut the supply', skill: 'Tear up a bench', opposite: 'repair',
-    intro: 'Your claws can’t get into a machine, but every machine is mended with a kit, and every kit comes from this bench.',
-    cast: [cutter, spare], shot: [54.78, 1.12, 31.14, 55.41, 0.85, 28.71],
-    prepare(r) { r.settle(s => !s.now.sabotage); },
-    steps: [
-      { key: 'Hold E', title: 'Tear up the bench', hint: 'Keep facing the bench and hold E until it gives.',
-        demo: BTN.use, guide: lineUp, passed: r => r.now.shop.press.broken },
-    ],
-    end: 'The rack stays shut until the wrench arrives. Watch for kits already in their hands. While your claws rest, plant a spore by a machine.',
-  },
-  {
-    id: 'spring', title: 'Wait for the turn', skill: 'Spring at a miner’s back',
+    id: 'spring', title: 'Wait for the turn', skill: 'Grab from behind',
     intro: 'A miner looking right at you guards their front. Let them turn away.',
     cast: [hunter(48, 15.54, 0, { kind: 0, set: 0.999 }), spare],
     shot: [46.12, 1.07, 15.51, 48, 0.92, 14.67],
@@ -563,7 +528,7 @@ const hive = [
     end: 'A spring starts with a snare. The miner can still spray before the grip closes. A partner can rescue them even later.',
   },
   {
-    id: 'retreat', title: 'Into the shade', skill: 'Steer through spray and shed', opposite: 'rescue',
+    id: 'retreat', title: 'Into the shade', skill: 'Shed your shell', opposite: 'rescue',
     intro: 'An exposed back. A second miner with a full can. Watch what a rescue feels like from the other side.',
     cast: [captor, escort, quarry], radius: 8,
     shot: [46.29, 1.58, 16.47, 43.61, 0.88, 14.52],
@@ -595,7 +560,7 @@ const hive = [
     end: 'Bare hunters move fastest in the dark. Copy a prop with E before your next ambush. Going back into green mist renews the spray.',
   },
   {
-    id: 'clutch', title: 'Mine', skill: 'Hold a catch against a rescuer', opposite: 'haul',
+    id: 'clutch', title: 'Mine', skill: 'Hold a catch', opposite: 'haul',
     intro: 'They’ve run out of spray, but one of them won’t leave the other. Hold on in the dark.',
     cast: [den, helper, caught], shot: [33.29, 1.58, 50.57, 30.61, 0.88, 48.62],
     prepare(r) { r.game.spend(r.slots[1]); r.game.spend(r.slots[2]); },
@@ -612,7 +577,45 @@ const hive = [
     end: 'The dark is on your side. Drag your fights out of the light, and break what feeds the lamps.',
   },
   {
-    id: 'call', title: 'The last pull', skill: 'Bluff a scan and take the hand', opposite: 'decoy',
+    id: 'root', title: 'Plant a spore', skill: 'Plant a spore', opposite: 'prune',
+    intro: 'Every full disguise starts a fresh bud. Getting up loses it, even when it’s ripe.',
+    cast: [planter, miner(38.9, 65.3, -Math.PI / 2, -0.12)],
+    shot: [33.36, 1.02, 63.76, 31.5, 0.66, 63.16],
+    ending: [30.05, 0.57, 65.56, 31.5, 0.35, 65],
+    direct: crossSeam,
+    steps: [
+      fold,
+      { key: 'Right mouse', title: 'Listen while the bud grows', hidden: true, hint: 'Pulse from cover. Standing up loses the bud.',
+        demo: BTN.alt, passed: event('sonar') },
+      { hidden: true, demo: 0, guide: budGuide, passed: r => r.now.me.incubation === 1,
+        speed: r => r.now.me.incubation < 0.94 ? 3 : 1 },
+      { key: 'G', title: 'Plant on the floor', hidden: true, hint: 'Aim the ring. Look down to bring it closer. Tap G to plant.',
+        demo: BTN.flare, passed: event('planted'),
+        guide(r) {
+          if (r.now.me.incubation < 1) return budGuide(r);
+          if (!r.now.me.site) return { key: 'Mouse', title: 'Find open ground', hint: 'Turn away from walls and equipment until the aiming ring appears.' };
+          if (r.buttons & BTN.flare) return { key: 'Release G', title: 'Let go of G', hint: 'The bud is ripe now. Tap G again to plant it.' };
+        } },
+    ],
+    failed(r) {
+      if (r.body.native) return 'Shedding the shell cost you the bud. Stay folded until you plant it.';
+      return r.now.me.job === JOB.spring || r.now.me.grip ? 'A grab costs the bud. Let the miner pass and plant on their route.' : '';
+    },
+    end: 'The root grows on its own. Stay folded to earn another bud. Space your roots apart to cover different routes.',
+  },
+  {
+    id: 'short', title: 'Cut the supply', skill: 'Wreck a bench', opposite: 'repair',
+    intro: 'Your claws can’t get into a machine, but every machine is mended with a kit, and every kit comes from this bench.',
+    cast: [cutter, spare], shot: [54.78, 1.12, 31.14, 55.41, 0.85, 28.71],
+    prepare(r) { r.settle(s => !s.now.sabotage); },
+    steps: [
+      { key: 'Hold E', title: 'Tear up the bench', hint: 'Keep facing the bench and hold E until it gives.',
+        demo: BTN.use, guide: lineUp, passed: r => r.now.shop.press.broken },
+    ],
+    end: 'The rack stays shut until the wrench arrives. Watch for kits already in their hands. While your claws rest, plant a spore by a machine.',
+  },
+  {
+    id: 'call', title: 'The last pull', skill: 'Bluff a scan', opposite: 'decoy',
     intro: 'This time you’re the locker. They need what’s in the boxes. Beat the scan and let them open you.',
     cast: [locker, { ...passer, z: 56.95, yaw: Math.PI * 0.45 }], shot: [51.09, 1.5, 59.49, 48, 1.05, 59.1],
     direct: investigate,
@@ -632,4 +635,5 @@ const hive = [
   },
 ];
 
-export const lessons = [...crew, ...hive];
+export const courses = { miner: crew, workshop, mimic: hive };
+export const lessons = Object.values(courses).flat();

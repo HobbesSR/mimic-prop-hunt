@@ -24,6 +24,8 @@ The scanner says the toolbox is clear. Your partner takes a step back and raises
 
 Go in pairs. One carries. One watches.
 
+**First shift → Miners** takes you from your first lid to the ride out. Each scene waits for you. Choose **Try it** to take over. **Workshop** and **Mimics** show how to keep the mine alive or tear it apart.
+
 ## Inside the toolbox
 
 [![A miner in the dark of the Refinery. The headlamp falls on the nearer of two red toolboxes that stand side by side.](media/twins.jpg)](media/twins.jpg)
@@ -48,7 +50,7 @@ Go in pairs. One carries. One watches.
 - **Low on spray?** Hold **Tab**. Trace the pipe from the pump to the first red ring. Match its number to the door and the orange wheel. Shut the leak with free hands, then mend it with a wrench and kit. The Refinery still feeds the tank directly.
 - **The hunter is still here.** A folded mimic grows a bud. Press **G** to plant it. Its gas eats machinery. Spray a root once per stage or point the rock drill at its foot and hold **E**. The bigger it grows, the longer you stand there.
 
-Open **How to play** for pictures. Flip between the two views, match a mark to its object in **Signs** or open **Full rules**. **Watch & practise** pauses the scene at each decision. Step back or choose **Try it** to take control. Press **H** for a tip in either mode. [Miner controls](docs/14.1-miners.md) · [Mimic tactics](docs/14.2-mimics.md) · [The way out](docs/14.4-lift-and-objectives.md)
+In **How to play**, flip the picture, look up a mark in **Signs** or open **Full rules**. **Watch & practise** stops at each decision. Step back or press **H** for a tip. [Miner controls](docs/14.1-miners.md) · [Mimic tactics](docs/14.2-mimics.md) · [The way out](docs/14.4-lift-and-objectives.md)
 
 ## Watch a shift
 

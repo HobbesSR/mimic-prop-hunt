@@ -1,6 +1,6 @@
 import { BTN } from '../core.js';
-import { lessons } from './course.js';
-import { lessonArt, showPicture } from '../illustrations.js';
+import { courses, lessons } from './course.js';
+import { lessonArt, lessonPreview, routeArt, showPicture, takeaways } from '../illustrations.js';
 import { svg } from '../glyphs.js';
 import { showGesture } from '../gestures.js';
 
@@ -12,6 +12,7 @@ const cues = {
 const $ = s => document.querySelector(s);
 const key = 'mimic-first-shift';
 const two = n => String(n).padStart(2, '0');
+const photo = id => 'assets/guide-' + lessonArt[id].photo + '.webp';
 const time = frames => '0:' + two(Math.floor(frames / 30));
 
 function cueImages(key, expected, before, result) {
@@ -22,6 +23,11 @@ function cueImages(key, expected, before, result) {
   if (key === 'W' && expected) return ['walker', before];
   if (key === 'Space') return [before];
   return [before, result];
+}
+
+function retryCue(r) {
+  const [before, after] = lessonArt[r.lesson.id].steps[r.index];
+  return [before, r.action.key, after, r.action.title];
 }
 
 function say(selector, text) {
@@ -55,10 +61,12 @@ export class Coach {
 
   catalogue() {
     let count = 0;
-    for (const side of ['miner', 'mimic']) {
-      const list = $('#' + side + '-lessons');
+    for (const [course, entries] of Object.entries(courses)) {
+      const list = $('#' + course + '-lessons');
+      const still = list.previousElementSibling.querySelector('img');
+      const first = entries.find(l => !this.done.has(l.id)) ?? entries[0];
+      still.src = photo(first.id);
       list.replaceChildren();
-      const entries = lessons.filter(l => l.cast[0].mimic === (side === 'mimic'));
       for (const [i, lesson] of entries.entries()) {
         const item = document.createElement('li');
         const done = this.done.has(lesson.id);
@@ -67,21 +75,17 @@ export class Coach {
         button.dataset.filmFor = lesson.id;
         button.classList.toggle('passed', done);
         button.setAttribute('aria-label', lesson.title + ' · ' + lesson.skill + (done ? ' · Complete' : ''));
-        const number = document.createElement('span');
-        number.textContent = done ? '✓' : two(i + 1);
-        const still = new Image();
-        still.alt = '';
-        still.loading = 'lazy';
-        still.src = 'assets/guide-' + lessonArt[lesson.id].photo + '.webp';
-        const title = document.createElement('b');
-        title.textContent = lesson.skill;
         button.title = lesson.title;
-        button.append(number, still, title);
+        button.innerHTML = `<span class="number">${done ? svg('clear') : two(i + 1)}</span>
+          <span class="route" aria-hidden="true">${routeArt(lessonPreview(lesson.id))}</span>
+          <strong>${lesson.skill}</strong>`;
+        button.onpointerenter = button.onfocus = () => { still.src = photo(lesson.id); };
         item.append(button);
         list.append(item);
       }
     }
-    say('#learned', count ? count + ' / ' + lessons.length + ' complete' : lessons.length + ' drills');
+    say('#learned', count + ' / ' + lessons.length);
+    $('#first-shift').setAttribute('aria-label', `First shift · Watch and practise · ${count} of ${lessons.length} complete`);
   }
 
   start(r, film) {
@@ -136,6 +140,10 @@ export class Coach {
     if (command === 'back') film.skip(-1);
     if (command === 'forward') film.skip(1);
     if (command === 'replay') film.replay();
+    if (command === 'start') {
+      $('[data-film="play"]').focus();
+      film.playing = true;
+    }
     if (command === 'play') {
       if (film.cursor === film.length) { film.replay(); film.playing = true; }
       else film.playing = !film.playing;
@@ -152,7 +160,9 @@ export class Coach {
     const expectedKey = r.lesson.steps[part]?.key;
     // Turning back to a missed target or releasing a button is a correction,
     // not the action that earns the pictured result.
-    const [from, to] = cueImages(gesture, expectedKey, before, result);
+    const [from, to] = part < 0 ? lessonPreview(r.lesson.id) : cueImages(gesture, expectedKey, before, result);
+    $('#film-start').hidden = part >= 0 || film.playing;
+    $('#intro-arrow').hidden = part >= 0 || !film.playing;
     showPicture($('#subject'), from);
     showPicture($('#outcome'), to);
     const role = frame?.reverse ? 'Miner’s view' : r.team === 'mimic' ? 'Mimic' : 'Miner';
@@ -178,7 +188,10 @@ export class Coach {
     const prompt = film.playing ? 'Watch the action' : film.cursor === film.length ? 'Ready to practise?' : 'Read the cue, then Continue';
     say('#film-prompt', prompt);
     say('#film-announcement', film.playing ? '' : [title, gesture, hint, prompt].filter(Boolean).join('. '));
-    $('[data-film="play"]').setAttribute('aria-pressed', String(film.playing));
+    const play = $('[data-film="play"]');
+    play.setAttribute('aria-pressed', String(film.playing));
+    play.classList.toggle('go', !film.playing && film.cursor < film.length);
+    $('#try').classList.toggle('go', film.cursor === film.length);
     $('[data-film="back"]').disabled = film.cursor === 0;
     $('[data-film="forward"]').disabled = film.cursor === film.length;
     say('[data-film="play"] span', film.playing ? 'Pause' : film.cursor === film.length ? 'Play again' : 'Continue');
@@ -191,6 +204,16 @@ export class Coach {
       try { this.storage?.setItem(key, JSON.stringify([...this.done])); } catch { /* In memory only. */ }
       this.catalogue();
     }
+    const [from, gesture, to, caption] = r.passed ? takeaways[r.lesson.id] : retryCue(r);
+    $('#lesson-photo').src = photo(r.lesson.id);
+    showPicture($('#review-before'), from);
+    showPicture($('#review-after'), to);
+    const keys = $('#review-key');
+    showGesture(keys, gesture);
+    keys.hidden = !gesture && !to;
+    keys.classList.toggle('operation', !!to);
+    say('#review summary', caption);
+    $('#review').open = !r.passed;
     const next = lessons[lessons.indexOf(r.lesson) + 1];
     say('#verdict', r.passed ? 'Drill complete' : 'Try a different approach');
     say('#drill-name', r.lesson.title);
@@ -198,10 +221,11 @@ export class Coach {
     $('#continue').hidden = !r.passed || !next;
     if (next) {
       $('#continue').dataset.filmFor = next.id;
-      say('#continue span', 'Next · ' + next.title);
+      say('#continue .skill', 'Next · ' + next.skill);
+      $('#continue .route').innerHTML = routeArt(lessonPreview(next.id));
     }
     $('#retry').classList.toggle('go', !r.passed);
     $('#graduate').dataset.play = r.team;
-    $('#graduate').innerHTML = svg(r.team) + ' Play as a ' + r.team;
+    $('#graduate').innerHTML = svg('play') + ' ' + svg(r.team) + ' Play as a ' + r.team;
   }
 }

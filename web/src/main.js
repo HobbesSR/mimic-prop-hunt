@@ -18,6 +18,7 @@ import { RideDown, ending } from './stage.js';
 import { fieldCalls } from './workshop.js';
 import { Lock, grip } from './struggle.js';
 import { svg } from './glyphs.js';
+import { routeArt } from './illustrations.js';
 import { applyPalette, SIGN_INK } from './palette.js';
 import { bindGuide, guide } from './guide.js';
 import { lessons } from './first-shift/course.js';
@@ -59,6 +60,8 @@ for (const e of document.querySelectorAll('[data-sign]')) {
   e.innerHTML = svg(e.dataset.sign);
   e.style.color = SIGN_INK[e.dataset.sign] ?? '';
 }
+$('#home [data-play=miner] .route').innerHTML = routeArt([['cell', 'heap'], 'aboard']);
+$('#home [data-play=mimic] .route').innerHTML = routeArt(['hiding', 'grip', 'emptyLift']);
 bindGuide();
 shelf(setup => {
   audio.start();
@@ -159,6 +162,7 @@ function home(text = '') {
 }
 
 function drills() {
+  const lesson = game.session?.lesson;
   const returnToGuide = coach.film?.fromGuide;
   if (game.mode === 'practice') {
     input.active = false;
@@ -169,7 +173,10 @@ function drills() {
     back = 'home';
     show('how');
     $('#watch-topic').focus();
-  } else show('drills');
+  } else {
+    show('drills');
+    if (lesson) $('#drills [data-film-for="' + lesson.id + '"]').focus();
+  }
 }
 
 function practise(id, watch) {

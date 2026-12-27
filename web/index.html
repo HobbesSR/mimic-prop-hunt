@@ -83,6 +83,8 @@
     <div class="direction">
       <div class="demonstration">
         <div id="subject" class="subject" aria-hidden="true"></div>
+        <button id="film-start" data-film="start" class="go" title="Watch the first step" aria-label="Watch the first step" hidden><i data-sign="play"></i></button>
+        <b id="intro-arrow" aria-hidden="true" hidden>→</b>
         <kbd id="gesture"></kbd>
         <div id="outcome" class="subject" aria-hidden="true" hidden></div>
       </div>
@@ -104,7 +106,7 @@
     <span id="film-clock"></span>
     <label class="continuous" title="Play through all steps"><input type="checkbox" id="continuous"><i data-sign="sequence"></i><span>Continuous</span></label>
     <button data-film="replay" title="Replay"><i data-sign="replay"></i><span>Replay</span></button>
-    <button id="try" class="go" data-practise><i data-sign="keys"></i><i data-sign="mouse"></i>Try it</button>
+    <button id="try" data-practise><i data-sign="keys"></i><i data-sign="mouse"></i>Try it</button>
   </div>
 </aside>
 
@@ -113,25 +115,27 @@
     <h1><img src="assets/wordmark.svg" alt="Mimic Hunt" width="917" height="132"></h1>
     <p class="lead">The crew needs what’s in the crate. The crate needs a meal.</p>
     <div class="sides">
-      <button data-play="miner">
+      <button data-play="miner" aria-label="Play as a miner. Load cells and ore. Get one miner out.">
         <img alt="" src="assets/item-hauler.webp">
-        <b><i data-sign="miner"></i>Play as a miner</b>
-        <span>Load the lift.<br>Get one miner out.</span>
+        <b><i data-sign="play"></i>Play as a miner</b>
+        <span class="route" aria-hidden="true"></span>
+        <span>Get one miner out.</span>
       </button>
-      <button data-play="mimic">
+      <button data-play="mimic" aria-label="Play as a mimic. Hide, grab the crew and leave the lift empty.">
         <img alt="" src="assets/item-mimic.webp">
-        <b><i data-sign="mimic"></i>Play as a mimic</b>
-        <span>Become a crate.<br>Wait for a hand.</span>
+        <b><i data-sign="play"></i>Play as a mimic</b>
+        <span class="route" aria-hidden="true"></span>
+        <span>Leave the lift empty.</span>
       </button>
     </div>
     <div class="library">
       <button data-open="how"><i data-sign="guide"></i>How to play</button>
-      <button id="first-shift" data-drills><i data-sign="play"></i>First shift <span id="learned"></span></button>
+      <button id="first-shift" data-drills><span class="watch-try" aria-hidden="true"><i data-sign="film"></i>→<i data-sign="keys"></i><i data-sign="mouse"></i></span>First shift <span id="learned"></span></button>
       <button data-open="stories"><i data-sign="film"></i>Shift stories</button>
     </div>
     <div class="friends">
-      <button data-host>Host a game</button>
-      <form id="join"><input id="code" maxlength="4" placeholder="Code" aria-label="Game code" autocomplete="off" spellcheck="false"><button>Join</button></form>
+      <button data-host><i data-sign="host"></i> Host a game</button>
+      <form id="join"><input id="code" maxlength="4" placeholder="Code" aria-label="Game code" autocomplete="off" spellcheck="false"><button><i data-sign="join"></i> Join</button></form>
       <button data-open="settings"><i data-sign="machine"></i> Settings</button>
     </div>
     <p id="notice" role="status"></p>
@@ -146,28 +150,56 @@
   </section>
 
   <section id="drills" hidden>
-    <header><h2>First shift</h2><button data-quit>Main menu</button></header>
-    <p><i data-sign="play"></i> Watch a step. &nbsp; <i data-sign="keys"></i><i data-sign="mouse"></i> <b>Try it</b> puts you in control.</p>
+    <header>
+      <h2>First shift</h2>
+      <p class="watch-try"><i data-sign="film"></i> Watch <b aria-hidden="true">→</b> <i data-sign="keys"></i><i data-sign="mouse"></i> Try it</p>
+      <button data-quit><i data-sign="return"></i> Main menu</button>
+    </header>
     <div class="courses">
-      <div><h3><i data-mark="miner"></i> Miners</h3><ol id="miner-lessons"></ol></div>
-      <div><h3><i data-mark="mimic"></i> Mimics</h3><ol id="mimic-lessons"></ol></div>
+      <div>
+        <h3><img alt=""><span><i data-sign="miner"></i>Miners</span></h3>
+        <ol id="miner-lessons"></ol>
+      </div>
+      <div>
+        <h3><img alt=""><span><i data-sign="wrench"></i>Workshop</span></h3>
+        <ol id="workshop-lessons"></ol>
+      </div>
+      <div>
+        <h3><img alt=""><span><i data-sign="mimic"></i>Mimics</span></h3>
+        <ol id="mimic-lessons"></ol>
+      </div>
     </div>
   </section>
 
   <section id="debrief" hidden>
-    <p id="verdict" class="eyebrow"></p>
-    <h2 id="drill-name"></h2>
-    <p id="lesson-result" class="lead"></p>
+    <header>
+      <img alt="" id="lesson-photo">
+      <div>
+        <p class="eyebrow"><i data-sign="clear"></i><i data-sign="replay"></i> <span id="verdict"></span></p>
+        <h2 id="drill-name"></h2>
+        <div class="demonstration" aria-hidden="true">
+          <div id="review-before" class="subject"></div>
+          <kbd id="review-key"></kbd>
+          <div id="review-after" class="subject"></div>
+        </div>
+      </div>
+    </header>
+    <details id="review">
+      <summary></summary>
+      <p id="lesson-result"></p>
+    </details>
     <div class="friends">
-      <button id="continue" class="go" data-film-for><i data-sign="step"></i> <span></span></button>
+      <button id="continue" class="go" data-film-for>
+        <i data-sign="step"></i><span class="skill"></span><span class="route" aria-hidden="true"></span>
+      </button>
       <button id="retry" data-practise><i data-sign="keys"></i> Try again</button>
       <button data-film-for><i data-sign="replay"></i> Watch again</button>
-      <button data-drills><i data-sign="film"></i> All drills</button>
     </div>
     <div class="friends">
+      <button data-drills><i data-sign="film"></i> All drills</button>
       <button id="other-role" data-film-for hidden></button>
       <button id="graduate" data-play></button>
-      <button data-quit>Main menu</button>
+      <button data-quit><i data-sign="return"></i> Main menu</button>
     </div>
   </section>
 

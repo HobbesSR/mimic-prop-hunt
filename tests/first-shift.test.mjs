@@ -6,7 +6,7 @@ import { lessons } from '../web/src/first-shift/course.js';
 import { demonstrate, Film } from '../web/src/first-shift/film.js';
 import { hand } from '../web/src/first-shift/hand.js';
 import { gesture } from '../web/src/gestures.js';
-import { diagram, lessonArt, picture, rows } from '../web/src/illustrations.js';
+import { diagram, lessonArt, lessonPreview, picture, rows, takeaways } from '../web/src/illustrations.js';
 import { Practice } from '../web/src/first-shift/practice.js';
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
@@ -23,6 +23,9 @@ test('every lesson records a film and can be completed through live inputs', () 
       const art = lessonArt[item.id];
       assert.ok(art?.photo && art.why, item.id);
       assert.equal(art.steps.length, item.steps.length, item.id);
+      const [from, to] = lessonPreview(item.id);
+      assert.ok(picture(from) && picture(to), item.id);
+      assert.ok(Object.values(rows).some(group => group.includes(takeaways[item.id])), item.id);
       for (const [before, after] of art.steps) {
         assert.ok(picture(before), item.id);
         if (after) assert.ok(picture(after), item.id);

@@ -4,7 +4,7 @@ import { INK } from './palette.js';
 import { AWAKE, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LIFT_STATE, LOOT, ORE_CAP, SEAR, STATION, STRAINS, TOOL, changingShape, yields } from './core.js';
 import { actorName } from './cast.js';
 import { gesture, showGesture } from './gestures.js';
-import { disguise, fixturePicture, picture, pips, propPicture, tapPicture } from './illustrations.js';
+import { disguise, fixturePicture, picture, pips, propPicture, routeArt, tapPicture } from './illustrations.js';
 import { fateLine } from './honours.js';
 import { dispatchLine, radioCue, unfound, welcome } from './dispatch.js';
 import { MACHINES, SECTORS, banks, lastLegs, list, sectorAt } from './regions.js';
@@ -51,14 +51,6 @@ function receipt(loot, me, m, before, loose) {
   return !before || before.charges < m.fullCharges
     ? ['Can of spray', 'Can full', INK.mist, ['spray', 'clear']]
     : ['Can of spray', 'You were full · Sent to the tank', INK.mist, ['spray', 'refill']];
-}
-
-// An arrow always leads to the next physical step. Keep names and chat out of this markup.
-function routeArt(steps) {
-  return steps.map(item => {
-    const keys = typeof item === 'string' && gesture(item);
-    return `<span class="subject">${keys || picture(item)}</span>`;
-  }).join('<b>→</b>');
 }
 
 // If only the lid differs, F already does that job. Offering E here would

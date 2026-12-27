@@ -129,8 +129,17 @@ test('scrubbing past the rescue releases the tendrils and leaves the checklist a
 
 test('film controls work with a keyboard and announce held cues', async () => {
   const page = await ready('&seed=7');
+  assert.equal(await page.locator('#home [data-play] [data-sign=play]').count(), 2);
   await page.click('#first-shift');
-  await page.click('#drills [data-film-for="call"]');
+  const tracks = await page.locator('.courses ol').evaluateAll(lists =>
+    lists.map(list => Array.from(list.querySelectorAll('button'), button => button.dataset.filmFor)));
+  assert.deepEqual(tracks.map(track => track.length), [7, 7, 7]);
+  assert.deepEqual(tracks[0], ['search', 'decoy', 'cell', 'ore', 'rescue', 'haul', 'lift']);
+  assert.equal(await page.locator('.courses button .route .subject').count(), 42);
+  assert.ok(await page.locator('#menu').evaluate(el => el.scrollHeight <= el.clientHeight));
+  await page.focus('#drills [data-film-for="call"]');
+  assert.equal(await page.getAttribute('.courses h3:has([data-sign=mimic]) img', 'src'), 'assets/guide-latch.webp');
+  await page.keyboard.press('Enter');
   await page.waitForFunction(() => mh.coach.film && document.querySelector('#film-announcement').textContent.includes('Read the cue'));
   assert.equal(await page.evaluate(() => document.activeElement?.dataset.film), 'play');
   assert.ok((await page.textContent('#film-announcement')).includes(await page.textContent('#action')));
@@ -156,8 +165,10 @@ test('a film leads to a practised drill without recording a shift', async () => 
   await page.waitForFunction(() => document.body.classList.contains('watching') && Number(document.querySelector('#film-time').max) > 0);
 
   assert.equal(await page.textContent('[data-film="play"]'), 'Continue');
-  await page.click('[data-film="play"]');
-  await page.waitForFunction(() => document.querySelector('[data-film="play"]').textContent === 'Continue');
+  assert.equal(await page.isVisible('#outcome'), true);
+  await page.click('#film-start');
+  await page.waitForFunction(() => mh.coach.film.cursor > 0 && !mh.coach.film.playing);
+  assert.equal(await page.isVisible('#film-start'), false);
   const end = await page.getAttribute('#film-time', 'max');
   await page.fill('#film-time', end);
   assert.equal(await page.inputValue('#film-time'), end);
@@ -182,10 +193,16 @@ test('a film leads to a practised drill without recording a shift', async () => 
     await page.keyboard.up('e');
   }
   assert.equal(await page.textContent('#verdict'), 'Drill complete');
+  assert.equal(await page.isVisible('#lesson-result'), false);
+  assert.equal(await page.getAttribute('#review-before', 'data-subject'), 'spore');
+  await page.click('#review summary');
+  assert.equal(await page.isVisible('#lesson-result'), true);
+  assert.equal(await page.locator('#continue .route .subject').count(), 2);
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('mimic-first-shift'))), ['short']);
   assert.equal(await page.evaluate(() => localStorage.getItem('mimic-hunt-record')), null);
 
   await page.click('#debrief [data-drills]');
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.filmFor), 'short');
   assert.equal(await page.locator('#drills [data-film-for="short"]').evaluate(el => el.classList.contains('passed')), true);
   await page.click('#drills [data-quit]');
   assert.equal(await page.isVisible('#record'), false);
