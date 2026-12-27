@@ -42,7 +42,7 @@ function* pitches(game, scenery, used) {
 function stand(game, { real, box, scan }, props) {
   const mid = { x: (real.x + box.x) / 2, z: (real.z + box.z) / 2 }, clear = (a, b) => game.reach(a.x, a.z, b.x, b.z) === 1;
   let best = null;
-  for (let far = 3.4; far <= 5; far += 0.4) for (let k = -8; k <= 8; k++) {
+  for (let far = 3.4; far <= 5; far += 0.4) for (let k = -7; k <= 7; k++) {
     const turn = real.yaw + k * 0.13, at = { x: mid.x + Math.sin(turn) * far, z: mid.z + Math.cos(turn) * far };
     const front = { x: mid.x + Math.sin(real.yaw) * 0.8, z: mid.z + Math.cos(real.yaw) * 0.8 };
     if (away(at, scan) < 1.7 || !clear(at, front) || !clear(at, scan) || props.some((p) => away(p, at) < 0.9)) continue;
@@ -50,7 +50,7 @@ function stand(game, { real, box, scan }, props) {
     const spread = Math.abs(Math.sin(facing(at, scan) - facing(at, mid))), worth = spread - Math.abs(far - 4.2) * 0.1;
     if (!best || worth > best.worth) best = { ...at, worth, look: { x: mid.x * 0.6 + scan.x * 0.4, z: mid.z * 0.6 + scan.z * 0.4 } };
   }
-  return best && { x: best.x, y: 1.35, z: best.z, yaw: facing(best, best.look), pitch: -0.13, fov: 50 };
+  return best && { x: best.x, y: 1.35, z: best.z, yaw: facing(best, best.look), pitch: -0.1, fov: 53 };
 }
 
 /** Where everybody starts. The rest of the crew and the hive stand about elsewhere. */
@@ -107,8 +107,11 @@ function rehearse(core, seed, pitch, { awake, after, lit }) {
       const h = still(hunter.body, miner.body, 1.2), { scanned, needle } = hunter.me;
       if (scanned && Math.abs(needle) > 0.3) h.mx = -Math.sign(needle);
       if (scanned && Math.abs(needle) < 0.5 && hunter.me.scanT > 0.35) mark('bluff', t);
-      // One pulse to see by, just before the needle.
-      if (cues.act === 'scan' && waited === 8) h.buttons = BTN.alt;
+      // Time the pulse to reach the two helmets while the needle is in green.
+      if (scanned && hunter.me.scanT > 0.24 && !marks.pulse) {
+        h.buttons = BTN.alt;
+        mark('pulse', t);
+      }
       if (awake & AWAKE.caseCalls && t === 45) h.buttons = BTN.use;
       if (hunter.me.calling) mark('broadcast', t + 6);
       if (hunter.me.calling && t > 100) mark('lure', t);
@@ -128,7 +131,7 @@ function rehearse(core, seed, pitch, { awake, after, lit }) {
       script.push(inputs.map(([slot, i]) => [slot, i.buttons, i.mx, i.mz, i.yaw, i.pitch]));
       game.step();
       // A little more, so that the moment has somewhere to go.
-      if (marks.save && t > marks.save + after) return ['bluff', 'clear', 'bolt', 'save'].every((name) => marks[name]) ? { seed, pitch, actors, cradle, script, marks, camera: stand(game, pitch, scenery.props) } : null;
+      if (marks.save && t > marks.save + after) return ['bluff', 'clear', 'bolt', 'save'].every((name) => marks[name]) ? { seed, pitch, actors, cradle, lit, script, marks, camera: stand(game, pitch, scenery.props) } : null;
     }
     return null;
   } finally { game.free(); }
@@ -151,15 +154,30 @@ export function stage(core, { seed = 1, awake = 0, after = 4, lit = false, where
   throw new Error(`No toolbox in ${MINES} mines from ${seed} has room for the scene`);
 }
 
+/** Shoot the film and the stills in the same pool of working light. */
+export function toolbox(core, after = 4) {
+  const bright = (p, { lamps }) => lamps.some(l => l.sector === p.sector && l.power > 0.6 && Math.hypot(l.x - p.lid.x, l.z - p.lid.z) < 3.2);
+  return stage(core, { after, lit: true, where: bright });
+}
+
+// Look along the two handles. Leave room for the can to enter from the side.
+function acrossJet({ pitch: { real, box, cover } }) {
+  const yaw = facing(box, real);
+  return {
+    x: box.x + (cover.x - box.x) * 0.42 + Math.sin(yaw) * 2,
+    z: box.z + (cover.z - box.z) * 0.42 + Math.cos(yaw) * 2,
+    y: 1.36, yaw, pitch: -0.17, fov: 57,
+  };
+}
+
 /** Play the script in the page as far as `tick`, and look out of one seat. */
-function play({ take, slot, tick, copy, dt, crew, hive, wide }) {
+function play({ take, slot, tick, copy, dt, crew, hive, camera }) {
   Object.assign(mh.settings, { crew, hive, ride: false });
   mh.solo('spectate', take.seed);
   const { game } = mh, { session } = game, sim = session.game;
   for (let i = 0; i < crew + hive; i++) sim.join(i < crew ? 0 : 1);
-  // From across the room the lamps are on. From inside a helmet somebody has had the cell out already.
-  if (take.cradle >= 0) sim.cell(take.cradle, wide);
-  if (wide) { game.shot = take.camera; document.querySelector('#hud').hidden = true; }
+  if (take.cradle >= 0) sim.cell(take.cradle, take.lit);
+  if (camera) { game.shot = camera; document.querySelector('#hud').hidden = true; }
   sim.pose({ actors: take.actors, power: [] });
   session.slot = slot;
   // The first look is still from the seat the page opened in.
@@ -188,13 +206,16 @@ function play({ take, slot, tick, copy, dt, crew, hive, wide }) {
 let takes;
 const rehearsal = (awake) => {
   takes ??= new Map();
-  if (!takes.has(awake)) takes.set(awake, (async () => stage(await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url))), { awake }))());
+  if (!takes.has(awake)) {
+    const core = readFile(new URL('../web/dist/mimic.wasm', import.meta.url)).then(loadCore);
+    takes.set(awake, core.then(c => awake ? stage(c, { awake }) : toolbox(c)));
+  }
   return takes.get(awake);
 };
-const view = (name, slot, check, awake = 0, wide = false) => async (page) => {
+const view = (name, slot, check, awake = 0, angle) => async (page) => {
   const take = await rehearsal(awake), tick = take.marks[name];
   if (!tick) throw new Error(`The scene has no ${name}`);
-  const frame = await page.evaluate(play, { take, slot, tick, copy: COPY, dt: TICK, crew: CREW, hive: HIVE, wide });
+  const frame = await page.evaluate(play, { take, slot, tick, copy: COPY, dt: TICK, crew: CREW, hive: HIVE, camera: angle?.(take) });
   if (!check(frame)) throw new Error(`The page and the rehearsal disagree about ${name}: ${JSON.stringify(frame)}`);
   // The match is paused, and the page still has its fades to finish.
   await page.waitForTimeout(500);
@@ -204,9 +225,9 @@ export const lastPull = {
   bluff: view('bluff', HUNTER, (f) => f.steady),
   clear: view('clear', MINER, (f) => f.hidden && f.clear),
   bolt: view('bolt', MINER, (f) => f.hidden && f.bolt),
-  save: view('save', RESCUER, (f) => f.held === HELD.no),
+  save: view('save', RESCUER, (f) => f.held === HELD.no, 0, acrossJet),
   // Both boxes and the miner between them, from across the room.
-  twins: view('clear', MINER, (f) => f.hidden, 0, true),
+  twins: view('clear', MINER, (f) => f.hidden, 0, take => take.camera),
   // A box that clicks is a dormant rule, and tools/shots.mjs wakes it for these.
   broadcast: view('broadcast', HUNTER, (f) => f.calling, AWAKE.caseCalls),
   lure: view('lure', MINER, (f) => f.hidden && f.called, AWAKE.caseCalls),

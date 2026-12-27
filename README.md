@@ -1,10 +1,10 @@
 # Mimic Hunt
 
-The scanner says the toolbox is clear. Your partner takes a step back and raises the spray anyway.
+The scanner says the toolbox is **Clear**. Your partner steps back and raises the spray anyway.
 
 **A reverse prop hunt in your browser.** The miners need what’s inside. A mimic can *be* the box. Play either side with bots or friends on a local network. Every shift digs a different mine.
 
-[![Mimic Hunt. Miners dig for ore and collect a power cell. A mimic copies a toolbox and grabs the miner who opens it. A teammate sprays it off. Another toolbox rides the lift out with them.](media/mimic-hunt.gif)][film]
+[![A mimic copies a toolbox and catches a miner. A teammate sprays it off. They fill the cart and the sockets, call the lift and ride up with an extra toolbox.](media/mimic-hunt.gif)][film]
 
 [Download The Last Pull · 34 seconds with sound, filmed on an earlier build · MP4, 40 MB][film]
 
@@ -14,41 +14,43 @@ The scanner says the toolbox is clear. Your partner takes a step back and raises
 
 ## One miner has to get out
 
-[![Fill the sockets with blue cells and the cart with gold ore. Both unlock the call box. Steady the needle in green, then board the lift.](media/first-order.png)](media/first-order.png)
+[![Seat blue cells and load gold ore. Steady the call box needle in green, then board the lift.](media/first-order.png)](media/first-order.png)
 
-**Learn the way home first.** The lift is in the Shaft. Follow the yellow signs back or hold **Tab** for the map. The gauge counts **power cells** for the wall and **richium** for the cart. Fill both, call the cage and keep somebody alive long enough to ride it up.
+Learn the way home first. Yellow signs lead back to the **Shaft**. Hold **Tab** for the map. Fill both gauges to call the lift. The klaxon brings company. Save a burst for the gate.
 
-| Find a cell | Cut richium |
+| Power cells → sockets | Richium → cart |
 | --- | --- |
-| Take a blue cell from a lit cradle. That room goes dark. Switch on your lamp with **F**. The little boxes on the gauge mean some cells are still under lids. | Follow a seam sign. Hold **E** and guide the pick onto gold. Look down and tap **E** to take the ore. Draw spray and you’ll drop it. |
+| ![A blue cell lights a cradle on the wall.](web/assets/guide-cell.webp) | ![A seam of gold crystals in the rock.](web/assets/guide-ore.webp) |
+| Hold **E** and slide the cell out. The room goes dark. **F** lights your lamp. Boxes on the gauge mean more cells are hidden under lids. | Hold **E** and guide the pick over each crystal. Look down and tap **E** to take the ore. |
 
-Go in pairs. One carries. One watches.
+**Go in pairs.** One carries. One draws spray with **R**. With both hands full, drawing spray drops your load.
 
-**First shift → Miners** takes you from your first lid to the ride out. Each scene waits for you. Choose **Try it** to take over. **Workshop** and **Mimics** show how to keep the mine alive or tear it apart.
+In **First shift → Miners**, watch a job, then choose **Try it**. Each scene waits for you. **Workshop** and **Mimics** show how to keep the mine alive or tear it apart.
 
 ## Inside the toolbox
 
-[![A miner in the dark of the Refinery. The headlamp falls on the nearer of two red toolboxes that stand side by side.](media/twins.jpg)](media/twins.jpg)
+[![Lindqvist’s headlamp picks out one of two orange toolboxes in the Refinery.](media/twins.jpg)](media/twins.jpg)
 
 **Which one do you open?** A scan costs fuel and takes at least as long as a practised search. You keep your eyes up. The hunter gets to lie.
 
 | 1 · Inside the box | 2 · Outside the box |
 | :---: | :---: |
-| [![In the purple of its own sonar, the mimic faces two miners and steadies a needle in the green band.](media/bluff.jpg)](media/bluff.jpg) | [![A headlamp picks a red toolbox out of the dark. The miner’s scanner marks it clear.](media/clear.jpg)](media/clear.jpg) |
-| The mimic steers into green with **A** or **D** and lets go. | Lindqvist holds **right mouse**. The scanner reads **Clear**. |
+| [![Sonar shows two miners. The mimic steadies the needle in green.](media/bluff.jpg)](media/bluff.jpg) | [![The scanner gives the nearer toolbox a green tick.](media/clear.jpg)](media/clear.jpg) |
+| The mimic steers with **A** or **D** and lets go in green. | Lindqvist holds **right mouse**. The scanner reads **Clear**. |
 | **3 · The last pull** | **4 · The rescue** |
-| [![The lock fills the screen. One leftward pull will slide the bolt open.](media/bolt.jpg)](media/bolt.jpg) | [![By headlamp, a second miner sprays the unfolded mimic and frees Lindqvist.](media/save.jpg)](media/save.jpg) |
-| Hold **E** and slide the bolt. Lost sight of your partner? Let go. The bolt will wait. | The lid opens. Arms close around Lindqvist. Their partner drew spray with **R**. One **left click** breaks the grip. |
+| [![One leftward pull will slide the bolt open.](media/bolt.jpg)](media/bolt.jpg) | [![A partner fires green spray at the hunter wrapped around Lindqvist.](media/save.jpg)](media/save.jpg) |
+| Hold **E** and slide the bolt with the mouse. Lost sight of your partner? Release **E** to look up. The bolt waits. | The toolbox opens its arms. One **left click** from the lookout breaks the grip. |
 
-**As a miner**, face an approaching hunter to spoil its lunge. At the lock your eyes are down. Even a head-on attack can catch you. Out of spray? Tap **E** beside a pinned friend and pull with the swing.
+**As a miner**, face an approaching hunter to spoil its lunge. At a lock your eyes are down. Even a head-on attack can catch you. Out of spray? Tap **E** beside a pinned friend and pull with the swing.
 
-**As a mimic**, tap **E** to copy a useful prop. Leave room for your legs. Shut an open lid with **F**. Press **Space** to fold, then listen. Wait for the last pull or spring at a turned back with **left click**. A second hunter can take the rescuer. Stop every rider to win.
+**As a mimic**, tap **E** to copy a prop. Shut its lid with **F**. Press **Space** to fold, then listen. Wait for the last pull or spring at a turned back with **left click**. A second hunter can take the rescuer. Stop every rider to win. Stow away with a miner and the crew still wins.
 
 ## What changes on the next trip
 
-- **Another drill?** Every ordinary case pays out. Tools and pipe collars come with fuel or, if the tin won’t fit, a flare to throw with **G**. A harness frees your hands.
-- **Low on spray?** Hold **Tab**. Trace the pipe from the pump to the first red ring. Match its number to the door and the orange wheel. Shut the leak with free hands, then mend it with a wrench and kit. The Refinery still feeds the tank directly.
-- **The hunter is still here.** A folded mimic grows a bud. Press **G** to plant it. Its gas eats machinery. Spray a root once per stage or point the rock drill at its foot and hold **E**. The bigger it grows, the longer you stand there.
+| Another tool? | Low on spray? | A spore took root |
+| --- | --- | --- |
+| ![A harness and a spare flare.](web/assets/guide-find.webp) | ![An orange wheel on the spray line.](web/assets/guide-leak.webp) | ![A purple crown, three drops and a drill.](web/assets/guide-crown.webp) |
+| Every real case pays. A harness frees your hands. Tools and pipe collars come with fuel or, if the tin won’t fit, a flare to throw with **G**. | Hold **Tab**. Trace the pipe to the first red ring. Match its number to the wheel. Shut the leak, then mend it with a wrench and kit. The Refinery still feeds the tank directly. | A folded mimic plants a bud with **G**. Its gas eats machinery. Spray once per stage or aim the rock drill at its foot and hold **E**. Older roots take longer. |
 
 In **How to play**, flip the picture, look up a mark in **Signs** or open **Full rules**. **Watch & practise** stops at each decision. Step back or press **H** for a tip. [Miner controls](docs/14.1-miners.md) · [Mimic tactics](docs/14.2-mimics.md) · [The way out](docs/14.4-lift-and-objectives.md)
 
@@ -78,7 +80,7 @@ To host, use `npm run lan` in place of `npm start`. Choose **Host a game**, shar
 
 ## Edit the mine
 
-[![An ore cart in Blender. Orange guides mark its joints. A wireframe unfolds into a creature wearing the cart.](media/ore-cart.jpg)](media/ore-cart.jpg)
+[![One cart in three poses. Folded, wireframe on four legs, then a living mimic.](media/ore-cart.jpg)](media/ore-cart.jpg)
 
 - `art/props.blend` · **Overlays → Extras** reveals leg joints. The body under the cart lives in `art/mimic.blend`. [Living shapes](docs/22.4.2-assets.md#living-shapes)
 - `art/crew.blend` · Fit tools to the gloves. [Working hands](docs/22.4.6-miners.md)
