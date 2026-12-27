@@ -307,7 +307,8 @@ impl Sim {
             let eyes: Vec<_> = b.recent(self.time).filter(|_| sneaking)
                 .map(|(_, c)| (c.at, c.facing.unwrap_or_default())).collect();
             let avoid: Vec<V2> = if sneaking { vec![] } else { b.avoid.iter().map(|a| a.0).chain(b.about(self.time)).collect() };
-            let wary = self.clock == 0.0 && sneaking && self.gas.pipes.iter().any(|p| p.cloud.level > BURST_BITE);
+            let wary = sneaking && (self.clock == 0.0 || self.actors[i].repelled > 0.0)
+                && self.gas.pipes.iter().any(|p| p.cloud.level > BURST_BITE);
             b.path = self
                 .nav
                 .path(pos, to, |p| {
@@ -1447,6 +1448,12 @@ impl Sim {
                 }
             }
             Goal::Slink(to) => match self.route(i, b, to, 0.8) {
+                // Stop short of the spray while stumbling. Once we can hunt,
+                // give up on shelter across the leak and pick a new goal.
+                Some(dir) if me.repelled > 0.0 && !me.in_mist
+                    && self.gas.spray_at(me.pos + dir * BLOCK_STEP) > BURST_BITE => {
+                    if !me.seized() { b.go(Goal::Idle, 0.0); }
+                }
                 Some(dir) => {
                     input.yaw = turn(me.yaw, dir.yaw(), 8.0);
                     Self::walk(&mut input, dir);
@@ -1897,6 +1904,8 @@ impl Sim {
             if crowded || !self.nav.is_free(self.nav.nearest(spot)) || self.nav.nearest(spot).dist(spot) > 0.6 {
                 continue;
             }
+            // A broken valve draws repair crews. Wait outside the spray.
+            if self.gas.spray_at(spot) > BURST_BITE { continue; }
             // Bait: things worth opening, and the places people stand while busy.
             let mut score = if Self::tempting(&p) { nature.lid } else { 0.0 };
             // Somebody has to come and mend this. Anything whole can be worn out by a root beside it.
@@ -1935,7 +1944,6 @@ impl Sim {
                 }
             }
             if let Some(source) = supply {
-                if self.gas.spray_at(spot) > BURST_BITE { continue; }
                 score += (CLOUD_REACH - spot.dist(source)).max(0.0) * STARVE_LEAK;
             }
             if score > best.0 {
@@ -2340,6 +2348,27 @@ mod tests {
         let mut b = Brain::default();
         assert_eq!(sim.plot(1, &mut b, &hunter), first);
         assert_ne!(sim.plot(1, &mut b, &hunter), first, "move on after a blocked trip");
+    }
+
+    #[test]
+    fn a_stumbling_hunter_stops_before_walking_back_into_a_leak() {
+        // Index 497339. This bend is on the route to cover south of the valve.
+        let mut sim = Sim::new(3_938_427_554, 4, 3);
+        let hunter = &mut sim.actors[6];
+        hunter.native = false;
+        hunter.pos = v2(58.13, 50.77);
+        hunter.yaw = 13.61;
+        hunter.repelled = SPRAY_HAZE + SPRAY_STUMBLE;
+        hunter.brain.go(Goal::Slink(v2(59.33, 61.22)), SPRAY_STUMBLE);
+
+        let dry = sim.think(6);
+        assert!(dry.mz > 0.0);
+        sim.testbed_works(sim.gas.pipes[1].station, true, 1.0);
+        let wet = sim.think(6);
+        assert_eq!((wet.mx, wet.mz), (0.0, 0.0));
+        sim.actors[6].repelled = SPRAY_HAZE;
+        sim.think(6);
+        assert!(sim.actors[6].brain.idle(), "reconsider the route after recovering");
     }
 
     #[test]
