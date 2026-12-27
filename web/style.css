@@ -1097,13 +1097,24 @@ body.calm :is(#pod .heart, #pod.ripe .ring) { animation: none; }
 /* The one you are looking at: what it is, what it belongs to, how it is, and what it wants. */
 #ways .open { opacity: 1; z-index: 1; }
 #ways .open > i:first-child { box-shadow: 0 0 0 1.5px var(--ink); background: #0c0d10e6; }
-#ways .open .card { display: block; align-self: flex-start; margin-top: -0.35rem; padding: 0.28rem 0.7rem 0.4rem; border-left: 3px solid var(--ink); border-radius: 0 4px 4px 0; background: linear-gradient(90deg, #0a0f11ed, #0a0f11b8); }
-#ways.reading .open .card { display: none; }
+#ways .open .card {
+  display: block; align-self: flex-start; margin-top: -.35rem; padding: .28rem .65rem .4rem;
+  border-left: 3px solid var(--ink); border-radius: 0 4px 4px 0; background: #091116e8;
+}
 #ways .flip .card { border-left: 0; border-right: 3px solid var(--ink); border-radius: 4px 0 0 4px; }
 #ways header { display: flex; align-items: baseline; gap: 0.9rem; justify-content: space-between; font-size: 1.08rem; line-height: 1.3; }
 #ways header strong { color: color-mix(in srgb, var(--ink) 55%, #fff2d8); }
 #ways header b { color: #a9a08c; font-size: 0.86rem; }
-#ways .card p { display: flex; align-items: center; gap: 0.3rem 0.75rem; margin: 0.1rem 0 0; }
+#ways .card p { display: flex; flex-wrap: wrap; align-items: center; gap: .26rem .52rem; margin-top: .12rem; }
+#ways .card p > span + span { padding-left: .52rem; }
+@media (max-width: 559px) {
+  #ways .open .card { padding-inline: .35rem; white-space: normal; }
+  #ways header { flex-wrap: wrap; gap: .1rem .4rem; font-size: .94rem; }
+  #ways .card p, #ways .card p > span, #ways .of > span {
+    flex-wrap: wrap; gap: .18rem .27rem; font-size: .84rem; line-height: 1.25;
+  }
+  #ways .card p > span + span { border-left: 0; padding-left: 0; }
+}
 #ways .tool { opacity: 1; }
 #ways .tool > i:first-child { background: var(--ink); box-shadow: 0 0 9px -1px var(--ink); }
 #ways .tool > i:first-child > :not(.flag) { color: #14110c; }

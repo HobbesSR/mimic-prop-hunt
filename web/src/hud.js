@@ -32,6 +32,7 @@ const away = (p, me) => Math.hypot(p.x - me.x, p.z - me.z);
 const cargo = (m) => (m.parts ? 'kit' : m.core ? 'cell' : 'richium');
 /** Light on a hunter, from 0 to 1, that is enough to mention. Past `SEAR` it is enough to shout about. */
 const DIM = 0.25;
+const showsSearch = route => route?.[1] === 'E + mouse' && route[2] === 'cell';
 const aimedRoot = s => s.clouds.find(c => c.drilling) ?? s.clouds.find(c => c.sighted);
 const provision = e => e.b
   ? `${svg('fuel')} +${e.b}<span class="spoken"> fuel</span>`
@@ -197,7 +198,7 @@ export class Hud {
 
   #cancel(topic) {
     const r = this.radio;
-    if (r.topic === topic) r.t = 0;
+    if (r.current?.topic === topic) r.t = 0;
     r.lines = r.lines.filter(item => item.topic !== topic);
   }
 
@@ -333,7 +334,7 @@ export class Hud {
   }
 
   /** One line at a time, long enough to read. If they pile up, the older ones no longer matter. */
-  #dispatch(dt, view) {
+  #dispatch(dt, view, task) {
     const r = this.radio;
     r.t -= dt;
     if (r.hello) {
@@ -344,12 +345,17 @@ export class Hud {
         if (follow) r.lines.push({ line: follow, route: searchForCell(), topic: 'order' });
       }
     }
+    // A lid and the hand motion in the job corner already give the search order.
+    if (showsSearch(task)) {
+      if (showsSearch(r.current?.route)) r.t = 0;
+      if (r.lines.length) r.lines = r.lines.filter(call => !showsSearch(call.route));
+    }
     if (r.lines.length > 2) r.lines.splice(0, r.lines.length - 2);
     // Nobody listens to the radio with something wrapped round them. The news waits.
     const held = view.snap.me.held || view.snap.me.scanned || view.snap.me.latch >= 0 || view.snap.me.grip !== GRIP.open;
     if (!held && r.lines.length && r.t < (r.lines.length > 1 ? 1.6 : 0.4)) {
-      const hive = view.actors.get(view.snap.slot).mimic, { line, first, topic, route } = r.lines.shift();
-      r.topic = topic;
+      r.current = r.lines.shift();
+      const hive = view.actors.get(view.snap.slot).mimic, { line, first, route } = r.current;
       const panel = $('#dispatch');
       panel.classList.toggle('order', !!first);
       if (first) {
@@ -789,7 +795,6 @@ export class Hud {
     const { snap: s, actors } = view, me = actors.get(s.slot);
     if (!me) return;
     for (const e of view.events) this.react(e, view);
-    this.#dispatch(dt, view);
     const m = s.me, alive = me.alive && !me.escaped;
     const working = alive && m.work && !s.outcome;
     this.root.className = me.mimic ? 'mimic' : !me.alive ? 'miner dead' : working ? 'miner working' : 'miner';
@@ -805,6 +810,7 @@ export class Hud {
     this.#say('#task-main', main);
     this.#say('#task-note', note);
     this.#route('#task-route', route);
+    this.#dispatch(dt, view, route);
 
     const told = alive && !m.held ? this.#prompt(s, me, rescue, bud) : null;
     // "Already empty" is no thing to say to somebody who has just emptied it.
@@ -899,8 +905,8 @@ export class Hud {
     this.#alarm(s, me, alive);
     this.#tug(dt, view, me, alive, renderer);
     this.#scanner(dt, s, me);
-    this.#labels(s, me, actors, renderer, target);
     this.#waymarks(dt, s, me, renderer, target);
+    this.#labels(s, me, actors, renderer, target);
 
     this.#class('#after', 'watching', watch?.name);
     this.#class('#after', 'on', !me.alive && !me.mimic);
@@ -1134,7 +1140,7 @@ export class Hud {
     const m = s.me;
     this.marked = false;
     if (me.mimic || !me.alive || s.outcome || this.mapOn || m.held || m.work || m.guarding || m.contest || s.lift === LIFT_STATE.open) return this.ways.draw();
-    const reading = m.focus === FOCUS.station;
+    const reading = m.focus !== FOCUS.none || m.job === JOB.scan || !!aimedRoot(s);
     const marks = waymarks(s, this.scenery, me, target).filter(({ at }) => !(m.focus === FOCUS.station && this.scenery.stations[m.focusId] === at));
     this.marked = marks.some((k) => k.goal);
     this.ways.draw(arrange(marks, innerWidth, innerHeight, ({ x, y, z, d }) => {
@@ -1143,7 +1149,7 @@ export class Hud {
       const seen = was + Math.max(-4 * dt, Math.min(4 * dt, now - was));
       this.sight.set(key, seen);
       return { p: renderer.project(x, hang(y, d, seen), z), seen, left: (x - me.x) * Math.cos(me.yaw) - (z - me.z) * Math.sin(me.yaw) < 0 };
-    }), reading, dt);
+    }, !reading), reading, dt);
   }
 
   /** The mark for the task in hand. */

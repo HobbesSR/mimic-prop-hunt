@@ -404,6 +404,20 @@ test('a mark stays on its place in the mine however high you look, and the one y
   }
 });
 
+test('a sign stacked over another opens where it is drawn and its card clears the sight', () => {
+  const signs = [{ x: 320, d: 21 }, { x: 310, d: 38, quiet: true }];
+  const look = (y, expand = true) => arrange(signs, 640, 460, m => ({ p: { x: m.x, y } }), expand);
+  const stack = look(200);
+  assert.ok(stack[1].aside < 0);
+  assert.ok(!stack.some(m => m.open));
+  const aimed = 200 + 230 - stack[1].py;
+  const open = look(aimed).find(m => m.open);
+  assert.ok(open.quiet, 'the sign the sight is over');
+  assert.equal(open.py, 230);
+  assert.ok(!open.flip && open.to <= 640, 'the card has room to the right of the sight');
+  assert.ok(!look(aimed, false).some(m => m.open), 'a lid or a root in reach has priority');
+});
+
 test('none of the marks covers another or leaves the screen, and only the one you look at opens', () => {
   const mark = (px, d, more = {}) => ({ d, card: { name: 'Pump' }, tool: false, lead: false, px, ...more });
   const [width, height] = [1040, 640];

@@ -174,9 +174,16 @@ test('places are marked by their signs and open when you look at them, a tool ma
   await page.click('[data-play=miner]');
   await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view);
   const shown = () => page.evaluate(() => [...document.querySelectorAll('#ways > div:not([hidden])')].map((e) => ({ text: e.textContent, tool: e.classList.contains('tool'), ...e.getBoundingClientRect().toJSON() })));
-  // Towards the way out, which every region lies beyond.
+  await page.setViewportSize({ width: 640, height: 463 });
+  // The pump lies behind rock straight down the corridor. Look up at its sign.
   await page.evaluate(() => { mh.input.yaw = Math.PI; });
-  await page.waitForFunction(() => /^Pump.*Excavation.*Broken.*Needs/.test(document.querySelector('#ways .open .card')?.textContent ?? ''));
+  await page.waitForFunction(() => document.querySelector('#ways .broken'));
+  assert.equal(await page.locator('#ways .open:not([hidden])').count(), 0, 'the corridor stays clear at eye level');
+  await page.evaluate(() => { mh.input.pitch = 0.11; });
+  await page.waitForFunction(() => /^Pump.*Excavation.*Broken.*Needs/.test(document.querySelector('#ways .open:not([hidden]) .card')?.textContent ?? ''));
+  const card = await page.locator('#ways .open:not([hidden]) .card').boundingBox();
+  assert.ok(card.x >= 0 && card.x + card.width <= 640);
+  assert.ok(card.x >= 320 || card.x + card.width <= 320, 'the card clears the sight');
   assert.ok((await shown()).every((m) => !m.tool), 'bare hands light nothing up');
   await page.evaluate(() => { const { session, view } = mh.game; session.game.gear(view.snap.slot, 3); });
   await page.waitForFunction(() => document.querySelector('#ways .tool') && /^Drill the seam · \d+ m$/.test(document.querySelector('#tool-use').textContent));
