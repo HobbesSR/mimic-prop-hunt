@@ -52,9 +52,9 @@ Open **How to play** for pictures. Flip between the two views, choose **Signs** 
 
 ## Watch a shift
 
-In **Shift stories → A life for a cell**, see how long Hush waited under one lid and how fast Lindqvist had to move. Switch to Vance’s eyes and wind back to the scan.
+In **Shift stories → A life for a cell**, see how long Hush waited under one lid and how fast Lindqvist had to move. Pause on the scan. Switch between **Vance** and **Hush**. Watch the trace on one side and the fight to hold still on the other.
 
-Your own report has **Highlights** on the map. Jump to the ambushes and saves or follow the **Whole shift**. After solo play, **Watch in 3D** puts you back in those moments.
+Your own report has **Highlights** on the map. Jump to the ambushes and saves or follow the **Whole shift**. After solo play, pick a chapter or a **hiding place** and choose **Watch in 3D**. See who walked past.
 
 ## Join a friend
 

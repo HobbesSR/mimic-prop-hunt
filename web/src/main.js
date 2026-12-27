@@ -1,5 +1,5 @@
 // Menus, the frame loop, and the socket.
-import { HELD, LIFT_STATE, OUTCOME, KINDS, RIDE, STRAINS, isReport, loadCore, readReport, waking } from './core.js';
+import { HELD, LIFT_STATE, OUTCOME, RIDE, isReport, loadCore, readReport, waking } from './core.js';
 import { isHarm } from './harm.js';
 import { LocalSession, NetSession, clamp, ease, wrap } from './session.js';
 import { Renderer } from './gfx/renderer.js';
@@ -11,7 +11,7 @@ import { Hud } from './hud.js';
 import { Record, mineName } from './record.js';
 import { Pace } from './pace.js';
 import { hidingPlaces } from './honours.js';
-import { Report } from './report.js';
+import { Report, scoreboard } from './report.js';
 import { Screening, shelf, storyFrom } from './screening.js';
 import { endingScene, reportScene } from './score.js';
 import { RideDown, ending } from './stage.js';
@@ -127,7 +127,7 @@ function watchStory(setup) {
     told.seek(told.t);
   }
   show(null);
-  const original = setup ? null : { data: game.session.game.report(), cuts: told.cuts };
+  const original = setup ? null : { data: game.session.game.report(), ...told.film() };
   screening.open(core, game.session, original);
 }
 function closeStory() {
@@ -257,22 +257,16 @@ function finish(view) {
   }[snap.outcome];
   $('#over-title').textContent = title;
   $('#over-note').textContent = note;
-  const row = (cells, tag = 'td', you = false) => { const tr = document.createElement('tr'); tr.className = you ? 'you' : ''; for (const c of cells) { const td = document.createElement(tag); td.textContent = c; tr.append(td); } return tr; };
-  const all = [...actors.values()], table = $('#over-table');
-  table.replaceChildren(
-    row(['Miners', 'Cores', 'Richium', 'Rescues', 'Driven off', ''], 'th'),
-    ...all.filter((a) => !a.mimic).map((a) => row([hud.name(a), a.stats[0], a.stats[1], a.stats[2], a.stats[3], a.escaped ? 'Got out' : a.alive ? 'Left behind' : 'Eaten'], 'td', a.slot === snap.slot)),
-    row(['Mimics', 'Eaten', 'Ambushes', 'Scans fooled', 'Metres crawled', ''], 'th'),
-    ...all.filter((a) => a.mimic).map((a) => row([hud.name(a), a.stats[0], a.stats[1], a.stats[2], Math.round(a.stats[3]), a.native ? STRAINS[a.strain] : KINDS[a.kind].says], 'td', a.slot === snap.slot)),
-  );
+  const all = [...actors.values()];
+  scoreboard(all, snap.slot, a => hud.name(a));
   const story = game.report ?? game.session.game.report();
   const report = story && readReport(story), titles = !story ? [] : told.open({ report, scenery: renderer.scenery, actors: all, name: (slot) => hud.name(actors.get(slot)), mine: game.seats });
   written(view, report, titles);
   $('.report').classList.toggle('untold', !story);
   $('#watch-film').hidden = !story || !game.session.inputLog || !told.cuts.length;
-  $('#again').textContent = game.mode === 'net' ? 'Back to the lobby' : 'Play again';
+  $('#again').innerHTML = game.mode === 'net' ? 'Back to the lobby' : svg('replay') + ' Play again';
   $('#swap').hidden = $('#same').hidden = game.mode === 'net';
-  $('#swap').textContent = game.team === 'miner' ? 'Play as a mimic' : 'Play as a miner';
+  $('#swap').innerHTML = game.team === 'miner' ? svg('mimic') + ' Play as a mimic' : svg('miner') + ' Play as a miner';
   input.active = false;
   input.release();
   hud.stop();

@@ -53,7 +53,7 @@
     </svg>
     <p><kbd>G</kbd><span></span></p>
   </div>
-  <div id="breath">
+  <div id="breath" class="breath">
     <p>Hold your breath</p>
     <div><kbd>A</kbd><span><b></b><i></i></span><kbd>D</kbd></div>
     <strong></strong>
@@ -279,7 +279,7 @@
           </article>
           <article data-film="valve" data-mark="valve" data-scenes="leak valve" hidden>
             <h3>Follow the spray line</h3>
-            <p>Each <i data-sign="valve"></i> <strong>orange wheel</strong> is a tap. A break drains spray into that room and starves every tap beyond it. Follow the gauge by the spray can to the fault.</p>
+            <p>An <i data-sign="valve"></i> <strong>orange wheel</strong> is a tap. A break blocks the pump. <strong>Green mist</strong> drives hunters off but drains the line. The last leak can drain the tank.</p>
             <p>Put your load down. Hold <kbd>E</kbd> and turn with the arrows to <strong>shut the leak</strong>. Anyone can stop it. A wrench halves the turns.</p>
             <p>Restore flow with a wrench and kit. Hold <kbd>E</kbd> at a sound valve to fit a <strong>pipe collar</strong> from the crew’s store. A collared pipe resists gas.</p>
           </article>
@@ -353,7 +353,7 @@
           </article>
           <article data-film="short" data-mark="kitBench" data-scenes="short pump" hidden>
             <h3>Send the wrench back</h3>
-            <p>Plant by the <strong>pump</strong> to starve the crew of spray. Plant by a cradle to start a <strong>short</strong>. Multiple shorts drag the grid down. Only one sound cradle left means instant failure.</p>
+            <p>Miner hiding in a leak? Plant by the <i data-sign="pump"></i> <strong>pump</strong> or the <i data-sign="still"></i> <strong>still</strong> that feeds it. Roots by cradles start <strong>shorts</strong>. Only one sound cradle left means instant grid failure.</p>
             <p>Your claws can wreck the <i data-sign="kitBench"></i> <strong>kit bench</strong> off the trunk. Hold <kbd>E</kbd> there. The crew needs a wrench to make kits again.</p>
             <p>Check <kbd>Tab</kbd> for their return route. You must wait before tearing up the bench again.</p>
           </article>
@@ -462,21 +462,24 @@
         <h2 id="over-title"></h2>
         <p id="over-note" class="lead"></p>
         <p id="over-record"></p>
+        <div class="friends"><button id="again" class="go">Play again</button><button id="swap">Switch sides</button><button id="same"><i data-sign="plan"></i> Same mine</button><button data-quit>Main menu</button></div>
         <ul id="honours"></ul>
         <table id="over-table"></table>
-        <div class="friends"><button id="again" class="go">Play again</button><button id="swap">Switch sides</button><button id="same">Same mine again</button><button data-quit>Main menu</button></div>
       </div>
       <figure id="replay">
         <div id="edit-mode" role="group" aria-label="Replay mode">
-          <button id="watch-cuts">Highlights</button>
-          <button id="watch-whole">Whole shift</button>
+          <button id="watch-cuts"><i data-sign="film"></i> Highlights</button>
+          <button id="watch-whole"><i data-sign="plan"></i> Whole shift</button>
           <button id="watch-film" hidden><span data-sign="play"></span> Watch in 3D</button>
         </div>
         <nav id="chapters" aria-label="Highlights"></nav>
         <canvas id="replay-map" width="960" height="800" aria-label="Where everyone went, and every place a mimic hid"></canvas>
-        <figcaption><b id="replay-title"></b><span id="replay-note"></span></figcaption>
+        <figcaption>
+          <span id="replay-cue" class="subject" aria-hidden="true" hidden></span>
+          <span><b id="replay-title"></b><span id="replay-note"></span></span>
+        </figcaption>
         <div class="tape">
-          <button id="replay-play">Pause</button>
+          <button id="replay-play"></button>
           <div><canvas id="replay-marks" width="900" height="32"></canvas><input id="replay-time" type="range" min="0" max="1" step="0.1" value="0" aria-label="Time in the shift"></div>
           <span id="replay-clock"></span>
         </div>
@@ -494,7 +497,8 @@
     <div id="story-trace" class="scanner" hidden><canvas width="260" height="70"></canvas><p></p></div>
     <canvas id="story-work" hidden aria-label="The miner’s hands at work"></canvas>
     <div class="story-caption" aria-live="polite" aria-atomic="true">
-      <span id="story-count"></span><h2 id="story-title"></h2><p id="story-line"></p>
+      <span id="story-cue" class="subject" aria-hidden="true"></span>
+      <div><span id="story-count"></span><h2 id="story-title"></h2><p id="story-line"></p></div>
     </div>
     <div class="story-transport">
       <button id="story-previous" aria-label="Previous moment">←</button>
@@ -502,7 +506,11 @@
       <button id="story-next" aria-label="Next moment">→</button>
       <input id="story-time" type="range" aria-label="Time in this moment" min="0" max="1" value="0" step="0.01">
       <span id="story-clock"></span>
-      <button id="story-camera">Change camera</button>
+      <div class="lenses" role="group" aria-label="Camera">
+        <button id="story-wide" aria-label="Wide shot"><i data-sign="film"></i><span>Wide</span></button>
+        <button id="story-camera"><i data-sign="miner"></i><span></span></button>
+        <button id="story-hunter" hidden><i data-sign="mimic"></i><span></span></button>
+      </div>
     </div>
     <nav id="story-index" aria-label="Story chapters"></nav>
   </section>

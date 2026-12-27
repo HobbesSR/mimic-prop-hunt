@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { END, decode, loadCore, readReport } from '../web/src/core.js';
-import { highlights, Reel } from '../web/src/stories.js';
+import { hidingShot, highlights, Reel } from '../web/src/stories.js';
 import { castNames } from '../web/src/cast.js';
 import { features, storyFrom } from '../web/src/screening.js';
 import { fateLine, hidingPlaces, honours, moments, tell } from '../web/src/honours.js';
@@ -37,9 +37,18 @@ test('a trusted lid, a hand inside and a rescue become one cut with a held endin
   assert.equal(cuts.length, 1);
   const reel = new Reel(cuts);
   assert.equal(reel.current.type, 'trap');
+  assert.deepEqual(hidingShot(report, report.hides[0], name), reel.current);
   assert.deepEqual(reel.current.cast, [0, 4, 1]);
+  assert.equal(reel.cue.subject, 'scan');
+  assert.match(reel.caption, /N0 checks a crate/);
+  reel.seek(36);
+  assert.equal(reel.cue.subject, 'trusted');
   assert.match(reel.caption, /N0 reaches into a crate/);
+  reel.seek(38);
+  assert.equal(reel.cue.subject, 'grip');
+  assert.match(reel.caption, /N4 waited/);
   reel.step(9);
+  assert.equal(reel.cue.subject, 'freed');
   assert.match(reel.caption, /bluff.*N1 frees N0/);
   reel.step(1);
   assert.equal(reel.ended, false);
@@ -69,6 +78,21 @@ test('only valid story links can start a simulation', () => {
   const parse = s => storyFrom(new URLSearchParams(s));
   assert.deepEqual(parse('story=4294967295'), { seed: 4294967295, miners: 4, mimics: 3 });
   for (const query of ['', 'story=', 'story=0.5', 'story=4294967296', 'story=2&miners=9', 'story=3&mimics=5']) assert.equal(parse(query), undefined);
+});
+
+test('a hiding place outside the highlights finds the nearest live passer in its recorded interval', () => {
+  const hide = { slot: 3, kind: 1, x: 10, z: 10, from: 2, to: 6, time: 4, passes: [1, 1, 0] };
+  const tracks = [
+    new Float32Array([10, 10, 0, 11, 10, 0, 13, 10, 0, 10, 10, 4]),
+    new Float32Array([0, 0, 0, 12, 10, 0, 10, 10.5, 0, 13, 10, 0]),
+    new Float32Array([0, 0, 0, 10, 10, 0, 10, 10, 0, 10, 10, 0]),
+  ];
+  const report = { time: 12, beats: [], every: 2, tracks };
+  const shot = hidingShot(report, hide, name);
+  assert.deepEqual(shot.cast, [1, 3]);
+  assert.equal(shot.subject, 'barrel');
+  assert.equal(shot.time, 4);
+  assert.deepEqual(hidingShot(report, { ...hide, passes: [0, 0, 0] }, name).cast, [3]);
 });
 
 test('a finished match always has titles, each given once and no more than two to a person', () => {

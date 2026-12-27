@@ -31,21 +31,33 @@ export async function wholeMatch(team) {
     await page.click('#watch-cuts');
     assert.ok(await page.locator('#chapters button').count() > 0);
     if (team === 'miner') {
+      const chapter = Math.min(1, await page.locator('#chapters button').count() - 1);
+      await page.locator('#chapters button').nth(chapter).click();
       await page.click('#watch-film');
       await page.waitForSelector('#story-controls');
       await page.click('#story-pause');
+      assert.equal(await page.evaluate(() => mh.screening.reel.index), chapter);
       const time = await page.inputValue('#story-time');
       await page.click('#story-camera');
-      await page.waitForFunction(() => document.querySelector('#story-camera').textContent === 'Wide shot');
+      await page.waitForSelector('#story-camera[aria-pressed=true]');
       assert.equal(await page.inputValue('#story-time'), time);
       await page.click('#story-exit');
       await page.waitForSelector('#over:not([hidden])');
     }
     await page.click('#hides button');
+    assert.equal(await page.getAttribute('#hides button', 'aria-pressed'), 'true');
     const held = await page.inputValue('#replay-time');
     assert.match(await page.textContent('#replay-note'), / as an? /);
     await page.waitForTimeout(200);
     assert.equal(await page.inputValue('#replay-time'), held);
+    if (team === 'mimic') {
+      await page.click('#watch-film');
+      await page.waitForSelector('#story-controls');
+      assert.equal(await page.isVisible('#story-index'), false);
+      await page.click('#story-hunter');
+      await page.waitForSelector('#story-hunter[aria-pressed=true]');
+      await page.click('#story-exit');
+    }
     await page.click('#swap');
     await page.waitForFunction((t) => mh.game.team !== t && mh.game.view && document.querySelector('#menu').hidden, team);
     await page.close();

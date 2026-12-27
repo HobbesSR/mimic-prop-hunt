@@ -15,6 +15,8 @@ pub(super) struct Gas {
     planted: usize,
     mature: usize,
     sprays: usize,
+    pipe_hits: usize,
+    pipe_returns: usize,
     hits: usize,
     kills: usize,
     multi_root_slots: usize,
@@ -36,11 +38,12 @@ pub(super) struct Sample {
     spores: Vec<(V2, bool)>,
     roots_by_owner: Vec<usize>,
     multi_root_owners: Vec<bool>,
+    last_pipe_hit: Vec<Option<f32>>,
 }
 
 impl Sample {
     pub(super) fn new(miners: usize) -> Self {
-        Self { miners, kits: vec![Kit::None; miners], spores: vec![], roots_by_owner: vec![], multi_root_owners: vec![] }
+        Self { miners, kits: vec![Kit::None; miners], spores: vec![], roots_by_owner: vec![], multi_root_owners: vec![], last_pipe_hit: vec![] }
     }
 
     pub(super) fn before(&mut self, sim: &Sim, stats: &mut Gas) {
@@ -94,6 +97,12 @@ impl Sample {
                 self.spores.push((e.pos, false));
             }
             What::Spray => stats.sprays += 1,
+            What::Misted if e.b < 0.0 => {
+                stats.pipe_hits += 1;
+                self.last_pipe_hit.resize(sim.actors.len(), None);
+                let last = self.last_pipe_hit[e.a as usize].replace(sim.time);
+                if last.is_some_and(|t| sim.time - t <= 30.0) { stats.pipe_returns += 1; }
+            }
             What::SporeHit => { stats.hits += 1; stats.kills += (e.b == 0.0) as usize; }
             What::KitLost => stats.breaks += 1,
             What::Rebuilt => stats.rebuilds += 1,
@@ -118,6 +127,7 @@ pub(super) fn report(all: &[Match]) {
     println!("gas early calls {}, mean call time {:.1}s, grid steady {:.2}; emergency calls {emergency}/{lost} failures, escaped {wins}/{emergency} emergency calls", calls.len(), mean(calls.iter().map(|c| c.0).collect()), mean(calls.iter().map(|c| c.1).collect()));
     println!("gas equipped miner exposure {:.1}s, dose-weighted {:.1}s (sampled every 6 ticks); breaks {} (each recovered to repair queue), all kit rebuilds {}", all.iter().map(|m| m.gas.exposure_seconds).sum::<f32>(), all.iter().map(|m| m.gas.dose_seconds).sum::<f32>(), sum(|s| s.breaks), sum(|s| s.rebuilds));
     println!("gas spores planted {}, reaching mature {}, spray uses {}, spore hits {}, kills {}", sum(|s| s.planted), sum(|s| s.mature), sum(|s| s.sprays), sum(|s| s.hits), sum(|s| s.kills));
+    println!("burst pipe hits {}, same hunter hit again within 30s {}", sum(|s| s.pipe_hits), sum(|s| s.pipe_returns));
     println!("gas simultaneous live roots: multiple for one hunter in {}/{} matches and {}/{} mimic-match slots; peak for one owner {}, hive peak {}", all.iter().filter(|m| m.gas.owner_root_peak >= 2).count(), all.len(), sum(|s| s.multi_root_slots), sum(|s| s.mimic_slots), all.iter().map(|m| m.gas.owner_root_peak).max().unwrap_or(0), all.iter().map(|m| m.gas.hive_root_peak).max().unwrap_or(0));
     let n = all.len() as f32;
     let shifts = |k: usize| all.iter().filter(|m| m.gas.shorts == k).count();

@@ -1,6 +1,7 @@
 // What each side is shown, checked a frame at a time.
 import assert from 'node:assert/strict';
 import { browser } from './page.mjs';
+import { decode } from '../../web/src/core.js';
 
 const { test, ready } = await browser();
 
@@ -27,6 +28,32 @@ test('a trusted scan and the work that follows are visible when rewinding a feat
   await seek(time - 1);
   await page.waitForSelector('#story-trace[data-state=scan]');
   assert.equal(await page.isVisible('#story-work'), false);
+  const frame = () => page.evaluate(() => {
+    const { frame, playing } = mh.screening;
+    return { time: frame.time, scan: frame.view.snap.me.scanned, slot: frame.view.snap.slot, playing };
+  });
+  const miner = await frame();
+  await page.click('#story-hunter');
+  await page.waitForSelector('#story-breath.on');
+  const hunter = await frame();
+  assert.notEqual(hunter.slot, miner.slot);
+  assert.equal(hunter.scan, true);
+  assert.equal(hunter.time, miner.time);
+  assert.equal(hunter.playing, false);
+  assert.equal(await page.isVisible('#story-trace'), false);
+  await page.click('#story-camera');
+  await page.waitForSelector('#story-trace[data-state=scan]');
+  assert.deepEqual(await frame(), miner);
+  assert.equal(await page.isVisible('#story-breath'), false);
+  await page.click('#story-hunter');
+  await page.locator('#story-index button').last().click();
+  await page.waitForSelector('#story-wide[aria-pressed=true]');
+  assert.equal(await page.isVisible('#story-hunter'), false);
+  await page.click('#story-camera');
+  await page.waitForSelector('#story-camera[aria-pressed=true]');
+  const final = await page.evaluate(() => Array.from(mh.screening.game.snapshot(0)));
+  const rider = await frame();
+  assert.ok(decode(Float32Array.from(final)).actors.find(a => a.slot === rider.slot)?.escaped);
   await page.keyboard.press('Escape');
   await page.waitForSelector('#shelf');
   await page.close();

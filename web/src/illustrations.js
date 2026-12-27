@@ -1,11 +1,18 @@
 // A pictured instruction reads from left to right: object, input, outcome.
 // The card's two photographs identify it even when the reader switches sides.
 import miniatures from '../../art/miniatures.json' with { type: 'json' };
+import { KINDS } from './core.js';
 import { svg } from './glyphs.js';
 import { INK, SIGN_INK } from './palette.js';
 import { gesture } from './gestures.js';
 
 const objects = new Set([...Object.keys(miniatures.models), ...Object.keys(miniatures.portraits)]);
+
+const props = new Map(Object.entries(miniatures.models)
+  .filter(([, recipe]) => recipe.library === 'props')
+  .map(([key, recipe]) => [recipe.models[0], key]));
+
+export const propPicture = kind => props.get(KINDS[kind]?.name);
 
 // The same load, creature or plant can change state during an instruction.
 const examples = {
@@ -13,6 +20,7 @@ const examples = {
   emptyLift: ['lift', 'barred', INK.raw],
   hiding: ['case', 'mimic', INK.bruise],
   freed: ['walker', 'clear', INK.mist],
+  trusted: ['scan', 'clear', INK.mist],
   lost: ['miner', 'skull', INK.raw],
 };
 const stages = { grown: 3, smaller: 2, bud: 1, cleared: 0 };
@@ -34,6 +42,13 @@ export function picture(name) {
   }
   if (objects.has(name)) return `<img class="mini" src="assets/item-${name}.webp" alt="">`;
   return `<i style="color:${SIGN_INK[name] ?? INK.bone}">${svg(name)}</i>`;
+}
+
+export function showPicture(element, subject) {
+  if (element.dataset.subject === (subject ?? '')) return;
+  element.hidden = !subject;
+  element.dataset.subject = subject ?? '';
+  element.innerHTML = subject ? picture(subject) : '';
 }
 
 // The photograph on the drill list and the subject of each step, in course order.

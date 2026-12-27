@@ -500,6 +500,10 @@ pub const BRACE_GAP: f32 = 0.86;
 pub const FLANK_RADIUS: f32 = 1.25;
 /// Extra path cost under a lamp and how far a stalking bot can cut a corner.
 pub const GLARE_COST: f32 = 1.6;
+/// Extra walking cost through a burst pipe's repellent cloud.
+pub const LEAK_COST: f32 = 15.0;
+/// Extra value per metre closer to a machine feeding a sheltered miner's leak.
+pub const STARVE_LEAK: f32 = 8.0;
 pub const STALK_AHEAD: f32 = 2.5;
 pub const SNARE_LEASH: f32 = 4.2;
 pub const SNARE_DRAG: f32 = 0.35;

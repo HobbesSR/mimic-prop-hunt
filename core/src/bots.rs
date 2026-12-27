@@ -268,6 +268,7 @@ impl Sim {
             let eyes: Vec<_> = b.recent(self.time).filter(|_| sneaking)
                 .map(|(_, c)| (c.at, c.facing.unwrap_or_default())).collect();
             let avoid: Vec<V2> = if sneaking { vec![] } else { b.avoid.iter().map(|a| a.0).chain(b.about(self.time)).collect() };
+            let wary = self.clock == 0.0 && sneaking && self.gas.pipes.iter().any(|p| p.cloud.level > BURST_BITE);
             b.path = self
                 .nav
                 .path(pos, to, |p| {
@@ -280,7 +281,8 @@ impl Sim {
                         })
                         .sum();
                     let glare = if sneaking { GLARE_COST * self.light.share(p, &self.power) } else { 0.0 };
-                    watched + glare + if avoid.iter().any(|a| a.dist(p) < 3.0) { 5.0 } else { 0.0 }
+                    let spray = if wary && self.gas.spray_at(p) > BURST_BITE * 0.5 { LEAK_COST } else { 0.0 };
+                    watched + glare + spray + if avoid.iter().any(|a| a.dist(p) < 3.0) { 5.0 } else { 0.0 }
                 })
                 .unwrap_or_default();
             b.at = 0;
@@ -1196,7 +1198,7 @@ impl Sim {
             // Sitting still is the whole job, until it stops paying.
             let near = self.closest_heard(b, me.pos, 9.0);
             let repair = now < b.until && self.at_wreck(me.pos) && self.can_signal(i);
-            if near.is_some() || repair {
+            if near.is_some_and(|(_, c)| self.clock > 0.0 || self.gas.spray_at(c.at) <= BURST_BITE) || repair {
                 b.patience = b.patience.max(now + 7.0);
             } else if self.tick.is_multiple_of(30) && self.closest_heard(b, me.pos, 16.0).is_none() && !self.worth_waiting(me.pos) {
                 // This room has been picked clean. Nobody is coming back to it.
@@ -1227,7 +1229,8 @@ impl Sim {
             }
             return input;
         }
-        if matches!(b.goal, Goal::Lurk { .. }) && self.tick % 60 == i as u32 && !me.seized()
+        let patrolling = self.clock == 0.0 && matches!(b.goal, Goal::Slink(_));
+        if (matches!(b.goal, Goal::Lurk { .. }) || patrolling) && self.tick % 60 == i as u32 && !me.seized()
             && let Some(hunt) = self.stalk(i, b, me.pos)
         {
             b.go(hunt, now + 11.0);
@@ -1306,6 +1309,7 @@ impl Sim {
                             input.buttons |= btn::SET;
                             // Rooms nobody has searched yet are worth a long wait, while the lights still allow one.
                             b.patience = now + self.rng.range(20.0, 45.0) * [1.0, 0.75, 0.5][self.act] * self.nature(i).wait;
+                            if self.clock == 0.0 { b.patience = b.patience.max(now + INCUBATE + 3.0); }
                             b.goal = Goal::Wait;
                         }
                     }
@@ -1647,6 +1651,9 @@ impl Sim {
     fn stalk(&mut self, i: usize, b: &Brain, from: V2) -> Option<Goal> {
         if self.prowling() {
             let (v, c) = self.closest_heard(b, from, 60.0)?;
+            if self.clock == 0.0 && self.gas.spray_at(c.at) > BURST_BITE {
+                return None;
+            }
             let taken = self.actors.iter().any(|a| a.victim() == Some(v));
             return (!taken && c.bright != Some(true) && self.rng.chance(0.6)).then_some(Goal::Hunt(v));
         }
@@ -1670,6 +1677,27 @@ impl Sim {
         (self.blackout() || self.clock == 0.0) && self.lift == Lift::Waiting
     }
 
+    /// When the mine goes quiet in overtime, work outwards through the blind
+    /// corners. Count a failed trip too, so one blocked stop never traps a scout.
+    fn patrol(&self, b: &mut Brain, from: V2) -> Goal {
+        let gate = LIFT + v2(0.0, LIFT_HALF + 1.0);
+        let stops = self.nav.survey.iter().copied().chain([gate]);
+        b.visited.resize(self.nav.survey.len() + 1, 0.0);
+        let mut next = (f32::INFINITY, self.nav.survey.len(), gate);
+        for (v, p) in stops.enumerate() {
+            if (from.dist(p) < SWEEP_GAP && self.map.sees(from, p))
+                || self.actors.iter().any(|a| matches!(a.brain.goal, Goal::Slink(q) if q.dist(p) < SWEEP_GAP))
+            {
+                b.visited[v] = self.time;
+                continue;
+            }
+            let cost = b.visited[v] + self.map.walk(from, p) / HUNTER_PACE;
+            if cost < next.0 { next = (cost, v, p); }
+        }
+        b.visited[next.1] = self.time;
+        Goal::Slink(next.2)
+    }
+
     /// Something worth breaking within a walk. One saboteur leaves the rest of the hive free to ambush.
     fn mischief(&self, me: &Actor) -> Option<Goal> {
         if self.actors.iter().any(|a| matches!(a.brain.goal, Goal::Cut(_))) {
@@ -1687,12 +1715,21 @@ impl Sim {
 
     /// Choose the next ambush: a gap beside a real prop, near something a miner will want.
     fn plot(&mut self, i: usize, b: &mut Brain, me: &Actor) -> Goal {
+        // Look up the supply at the last sound. A direct rush through the
+        // green cloud just sends the hunter backwards again.
+        let supply = if self.clock == 0.0 {
+            b.heard.iter().flatten().filter(|c| self.time - c.when < SWEEP_MEMORY)
+                .find_map(|c| self.leak_supply(c.at))
+        } else { None };
         if !me.seized() && me.tag <= 0.0 {
             if let Some(hunt) = self.stalk(i, b, me.pos) {
                 return hunt;
             }
+            if supply.is_none() && self.clock == 0.0 && b.recent(self.time).next().is_none() {
+                return self.patrol(b, me.pos);
+            }
             // Nobody to be heard. They all have to come back to the lift.
-            if self.prowling() && self.rng.chance(0.5) && me.pos.dist(LIFT) > 14.0 {
+            if supply.is_none() && self.prowling() && self.rng.chance(0.5) && me.pos.dist(LIFT) > 14.0 {
                 let t = self.rng.range(-1.2, 1.2);
                 return Goal::Slink(self.nav.nearest(LIFT + v2(t.sin(), t.cos()) * 9.0));
             }
@@ -1762,6 +1799,10 @@ impl Sim {
                 if miners.iter().any(|&m| m.dist(spot) < 14.0 && self.map.sees(m, spot)) {
                     score -= 7.0;
                 }
+            }
+            if let Some(source) = supply {
+                if self.gas.spray_at(spot) > BURST_BITE { continue; }
+                score += (CLOUD_REACH - spot.dist(source)).max(0.0) * STARVE_LEAK;
             }
             if score > best.0 {
                 best = (score, Goal::Lurk { spot, yaw: p.yaw, like });
@@ -1938,6 +1979,40 @@ mod tests {
         assert!(last.working && last.facing.is_none());
         sim.time += TRACK_FOR;
         assert!(sim.closest_heard(&b, hunter.pos, 20.0).is_none());
+    }
+
+    #[test]
+    fn an_unheard_survivor_does_not_choose_the_hunters_patrol() {
+        let mut sim = Sim::new(42, 1, 1);
+        sim.clock = 0.0;
+        sim.time = CLOCK;
+        let hunter = sim.actors[1].clone();
+        let first = sim.plot(1, &mut Brain::default(), &hunter);
+        let Goal::Slink(stop) = first else { panic!("expected a patrol") };
+        sim.actors[0].pos = stop;
+        let mut b = Brain::default();
+        assert_eq!(sim.plot(1, &mut b, &hunter), first);
+        assert_ne!(sim.plot(1, &mut b, &hunter), first, "move on after a blocked trip");
+    }
+
+    #[test]
+    fn a_second_leak_can_have_its_own_supply() {
+        let mut sim = Sim::new(42, 1, 1);
+        let pump = sim.map.machine(EXCAVATION).unwrap();
+        let still = sim.map.machine(REFINERY).unwrap();
+        sim.works[pump].broken = false;
+        sim.works[still].broken = false;
+        let [first, _, middle, _, _, last] = sim.gas.line;
+        for s in [first, middle, last] {
+            let p = &mut sim.gas.pipes[s];
+            sim.works[p.station].broken = true;
+            p.leaking = true;
+            p.cloud.hang(&sim.map, 1.0);
+        }
+        let source = |s: usize| sim.leak_supply(sim.gas.pipes[s].cloud.pos);
+        assert_eq!(source(first), Some(sim.map.stations[pump].pos));
+        assert_eq!(source(middle), None);
+        assert_eq!(source(last), Some(sim.map.stations[still].pos));
     }
 
     #[test]

@@ -26,7 +26,16 @@
     "miner": {"library": "crew", "models": ["head"], "view": [6, 8, 4]},
     "back": {"library": "crew", "models": ["head"], "view": [6, -8, 4]},
     "wagon": {"library": "props", "models": ["ore cart"]},
-    "locker": {"library": "props", "models": ["locker"]}
+    "locker": {"library": "props", "models": ["locker"]},
+    "barrel": {"library": "props", "models": ["barrel"]},
+    "cylinders": {"library": "props", "models": ["gas cylinders"]},
+    "generator": {"library": "props", "models": ["generator"]},
+    "chair": {"library": "props", "models": ["chair"]},
+    "vending": {"library": "props", "models": ["vending machine"]},
+    "boulder": {"library": "props", "models": ["boulder"]},
+    "stack": {"library": "props", "models": ["crate stack"]},
+    "desk": {"library": "props", "models": ["desk"]},
+    "drum": {"library": "props", "models": ["cable drum"]}
   },
   "portraits": {
     "hauler": {"lesson": "lift", "step": -1, "offset": 43, "angle": 2.42, "height": 0.92, "exposure": 1.55},

@@ -20,16 +20,23 @@ export async function finishBots(game, progress) {
 /** The second pass must reproduce the chronicle, including the moments
  * outside the edit. A possession occurs between inputs, even on a long frame. */
 export async function recordCuts(core, setup, report, cuts, progress) {
-  const { seed, miners, mimics, awake, inputLog } = setup;
+  const { seed, miners, mimics, awake, inputLog, rider } = setup;
   const { time: end } = readReport(report);
   const game = core.newGame(seed, miners, mimics, awake);
   try {
-    const takes = cuts.map(cut => ({ cut, frames: [] }));
+    const takes = cuts.map(cut => {
+      // Miner slots come first. Only encounters with a known hunter get a
+      // second camera. Use an actual rider for the departure when possible.
+      const slot = cut.cast.find(id => id < miners) ?? rider ?? 0;
+      const other = cut.cast.find(id => id >= miners);
+      const hunter = other === undefined ? null : { slot: other, frames: [] };
+      return { cut, slot, frames: [], hunter };
+    });
     let slot = inputLog ? game.join(inputLog.team === 'mimic' ? 1 : 0) : 0;
     let index = 0, time = 0, seen = 0, possession = 0;
-    for (let tick = 0; tick < limit; tick++) {
+    const ticks = inputLog?.inputs.length ?? limit;
+    for (let tick = 0; tick < ticks; tick++) {
       if (inputLog) {
-        if (tick >= inputLog.inputs.length) break;
         while (inputLog.possessions[possession]?.tick === tick) {
           const change = inputLog.possessions[possession++];
           slot = game.possess(slot, change.hive);
@@ -42,7 +49,10 @@ export async function recordCuts(core, setup, report, cuts, progress) {
       time = Math.fround(time + step);
       const take = takes[index];
       if (take && time >= take.cut.from && (tick % 2 === 0 || time >= take.cut.to)) {
-        const flat = game.snapshot(take.cut.cast[0] ?? 0, seen);
+        const flat = game.snapshot(take.slot, seen);
+        // Both snapshots use the same tick and event cursor. Each seat still
+        // gets its own sights, sounds and private controls from the core.
+        if (take.hunter) take.hunter.frames.push(game.snapshot(take.hunter.slot, seen));
         seen = eventSequence(flat);
         take.frames.push(flat);
         if (time >= take.cut.to) index++;
@@ -65,7 +75,7 @@ export async function recordCuts(core, setup, report, cuts, progress) {
 export function tripod(game, { cut, frames }) {
   const centre = decode(frames.find(frame => snapshotTime(frame) >= cut.time) ?? frames.at(-1));
   const miner = centre.actors.find(a => a.slot === centre.slot);
-  const angle = cut.type === 'ending' ? 0 : miner.yaw + 1.2;
+  const angle = cut.type === 'ending' ? 0 : (cut.yaw ?? miner.yaw) + 1.2;
   // The call announcement comes from the lift, a few metres behind the operator.
   const { x, z } = cut.type === 'call' ? miner : cut;
   let best, score = -Infinity;
@@ -74,7 +84,7 @@ export function tripod(game, { cut, frames }) {
     const range = game.reach(x, z, x + dx, z + dz);
     const distance = Math.max(0.2, range - 0.08);
     const cx = x + dx * distance, cz = z + dz * distance;
-    const clear = !cut.cast.length || game.reach(miner.x, miner.z, cx, cz) > 0.95;
+    const clear = !cut.cast.includes(miner.slot) || game.reach(miner.x, miner.z, cx, cz) > 0.95;
     const value = distance + (clear ? 0.45 : 0);
     if (value <= score) continue;
     score = value;

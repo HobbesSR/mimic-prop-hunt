@@ -4,6 +4,20 @@ import { svg } from './glyphs.js';
 import { INK } from './palette.js';
 
 const labels = { scan: 'Scanning', mimic: 'Mimic', clear: 'Clear' };
+
+/** The other side of the scanner, in play and in the finished film. */
+export function drawBreath(panel, me) {
+  const steady = Math.abs(me.needle) < 1;
+  panel.classList.toggle('steady', steady);
+  panel.querySelector('kbd:first-child').classList.toggle('press', me.needle >= 1);
+  panel.querySelector('kbd:last-child').classList.toggle('press', me.needle <= -1);
+  const cue = panel.querySelector('strong');
+  const text = steady ? 'Let go' : me.needle > 0 ? 'Move left' : 'Move right';
+  if (cue.textContent !== text) cue.textContent = text;
+  panel.querySelector('i').style.left = `${(me.needle + 3) / 6 * 100}%`;
+  panel.style.setProperty('--remaining', 1 - me.scanT);
+}
+
 export function drawTrace(panel, snap, reading) {
   const busy = snap.me.job === JOB.scan;
   const state = busy ? 'scan' : reading.result;

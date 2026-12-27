@@ -1,9 +1,9 @@
 // The projection owns neither the current match nor the player's record.
 // Returning to a debrief leaves the original map and its playhead in place.
 import { OUTCOME, TOOL, JOB, decode, readReport } from './core.js';
-import { drawTrace } from './trace.js';
+import { drawBreath, drawTrace } from './trace.js';
 import { Mechanism } from './mechanism.js';
-import { picture as illustration } from './illustrations.js';
+import { picture as illustration, showPicture } from './illustrations.js';
 import { svg } from './glyphs.js';
 import { clock } from './honours.js';
 import { castNames } from './cast.js';
@@ -63,6 +63,9 @@ function verdict(snap) {
 export class Screening {
   constructor(audio, onExit) {
     this.audio = audio;
+    this.breath = $('#breath').cloneNode(true);
+    this.breath.id = 'story-breath';
+    $('#story-controls').prepend(this.breath);
     this.range = $('#story-time');
     this.range.addEventListener('input', () => {
       this.reel.seek(Number(this.range.value));
@@ -72,11 +75,9 @@ export class Screening {
     $('#story-previous').onclick = () => this.select(this.reel.index - 1);
     $('#story-next').onclick = () => this.select(this.reel.index + 1);
     $('#story-pause').onclick = () => this.toggle();
-    $('#story-camera').onclick = () => {
-      this.wide = !this.wide;
-      this.frame = null;
-      this.audio.quiet();
-    };
+    $('#story-wide').onclick = () => this.changeView('wide');
+    $('#story-camera').onclick = () => this.changeView('miner');
+    $('#story-hunter').onclick = () => this.changeView('hunter');
     $('#story-exit').onclick = onExit;
   }
 
@@ -101,15 +102,18 @@ export class Screening {
       const name = castNames(last.actors);
       const cuts = original?.cuts ?? highlights(readReport(report), name);
       if (!cuts.length) throw new Error('No encounters to show in this shift.');
-      const takes = await recordCuts(core, { ...game, inputLog }, report, cuts,
+      const rider = last.actors.find(a => !a.mimic && a.escaped) ?? last.actors.find(a => !a.mimic && a.alive);
+      const takes = await recordCuts(core, { ...game, inputLog, rider: rider?.slot }, report, cuts,
         t => pause('Cutting the film · ' + Math.floor(100 * t / last.time) + '%'));
       if (job !== this.active) return;
-      this.ending = verdict(last);
+      this.ending = original?.hiding ? null : verdict(last);
+      for (const id of ['#story-index', '#story-previous', '#story-next']) $(id).hidden = takes.length === 1;
       this.takes = takes;
       this.game = game;
       for (const take of takes) {
         take.camera = tripod(game, take);
-        take.witness = name(take.cut.cast[0] ?? 0);
+        take.witness = take.cut.cast.length === 1 && take.hunter ? null : name(take.slot);
+        if (take.hunter) take.hunter.name = name(take.hunter.slot);
       }
       this.reel = new Reel(cuts);
       $('#story-index').replaceChildren(...cuts.map((cut, i) => {
@@ -124,8 +128,8 @@ export class Screening {
       }));
       $('#projecting').hidden = true;
       $('#story-controls').hidden = false;
-      this.wide = true;
-      this.select(0);
+      this.lens = 'wide';
+      this.select(original?.index ?? 0);
       $('#story-pause').focus({ preventScroll: true });
     } catch (error) {
       if (job === this.active) {
@@ -151,8 +155,23 @@ export class Screening {
   select(index) {
     if (!this.takes[index]) return;
     this.reel.select(index);
-    this.frame = null;
+    this.#chapter();
     this.play(true);
+  }
+  #chapter() {
+    // A scrub can arrive in the same frame as the chapter change. Let
+    // the browser clamp it to the new shot, even before the first draw.
+    const { from, to } = this.reel.current;
+    this.range.min = from;
+    this.range.max = to;
+    this.range.value = this.reel.time;
+    this.frame = null;
+  }
+  changeView(lens) {
+    if (lens === this.lens) return;
+    this.lens = lens;
+    this.frame = null;
+    this.audio.quiet();
   }
   toggle() {
     if (this.reel.ended) this.select(0);
@@ -170,27 +189,39 @@ export class Screening {
     const before = reel.index;
     if (this.playing) reel.step(dt);
     if (this.playing && reel.ended) this.play(false);
-    if (reel.index !== before) this.frame = null;
+    if (reel.index !== before) this.#chapter();
     const take = this.takes[reel.index];
-    const { title, from, to } = reel.current;
+    if (this.lens === 'hunter' && !take.hunter) this.lens = 'wide';
+    const wide = this.lens === 'wide', hunter = this.lens === 'hunter';
+    const { title } = reel.current;
     if (!this.frame) {
       this.audio.quiet();
-      this.range.min = from;
-      this.range.max = to;
       $('#story-previous').disabled = !reel.index;
       $('#story-next').disabled = reel.index === this.takes.length - 1;
-      const camera = $('#story-camera');
-      camera.innerHTML = svg(this.wide ? 'eye' : 'target');
-      camera.append(this.wide ? `${take.witness}’s view` : 'Wide shot');
-      $('#story-count').textContent = `Moment ${reel.index + 1} / ${this.takes.length} · ${this.wide ? 'Wide shot' : take.witness}`;
-      $('#story-title').textContent = title;
+      $('#story-wide').setAttribute('aria-pressed', String(wide));
+      const showSeat = (button, name, active) => {
+        button.hidden = !name;
+        if (!name) return;
+        button.querySelector('span').textContent = name;
+        button.setAttribute('aria-label', `${name}’s view`);
+        button.setAttribute('aria-pressed', String(active));
+      };
+      showSeat($('#story-camera'), take.witness, this.lens === 'miner');
+      showSeat($('#story-hunter'), take.hunter?.name, hunter);
+      const viewpoint = wide ? 'Wide shot' : hunter ? take.hunter.name : take.witness;
+      $('#story-count').textContent = this.takes.length === 1
+        ? viewpoint : `Moment ${reel.index + 1} / ${this.takes.length} · ${viewpoint}`;
       [...$('#story-index').children].forEach((button, i) => button.setAttribute('aria-current', String(i === reel.index)));
     }
+    const cue = reel.cue;
+    showPicture($('#story-cue'), cue.subject);
+    const heading = cue.title ?? title;
+    if ($('#story-title').textContent !== heading) $('#story-title').textContent = heading;
     this.range.value = reel.time;
     const stamp = clock(reel.time);
     this.range.setAttribute('aria-valuetext', stamp);
     if ($('#story-clock').textContent !== stamp) $('#story-clock').textContent = stamp;
-    const text = reel.ended ? (reel.current.type === 'ending' ? this.ending : `${reel.caption}  ${this.ending}`) : reel.caption;
+    const text = reel.ended && this.ending ? (reel.current.type === 'ending' ? this.ending : `${reel.caption}  ${this.ending}`) : reel.caption;
     if ($('#story-line').textContent !== text) $('#story-line').textContent = text;
     // A paused film needs a fresh WebGL frame when resizing clears the canvas.
     if (this.frame?.time === reel.time) {
@@ -200,17 +231,19 @@ export class Screening {
       }
       return;
     }
-    const next = picture(take, reel.time, this.frame, this.wide);
+    const next = picture(hunter ? take.hunter : take, reel.time, this.frame, wide);
     const { view, look } = next;
     renderer.draw(this.playing ? dt : 0, view, look, this.frame ? null : []);
     const { me, slot } = view.snap;
     const trace = $('#story-trace');
     const { reading } = reel.current;
     const showing = reading && reel.time >= reading.time && reel.time < reading.time + 2.2;
-    trace.hidden = me.job !== JOB.scan && !showing;
+    trace.hidden = hunter || (me.job !== JOB.scan && !showing);
     if (!trace.hidden) drawTrace(trace, view.snap, reading);
+    this.breath.classList.toggle('on', hunter && me.scanned);
+    if (hunter && me.scanned) drawBreath(this.breath, me);
     const panel = $('#story-work');
-    panel.hidden = this.wide || !me.work;
+    panel.hidden = this.lens !== 'miner' || !me.work;
     if (!panel.hidden) {
       this.mechanism ??= new Mechanism(panel);
       const actor = view.actors.get(slot);

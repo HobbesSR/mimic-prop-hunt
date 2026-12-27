@@ -1,5 +1,5 @@
 // What the player reads: needs, prompts, warnings, the scanner's trace and the map.
-import { drawTrace } from './trace.js';
+import { drawBreath, drawTrace } from './trace.js';
 import { INK } from './palette.js';
 import { AWAKE, CRADLES_LEAST, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LIFT_STATE, LOOT, ORE_CAP, SEAR, STATION, STRAINS, TOOL, changingShape, yields } from './core.js';
 import { actorName } from './cast.js';
@@ -734,15 +734,7 @@ export class Hud {
       this.#say('#state', state.replace(/\b(Space|F|R)\b/g, key => `${gesture(key)}<span class="spoken">${key}</span>`), true);
       const hold = m.scanned && alive;
       this.#class('#breath', 'on', hold);
-      if (hold) {
-        const steady = Math.abs(m.needle) < 1;
-        this.#class('#breath', 'steady', steady);
-        this.#class('#breath kbd:first-child', 'press', m.needle >= 1);
-        this.#class('#breath kbd:last-child', 'press', m.needle <= -1);
-        this.#say('#breath strong', steady ? 'Let go' : m.needle > 0 ? 'Move left' : 'Move right');
-        $('#breath i').style.left = `${(m.needle + 3) / 6 * 100}%`;
-        $('#breath').style.setProperty('--remaining', 1 - m.scanT);
-      }
+      if (hold) drawBreath($('#breath'), m);
     } else {
       $('#fuel').style.setProperty('--v', m.fuel / 100);
       this.#class('#fuel', 'low', m.lowFuel);

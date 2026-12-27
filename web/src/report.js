@@ -1,9 +1,11 @@
 // The shift, told back: a map that replays where everyone went, and every place something hid.
-import { picture } from './illustrations.js';
+import { svg } from './glyphs.js';
+import { picture, propPicture, showPicture } from './illustrations.js';
 import { INK } from './palette.js';
-import { KINDS, LIFT, SIZE } from './core.js';
+import { KINDS, LIFT, SIZE, STRAINS } from './core.js';
 import { clock, hidingPlaces, honours, moments, tell } from './honours.js';
-import { highlights, Reel } from './stories.js';
+import { hidingShot, highlights, Reel } from './stories.js';
+import { clamp } from './session.js';
 import { floorPlan, onPlan } from './map.js';
 
 const $ = (s) => document.querySelector(s);
@@ -14,6 +16,49 @@ const TRAIL = { miner: '217 138 36', mimic: '154 107 255' };
 /** Seconds a whole match takes to play back, and seconds of trail behind each dot. */
 const LENGTH = 26, TAIL = 16;
 const FONT = 'Bahnschrift, "DIN Alternate", "Arial Narrow", sans-serif';
+
+function subject(key) {
+  const icon = el('span', '', 'subject');
+  icon.setAttribute('aria-hidden', 'true');
+  showPicture(icon, key);
+  return icon;
+}
+
+export function scoreboard(actors, me, name) {
+  function header(team, stats) {
+    const row = el('tr');
+    row.append(el('th', team));
+    for (const [sign, label] of stats) {
+      const th = el('th');
+      th.scope = 'col';
+      th.title = label;
+      th.append(subject(sign), el('span', label, 'stat-name'));
+      row.append(th);
+    }
+    row.append(el('th'));
+    return row;
+  }
+  const rows = hive => actors.filter(a => a.mimic === hive).map(a => {
+    const row = el('tr', '', a.slot === me ? 'you' : '');
+    row.append(el('td', name(a)));
+    for (const n of a.stats) row.append(el('td', Math.round(n)));
+    const result = hive ? (a.native ? STRAINS[a.strain] : KINDS[a.kind].says)
+      : a.escaped ? 'Got out' : a.alive ? 'Left behind' : 'Eaten';
+    const sign = hive ? (a.native ? 'mimic' : propPicture(a.kind))
+      : a.escaped ? 'rise' : a.alive ? 'barred' : 'skull';
+    const last = el('td');
+    last.title = result;
+    last.append(subject(sign), el('span', result, 'stat-name'));
+    row.append(last);
+    return row;
+  });
+  $('#over-table').replaceChildren(
+    header('Miners', [['cell', 'Cells'], ['heap', 'Richium'], ['hand', 'Rescues'], ['spray', 'Driven off']]),
+    ...rows(false),
+    header('Mimics', [['skull', 'Eaten'], ['grip', 'Ambushes'], ['trusted', 'Scans fooled'], ['walk', 'Metres crawled']]),
+    ...rows(true),
+  );
+}
 
 export class Report {
   constructor() {
@@ -31,7 +76,8 @@ export class Report {
     $('#replay-play').addEventListener('click', () => {
       if (this.reel?.ended) this.reel.select(0);
       else if (!this.reel && this.t >= this.report.time - 0.1) this.t = 0;
-      this.playing = !this.playing; this.pick = null;
+      this.playing = !this.playing;
+      if (this.pick) this.#mode(false);
       this.#start();
     });
     this.canvas.addEventListener('pointermove', (e) => this.#hover(e));
@@ -58,14 +104,28 @@ export class Report {
     const titles = honours(report, actors, name, mine);
     $('#honours').replaceChildren(...titles.slice(0, 5).map((h) => {
       const li = el('li', '', mine.has(h.slot) ? 'you' : ''), who = this.#mimic(h.slot) ? 'mimic' : 'miner';
-      li.append(el('b', h.title), el('span', name(h.slot), who), el('p', h.text));
+      const copy = el('div');
+      copy.append(el('b', h.title), el('span', name(h.slot), who), el('p', h.text));
+      li.append(subject(h.subject), copy);
       return li;
     }));
     const best = this.places.slice(0, 3);
     $('#hides').replaceChildren(...best.map((h) => {
       const li = el('li'), b = el('button');
-      b.append(el('span', name(h.slot), 'mimic'), document.createTextNode(` ${tell(h, name)}`));
-      b.addEventListener('click', () => { this.#mode(false); this.playing = false; this.pick = h; this.seek(h.from + h.time * 0.6); });
+      b.title = name(h.slot) + ' · ' + tell(h, name);
+      b.setAttribute('aria-label', b.title);
+      b.append(subject(propPicture(h.kind)), el('span', name(h.slot), 'mimic'), el('span', clock(h.time)));
+      if (h.walked) b.append(subject('walk'), el('span', h.walked));
+      if (h.fooled) b.append(subject('trusted'), el('span', h.fooled));
+      if (h.caught >= 0) b.append(subject('lost'), el('span', name(h.caught), 'miner'));
+      b.addEventListener('click', () => {
+        this.#mode(false);
+        this.playing = false;
+        const shot = hidingShot(this.report, h, name);
+        this.pick = { place: h, shot };
+        b.setAttribute('aria-pressed', 'true');
+        this.seek(Math.max(h.from, Math.min(h.to, shot.contact ?? shot.time)));
+      });
       li.append(b);
       return li;
     }));
@@ -81,8 +141,15 @@ export class Report {
     this.report = null;
   }
 
+  /** Project the chosen place, the current chapter, or the complete edit. */
+  film() {
+    if (this.pick) return { cuts: [this.pick.shot], index: 0, hiding: true };
+    return { cuts: this.cuts, index: this.reel && !this.reel.ended ? this.reel.index : 0 };
+  }
+
   #mode(edited) {
     this.over = this.pick = null;
+    for (const button of $('#hides').querySelectorAll('button')) button.setAttribute('aria-pressed', 'false');
     this.reel = edited ? new Reel(this.cuts) : null;
     $('#watch-cuts').setAttribute('aria-pressed', String(edited));
     $('#watch-whole').setAttribute('aria-pressed', String(!edited));
@@ -103,7 +170,8 @@ export class Report {
   #mimic(slot) { return this.actors.find((a) => a.slot === slot)?.mimic; }
   #step(now, first) {
     if (!this.report) return;
-    const dt = first ? 0 : Math.min(0.1, (now - this.last) / 1000);
+    // The first animation frame can predate the click that started this chapter.
+    const dt = first ? 0 : clamp((now - this.last) / 1000, 0, 0.1);
     this.last = now;
     if (this.reel) {
       if (this.playing) this.reel.step(dt);
@@ -121,16 +189,20 @@ export class Report {
     this.bar.value = t;
     this.bar.setAttribute('aria-valuetext', clock(t));
     const ended = this.reel ? this.reel.ended : t >= this.report.time - 0.1;
-    $('#replay-play').textContent = this.playing ? 'Pause' : ended ? 'Replay' : 'Play';
+    const play = $('#replay-play'), label = this.playing ? 'Pause' : ended ? 'Replay' : 'Play';
+    if (play.textContent !== label) play.innerHTML = svg(label.toLowerCase()) + label;
     const cut = this.reel?.current;
-    $('#replay-title').textContent = cut ? cut.title : '';
+    const cue = this.reel?.cue;
+    const place = this.pick?.place;
+    showPicture($('#replay-cue'), place ? propPicture(place.kind) : cue?.subject);
+    $('#replay-title').textContent = cue?.title ?? cut?.title ?? '';
     if (cut) {
       const buttons = $('#chapters').children;
       for (let i = 0; i < buttons.length; i++) buttons[i].setAttribute('aria-current', String(this.reel.index === i));
     }
     $('#replay-clock').textContent = clock(t);
     const last = this.moments.findLast((m) => m.time <= t && t - m.time < 14);
-    $('#replay-note').textContent = this.pick ? `${this.name(this.pick.slot)}: ${tell(this.pick, this.name)}` : this.reel?.caption ?? last?.text ?? '';
+    $('#replay-note').textContent = place ? `${this.name(place.slot)} · ${tell(place, this.name)}` : this.reel?.caption ?? last?.text ?? '';
     this.draw();
   }
 
@@ -169,7 +241,7 @@ export class Report {
     g.strokeRect(...onPlan(LIFT.x + LIFT.half, LIFT.z + LIFT.half).map((v) => v * k), LIFT.half * 2 * k, LIFT.half * 2 * k);
 
     const cut = this.reel?.current;
-    const over = !cut && t >= report.time - 0.1, focus = this.over ?? this.pick;
+    const over = !cut && t >= report.time - 0.1, focus = this.over ?? this.pick?.place;
     if (cut) {
       const [x, y] = at(cut);
       g.fillStyle = '#fff1bc11';
