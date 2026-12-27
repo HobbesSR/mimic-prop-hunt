@@ -30,8 +30,8 @@ export function readFilm(buffer, game) {
   }
 
   const header = JSON.parse(new TextDecoder().decode(row()));
-  // Version 44 only appends an event. All existing rows and codes agree.
-  const compatible = header.version === VERSION || VERSION === 44 && header.version === 43;
+  // 44 added an event, 45 two trailing pipe values that decode supplies for older shots.
+  const compatible = header.version === VERSION || VERSION === 45 && [43, 44].includes(header.version);
   if (header.format !== 1 || !compatible || header.seed !== game.seed
     || header.miners !== game.miners || header.mimics !== game.mimics || header.awake !== game.awake) {
     throw new Error(mismatch);

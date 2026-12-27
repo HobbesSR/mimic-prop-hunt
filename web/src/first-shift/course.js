@@ -454,7 +454,7 @@ const workshop = [
     steps: [
       pull('Turn the orange wheel', 'Keep E down. Move the mouse or press the lit arrow. A wrench halves the turns.', event('sealed'), station(STATION.valve, 1, 1.1)),
     ],
-    end: 'The leak has stopped. No spray gets past here until somebody mends the pipe with the wrench and a kit. While it leaks, the cloud keeps hunters away.',
+    end: 'The green mist sheltered you by the wheel. You stopped the drain. Mend the pipe with a wrench and kit to get spray flowing again.',
   },
   {
     id: 'isolate', title: 'Save the grid', skill: 'Cut off a short',

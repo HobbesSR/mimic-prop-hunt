@@ -33,6 +33,31 @@ fn gas_pays_for_the_bend_and_stops_at_solid_rock() {
     assert!(distances(&map, v2(f32::NAN, 2.0)).iter().all(|&d| d == ROCK));
 }
 
+#[test]
+fn a_full_leak_shelters_its_valve_without_reaching_as_far_as_a_root() {
+    let mut sim = shift();
+    let sector = BASE;
+    let station = sim.gas.pipes[sector].station;
+    let origin = sim.gas.pipes[sector].cloud.pos;
+    let field = distances(&sim.map, origin);
+    let tile = field.iter().position(|&d| {
+        let distance = d as f32 * 0.1;
+        (distance - CLOUD_REACH * 0.6).abs() < TILE
+    }).expect("reachable floor between the valve and the edge of a full root");
+    let outside = v2((tile % TX) as f32 + 0.5, (tile / TX) as f32 + 0.5) * TILE;
+    sim.testbed_works(station, true, 1.0);
+    sim.gas.sprout(&sim.map, 3, origin);
+    assert!(sim.gas.at(outside) > BURST_BITE, "a full root still reaches this floor");
+    assert!(sim.gas.spray_at(outside) < BURST_BITE, "the leak leaves this floor free");
+
+    sim.actors[3].pos = outside;
+    sim.step();
+    assert!(!sim.actors[3].in_mist && sim.actors[3].repelled == 0.0);
+    sim.actors[3].pos = origin;
+    sim.step();
+    assert!(sim.actors[3].in_mist && sim.actors[3].repelled > 0.0, "the valve remains shelter");
+}
+
 fn plant(sim: &mut Sim) -> V2 {
     let hunter = &mut sim.actors[3];
     hunter.native = false;

@@ -749,7 +749,6 @@ export class Renderer {
     this.purchase.update(dt, view);
     this.#people(dt, view, me, look);
     this.#falseCrew(dt, view);
-    this.air.update(snap);
     this.spores.update(dt, snap, this.particles, hive, !!history);
     const target = hive && !look.free && !view.stage && snap.me.site;
     shared.uPlant.value.set(target ? target.x : -1, target ? target.z : -1);
@@ -758,6 +757,7 @@ export class Renderer {
     this.#lights(view, me, hive, look);
     this.#echo(dt, me, snap, hive, view.stage);
     this.#night(dt, me, snap, hive, view.stage, look, !!history);
+    this.air.update(snap, !shared.uMood.value);
     this.#harm(dt, view.harm);
     this.gl.info.reset();
     this.#cast(view);

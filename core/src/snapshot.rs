@@ -347,6 +347,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         out.push(bits as f32);
     }
     out.extend(sim.map.veins.iter().map(|v| v.left as f32));
+    // Older recordings end at the veins and use CLOUD_REACH for both gases.
+    out.extend_from_slice(&[BURST_REACH, BURST_BITE]);
 }
 
 fn flag(b: bool) -> f32 {

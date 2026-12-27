@@ -17,6 +17,7 @@ pub const ROCK: u16 = u16::MAX;
 /// Decimetres along the floor. A diagonal cannot slip between two walls.
 /// The client calls this same routine once for each new source it draws.
 pub fn distances(map: &Map, origin: V2) -> Vec<u16> {
+    let reach = CLOUD_REACH.max(BURST_REACH);
     let start = Map::tile(origin);
     let mut field = vec![ROCK; TX * TZ];
     if !origin.x.is_finite() || !origin.z.is_finite() || map.sd(origin) < 0.0 {
@@ -37,7 +38,7 @@ pub fn distances(map: &Map, origin: V2) -> Vec<u16> {
         }
         let mut visit = |j, cost| {
             let next = d + cost;
-            if next < field[j] && next as f32 * 0.1 <= CLOUD_REACH && open(j) {
+            if next < field[j] && next as f32 * 0.1 <= reach && open(j) {
                 field[j] = next;
                 edge.push(Reverse((next, j)));
             }
@@ -59,12 +60,13 @@ pub fn distances(map: &Map, origin: V2) -> Vec<u16> {
 pub struct Cloud {
     pub pos: V2,
     pub level: f32,
+    reach: f32,
     field: Vec<u16>,
 }
 
 impl Cloud {
-    fn new(pos: V2) -> Self {
-        Self { pos, level: 0.0, field: vec![] }
+    fn new(pos: V2, reach: f32) -> Self {
+        Self { pos, level: 0.0, reach, field: vec![] }
     }
 
     fn spread(&mut self, map: &Map, to: f32, fill: f32) {
@@ -86,7 +88,7 @@ impl Cloud {
     pub fn at(&self, tile: usize) -> f32 {
         if self.level <= 0.0 { return 0.0; }
         let d = self.field[tile] as f32 * 0.1;
-        let radius = self.level * CLOUD_REACH;
+        let radius = self.level * self.reach;
         self.level * (1.0 - smoothstep(radius * 0.35, radius, d))
     }
 }
@@ -133,7 +135,7 @@ impl Gas {
             let forward = v2(s.yaw.sin(), s.yaw.cos());
             let outlet = s.pos + forward * 0.23 - forward.perp() * 0.255;
             let (tap, holds) = if sector == BASE { (crew as f32 * SPRAY_STOCK, crew as f32 * TANK_PER_MINER) } else { (0.0, TAP_HOLD) };
-            Pipe { station, leaking: false, collar: false, tap, holds, cloud: Cloud::new(outlet) }
+            Pipe { station, leaking: false, collar: false, tap, holds, cloud: Cloud::new(outlet, BURST_REACH) }
         }).collect();
         Self { pipes, line: map.line(), spores: vec![], planted: 0 }
     }
@@ -141,7 +143,9 @@ impl Gas {
     /// Set a full-grown root down with its gas already out, for scenes and tests.
     pub fn sprout(&mut self, map: &Map, owner: usize, pos: V2) {
         let stage = SPORE_LEVEL.len() - 1;
-        self.root(owner, stage, Cloud { pos, level: SPORE_LEVEL[stage], field: distances(map, pos) });
+        let mut gas = Cloud::new(pos, CLOUD_REACH);
+        gas.hang(map, SPORE_LEVEL[stage]);
+        self.root(owner, stage, gas);
     }
 
     fn root(&mut self, owner: usize, stage: usize, gas: Cloud) {
@@ -214,7 +218,7 @@ impl Sim {
     pub(crate) fn plant(&mut self, i: usize) {
         let Some(pos) = self.plant_site(i) else { return };
         self.actors[i].incubation = 0.0;
-        self.gas.root(i, 1, Cloud::new(pos));
+        self.gas.root(i, 1, Cloud::new(pos, CLOUD_REACH));
         self.emit(What::Planted, To::All, 0.0, 0.0, pos);
     }
 

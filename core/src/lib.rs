@@ -28,7 +28,7 @@ use sim::*;
 use workshop::Kit;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 44;
+pub const VERSION: u32 = 45;
 
 pub struct Game {
     sim: Sim,

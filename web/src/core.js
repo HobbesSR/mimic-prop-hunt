@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 44;
+export const VERSION = 45;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
@@ -306,6 +306,10 @@ export function decode(f) {
   const words = f.subarray(o, o += Math.ceil(props / 24));
   s.used = Array.from({ length: props }, (_, i) => (words[Math.floor(i / 24)] >> (i % 24)) & 1);
   s.veins = Array.from(f.subarray(o, o + veins));
+  // Films through version 44 end at the veins. The two gases shared
+  // a reach and the recorded hunters were repelled above this dose.
+  s.burstReach = f[o + veins] ?? s.cloudReach;
+  s.burstBite = f[o + veins + 1] ?? 0.35;
   return s;
 }
 

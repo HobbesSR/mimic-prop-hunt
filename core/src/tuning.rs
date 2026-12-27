@@ -76,11 +76,12 @@ pub const TAP_HOLD: f32 = 1.0;
 pub const TANK_PER_MINER: f32 = 3.0;
 /// Sprays a burst pours away each second, for as long as there are any.
 pub const LEAK_RATE: f32 = 0.06;
-/// How fast that cloud fills, and how thick it must be before a hunter reels.
+/// Reach along the floor from a burst valve, time to fill, and dose that repels.
+pub const BURST_REACH: f32 = 9.0;
 pub const BURST_FILL: f32 = 7.0;
 pub const BURST_BITE: f32 = 0.35;
 pub const SEAL: f32 = 4.4;
-/// Longest trip through connected air, including the bends.
+/// Reach of a mature root through connected air, including the bends.
 pub const CLOUD_REACH: f32 = 13.0;
 pub const CLOUD_CLEAR: f32 = 5.0;
 /// How many metres of dense gas block recognition for miners.
