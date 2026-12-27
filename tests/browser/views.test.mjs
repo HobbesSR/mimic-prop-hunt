@@ -58,10 +58,11 @@ test('a trusted scan and the work that follows are visible when rewinding a feat
   await page.click('#home [data-open=stories]');
   await page.locator('#shelf a').first().click();
   await page.waitForSelector('#story-controls', { timeout: 45000 });
-  const { index, time } = await page.evaluate(() => {
+  const { index, time, caught, freed, victim } = await page.evaluate(() => {
     const cuts = mh.screening.reel.cuts;
     const index = cuts.findIndex(cut => cut.type === 'trap' && cut.reading);
-    return { index, time: cuts[index].reading.time };
+    const cut = cuts[index];
+    return { index, time: cut.reading.time, caught: cut.contact, freed: cut.time, victim: cut.cast[0] };
   });
   await page.locator('#story-index button').nth(index).click();
   const seek = async t => page.locator('#story-time').evaluate((slider, seconds) => {
@@ -93,7 +94,14 @@ test('a trusted scan and the work that follows are visible when rewinding a feat
   await page.waitForSelector('#story-trace[data-state=scan]');
   assert.deepEqual(await frame(), miner);
   assert.equal(await page.isVisible('#story-breath'), false);
+  const helmet = '#story-crew > span:nth-child(' + (victim + 1) + ')';
+  await seek(caught + 0.5);
+  await page.waitForSelector(helmet + '[data-state=held]');
+  await seek(freed + 0.5);
+  await page.waitForSelector(helmet + '[data-state=free]');
   await page.click('#story-hunter');
+  await seek(caught + 0.5);
+  await page.waitForSelector(helmet + '[data-state=held]');
   await page.locator('#story-index button').last().click();
   await page.waitForSelector('#story-wide[aria-pressed=true]');
   assert.equal(await page.isVisible('#story-hunter'), false);
@@ -101,7 +109,11 @@ test('a trusted scan and the work that follows are visible when rewinding a feat
   await page.waitForSelector('#story-camera[aria-pressed=true]');
   const final = await page.evaluate(() => Array.from(mh.screening.game.snapshot(0)));
   const rider = await frame();
-  assert.ok(decode(Float32Array.from(final)).actors.find(a => a.slot === rider.slot)?.escaped);
+  const crew = decode(Float32Array.from(final)).actors.filter(a => !a.mimic);
+  assert.ok(crew.find(a => a.slot === rider.slot)?.escaped);
+  await seek(await page.evaluate(() => mh.screening.reel.current.to));
+  await page.waitForSelector('#story-crew [data-state=aboard]');
+  assert.equal(await page.locator('#story-crew [data-state=aboard]').count(), crew.filter(a => a.escaped).length);
   await page.keyboard.press('Escape');
   await page.waitForSelector('#shelf');
   await page.close();

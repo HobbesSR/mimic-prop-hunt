@@ -74,6 +74,8 @@ pub struct Brain {
     repath: f32,
     react: f32,
     lamp_ready: f32,
+    /// Earliest time to try running again from a dead end.
+    flee_again: f32,
     /// 0 is reckless, 1 scans everything.
     caution: f32,
     /// Places to keep away from for a while, and props already judged.
@@ -104,6 +106,8 @@ pub struct Brain {
     guard: Option<usize>,
     last: V2,
     stuck: f32,
+    /// A step that didn't go through, and when to try that spot again.
+    blocked: Option<(V2, f32)>,
     /// Commit to the other shoulder after running into cover.
     detour: Option<(f32, f32)>,
     /// A short dash to shade interrupts the hunt without erasing the plan.
@@ -150,6 +154,31 @@ impl Brain {
             h.filter(|c| c.when > now - TRACK_FOR).map(|c| (i, c))
         })
     }
+
+    fn obstruction(&self, now: f32) -> Option<V2> {
+        self.blocked.filter(|&(_, until)| until > now).map(|(at, _)| at)
+    }
+
+    /// Try the other shoulder on each retry. The obstacle is a guess from
+    /// the step that failed. A real case and a disguise feel exactly alike.
+    fn step_aside(&mut self, now: f32, pos: V2, to: V2, dir: V2) -> V2 {
+        if self.stuck > BLOCK_DELAY && self.detour.is_none_or(|(_, until)| now >= until) {
+            let side = match self.detour {
+                Some((last, _)) => -last,
+                None if self.caution < 0.5 => 1.0,
+                None => -1.0,
+            };
+            self.repath = now + BLOCK_STEP;
+            self.detour = Some((side, self.repath));
+            self.blocked = Some((pos + dir * 0.7, now + BLOCK_MEMORY));
+        }
+        if let Some((side, until)) = self.detour && now < until {
+            let forward = (to - pos).norm();
+            return (forward.perp() * side - forward * 0.38).norm();
+        }
+        dir
+    }
+
     fn progress(&mut self, pos: V2) {
         if self.last.dist(pos) > 0.6 {
             (self.last, self.stuck) = (pos, 0.0);
@@ -188,6 +217,10 @@ impl Sim {
             if input.buttons & btn::FIRE != 0 || preparing && idle && !me.laden() {
                 input.buttons |= btn::DRAW;
             }
+        }
+        // R needs a fresh press if the draw was interrupted.
+        if me.team == Team::Miner && me.before & btn::DRAW != 0 {
+            input.buttons &= !btn::DRAW;
         }
         if me.team == Team::Miner && now >= b.lamp_ready && self.wants_lamp(me, &b) != me.lamp {
             input.buttons |= btn::LAMP;
@@ -254,15 +287,9 @@ impl Sim {
             return None;
         }
         let sneaking = self.actors[i].team == Team::Mimic && b.goal != Goal::Intercept;
+        let block = b.obstruction(self.time);
         if b.repath <= self.time || b.path_to.dist(to) > 1.0 {
-            // A sidestep can fool the short progress check. If we are
-            // still where this leg started, take a few steps back.
-            if self.actors[i].team == Team::Miner && b.repath <= self.time && pos.dist(to) > stop + 1.0
-                && b.path.first().is_some_and(|p| pos.dist(*p) < 1.5) {
-                let side = if self.rng.chance(0.5) { 1.0 } else { -1.0 };
-                b.detour = Some((side, self.time + 1.0));
-            }
-            // The mine never changes shape: a path goes stale only as eyes and dangers move.
+            // Use the floor plan, recent threats and our last failed step.
             b.repath = self.time + if self.actors[i].team == Team::Mimic { 2.5 } else { 5.0 } + self.rng.unit();
             b.path_to = to;
             let eyes: Vec<_> = b.recent(self.time).filter(|_| sneaking)
@@ -282,7 +309,8 @@ impl Sim {
                         .sum();
                     let glare = if sneaking { GLARE_COST * self.light.share(p, &self.power) } else { 0.0 };
                     let spray = if wary && self.gas.spray_at(p) > BURST_BITE * 0.5 { LEAK_COST } else { 0.0 };
-                    watched + glare + spray + if avoid.iter().any(|a| a.dist(p) < 3.0) { 5.0 } else { 0.0 }
+                    let barrier = if block.is_some_and(|at| at.dist(p) < BLOCK_RADIUS) { BLOCK_COST } else { 0.0 };
+                    watched + glare + spray + barrier + if avoid.iter().any(|a| a.dist(p) < 3.0) { 5.0 } else { 0.0 }
                 })
                 .unwrap_or_default();
             b.at = 0;
@@ -291,10 +319,11 @@ impl Sim {
                 b.stuck += 10.0;
             }
         }
-        // A hunter following the edge of a lamp should keep the bends of its path.
+        // Cutting the corner could hit the same block or cross into light.
+        let wide = block.is_some_and(|at| at.dist(pos) <= BLOCK_WIDE);
         while b.at + 1 < b.path.len() {
             let next = b.path[b.at + 1];
-            let shortcut = !sneaking || pos.dist(next) < STALK_AHEAD;
+            let shortcut = !wide && (!sneaking || pos.dist(next) < STALK_AHEAD);
             if pos.dist(b.path[b.at]) >= 0.45 && !(shortcut && self.nav.clear_line(pos, next)) {
                 break;
             }
@@ -305,15 +334,39 @@ impl Sim {
         let next = b.path.get(b.at).copied().unwrap_or(to);
         let next = if b.at + 1 >= b.path.len() && self.nav.clear_line(pos, to) { to } else { next };
         let mut dir = (next - pos).norm();
-        if self.actors[i].team == Team::Miner && let Some((side, until)) = b.detour && self.time < until {
-            let forward = (to - pos).norm();
-            return Some((forward.perp() * side - forward * 0.38).norm());
+        if self.actors[i].team == Team::Miner {
+            return Some(b.step_aside(self.time, pos, to, dir));
         }
         if b.stuck > 0.8 {
             let side = if (self.time * 0.7 + i as f32) as i32 % 2 == 0 { 1.0 } else { -1.0 };
             dir = (dir + dir.perp() * side * 1.4).norm();
         }
         Some(dir)
+    }
+
+    /// If we pushed into the same spot twice, risk a charge there. Drawing
+    /// still costs whatever was in our hands and a solid box can waste the shot.
+    fn spray_obstruction(&self, i: usize, b: &mut Brain, me: &Actor, input: &mut Input) -> bool {
+        let Some(at) = b.obstruction(self.time) else { return false };
+        if b.stuck <= BLOCK_PROBE || b.detour.is_none_or(|(_, until)| self.time < until)
+            || me.charges == 0 || !matches!(me.job, Job::None | Job::Draw) || matches!(b.goal, Goal::Rescue(_))
+        {
+            return false;
+        }
+        let aim = (at - me.pos).norm();
+        if at.dist(me.pos) >= BLOCK_REACH || V2::facing(me.yaw).dot(aim) <= 0.5 {
+            return false;
+        }
+        self.look(i, input, at, 0.75, 7.0);
+        if me.tool != Tool::Spray {
+            if me.job == Job::None { input.buttons |= btn::DRAW; }
+        } else if self.tick.is_multiple_of(2) && V2::facing(input.yaw).dot(aim) > 0.94 {
+            input.buttons |= btn::FIRE;
+            b.blocked = None;
+            b.stuck = 0.0;
+            b.detour = None;
+        }
+        true
     }
 
     /// Input that walks along `dir` while looking wherever `input.yaw` says.
@@ -417,9 +470,11 @@ impl Sim {
             // Couriers and a crew racing the clock take the gap when
             // a hunter is visibly backing out of a cloud.
             let committed = me.carrying() || self.late();
-            if d < 7.0 && !busy && !(committed && o.reeling()) && !matches!(b.goal, Goal::Flee(_) | Goal::Rescue(_) | Goal::Board) {
+            if now >= b.flee_again && d < 7.0 && !busy && !(committed && o.reeling())
+                && !matches!(b.goal, Goal::Flee(_) | Goal::Rescue(_) | Goal::Board)
+            {
                 let away = (me.pos - at).norm();
-                let mut best = (f32::MIN, LIFT + v2(0.0, 4.5));
+                let mut best = (f32::MIN, me.pos);
                 for _ in 0..12 {
                     let t = self.rng.range(-1.3, 1.3);
                     let dir = v2(away.x * t.cos() - away.z * t.sin(), away.x * t.sin() + away.z * t.cos());
@@ -430,7 +485,12 @@ impl Sim {
                         best = (score, p);
                     }
                 }
-                b.go(Goal::Flee(best.1), now + 3.0);
+                if me.pos.dist(best.1) > FLEE_MIN {
+                    b.go(Goal::Flee(best.1), now + FLEE_FOR);
+                } else {
+                    // Don't abandon the job every tick for the same dead end.
+                    b.flee_again = now + FLEE_FOR;
+                }
             }
         }
 
@@ -466,7 +526,7 @@ impl Sim {
         if threat.is_none() && self.clear_spore(i, b, &me, &mut input) {
             return input;
         }
-        if self.cover(i, b, &me, &mut input) {
+        if self.spray_obstruction(i, b, &me, &mut input) || self.cover(i, b, &me, &mut input) {
             return input;
         }
 
@@ -1597,9 +1657,9 @@ impl Sim {
         &NATURES[self.strain(i)]
     }
 
-    /// Sitting in a shut box, waiting for somebody to reach in. Nothing that goes by gets it out again.
+    /// A patient box waits for a hand on the lid. Once time runs out, even it follows a sound.
     fn baiting(&self, i: usize, me: &Actor) -> bool {
-        self.nature(i).spring == [0.0; 3] && me.hidden() && me.disguise().tempting()
+        self.clock > 0.0 && self.nature(i).spring == [0.0; 3] && me.hidden() && me.disguise().tempting()
     }
 
     /// From cover it can afford to choose. Out in the open, or once the lift is on its way, it takes what it can get.
@@ -1949,6 +2009,69 @@ mod tests {
         miner.lamp = false;
         b.goal = Goal::Flee(LIFT);
         assert!(sim.wants_lamp(&miner, &b));
+    }
+
+    #[test]
+    fn a_missed_step_sends_a_miner_around_cover_before_spending_a_charge() {
+        let mut sim = Sim::new(7, 1, 1);
+        let mut me = sim.actors[0].clone();
+        let dir = V2::facing(me.yaw);
+        let to = me.pos + dir * 5.0;
+        let mut b = Brain { stuck: BLOCK_DELAY + DT, ..Brain::default() };
+        let mut input = Input { yaw: me.yaw, ..Input::default() };
+        let side = b.step_aside(0.0, me.pos, to, dir);
+        assert!(side.dot(dir) < 0.0);
+        assert_eq!(b.step_aside(DT, me.pos, to, dir), side);
+        assert!(!sim.spray_obstruction(0, &mut b, &me, &mut input));
+        assert!(b.obstruction(BLOCK_MEMORY).is_none());
+
+        // The block must still be in front of the miner and worth the risk.
+        sim.time = BLOCK_STEP + DT;
+        me.tool = Tool::Spray;
+        me.yaw += PI;
+        assert!(!sim.spray_obstruction(0, &mut b, &me, &mut input));
+        me.yaw = input.yaw;
+        b.goal = Goal::Rescue(1);
+        assert!(!sim.spray_obstruction(0, &mut b, &me, &mut input));
+        b.goal = Goal::Search(to);
+        me.charges = 0;
+        assert!(!sim.spray_obstruction(0, &mut b, &me, &mut input));
+        let other = b.step_aside(sim.time, me.pos, to, dir);
+        assert!(side.dot(other) < 0.0);
+
+        // Even with no hunter at the guessed spot, the same push risks a shot.
+        sim.time += BLOCK_STEP + DT;
+        me.charges = 1;
+        assert!(sim.spray_obstruction(0, &mut b, &me, &mut input));
+        assert_ne!(input.buttons & btn::FIRE, 0);
+        assert!(b.obstruction(sim.time).is_none());
+    }
+
+    #[test]
+    fn a_miner_releases_draw_before_retrying_an_interrupted_draw() {
+        let mut sim = Sim::new(7, 1, 1);
+        sim.time = BLOCK_STEP + DT;
+        let me = &mut sim.actors[0];
+        me.tool = Tool::Hands;
+        me.before = btn::DRAW;
+        me.brain.stuck = BLOCK_DELAY + DT;
+        let dir = V2::facing(me.yaw);
+        me.brain.step_aside(0.0, me.pos, me.pos + dir * 5.0, dir);
+        let released = sim.think(0).buttons;
+        assert_eq!(released & btn::DRAW, 0);
+        sim.actors[0].before = released;
+        assert_ne!(sim.think(0).buttons & btn::DRAW, 0);
+    }
+
+    #[test]
+    fn even_a_patient_crate_can_follow_footsteps_in_overtime() {
+        let mut sim = Sim::new(42, 4, 3);
+        let i = (4..7).find(|&i| sim.strain(i) == 0).unwrap();
+        let mut me = sim.actors[i].clone();
+        (me.native, me.set, me.kind, me.used) = (false, 1.0, CRATE, false);
+        assert!(sim.baiting(i, &me));
+        sim.clock = 0.0;
+        assert!(!sim.baiting(i, &me));
     }
 
     #[test]

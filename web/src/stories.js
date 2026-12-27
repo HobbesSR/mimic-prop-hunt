@@ -13,6 +13,8 @@ const overlap = (a, b) => a.from < b.to && b.from < a.to;
 /** A grip and its outcome belong in the same shot. */
 function encounters(report, name, mine = new Set()) {
   const candidates = [];
+  // A full chronicle ends with either a departure or the loss of the last miner.
+  const finish = report.beats.findLast(e => e.what === 'liftGone' || e.what === 'eaten');
   const grips = new Map(), saves = new Map();
   const add = (event, type, title, lead, result, score, cast, shot = {}) => {
     const { focus = event, subject = subjects[type], reading, outcome = subject } = shot;
@@ -25,7 +27,7 @@ function encounters(report, name, mine = new Set()) {
     const cues = shot.cues ?? [{ time: from, subject, text: lead }];
     cues.push({ time: event.time, subject: outcome, text: result });
     candidates.push({
-      type, title, lead, result, subject, from, to, cues,
+      type, title, lead, result, subject, from, to, cues, closing: event === finish,
       reading: reading && { time: reading.time, result: reading.what === 'bluffed' ? 'clear' : 'mimic', shiver: true },
       time: event.time, contact: focus.time, x: focus.x, z: focus.z,
       cast, score: score + (cast.some(slot => mine.has(slot)) ? 12 : 0),
@@ -67,7 +69,7 @@ function encounters(report, name, mine = new Set()) {
       } else {
         result = `${name(hunter)} eats ${name(a)}.`;
         type = 'catch';
-        title = 'In the jaws';
+        title = e === finish ? 'One miner left' : 'In the jaws';
         score = 47;
       }
       if (trap) {
@@ -123,7 +125,8 @@ function encounters(report, name, mine = new Set()) {
  * a small bias for the player's part. */
 export function highlights(report, name, mine) {
   const candidates = encounters(report, name, mine);
-  const cuts = [];
+  // Reserve the ending even if another five moments would outscore it.
+  const cuts = candidates.filter(c => c.closing);
   const value = c => c.score - (cuts.some(chosen => chosen.type === c.type) ? 38 : 0);
   while (candidates.length && cuts.length < 5) {
     candidates.sort((p, q) => value(q) - value(p) || p.time - q.time);

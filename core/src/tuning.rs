@@ -272,6 +272,19 @@ pub const FAR_FIRST: f32 = 24.0;
 pub const COMPANY: f32 = 26.0;
 pub const COMPANY_RANGE: f32 = 18.0;
 pub const CROWD: f32 = 16.0;
+/// Back off a stalled step and take a wide path round the remembered bump.
+pub const BLOCK_DELAY: f32 = 0.8;
+pub const BLOCK_STEP: f32 = 0.85;
+pub const BLOCK_MEMORY: f32 = 5.0;
+pub const BLOCK_RADIUS: f32 = 1.2;
+pub const BLOCK_COST: f32 = 12.0;
+pub const BLOCK_WIDE: f32 = 2.5;
+/// Risk spray only after pushing towards the same nearby spot again.
+pub const BLOCK_PROBE: f32 = 0.65;
+pub const BLOCK_REACH: f32 = 1.6;
+/// If there is no room to run, stick with the job for a sprint instead.
+pub const FLEE_MIN: f32 = 2.0;
+pub const FLEE_FOR: f32 = 3.0;
 /// Maximum extra walking cost to investigate a field call along a route.
 pub const CALL_DETOUR: f32 = 9.0;
 /// The crew looks into a room before deciding which lid to open.

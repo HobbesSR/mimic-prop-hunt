@@ -300,7 +300,12 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #menu > #stories { width: 100%; max-width: 62rem; justify-self: center; }
 #stories .lead { max-width: 43rem; }
 #shelf { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .9rem; margin: 1.65rem 0; }
-#shelf a { background: #10191cf2; color: var(--bone); text-decoration: none; border-bottom: 3px solid var(--cell); }
+#shelf a > .glyph {
+  position: absolute; top: .7rem; left: .7rem; width: 2.2rem; padding: .5rem; border-radius: 50%;
+  color: var(--bone); background: #020509cc;
+}
+#shelf a:is(:hover, :focus-visible) > .glyph { background: var(--amber); color: var(--enamel); }
+#shelf a { position: relative; background: #10191cf2; color: var(--bone); text-decoration: none; border-bottom: 3px solid var(--cell); }
 #shelf a:hover, #shelf a:focus-visible { background: #192935; border-color: var(--amber); }
 #shelf img { display: block; width: 100%; aspect-ratio: 16/9; object-fit: cover; }
 #shelf b, #shelf small, #shelf p { display: block; margin: 0 1.1rem; }
@@ -310,6 +315,17 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #shelf p { margin-top: .6rem; margin-bottom: 1.2rem; color: #cec9bb; text-wrap: pretty; }
 #screening { position: fixed; inset: 0; background: linear-gradient(#020509ed, transparent 21%, transparent 56%, #020509f5 93%); display: flex; flex-direction: column; justify-content: space-between; color: #fff6de; }
 #screening header { display: flex; justify-content: space-between; align-items: center; padding: 1.2rem 3vw; background: linear-gradient(#02050960, transparent); }
+#story-crew { display: flex; gap: clamp(.25rem, .6vw, .65rem); align-items: center; margin-inline: .55rem; }
+#story-crew span {
+  display: grid; place-items: center; width: clamp(1.05rem, 2.65vw, 2rem);
+  aspect-ratio: 1; border-bottom: .15em solid var(--suit); color: var(--suit);
+  filter: drop-shadow(0 .1rem .15rem #000);
+}
+#story-crew .glyph { width: 85%; }
+#story-crew [data-state=held], #story-crew [data-state=lost] { color: var(--raw); }
+#story-crew [data-state=aboard] { color: var(--mist); }
+#story-crew [data-state=behind] { color: var(--warning); }
+#story-camera[aria-pressed=false] .glyph { color: var(--suit); }
 #story-mine { display: block; font-size: 1.4rem; }
 #projecting { margin: auto; background: #0e151bee; padding: 1rem 1.5rem; border-left: 3px solid var(--cell); }
 #story-controls { padding: 0 3vw 1.25rem; }
@@ -366,6 +382,8 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
   .lenses button span { display: none; }
   .lenses button i { margin: 0; }
   #story-mine { font-size: 1.08rem; }
+  #story-crew { gap: .18rem; }
+  #story-exit { padding-inline: .65rem; }
   .story-transport { gap: .36rem; }
   .story-transport button { padding: .48rem .55rem; font-size: .92rem; }
   #story-pause { width: 5.55rem; }

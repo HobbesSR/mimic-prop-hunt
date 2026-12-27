@@ -6,7 +6,7 @@ import { Mechanism } from './mechanism.js';
 import { picture as illustration, showPicture } from './illustrations.js';
 import { svg } from './glyphs.js';
 import { clock } from './honours.js';
-import { castNames } from './cast.js';
+import { SUITS, actorName, castNames } from './cast.js';
 import { mineName } from './record.js';
 import { highlights, Reel } from './stories.js';
 import { finishBots, recordCuts, tripod, picture } from './footage.js';
@@ -14,12 +14,12 @@ import { finishBots, recordCuts, tripod, picture } from './footage.js';
 const $ = s => document.querySelector(s);
 
 export const features = [
-  { seed: 3382862190, miners: 4, mimics: 3, title: 'A life for a cell', cover: 1,
-    hook: 'Vance trusts a clear scan. Watch what a rescue buys the crew.' },
-  { seed: 3384184663, miners: 3, mimics: 3, title: 'Pass it on', cover: 1,
-    hook: 'Okafor saves Vance. Vance saves Ruiz. Can they keep it going?' },
-  { seed: 3385554650, miners: 6, mimics: 4, title: 'Six tickets up', cover: 4,
-    hook: 'Three mine carts. Three ambushes. How many can still make the lift?' },
+  { seed: 3382592944, miners: 4, mimics: 3, title: 'Two clear scans', cover: 2,
+    hook: 'Vance scans. Hush holds still. What happens when Vance opens the toolbox?' },
+  { seed: 3391866093, miners: 3, mimics: 3, title: 'I owe you one', cover: 1,
+    hook: 'Vance saves Ruiz. Ruiz returns the favour. Then the cage arrives.' },
+  { seed: 3402034089, miners: 6, mimics: 4, title: 'Six tickets up', cover: 4,
+    hook: 'Three crates and a desk all bite back. How many miners can still get out?' },
 ];
 
 export function storyFrom(query) {
@@ -39,7 +39,7 @@ export function shelf(watch) {
     const { seed, miners, mimics, title, hook } = feature;
     const card = document.createElement('a');
     card.href = `?story=${seed}&miners=${miners}&mimics=${mimics}`;
-    card.innerHTML = `<img alt="" loading="lazy" src="assets/story-${seed}.webp">
+    card.innerHTML = `<img alt="" loading="lazy" src="assets/story-${seed}.webp">${svg('play')}
       <small>${mineName(seed)} · ${miners} v ${mimics}</small><b>${title}</b><p>${hook}</p>`;
     card.addEventListener('click', event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -58,6 +58,34 @@ function verdict(snap) {
     [OUTCOME.dark]: 'The crew ran out of time.',
     [OUTCOME.abandoned]: 'The lift left empty.',
   }[snap.outcome];
+}
+
+// Carry the suit colours across the gaps between shots. Read the sampled
+// frame on every seek so a rescue or a death can also play backwards.
+const crewStates = {
+  free: ['miner', 'Free'], held: ['pinned', 'Caught'], lost: ['skull', 'Eaten'],
+  aboard: ['rise', 'Escaped'], behind: ['barred', 'Left behind'],
+};
+
+function crewState(actor, outcome) {
+  if (actor.escaped) return 'aboard';
+  if (!actor.alive) return 'lost';
+  if (outcome) return 'behind';
+  return actor.held ? 'held' : 'free';
+}
+
+function updateCrew(seats, snap) {
+  for (const a of snap.actors) {
+    if (a.mimic) continue;
+    const seat = seats[a.slot];
+    const state = crewState(a, snap.outcome);
+    if (seat.dataset.state === state) continue;
+    seat.dataset.state = state;
+    const [icon, label] = crewStates[state];
+    seat.innerHTML = svg(icon);
+    seat.title = `${actorName(a)} · ${label}`;
+    seat.setAttribute('aria-label', seat.title);
+  }
 }
 
 export class Screening {
@@ -86,6 +114,7 @@ export class Screening {
     const job = this.active = {};
     $('#screening').hidden = false;
     $('#story-controls').hidden = true;
+    $('#story-crew').replaceChildren();
     $('#projecting').hidden = false;
     $('#story-source').textContent = inputLog ? 'Your shift' : 'Shift stories';
     $('#story-mine').textContent = `${mineName(game.seed)} · ${game.miners} v ${game.mimics}`;
@@ -98,6 +127,7 @@ export class Screening {
     };
     try {
       const report = original?.data ?? await finishBots(game, t => pause('Finding the turning points · ' + clock(t)));
+      if (!report) throw new Error('The shift ran too long to show.');
       const last = decode(game.snapshot(0));
       const name = castNames(last.actors);
       const cuts = original?.cuts ?? highlights(readReport(report), name);
@@ -108,6 +138,13 @@ export class Screening {
       if (job !== this.active) return;
       this.ending = original?.hiding ? null : verdict(last);
       for (const id of ['#story-index', '#story-previous', '#story-next']) $(id).hidden = takes.length === 1;
+      this.crew = last.actors.filter(a => !a.mimic).map(a => {
+        const seat = document.createElement('span');
+        seat.setAttribute('role', 'img');
+        seat.style.setProperty('--suit', `color(srgb-linear ${SUITS[a.name % SUITS.length].color.join(' ')})`);
+        return seat;
+      });
+      $('#story-crew').replaceChildren(...this.crew);
       this.takes = takes;
       this.game = game;
       for (const take of takes) {
@@ -207,6 +244,7 @@ export class Screening {
         button.setAttribute('aria-pressed', String(active));
       };
       showSeat($('#story-camera'), take.witness, this.lens === 'miner');
+      $('#story-camera').style.setProperty('--suit', this.crew[take.slot].style.getPropertyValue('--suit'));
       showSeat($('#story-hunter'), take.hunter?.name, hunter);
       const viewpoint = wide ? 'Wide shot' : hunter ? take.hunter.name : take.witness;
       $('#story-count').textContent = this.takes.length === 1
@@ -234,6 +272,7 @@ export class Screening {
     const next = picture(hunter ? take.hunter : take, reel.time, this.frame, wide);
     const { view, look } = next;
     renderer.draw(this.playing ? dt : 0, view, look, this.frame ? null : []);
+    updateCrew(this.crew, view.snap);
     const { me, slot } = view.snap;
     const trace = $('#story-trace');
     const { reading } = reel.current;

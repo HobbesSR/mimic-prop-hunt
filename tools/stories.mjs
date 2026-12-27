@@ -19,6 +19,10 @@ for (let i = start; i < start + count; i++) {
   const game = core.newGame(seed, miners, mimics);
   try {
     const data = await finishBots(game);
+    if (!data) {
+      console.warn(`Skipping #${i} · ${mineName(seed)} · still playing at the film limit.`);
+      continue;
+    }
     const cuts = highlights(readReport(data), castNames(decode(game.snapshot(0)).actors));
     const score = cuts.reduce((sum, cut) => sum + cut.score, 0);
     results.push({ i, seed, score, cuts });

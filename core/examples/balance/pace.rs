@@ -1,4 +1,5 @@
 use super::Match;
+use mimic_core::math::V2;
 use mimic_core::sim::{DT, Event, Held, Job, Outcome, Sim, Team, What};
 
 /// Close enough that a miner who sees a hunter would jump.
@@ -37,6 +38,36 @@ impl Seat {
     }
 }
 
+/// Consecutive active steps near their first position, including completed spells.
+#[derive(Clone, Default)]
+struct Walk {
+    from: V2,
+    ticks: u32,
+    total: u32,
+    long: u32,
+    longest: Option<(u32, u32)>, // duration and first tick
+}
+
+impl Walk {
+    // Count a spell as it reaches each threshold, even if the match ends mid-step.
+    fn watch(&mut self, active: bool, pos: V2, tick: u32, radius: f32, threshold: u32, long: u32) {
+        if !active {
+            self.ticks = 0;
+            return;
+        }
+        if self.ticks == 0 || pos.dist(self.from) > radius {
+            self.from = pos;
+            self.ticks = 0;
+        }
+        self.ticks += 1;
+        self.total += (self.ticks == threshold) as u32;
+        self.long += (self.ticks == long) as u32;
+        if self.ticks >= threshold && self.longest.is_none_or(|(duration, _)| self.ticks > duration) {
+            self.longest = Some((self.ticks, tick + 1 - self.ticks));
+        }
+    }
+}
+
 /// One time somebody was caught, until they are loose or dead.
 struct Catch {
     act: usize,
@@ -54,6 +85,7 @@ pub struct Pace {
     hiding: Vec<bool>,
     catches: Vec<Catch>,
     miners: Vec<Seat>,
+    walks: Vec<(Walk, Walk)>,
     hunters: Vec<Seat>,
     deaths: [usize; 3],
     /// Miners alive and jobs still owed as the last act begins.
@@ -69,6 +101,7 @@ pub struct Pace {
 impl Pace {
     pub fn new(sim: &Sim, miners: usize) -> Self {
         Self { miners: vec![Seat::default(); miners], hunters: vec![Seat::default(); sim.actors.len() - miners],
+            walks: vec![(Walk::default(), Walk::default()); miners],
             hiding: vec![false; sim.actors.len()],
             held_by: vec![false; miners], ..Self::default() }
     }
@@ -99,6 +132,11 @@ impl Pace {
         let (crew, hive) = sim.actors.split_at(count);
         if sim.act == 2 && self.last_act.is_none() {
             self.last_act = Some((crew.iter().filter(|a| a.alive).count(), (sim.cells_wanted() - sim.cells_in()).max(0) as usize));
+        }
+        for ((small, large), a) in self.walks.iter_mut().zip(crew) {
+            let active = a.free_miner() && a.job == Job::None && a.input.mx * a.input.mx + a.input.mz * a.input.mz > 0.5;
+            small.watch(active, a.pos, sim.tick, 0.9, 120, 300);
+            large.watch(active, a.pos, sim.tick, 3.0, 480, 901);
         }
         for (i, (seat, a)) in self.miners.iter_mut().zip(crew).enumerate() {
             if !a.alive || a.escaped { continue; }
@@ -184,6 +222,16 @@ pub fn report(all: &[Match]) {
             .map(|(i, k)| format!("{k} {:.0}%", share(seats.iter().map(|s| s.spent[i]).sum()))).collect();
         println!("pace {label} time: {}", spent.join(", "));
     }
+    let walks = all.iter().flat_map(|m| m.pace.walks.iter().enumerate().map(move |(slot, pair)| (m.seed, slot, pair)));
+    let small_total: u32 = walks.clone().map(|(_, _, (small, _))| small.total).sum();
+    let small_long: u32 = walks.clone().map(|(_, _, (small, _))| small.long).sum();
+    let large_total: u32 = walks.clone().map(|(_, _, (_, large))| large.total).sum();
+    let large_long: u32 = walks.clone().map(|(_, _, (_, large))| large.long).sum();
+    let longest = walks.filter_map(|(seed, slot, (_, large))| large.longest.map(|(duration, first)| (duration, seed, slot, first)))
+        .max_by_key(|&(duration, _, _, _)| duration);
+    let replay = longest.map_or_else(|| "none".to_string(), |(duration, seed, slot, first)|
+        format!("{:.1}s at index {seed}, slot {slot}, replay tick {}", secs(duration), first + duration / 2));
+    println!("pace confined movement within 0.9 m {small_total} spells of 2s+ ({small_long} of 5s+), within 3 m {large_total} of 8s+ ({large_long} over 15s), longest 3 m {replay}");
     let hunters: Vec<&Seat> = all.iter().flat_map(|m| &m.pace.hunters).collect();
     let acts = |f: &dyn Fn(&Seat, usize) -> usize| (0..3).map(|a| format!("{:.2}", hunters.iter().map(|s| f(s, a)).sum::<usize>() as f32 / n)).collect::<Vec<_>>().join(" / ");
     println!("pace snares by act {}; hunters who never snared anyone {:.0}%", acts(&|s, a| s.strikes[a]),

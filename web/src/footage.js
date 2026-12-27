@@ -14,7 +14,7 @@ export async function finishBots(game, progress) {
     if (data) return data;
     if (progress && tick % 300 === 0) await progress(tick * TICK);
   }
-  throw new Error('The shift ran too long to show.');
+  return null;
 }
 
 /** The second pass must reproduce the chronicle, including the moments

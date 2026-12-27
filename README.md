@@ -52,7 +52,7 @@ Open **How to play** for pictures. Flip between the two views, match a mark to i
 
 ## Watch a shift
 
-In **Shift stories → A life for a cell**, see how long Hush waited under one lid and how fast Lindqvist had to move. Pause on the scan. Switch between **Vance** and **Hush**. Watch the trace on one side and the fight to hold still on the other.
+In **Shift stories → Two clear scans**, pause as **Vance** checks the toolbox. Switch to **Hush**. See how the hunter fights to keep the trace flat. Now watch **Okafor**. There’s one burst left in that can.
 
 Your own report has **Highlights** on the map. Jump to the ambushes and saves or follow the **Whole shift**. After solo play, pick a chapter or a **hiding place** and choose **Watch in 3D**. See who walked past.
 

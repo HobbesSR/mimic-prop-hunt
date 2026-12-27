@@ -58,20 +58,52 @@ test('a trusted lid, a hand inside and a rescue become one cut with a held endin
   assert.ok(!reel.ended && reel.time < reel.current.time);
 });
 
+test('calling the lift cannot crowd the last catch out of the edit', () => {
+  const hides = [8, 18, 28, 38].map(to => ({
+    slot: 4, kind: 0, end: END.opened, from: to - 6, to, trusted: 1,
+  }));
+  const beats = hides.flatMap(({ to }) => [
+    { time: to - 2, what: 'bluffed', a: 0, b: 4 },
+    { time: to, what: 'grapple', a: 0, b: 104 },
+    { time: to + 2, what: 'freed', a: 0, b: 1 },
+  ]);
+  beats.push(
+    { time: 50, what: 'liftCalled', a: 0 },
+    { time: 65, what: 'grapple', a: 0, b: 4 },
+    { time: 68, what: 'freed', a: 0, b: 1 },
+    { time: 85, what: 'grapple', a: 0, b: 4 },
+    { time: 90, what: 'liftHere' },
+    { time: 93, what: 'eaten', a: 0, b: 4 },
+  );
+  const loss = highlights({ beats, hides, time: 93 }, name);
+  assert.equal(loss.length, 5);
+  assert.equal(loss.at(-1).cues.at(-1).subject, 'lost');
+  assert.equal(loss.at(-1).contact, 85);
+  beats.push({ time: 95, what: 'liftGone', a: 1 });
+  const escape = highlights({ beats, hides, time: 95 }, name);
+  assert.equal(escape.at(-1).cues.at(-1).subject, 'aboard');
+  assert.ok(escape.at(-2).to <= escape.at(-1).from);
+});
+
 test('the featured shifts still deliver the moments on their posters after tuning', () => {
-  const [life, relay, carts] = features.map(({ seed, miners, mimics, cover }) => {
+  const [scans, debt, tickets] = features.map(({ seed, miners, mimics, cover }) => {
     const { report, actors } = played(seed, miners, mimics);
     const cuts = highlights(report, castNames(actors));
     assert.ok(cuts[cover], `Revisit the cover for seed ${seed}`);
+    assert.ok(cuts.at(-1).closing);
     return cuts;
   });
-  const bluff = life.find(c => c.type === 'trap' && c.reading?.result === 'clear');
-  assert.match(bluff.lead, /Vance.*crate.*Hush/);
-  assert.match(bluff.result, /Lindqvist frees Vance/);
-  assert.ok(life.some(c => c.subject === 'cell' && c.time > bluff.time && c.result.includes('Vance loads')));
-  assert.match(relay.map(c => c.result).join(' '), /Okafor frees Vance.*Vance frees Ruiz.*Ruiz frees Okafor/);
-  assert.equal(carts.filter(c => c.type === 'trap' && c.subject === 'wagon').length, 3);
-  assert.match(carts.at(-1).result, /6 miners escape/);
+  const clear = scans.filter(c => c.reading?.result === 'clear');
+  assert.equal(clear.length, 2);
+  assert.match(clear[0].result, /Hush fools.*Vance/);
+  assert.equal(clear[1], scans[features[0].cover]);
+  assert.match(clear[1].lead, /Vance.*toolbox.*Hush/);
+  assert.match(clear[1].result, /Okafor frees Vance/);
+  assert.match(debt.map(c => c.result).join(' '), /Vance frees Ruiz.*Ruiz frees Vance.*Vance loads a cell/);
+  assert.ok(debt.some(c => c.type === 'call'));
+  assert.equal(debt.at(-1).cues.at(-1).subject, 'lost');
+  assert.deepEqual(tickets.filter(c => c.type === 'trap').map(c => c.subject), ['case', 'desk', 'case', 'case']);
+  assert.match(tickets.at(-1).result, /6 miners escape/);
 });
 
 test('only valid story links can start a simulation', () => {
