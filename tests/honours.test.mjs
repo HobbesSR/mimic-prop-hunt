@@ -90,8 +90,60 @@ test('calling the lift cannot crowd the last catch out of the edit', () => {
   assert.ok(escape.at(-2).to <= escape.at(-1).from);
 });
 
+test('a last-second rescue keeps both helmets and leads straight to the departing cage', () => {
+  const beats = [
+    { time: 28, what: 'grapple', a: 1, b: 4 },
+    { time: 29, what: 'grapple', a: 2, b: 5 },
+    { time: 31, what: 'freed', a: 1, b: 0 },
+    { time: 31, what: 'freed', a: 2, b: 0 },
+    { time: 31, what: 'freed', a: 3, b: 3 },
+    { time: 34, what: 'liftGone', a: 4 },
+  ];
+  const cuts = highlights({ beats, hides: [], time: 34 }, name);
+  assert.deepEqual(cuts.map(c => c.type), ['rescue', 'ending']);
+  const [save, ride] = cuts;
+  assert.ok(save.from < save.contact && save.time < save.to);
+  assert.equal(save.to, ride.from);
+  assert.ok(ride.from <= ride.time - 1);
+  const reel = new Reel(cuts);
+  reel.seek(30);
+  assert.equal(reel.cue.subject, 'grip');
+  reel.seek(31);
+  assert.deepEqual(reel.cue.rescue, [0, 1, 2]);
+  assert.match(reel.caption, /N0 frees N1 and N2/);
+  assert.ok(save.cast.includes(2));
+  reel.seek(save.to);
+  reel.step(1);
+  assert.equal(reel.current, save);
+  reel.step(3);
+  assert.equal(reel.current, ride);
+  assert.equal(reel.cue.subject, 'lift');
+  reel.seek(34);
+  assert.equal(reel.cue.subject, 'aboard');
+  beats.at(-1).time = 32.25;
+  const tight = highlights({ beats, hides: [], time: 32.25 }, name);
+  assert.equal(tight[0].to, 31.25);
+  assert.equal(tight[1].from, 31.25);
+  beats.at(-1).time = 31.25;
+  assert.deepEqual(highlights({ beats, hides: [], time: 31.25 }, name).map(c => c.type), ['ending']);
+});
+
+test('a quick delivery can share the cut with the rescue that made it possible', () => {
+  const beats = [
+    { time: 6, what: 'grapple', a: 0, b: 4 },
+    { time: 8, what: 'freed', a: 0, b: 1 },
+    { time: 11, what: 'coreFed', a: 0 },
+  ];
+  const cuts = highlights({ beats, hides: [], time: 12 }, name);
+  assert.deepEqual(cuts.map(c => c.type), ['rescue', 'load']);
+  assert.equal(cuts[0].to, cuts[1].from);
+  assert.match(cuts[1].lead, /N1 freed N0/);
+  beats[2].a = 2;
+  assert.deepEqual(highlights({ beats, hides: [], time: 12 }, name).map(c => c.type), ['rescue']);
+});
+
 test('the featured shifts still deliver the moments on their posters after tuning', () => {
-  const [scans, debt, tickets] = features.map(({ seed, miners, mimics, cover, preview }) => {
+  const [scans, debt, tickets, doors, pair, seconds] = features.map(({ seed, miners, mimics, cover, preview }) => {
     const { report, actors } = played(seed, miners, mimics);
     const cuts = highlights(report, castNames(actors));
     assert.ok(cuts[cover], `Revisit the cover for seed ${seed}`);
@@ -119,6 +171,12 @@ test('the featured shifts still deliver the moments on their posters after tunin
   assert.equal(debt.at(-1).cues.at(-1).subject, 'lost');
   assert.deepEqual(tickets.filter(c => c.type === 'trap').map(c => c.subject), ['case', 'desk', 'case', 'case']);
   assert.match(tickets.at(-1).result, /6 miners escape/);
+  for (const cut of doors.slice(-3)) assert.match(cut.result, /Skitter eats/);
+  assert.match(pair.at(-2).result, /Ruiz frees Okafor and Tanaka/);
+  assert.equal(pair.at(-2).to, pair.at(-1).from);
+  assert.match(seconds.at(-2).result, /Vance frees Okafor/);
+  assert.ok(seconds.at(-1).time - seconds.at(-2).time < 2);
+  assert.equal(seconds.at(-1).cues.at(-1).subject, 'emptyLift');
 });
 
 test('only valid story links can start a simulation', () => {

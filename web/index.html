@@ -148,7 +148,14 @@
       <button data-quit><i data-sign="return"></i> Main menu</button>
     </header>
     <div id="shelf"></div>
-    <p class="lenses-key"><i data-sign="eye"></i><i data-sign="wide"></i> Wide <i data-sign="miner"></i> Miner <i data-sign="mimic"></i> Mimic</p>
+    <footer>
+      <p class="lenses-key"><i data-sign="eye"></i><i data-sign="wide"></i> Wide <i data-sign="miner"></i> Miner <i data-sign="mimic"></i> Mimic</p>
+      <nav id="shelf-pages" aria-label="Story pages">
+        <button id="shelf-back" aria-label="Previous stories"><i data-sign="step"></i></button>
+        <span id="shelf-count" aria-live="polite"></span>
+        <button id="shelf-next" aria-label="Next stories"><i data-sign="step"></i></button>
+      </nav>
+    </footer>
   </section>
 
   <section id="drills" hidden>

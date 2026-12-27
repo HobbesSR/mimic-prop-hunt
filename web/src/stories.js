@@ -8,7 +8,22 @@ const wait = seconds => seconds < 1 ? 'less than a second' : seconds < 60 ? Math
 const subjects = {
   trap: 'box', rescue: 'hand', catch: 'mimic', scan: 'scan', load: 'cell', call: 'call', ending: 'lift',
 };
-const overlap = (a, b) => a.from < b.to && b.from < a.to;
+
+// Allow an immediate cut to a delivery by the miner just set free, or
+// from a fight at the gate to the departing lift.
+function leadsTo(first, next) {
+  if (next.type === 'ending') {
+    return first.to > next.from && ['rescue', 'catch', 'trap'].includes(first.type);
+  }
+  const rescue = first.cues.at(-1).rescue;
+  return first.time === next.savedAt && rescue?.slice(1).includes(next.cast[0]);
+}
+
+function fits(first, next) {
+  // A quarter second in motion after the save, then a second to see
+  // the gate or the delivery before the next result.
+  return first.to <= next.from || next.time - first.time >= 1.25 && leadsTo(first, next);
+}
 
 /** A grip and its outcome belong in the same shot. */
 function encounters(report, name, mine = new Set()) {
@@ -22,12 +37,15 @@ function encounters(report, name, mine = new Set()) {
     const from = Math.max(0, Math.min(focus.time - 4, (reading?.time ?? Infinity) - 2));
     const to = Math.min(report.time, event.time + 3);
     if (to <= from) return;
-    // Keep the synopsis for the search tool. In a film or on the plan,
-    // change the pictures only when the corresponding action happens.
+    if (shot.rescue?.length > 2) {
+      cast.push(...shot.rescue.slice(2));
+      score += 55;
+    }
+    // Advance the pictures only when the corresponding action happens.
     const cues = shot.cues ?? [{ time: from, subject, text: lead, pair: shot.before, title: shot.opening }];
     cues.push({ time: event.time, subject: outcome, text: result, pair: shot.after ?? [subject, outcome], rescue: shot.rescue });
     candidates.push({
-      type, title, lead, result, subject, from, to, cues, closing: event === finish,
+      type, title, lead, result, subject, from, to, cues, savedAt: shot.savedAt, closing: event === finish,
       reading: reading && { time: reading.time, result: reading.what === 'bluffed' ? 'clear' : 'mimic', shiver: true },
       time: event.time, contact: focus.time, x: focus.x, z: focus.z,
       cast, score: score + (cast.some(slot => mine.has(slot)) ? 12 : 0),
@@ -41,13 +59,24 @@ function encounters(report, name, mine = new Set()) {
     } else if (e.what === 'freed' || e.what === 'eaten') {
       const grip = grips.get(a);
       grips.delete(a);
-      const saved = e.what === 'freed', rescue = saved && a !== b;
-      if (rescue) saves.set(a, e);
+      const saved = e.what === 'freed';
+      const rescue = saved && a !== b ? [b, a] : undefined;
+      if (rescue) {
+        saves.set(a, e);
+        // A single spray can release more than one miner, even before
+        // the second snare closes. Keep the helper first for the helmets.
+        for (const other of report.beats) {
+          if (other.what === 'freed' && other.time === time && other.b === b
+              && other.a !== b && other.a !== a) rescue.push(other.a);
+        }
+      }
+      const together = rescue?.length > 2
+        ? `${name(b)} frees ${new Intl.ListFormat('en').format(rescue.slice(1).map(name))}.` : null;
       if (!grip) {
         // A quick rescue can break the snare before it becomes a grapple.
         if (rescue) add(e, 'rescue', 'Before the grip closes', `${name(a)} is in reach.`,
-          `${name(b)} gets ${name(a)} free.`, 43, [b, a],
-          { before: ['mimic', 'walker'], outcome: 'freed', rescue: [b, a] });
+          together ?? `${name(b)} gets ${name(a)} free.`, 43, [b, a],
+          { before: ['mimic', 'walker'], outcome: 'freed', rescue });
         continue;
       }
       const hunter = grip.b % 100;
@@ -63,7 +92,8 @@ function encounters(report, name, mine = new Set()) {
       }
       let result, type, title, score;
       if (saved) {
-        result = rescue ? `${name(b)} frees ${name(a)} after ${wait(time - grip.time)} in the grip.` : `${name(a)} gets loose.`;
+        result = together ?? (rescue ? `${name(b)} frees ${name(a)} after ${wait(time - grip.time)} in the grip.`
+          : `${name(a)} gets loose.`);
         type = 'rescue';
         title = rescue ? `${name(b)} steps in` : 'Slipped away';
         score = rescue ? 58 + Math.min(15, time - grip.time) : 28;
@@ -99,7 +129,7 @@ function encounters(report, name, mine = new Set()) {
       });
       const outcome = saved ? 'freed' : 'lost';
       add(e, type, title, lead, result, score, cast, {
-        focus: grip, subject, reading, cues, outcome, after: ['grip', outcome], rescue: rescue ? [b, a] : undefined,
+        focus: grip, subject, reading, cues, outcome, after: ['grip', outcome], rescue,
       });
     } else if (e.what === 'bluffed' || e.what === 'scanMimic') {
       const lied = e.what === 'bluffed';
@@ -117,13 +147,14 @@ function encounters(report, name, mine = new Set()) {
       const save = saves.get(a);
       saves.delete(a);
       const comeback = save && time - save.time < 30;
+      const savedAt = comeback ? save.time : undefined;
       const delivery = e.what === 'coreFed' ? 'loads a cell' : `banks ${b} richium`;
       add(e, 'load', comeback ? 'Worth the rescue' : 'Back to the Shaft',
         comeback ? `${name(save.b)} freed ${name(a)} ${wait(time - save.time)} before this delivery.` : `${name(a)} brings a load home.`,
         `${name(a)} ${delivery} at the lift.`, comeback ? 82 : 20, [a],
         e.what === 'coreFed'
-          ? { subject: 'cell', before: ['cell', 'lift'], outcome: 'socket' }
-          : { subject: 'heap', before: ['heap', 'lift'], outcome: 'cart' });
+          ? { subject: 'cell', savedAt, before: ['cell', 'lift'], outcome: 'socket' }
+          : { subject: 'heap', savedAt, before: ['heap', 'lift'], outcome: 'cart' });
     } else if (e.what === 'liftCalled') {
       add(e, 'call', 'Hold the gate', `${name(a)} works the call box.`, 'The lift is coming. Hold the Shaft.', 46, [a],
         { before: ['call', 'wait'], outcome: 'lift' });
@@ -143,13 +174,27 @@ export function highlights(report, name, mine) {
   const candidates = encounters(report, name, mine);
   // Reserve the ending even if another five moments would outscore it.
   const cuts = candidates.filter(c => c.closing);
-  const value = c => c.score - (cuts.some(chosen => chosen.type === c.type) ? 38 : 0);
+  const value = c => {
+    const repeat = cuts.some(chosen => chosen.type === c.type);
+    const payoff = cuts.some(chosen => leadsTo(c, chosen));
+    return c.score + (payoff ? 38 : 0) - (repeat ? 38 : 0);
+  };
   while (candidates.length && cuts.length < 5) {
     candidates.sort((p, q) => value(q) - value(p) || p.time - q.time);
     const next = candidates.shift();
-    if (!cuts.some(c => overlap(next, c))) cuts.push(next);
+    if (cuts.every(c => c.time < next.time ? fits(c, next) : fits(next, c))) cuts.push(next);
   }
-  return cuts.sort((p, q) => p.from - q.from);
+  cuts.sort((p, q) => p.time - q.time);
+  for (let i = 1; i < cuts.length; i++) {
+    const first = cuts[i - 1], next = cuts[i];
+    if (first.to <= next.from) continue;
+    // Borrow just enough lead-in to see the release. Reel holds its last frame.
+    const join = Math.min(next.time - 1, Math.max(next.from, first.time + 1));
+    first.to = join;
+    next.from = join;
+    next.cues[0].time = join;
+  }
+  return cuts;
 }
 
 /** A place chosen on the report deserves a camera even if it missed the

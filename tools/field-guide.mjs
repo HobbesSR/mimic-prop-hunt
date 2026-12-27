@@ -65,17 +65,17 @@ try {
   }
   await page.close();
   if (!names.length || names.includes('stories')) {
-    for (const { seed, miners, mimics, cover } of features) {
+    for (const { seed, miners, mimics, cover, before = 0.5 } of features) {
       const story = await browser.open(`&story=${seed}&miners=${miners}&mimics=${mimics}`);
       await story.waitForSelector('#story-controls');
       await story.addStyleTag({ content: '#screening { visibility: hidden; }' });
-      await story.evaluate(index => {
+      await story.evaluate(({ cover, before }) => {
         const film = mh.screening;
-        film.select(index);
+        film.select(cover);
         film.play(false);
-        film.reel.seek(film.reel.current.time - 0.5);
+        film.reel.seek(film.reel.current.time - before);
         mh.tick(0);
-      }, cover);
+      }, { cover, before });
       await save(story, 'story-' + seed, [0.82, 0.5]);
       await story.close();
     }

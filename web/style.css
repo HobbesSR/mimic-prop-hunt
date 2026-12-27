@@ -340,11 +340,14 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 
 /* The headlines belong to the editor. The view stays clear in the middle. */
 #menu > #stories { width: 100%; max-width: 69rem; justify-self: center; }
-#stories header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+#stories :is(header, footer) { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 #stories h2 { margin: 0; font-size: clamp(1.8rem, 4.25vw, 2.6rem); }
 #stories h2 i { color: var(--cell); }
 #stories header .glyph, #story-exit .glyph { width: 1.12em; height: 1.12em; vertical-align: -.18em; }
-.lenses-key { display: flex; align-items: center; gap: .4rem; color: #e2ded0; }
+#shelf-pages { display: flex; align-items: center; gap: .7rem; font-variant-numeric: tabular-nums; }
+#shelf-pages button { padding: .48rem .76rem; color: var(--cell); }
+#shelf-pages .glyph { display: block; width: 1.3rem; height: 1.3rem; }
+.lenses-key { margin: 0; display: flex; align-items: center; gap: .4rem; color: #e2ded0; }
 .lenses-key .glyph { display: block; width: 1.45em; height: 1.45em; margin-left: .7em; }
 .lenses-key i:first-child .glyph { margin-left: 0; color: var(--cell); }
 #shelf { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .9rem; margin: clamp(.85rem, 3vh, 1.65rem) 0; }
@@ -376,6 +379,24 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 }
 @media (max-height: 540px) {
   #shelf a > img { max-height: 29vh; }
+}
+
+@media (max-width: 714px) {
+  #menu:has(#stories:not([hidden])) { padding-inline: 3vw; }
+  #shelf { gap: .55rem; }
+  #shelf small { font-size: .72rem; letter-spacing: .06em; }
+  #shelf small span { font-size: .83rem; }
+  #shelf a > b { font-size: 1.14rem; }
+}
+@media (max-width: 599px) {
+  #shelf { grid-template-columns: 1fr; }
+  #shelf a { display: grid; grid-template-columns: 41% 1fr; align-items: center; }
+  #shelf a > img { grid-row: 1 / 4; height: 100%; max-height: none; }
+  #shelf p, .lenses-key { display: none; }
+  #shelf .route { padding-inline: .55rem; }
+  #shelf-pages { margin-left: auto; }
+  #stories h2 { font-size: 1.45rem; }
+  #stories header button { padding: .45rem .68rem; }
 }
 
 #screening { position: fixed; inset: 0; background: linear-gradient(#020509ed, transparent 21%, transparent 56%, #020509f5 93%); display: flex; flex-direction: column; justify-content: space-between; color: #fff6de; }
@@ -428,7 +449,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #story-pause { width: 6.7rem; }
 .story-transport .glyph { vertical-align: -.16em; width: 1.18em; height: 1.18em; margin-right: .38em; }
 .story-transport [data-sign=step] .glyph, .lenses > i .glyph { margin-right: 0; width: 1.32em; height: 1.32em; vertical-align: -.25em; }
-#story-previous .glyph { rotate: 180deg; }
+#story-previous .glyph, #shelf-back .glyph { rotate: 180deg; }
 #story-hunter[aria-pressed=false] .glyph { color: var(--bruise); }
 #story-clock { min-width: 3.5rem; text-align: center; }
 #screening button:disabled { opacity: .38; cursor: default; }
@@ -462,7 +483,6 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
   .story-transport { margin-top: .55rem; }
 }
 @media (max-width: 714px) {
-  #shelf { grid-template-columns: 1fr; max-width: 25rem; }
   .story-transport { flex-wrap: wrap; }
   .story-scrub { order: 1; flex-basis: 76%; }
   #story-clock { order: 2; }

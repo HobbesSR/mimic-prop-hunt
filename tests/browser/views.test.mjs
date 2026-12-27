@@ -79,6 +79,10 @@ test('a trusted scan and the work that follows are visible when rewinding a feat
   const page = await ready('&seed=7');
   await page.click('#home [data-open=stories]');
   assert.equal(await page.locator('#shelf .route .subject').count(), 9);
+  await page.click('#shelf-next');
+  assert.equal(await page.locator('#shelf-count').textContent(), '2 / 2');
+  assert.equal(await page.locator('#shelf a > b').nth(1).textContent(), 'Two at once');
+  await page.click('#shelf-back');
   await page.locator('#shelf a').first().click();
   await page.waitForSelector('#story-controls', { timeout: 45000 });
   const { index, time, caught, freed, victim } = await page.evaluate(() => {

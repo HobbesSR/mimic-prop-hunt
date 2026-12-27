@@ -1,5 +1,6 @@
 // The projection owns neither the current match nor the player's record.
 // Returning to a debrief leaves the original map and its playhead in place.
+import features from '../../art/stories.json' with { type: 'json' };
 import { OUTCOME, TOOL, JOB, decode, readReport } from './core.js';
 import { drawBreath, drawTrace } from './trace.js';
 import { Mechanism } from './mechanism.js';
@@ -15,14 +16,7 @@ import { finishBots, recordCuts, tripod, picture } from './footage.js';
 
 const $ = s => document.querySelector(s);
 
-export const features = [
-  { seed: 3382592944, miners: 4, mimics: 3, title: 'Two clear scans', cover: 2,
-    preview: ['scan', 'trusted', 'box'], hook: 'Vance scans. Hush holds still. Would you open it?' },
-  { seed: 3391866093, miners: 3, mimics: 3, title: 'I owe you one', cover: 1,
-    preview: ['grip', 'freed', 'cell'], hook: 'Vance saves Ruiz. Ruiz returns the favour.' },
-  { seed: 3402034089, miners: 6, mimics: 4, title: 'Six tickets up', cover: 4,
-    preview: ['case', 'desk', 'lift'], hook: 'Three crates and a desk bite back. Who gets out?' },
-];
+export { features };
 
 export function storyFrom(query) {
   const read = (key, fallback) => {
@@ -37,7 +31,7 @@ export function storyFrom(query) {
 }
 
 export function shelf(watch) {
-  for (const feature of features) {
+  const cards = features.map(feature => {
     const { seed, miners, mimics, title, hook, preview } = feature;
     const card = document.createElement('a');
     card.href = `?story=${seed}&miners=${miners}&mimics=${mimics}`;
@@ -49,8 +43,22 @@ export function shelf(watch) {
       event.preventDefault();
       watch(feature);
     });
-    $('#shelf').append(card);
+    return card;
+  });
+
+  const perPage = 3;
+  const pages = Math.ceil(cards.length / perPage);
+  let page = 0;
+  function turn(delta) {
+    page = (page + delta + pages) % pages;
+    const start = page * perPage;
+    $('#shelf').replaceChildren(...cards.slice(start, start + perPage));
+    $('#shelf-count').textContent = `${page + 1} / ${pages}`;
   }
+  $('#shelf-pages').hidden = pages < 2;
+  $('#shelf-back').onclick = () => turn(-1);
+  $('#shelf-next').onclick = () => turn(1);
+  turn(0);
 }
 
 function verdict(snap) {
