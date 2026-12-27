@@ -29,7 +29,7 @@ export function fixturePicture(st, scenery) {
 }
 
 // The same load, creature or plant can change state during an instruction.
-const examples = {
+export const examples = {
   aboard: ['lift', 'rise', INK.mist],
   stowaway: ['lift', 'mimic', INK.bruise],
   fed: ['socket', 'clear', INK.mist],
@@ -259,7 +259,7 @@ export const rows = {
   ],
   'sparks isolate': [
     ['broken', '', 'power', 'A short drains the grid'],
-    ['hand', 'E + mouse', 'socket', 'Cut off the short'],
+    ['short', 'E + mouse', 'isolated', 'Cut off the short'],
     takeaways.isolate,
   ],
   'dial gate': [

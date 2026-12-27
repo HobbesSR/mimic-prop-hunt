@@ -152,7 +152,7 @@ export class Coach {
 
   update(r, frame) {
     const film = this.film;
-    const { title, hint, key: gesture } = frame?.cue ?? r.hint();
+    const { title, hint, key: gesture, completed } = frame?.cue ?? r.hint();
     const part = frame?.part ?? r.index;
     const total = r.lesson.steps.length;
     const art = lessonArt[r.lesson.id];
@@ -160,7 +160,7 @@ export class Coach {
     const expectedKey = r.lesson.steps[part]?.key;
     // Turning back to a missed target or releasing a button is a correction,
     // not the action that earns the pictured result.
-    const [from, to] = part < 0 ? lessonPreview(r.lesson.id) : cueImages(gesture, expectedKey, before, result);
+    const [from, to] = part < 0 ? lessonPreview(r.lesson.id) : cueImages(gesture, expectedKey, completed ? result : before, result);
     $('#film-start').hidden = part >= 0 || film.playing;
     $('#intro-arrow').hidden = part >= 0 || !film.playing;
     showPicture($('#subject'), from);

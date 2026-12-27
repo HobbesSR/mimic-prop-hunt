@@ -350,7 +350,7 @@ const crew = [
     prepare(r) { r.game.lastCell(r.slot); },
     steps: [
       { ...pull('Seat the last cell', 'Hold E and slide the cell down into the socket.', event('coreFed')), cut: r => r.place([callBox]) },
-      { ...pull('Call the lift', 'Steer left or right. Rest the needle in each green stripe on the call box.', r => r.now.lift === LIFT_STATE.called),
+      { ...pull('Call the lift', 'Follow the lit arrow. When the clock appears, stop moving and keep E down.', r => r.now.lift === LIFT_STATE.called),
         cut: atGate },
       { key: 'Wait', title: 'At the gate', hint: 'We skipped the defence. In a match you’ll have to hold out while the lift rises.',
         demo: 0, passed: r => r.now.lift === LIFT_STATE.open },
@@ -419,7 +419,7 @@ const workshop = [
       r.rehearse(90, 0);
     },
     steps: [
-      pull('Turn the orange wheel', 'Hold E and steer through each turn. Anyone can do it. The wrench takes half as long.', event('sealed')),
+      pull('Turn the orange wheel', 'Keep E down. Move the mouse or press the lit arrow. A wrench halves the turns.', event('sealed')),
     ],
     end: 'The leak has stopped. No spray gets past here until somebody mends the pipe with the wrench and a kit. While it leaks, the cloud keeps hunters away.',
   },
@@ -432,7 +432,7 @@ const workshop = [
       r.rehearse(90, 0);
     },
     steps: [
-      pull('Cut off the short', 'Hold E and steer through the turns. Anyone with empty hands can isolate a broken cradle. A wrench makes it faster.',
+      pull('Cut off the short', 'Keep E down. Follow the lit arrow on the red wheel. The room stays dark until the repair.',
         r => r.now.regions[1].dead && !r.now.regions[1].shorting),
     ],
     end: 'The sparks have stopped. The rest of the grid can recover. Bring a wrench and a repair kit to get this cradle working again.',

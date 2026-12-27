@@ -1,4 +1,4 @@
-import { JOB, TICK } from '../core.js';
+import { BTN, JOB, TICK } from '../core.js';
 import { clamp } from '../session.js';
 import { FIND } from '../gfx/find.js';
 import { fieldCalls } from '../workshop.js';
@@ -19,7 +19,9 @@ function lightReading(harm, last, dt) {
 export function demonstrate(r) {
   const step = r.action;
   let command = {};
-  if (step && r.since >= (step.delay ?? 78)) {
+  if (r.awaitRelease) {
+    if (r.since * TICK < 0.75) command = { buttons: BTN.use };
+  } else if (step && r.since >= (step.delay ?? 78)) {
     const demo = typeof step.demo === 'function' ? step.demo(r) : step.demo;
     command = typeof demo === 'number' ? { buttons: demo } : demo;
   }

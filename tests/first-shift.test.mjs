@@ -33,6 +33,8 @@ test('every lesson records a film and can be completed through live inputs', () 
       const film = new Film(recording);
       assert.ok(film.length > 0, item.id);
       assert.ok(film.cuts.length >= item.steps.length + 2, item.id);
+      const transitions = film.cuts.filter(i => film.frames[i].cue.completed);
+      assert.equal(transitions.length, item.steps.filter(step => step.cut).length, item.id);
       if (item.id === 'call') {
         for (const title of ['Steer into green', 'Let go']) {
           assert.ok(film.cuts.some(index => film.frames[index].cue.title === title), title);
@@ -99,6 +101,23 @@ test('every lesson records a film and can be completed through live inputs', () 
       if (item.id === 'short') assert.ok(solved.now.shop.press.broken && !solved.now.shop.vise.broken);
     } finally { solved.close(); }
   }
+});
+
+test('holding the last pull keeps the result in view until the player releases E', () => {
+  const r = new Practice(core, lesson('lift'));
+  try {
+    for (const step of [0, 1]) {
+      for (let i = 0; i < 900 && !r.awaitRelease; i++) r.step(demonstrate(r));
+      assert.equal(r.index, step);
+      assert.equal(r.hint().key, 'Release E');
+      const result = r.now;
+      drive(r, () => ({ ...idle(r), buttons: BTN.use | BTN.hand, mx: 1 }), 300);
+      assert.equal(r.now, result, 'keep the call clock and the player on the same frame');
+      drive(r, idle, 1);
+      assert.equal(r.index, step + 1);
+      assert.ok(!r.now.me.work);
+    }
+  } finally { r.close(); }
 });
 
 test('getting up with a ripe bud requires another full incubation and a fresh plant input', () => {

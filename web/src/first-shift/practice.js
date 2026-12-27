@@ -18,6 +18,7 @@ export class Practice extends LocalSession {
     this.team = team;
     this.index = this.elapsed = this.since = 0;
     this.failure = '';
+    this.awaitRelease = false;
     this.slots = lesson.cast.map((a, i) => i === 0 ? this.slot : this.game.join(a.mimic ? 1 : 0));
     try {
       this.place(lesson.cast);
@@ -85,21 +86,38 @@ export class Practice extends LocalSession {
     throw new Error('Stage never became ready for ' + this.lesson.id);
   }
 
+  advance() {
+    const { cut } = this.action;
+    this.index++;
+    this.since = 0;
+    this.awaitRelease = false;
+    cut?.(this);
+  }
+
   step(input) {
     if (this.failure) return;
+    this.buttons = input.buttons;
+    // Finish the shot on the result. E and the last pull must not operate
+    // the next station, even when several ticks share a rendered frame.
+    if (this.awaitRelease) {
+      this.elapsed++;
+      this.since++;
+      if (!(this.buttons & BTN.use)) this.advance();
+      return;
+    }
     if (!this.passed) this.lesson.direct?.(this);
     // Leave the successful spray, planting or grab on screen long enough
     // to see what it did. A held button can't start another action here.
     super.step(this.passed ? control(this.body, 0) : input);
     this.elapsed++;
     this.since++;
-    this.buttons = input.buttons;
     if (this.finished) return;
     if (this.action.passed(this)) {
-      const { cut } = this.action;
-      this.index++;
-      this.since = 0;
-      cut?.(this);
+      if (this.action.cut && (this.buttons & BTN.use)) {
+        this.awaitRelease = true;
+        this.before = this.now;
+        this.since = 0;
+      } else this.advance();
       return;
     }
     this.failure = this.lesson.failed?.(this) || '';
@@ -127,6 +145,7 @@ export class Practice extends LocalSession {
 
   /** What to do next, using the same snapshot the player received. */
   hint() {
+    if (this.awaitRelease) return { key: 'Release E', title: 'Let go to move on', hint: 'Release E when you’re ready for the next scene.', completed: true };
     const { me } = this.now;
     const step = this.action;
     if (!step) return { title: this.recording ? 'Your turn' : 'Drill complete', hint: this.lesson.end };

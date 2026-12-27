@@ -749,7 +749,7 @@ export class Hud {
       const st = this.scenery.stations[m.focusId];
       if (st.what === STATION.valve) {
         const pipe = s.regions[st.sector], wrong = fault(st, s);
-        if (m.offer === JOB.seal) return ['E', me.kit === KIT.wrench ? 'Half turn with the wrench' : 'Hold to shut the valve', 0, wrong];
+        if (m.offer === JOB.seal) return ['E', me.kit === KIT.wrench ? 'Shut valve · Half the turns' : 'Hold to shut the valve', 0, wrong];
         if (m.offer === JOB.repair) return ['E', 'Hold to mend the pipe · Uses the kit', 0, wrong];
         if (m.offer === JOB.fit) return ['E', 'Fit a collar · Stops gas damage', 0, { fit: fixturePicture(st, this.scenery) }];
         if (m.offer === JOB.resupply) return ['E', 'Fill one spray from the line', 0];
@@ -759,7 +759,7 @@ export class Hud {
       }
       if (st.what === STATION.receptacle) {
         const wrong = fault(st, s);
-        if (m.offer === JOB.seal) return ['E', me.kit === KIT.wrench ? 'Half turn to cut off the short' : 'Hold to cut off the short', 0, wrong];
+        if (m.offer === JOB.seal) return ['E', me.kit === KIT.wrench ? 'Cut off short · Half the turns' : 'Hold to cut off the short', 0, wrong];
         if (m.offer === JOB.repair) return ['E', 'Hold to mend the cradle · Uses the kit', 0, wrong];
         return ['', wrong?.needs[0] === 'hand' ? `Put down the ${cargo(m)} to cut this off` : 'Cradle', 0, wrong];
       }
