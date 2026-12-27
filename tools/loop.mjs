@@ -1,8 +1,9 @@
 // The loop at the top of the README, played by the game: node tools/loop.mjs [--draft] [shot ...]
 //
-// Each shot is rehearsed here against the compiled rules, by the ordinary controls. The page plays the inputs
-// again in front of a camera, and ffmpeg makes .shots/loop.gif. --draft takes a few frames of each for a contact
-// sheet, and --encode makes the GIF again from frames already there.
+// Each shot but the last two is rehearsed here against the compiled rules, by the ordinary controls, and the page
+// plays the inputs again in front of a camera. The lift is staged, and only its ending is the game's own. ffmpeg
+// makes .shots/loop.gif. --draft takes a few frames of each for a contact sheet, and --encode makes the GIF again
+// from frames already there.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
