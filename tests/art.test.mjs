@@ -4,7 +4,7 @@ import test from 'node:test';
 import { DoubleSide, Float32BufferAttribute, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import '../tools/load-models.mjs';
 import { GRIP, KINDS, loadCore } from '../web/src/core.js';
-import { propPicture } from '../web/src/illustrations.js';
+import { disguise, picture, propPicture } from '../web/src/illustrations.js';
 import { Chase } from '../web/src/gfx/chase.js';
 import { wallDistance } from '../web/src/gfx/surfaces.js';
 import { anatomy, model, propGeometry } from '../web/src/gfx/models.js';
@@ -30,8 +30,17 @@ test('every copyable shape and the cell cradle have a distinct picture of their 
     const key = propPicture(kind);
     assert.ok(key && !subjects.has(key), name);
     subjects.add(key);
-    const data = await readFile(new URL(`../web/assets/item-${key}.webp`, import.meta.url));
-    assert.equal(data.toString('ascii', 8, 12), 'WEBP', name);
+    const shell = disguise(kind);
+    assert.equal(!!shell, name !== 'cell cradle', name);
+    if (shell) {
+      assert.ok(picture(shell.folded).includes(`item-${key}.webp`), name);
+      assert.ok(picture(shell.calling).includes(`item-${key}.webp`), name);
+    }
+    for (const image of shell ? [key, shell.walking] : [key]) {
+      assert.ok(picture(image).includes(`item-${image}.webp`), name);
+      const data = await readFile(new URL(`../web/assets/item-${image}.webp`, import.meta.url));
+      assert.equal(data.toString('ascii', 8, 12), 'WEBP', name);
+    }
   }
 });
 

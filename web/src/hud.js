@@ -1,12 +1,12 @@
 // What the player reads: needs, prompts, warnings, the scanner's trace and the map.
 import { drawBreath, drawTrace } from './trace.js';
 import { INK } from './palette.js';
-import { AWAKE, CRADLES_LEAST, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LIFT_STATE, LOOT, ORE_CAP, SEAR, STATION, STRAINS, TOOL, changingShape, yields } from './core.js';
+import { AWAKE, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LIFT_STATE, LOOT, ORE_CAP, SEAR, STATION, STRAINS, TOOL, changingShape, yields } from './core.js';
 import { actorName } from './cast.js';
 import { gesture, showGesture } from './gestures.js';
-import { picture, pips } from './illustrations.js';
+import { disguise, fixturePicture, picture, pips, propPicture } from './illustrations.js';
 import { fateLine } from './honours.js';
-import { dispatchLine, unfound, welcome } from './dispatch.js';
+import { dispatchLine, radioCue, unfound, welcome } from './dispatch.js';
 import { MACHINES, SECTORS, banks, lastLegs, list, sectorAt } from './regions.js';
 import { ease } from './session.js';
 import { Dashboard } from './dashboard.js';
@@ -37,6 +37,22 @@ const provision = e => e.b
   ? `${svg('fuel')} +${e.b}<span class="spoken"> fuel</span>`
   : `+ ${picture('flare')}${gesture('G')}<span class="spoken">Flare · Press G to light the way</span>`;
 
+// The object turns in 3D above the caption. Point to its destination below.
+function receipt(loot, me, m, before, loose) {
+  const kit = foundTool[loot], tool = gear[kit];
+  if (tool) {
+    if (before?.kit === kit) return [tool.name, 'Spare at your feet', tool.ink, [tool.icon, 'drop']];
+    if (me.kit === kit) return [tool.name, 'On your suit', tool.ink, [tool.icon, 'miner']];
+    return [tool.name, 'It’s at your feet', tool.ink, m.laden ? [tool.icon, 'drop'] : [tool.icon, 'E', 'miner']];
+  }
+  if (loot === LOOT.core) return loose ? ['Power cell', 'At your feet', INK.cell, ['cell', 'drop']]
+    : ['Power cell', 'Behind the lift', INK.cell, ['cell', 'socket']];
+  if (loot === LOOT.collar) return ['Pipe collar', 'Protect a sound pipe', INK.mist, ['collar', 'valve']];
+  return !before || before.charges < m.fullCharges
+    ? ['Can of spray', 'Can full', INK.mist, ['spray', 'clear']]
+    : ['Can of spray', 'You were full · Sent to the tank', INK.mist, ['spray', 'refill']];
+}
+
 // An arrow always leads to the next physical step. Keep names and chat out of this markup.
 function routeArt(steps) {
   return steps.map(item => {
@@ -46,7 +62,7 @@ function routeArt(steps) {
 }
 
 function order(s, hive) {
-  if (hive) return routeArt(['mimic', 'hiding', 'grip', 'emptyLift']);
+  if (hive) return routeArt(['mimic', 'grip', 'emptyLift']);
   const load = (count, from, to) => `<span class="load">×${count} ${routeArt([from, to])}</span>`;
   return load(s.coresNeeded - s.cores, 'cell', 'socket') + load(s.quota, 'heap', 'cart') + routeArt(['call', 'aboard']);
 }
@@ -89,6 +105,7 @@ export class Hud {
     this.provision = '';
     this.findAge = 0;
     this.found = this.before = undefined;
+    this.foundLoose = false;
     this.lampWas = this.litOnce = false;
     this.box = scenery.stations.find((st) => st.what === STATION.lift);
     this.cart = scenery.stations.find((st) => st.what === STATION.cart);
@@ -106,6 +123,7 @@ export class Hud {
     this.sight = new Map();
     $('#feed').replaceChildren();
     this.radio = { lines: [], t: 0, hello: true };
+    this.flow = null;
     $('#dispatch').classList.remove('on');
     this.root.hidden = false;
   }
@@ -115,6 +133,7 @@ export class Hud {
     this.trace = { t: 9, result: null };
     this.provision = '';
     this.found = this.before = undefined;
+    this.foundLoose = false;
     this.findAge = 0;
     for (const { event, age } of history) {
       this.#readScan(event, view.snap.slot, age);
@@ -136,96 +155,159 @@ export class Hud {
   /** Hive names go by seat, so a hunter out of sight still has one. */
   absent(slot, actors) { return { slot, mimic: true, name: slot - [...actors.values()].filter((a) => !a.mimic).length }; }
   name(a) { return a ? this.names[a.slot] ?? actorName(a) : 'Someone'; }
-  feed(message, tone = '') {
-    const li = document.createElement('li');
-    li.textContent = message;
-    li.className = tone;
-    li.addEventListener('animationend', () => li.remove());
+  /** The sign and name fit beside the gauges. Keep the full account for speech. */
+  feed(message, tone, label, ...steps) {
     const list = $('#feed');
+    const duplicate = [...list.children].find(item => item.getAttribute('aria-label') === message);
+    const li = document.createElement('li');
+    li.className = tone;
+    li.setAttribute('aria-label', message);
+    li.innerHTML = `<span aria-hidden="true"></span><span class="route" aria-hidden="true">${routeArt(steps)}</span>`;
+    li.firstChild.textContent = label;
+    if (duplicate) {
+      li.dataset.count = Number(duplicate.dataset.count ?? 1) + 1;
+      li.firstChild.append(' ×' + li.dataset.count);
+      duplicate.remove();
+    }
+    li.addEventListener('animationend', () => li.remove());
     list.append(li);
-    while (list.children.length > 6) list.firstChild.remove();
+    while (list.children.length > 3) list.firstChild.remove();
+    return li;
+  }
+
+  #cancel(topic) {
+    const r = this.radio;
+    if (r.topic === topic) r.t = 0;
+    r.lines = r.lines.filter(item => item.topic !== topic);
   }
 
   react(e, view) {
     const { snap, actors } = view, self = snap.slot, hive = actors.get(self)?.mimic;
     const who = this.name(actors.get(e.a)), you = e.a === self;
-    const line = dispatchLine(e, { ...view, stations: this.scenery.stations }, (slot) => this.name(actors.get(slot)));
-    if (e.what === 'gridLost') {
-      this.radio.lines.length = 0;
-      this.radio.t = 0;
+    const subject = you ? 'You' : who;
+    const relief = hive ? 'bad' : 'good', trouble = hive ? 'good' : 'bad';
+    const { stations } = this.scenery;
+    const line = dispatchLine(e, { ...view, stations }, slot => this.name(actors.get(slot)));
+    if (line) {
+      const [topic, route] = radioCue(e, snap, stations, hive);
+      const r = this.radio;
+      if (e.what === 'gridLost') {
+        r.lines.length = 0;
+        r.t = 0;
+      }
+      if (topic === 'line' || topic === 'pump') this.flow?.remove();
+      this.#cancel(topic);
+      r.lines.push({ topic, route, line });
     }
-    if (line) this.radio.lines.push({ line });
     switch (e.what) {
       case 'coreDropped': if (you) this.foundLoose = true; break;
-      case 'coreTaken': this.feed(you ? 'You have a power cell' : `${who} is carrying a power cell`, 'cell'); break;
-      case 'made': if (!hive) this.feed(e.b === 1 ? 'The press sent a richium to the cart' : 'The kit maker hung up a repair kit', 'good'); break;
-      case 'oreBanked': this.feed(`${you ? 'You' : who} loaded ${e.b} richium`); break;
-      case 'grapple': if (!you) this.feed(hive ? `${this.name(actors.get(e.b % 100))} has ${who}` : `${who} is caught. Spray it off them`, hive ? 'good' : 'bad'); break;
-      case 'eaten': if (hive || !line) this.feed(`${you ? 'You were' : `${who} was`} eaten`, hive ? 'good' : 'bad'); break;
+      case 'coreTaken':
+        this.feed(you ? 'You have a power cell' : `${who} is carrying a power cell`, 'cell', subject, 'cell');
+        break;
+      case 'made':
+        if (!hive) {
+          if (e.b === 1) this.feed('The press sent richium to the cart', 'good', '+1', 'press', 'cart');
+          else this.feed('The kit maker hung up a repair kit', 'good', '+1', 'maker', 'kit');
+        }
+        break;
+      case 'oreBanked':
+        this.feed(`${subject} loaded ${e.b} richium`, relief, `${subject} +${e.b}`, 'heap', 'cart');
+        break;
+      case 'grapple':
+        if (!you) {
+          const hunter = hive && this.name(actors.get(e.b % 100));
+          this.feed(hive ? `${hunter} has ${who}` : `${who} is caught. Help them`, trouble, hive ? `${hunter} · ${who}` : who, 'grip');
+        }
+        break;
+      case 'eaten':
+        if (hive || !line) this.feed(`${subject} eaten`, trouble, subject, 'lost');
+        break;
       case 'freed':
-        if (e.a !== e.b) this.feed(`${e.b === self ? 'You' : this.name(actors.get(e.b))} freed ${you ? 'you' : who}`, hive ? 'bad' : 'good');
-        else if (you && !snap.me.breakaway) this.feed('You slipped free', 'good');
+        if (e.a !== e.b) {
+          const helper = e.b === self ? 'You' : this.name(actors.get(e.b));
+          this.feed(`${helper} freed ${you ? 'you' : who}`, relief, `${helper} · ${subject}`, 'freed');
+        } else if (you && !snap.me.breakaway) this.feed('You slipped free', 'good', subject, 'freed');
         break;
       case 'scanMimic': case 'scanClear': case 'scanStart':
         this.#readScan(e, self, 0);
-        if (e.what === 'scanMimic' && !you) this.feed(hive ? (e.b === self ? 'A scan found you' : 'A scan found one of us') : `${who} scanned a mimic`, 'bad');
+        if (e.what === 'scanMimic' && !you) {
+          const found = e.b === self ? 'A scan found you' : 'A scan found one of us';
+          this.feed(hive ? found : `${who} scanned a mimic`, 'bad', hive ? e.b === self ? 'You' : 'Spotted' : who, 'scan', 'mimic');
+        }
         break;
-
-      case 'blackout': this.feed(`${SECTORS[e.a]} is dark. Its cell is out`, hive ? 'good' : 'bad'); break;
-      case 'sabotage': this.feed(`${this.#fixture(e.a)} ${e.b < 0 ? 'corroded through' : 'torn open'}`, hive ? 'good' : 'bad'); break;
+      case 'blackout': this.feed(`${SECTORS[e.a]} is dark. Its cell is out`, trouble, SECTORS[e.a], 'lampOff'); break;
+      case 'sabotage':
+        if (!line) this.feed(`${this.#fixture(e.a)} broken`, trouble, SECTORS[stations[e.a].sector], fixturePicture(stations[e.a]), 'broken');
+        break;
       case 'repaired':
-        this.feed(`${you ? 'You' : who} mended ${this.#fixture(e.b).toLowerCase().replace('the shaft', 'the Shaft')}`, hive ? 'bad' : 'good');
+        if (!line) {
+          const sign = fixturePicture(stations[e.b]);
+          this.#cancel(sign === 'valve' ? 'line' : sign);
+          this.feed(`${subject} mended ${this.#name(stations[e.b])}`, relief, subject, sign, 'clear');
+        }
         if (!hive) this.#flowing(snap, e.b);
         break;
       case 'provisioned':
         this.provision = provision(e);
         break;
-      case 'salvaged':
+      case 'salvaged': {
         if (you && e.b !== LOOT.empty) this.found = e.b;
-        if (e.b === LOOT.empty || e.b === LOOT.core) break;
-        if (e.b === LOOT.can) { if (you || !hive) this.feed(`${you ? 'You' : who} found a full can of spray`, 'good'); break; }
-        this.feed(`${you ? 'You' : who} found ${e.b === LOOT.collar ? 'a pipe collar. It fits any whole pipe' : `a ${gear[foundTool[e.b]].name.toLowerCase()}`}${you && e.b !== LOOT.collar && actors.get(self).kit !== foundTool[e.b] ? '. It’s on the floor' : ''}`, hive ? 'bad' : 'good');
+        if (e.b === LOOT.empty || e.b === LOOT.core || you) break;
+        if (e.b === LOOT.can) {
+          if (!hive) this.feed(`${who} found a full can of spray`, 'good', who, 'box', 'spray');
+        } else if (e.b === LOOT.collar) {
+          this.feed(`${who} found a pipe collar`, relief, who, 'box', 'collar');
+        } else {
+          const item = gear[foundTool[e.b]];
+          this.feed(`${who} found a ${item.name.toLowerCase()}`, relief, who, 'box', item.icon);
+        }
         break;
-      case 'collared': this.feed(`${you ? 'You' : who} collared the ${SECTORS[e.b]} line. Gas can’t burst it`, hive ? 'bad' : 'good'); break;
-      case 'kitMade': if (!hive) this.feed(you ? 'Repair kit on the rack' : `${who} made a repair kit`, 'good'); break;
-      case 'kitTaken': if (you) this.feed('You have a repair kit. Drawing spray drops it', 'good'); break;
-      case 'kitDropped': if (you) this.feed('You put the repair kit down'); break;
-      case 'oreTaken': if (!hive) this.feed(`${you ? 'You have' : `${who} is carrying`} ${e.b} richium`, you ? 'good' : undefined); break;
-      case 'oreDropped': if (!hive) this.feed(`${you ? 'You' : who} put down ${e.b} richium`); break;
+      }
+      case 'collared': this.feed(`${subject} protected the ${SECTORS[e.b]} line`, relief, SECTORS[e.b], 'collar', 'valve'); break;
+      case 'kitMade': if (!hive) this.feed(`${subject} made a repair kit`, 'good', subject, 'kitBench', 'kit'); break;
+      case 'kitTaken': if (you) this.feed('You have a repair kit. Drawing spray drops it', 'good', subject, 'kit'); break;
+      case 'kitDropped': if (you) this.feed('You put the repair kit down', '', subject, 'kit', 'drop'); break;
+      case 'oreTaken': if (!hive) this.feed(`${subject} carrying ${e.b} richium`, you ? 'good' : '', `${subject} · ${e.b}`, 'heap'); break;
+      case 'oreDropped': if (!hive) this.feed(`${subject} put down ${e.b} richium`, '', `${subject} · ${e.b}`, 'heap', 'drop'); break;
       case 'rebuilt':
-        if (e.b !== KIT.harness) this.feed(`${gear[e.b].name} ready at the tool wall`, 'good');
-        else if (!hive) this.feed(`${you ? 'Your' : who + '’s'} harness is as good as new`, 'good');
+        if (e.b !== KIT.harness) this.feed(`${gear[e.b].name} ready at the tool wall`, 'good', 'Ready', 'hook', gear[e.b].icon);
+        else if (!hive) this.feed(`${subject} mended the harness`, 'good', subject, 'harness', 'clear');
         break;
       case 'equipped':
-        if (you && e.b === KIT.harness && snap.me.wear >= 1) this.feed('Haul harness · Torn. Take it to the repair bench', 'bad');
-        else if (you) this.feed(e.b ? `${gear[e.b].name} · ${gear[e.b].perk}` : 'Tool returned', 'good');
+        if (you && e.b === KIT.harness && snap.me.wear >= 1) this.feed('Harness torn. Take it to the repair bench', 'bad', 'Torn', 'harness', 'bench');
+        else if (you && e.b) this.feed(`${gear[e.b].name} · ${gear[e.b].perk}`, 'good', gear[e.b].short, gear[e.b].icon);
+        else if (you) this.feed('Tool returned', 'good', 'Returned', 'hook');
         break;
-      // One too many takes the grid with it, and there is nothing left to cut off.
-      case 'shorted': if (snap.grid && (lastLegs(snap)?.length ?? CRADLES_LEAST) >= CRADLES_LEAST) this.feed(`Short in ${SECTORS[e.a]} · Cut it off at the cradle`, hive ? 'good' : 'bad'); break;
-      case 'cutOff': this.feed(`${you ? 'You' : who} cut off the short in ${SECTORS[e.b]}`, hive ? 'bad' : 'good'); break;
+      case 'cutOff':
+        if (!line && snap.grid) this.feed(`${subject} cut off the short in ${SECTORS[e.b]}`, relief, SECTORS[e.b], 'short', 'clear');
+        break;
       case 'rupture':
-        this.feed(`Spray pipe burst in ${SECTORS[e.a]} · Nothing gets past it`, hive ? 'good' : 'bad');
+        if (!line) this.feed(`Spray pipe burst in ${SECTORS[e.a]}`, trouble, SECTORS[e.a], 'valve', 'broken');
         break;
-      case 'sealed': this.feed(`${you ? 'You' : who} shut the valve in ${SECTORS[e.b]}`, hive ? 'bad' : 'good'); break;
+      case 'sealed':
+        if (!line) this.feed(`${subject} shut the valve in ${SECTORS[e.b]}`, relief, SECTORS[e.b], 'valve', 'clear');
+        break;
       case 'kitLost':
-        if (hive) break;
-        if (e.b === KIT.harness) this.feed(`${you ? 'Your' : who + '’s'} harness tore${you ? ' · Mend it at the repair bench' : ''}`, 'bad');
-        else this.feed(`${you ? 'Your' : who + '’s'} ${gear[e.b].name.toLowerCase()} corroded · At the bench`, 'bad');
+        if (!hive && !line) this.feed(`${subject} lost a ${gear[e.b].name.toLowerCase()}. Mend it at the bench`, 'bad', subject, gear[e.b].icon, 'bench');
         break;
       case 'sporeHit':
-        if (you && !(e.b && snap.me.job === JOB.uproot)) this.feed(e.b ? `Root still alive · ${sprays(e.b)} to kill it` : 'Root destroyed · Gas clearing', e.b ? '' : 'good');
+        if (you && !(e.b && snap.me.job === JOB.uproot)) {
+          if (e.b) this.feed(`Root still alive · ${sprays(e.b)} to kill it`, '', `×${e.b}`, 'spray', 'spore');
+          else this.feed('Root destroyed · Gas clearing', 'good', 'Clearing', 'spore', 'clear');
+        }
         break;
-      case 'relight': this.feed(snap.grid ? `${SECTORS[e.a]} has its cell back` : `Cell returned in ${SECTORS[e.a]}`, hive ? 'bad' : 'good'); break;
-      case 'rally': if (!hive && !you) this.feed(`${who} is calling you over`); break;
+      case 'relight': this.feed(`Cell returned in ${SECTORS[e.a]}`, relief, SECTORS[e.a], 'cell', snap.grid ? 'lamp' : 'socket'); break;
+      case 'rally': if (!hive && !you) this.feed(`${who} is calling you over`, '', who, 'rally'); break;
       case 'misted':
-        if (you) this.feed('Caught in the mist', 'bad');
-        else if (e.b === self) this.feed('Your cloud caught a hunter', 'good');
+        if (you) this.feed('Caught in the mist', 'bad', 'Mist', 'spray', 'mimic');
+        else if (e.b === self) this.feed('Your cloud caught a hunter', 'good', 'Hit', 'spray', 'mimic');
         break;
-      case 'bluffed': this.feed('They believed it', 'good'); break;
-      case 'hatched': this.feed('Another one hatches'); break;
+      case 'bluffed': this.feed('They believed it', 'good', 'Fooled them', 'trusted'); break;
+      case 'hatched': this.feed('Another one hatches', '', '+1', 'mimic'); break;
       case 'resupplied':
-        if (you && Math.hypot(e.x - this.refill.x, e.z - this.refill.z) > 2) this.feed('One spray from the line', 'good');
-        else if (you) this.feed(e.b ? `Fuel full, and ${sprays(e.b)}. ${shelf(snap.stock)}` : 'Fuel full', 'good');
+        if (you && away(e, this.refill) > 2) this.feed('One spray from the line', 'good', '+1', 'spray');
+        else if (you && e.b) this.feed(`Fuel full, and ${sprays(e.b)}. ${shelf(snap.stock)}`, 'good', `+${e.b}`, 'spray');
+        else if (you) this.feed('Fuel full', 'good', 'Full', 'fuel');
         break;
     }
   }
@@ -239,21 +321,25 @@ export class Hud {
       if (view.snap.time < 5) {
         r.lines.push({ line: welcome(view), first: true });
         const follow = unfound(view);
-        if (follow) r.lines.push({ line: follow });
+        if (follow) r.lines.push({ line: follow, route: ['case', 'cell'], topic: 'order' });
       }
     }
     if (r.lines.length > 2) r.lines.splice(0, r.lines.length - 2);
     // Nobody listens to the radio with something wrapped round them. The news waits.
-    const held = view.actors.get(view.snap.slot).held > 0;
+    const held = view.snap.me.held || view.snap.me.scanned || view.snap.me.grip !== GRIP.open;
     if (!held && r.lines.length && r.t < (r.lines.length > 1 ? 1.6 : 0.4)) {
-      const hive = view.actors.get(view.snap.slot).mimic, { line, first } = r.lines.shift();
+      const hive = view.actors.get(view.snap.slot).mimic, { line, first, topic, route } = r.lines.shift();
+      r.topic = topic;
       const panel = $('#dispatch');
       panel.classList.toggle('order', !!first);
       if (first) {
         panel.innerHTML = `<span class="route" aria-hidden="true">${order(view.snap, hive)}</span><span class="spoken"></span>`;
         panel.lastElementChild.textContent = line;
         panel.append(hive ? 'Leave the cage empty' : 'One rider wins');
-      } else panel.textContent = line;
+      } else {
+        panel.innerHTML = `<span class="route" aria-hidden="true">${routeArt(route)}</span>`;
+        panel.append(line);
+      }
       r.t = 2.4 + line.length * 0.045;
       view.events.push({ what: hive ? 'murmur' : 'radio', a: -1, b: 0, x: 0, z: 0 });
     }
@@ -264,74 +350,92 @@ export class Hud {
   #task(s, me, rescue) {
     if (me.mimic) {
       if (s.me.grip !== GRIP.open || s.me.scanned || s.me.latch >= 0) return ['', ''];
-      if (s.me.job === JOB.spring) return ['Opening for the catch', 'They can still turn or get away.'];
-      if (s.me.reeling) return ['Your legs are running backwards', s.me.inMist ? 'Turn or strafe out of the mist. Crossing back in starts this again.' : 'Turn or strafe to steer them away from the crew.'];
-      if (s.me.seized) return ['Your legs won’t hold a line', 'You can’t grab or change shape yet. Get out of sight.'];
+      if (s.me.job === JOB.spring) return ['Springing', 'They can still turn.', null, ['back', 'grip']];
+      if (s.me.reeling) return ['Driven back', s.me.inMist ? 'Strafe out of the mist.' : 'Turn or strafe into shade.', null, ['A or D', 'shade']];
+      if (s.me.seized) return ['Stunned', 'Get out of sight.', null, ['shade', 'Wait']];
       if (s.me.prey >= 0 && s.me.set < 1 && s.me.cooldown <= 0) return ['Their back is open', 'Grab before they turn.', null, ['back', 'Left mouse', 'grip']];
       if (s.me.set >= 1 && s.me.prey >= 0) return ['Their back is open', 'Spring before they turn.', null, ['back', 'Left mouse', 'grip']];
-      if (s.me.set < 1 && s.me.guarded && s.me.prey < 0) return ['They’re facing you', me.native ? 'Get behind them or run for shade.' : 'You can’t set this close. Get behind a miner or back off.'];
-      if (s.me.job === JOB.shed) return ['Slipping out of your shell', 'You’ll run faster in the dark. Keep out of their lamps.'];
-      if (s.me.job === JOB.morph) return ['Growing a shell', 'Wait for the click.', null, ['mimic', 'Wait', 'shell']];
-      if (s.me.noRoom) return ['Give your shell room', 'Take a step clear, or turn the narrow end towards cover.'];
-      if (me.exposure > SEAR && !s.me.setting) return ['The light is searing you', me.native ? 'It slows you and loosens your grip. Get into the dark.' : 'It slows you and loosens your grip. Get into the dark, or fold into your shell.'];
-      if (s.me.setting && s.me.tag > 0) return ['They can see your outline', 'Press Space to get away, or grab before they spray.'];
-      if (s.me.set >= 1 && s.me.ringing > 0) return ['Listen twice', 'A green second step is false. Trust the Grab prompt.'];
+      if (s.me.set < 1 && s.me.guarded && s.me.prey < 0) return ['They’re facing you', 'Circle behind them.', null, ['miner', 'A or D', 'back']];
+      if (s.me.job === JOB.shed) return ['Shedding', 'Run faster in the dark.', null, ['Wait', 'mimic', 'shade']];
+      if (s.me.job === JOB.morph) {
+        const next = disguise(me.morph?.kind);
+        return ['Growing a shell', 'Wait for the click.', null, ['mimic', 'Wait', next?.walking ?? 'shell']];
+      }
+      if (s.me.noRoom) return ['Make room', 'Step clear or turn.', null, ['A or D', 'Space']];
+      if (me.exposure > SEAR && !s.me.setting) return ['Light burns', 'Retreat into shade.', null, ['lamp', 'run', 'shade']];
+      if (s.me.setting && s.me.tag > 0) return ['They can see you', 'Grab or get away.', null, ['eye', 'Space', 'run']];
+      if (s.me.set >= 1 && s.me.ringing > 0) return ['False footsteps', 'Trust the grab cue.', null, ['walk', 'barred']];
       if (s.actors.some((a) => a.mimic && holding(a) && Math.hypot(a.x - me.x, a.z - me.z) < 12)) {
-        return ['Cover the catch', 'Watch for a rescue from another angle. One spray can catch you both.'];
+        return ['Cover the catch', 'Flank the rescuer.', null, ['walker', 'back', 'grip']];
       }
       if (s.lift !== LIFT_STATE.waiting) return ['Stop every rider', s.grid ? 'Catch a straggler.' : 'Strike in the dark.', null, ['grip', 'emptyLift']];
-      if (!s.grid) return ['The dark is yours', 'You run faster, feed faster and get over spray sooner, and more so every minute. Keep out of their lamps.'];
+      if (!s.grid) return ['Hunt in darkness', 'Avoid their lamps.', null, ['shade', 'grip']];
       if (s.me.site && !s.clouds.some(c => c.own && c.stage)) return ['Plant a spore', 'Aim low near a machine.', null, ['target', 'G', 'spore']];
-      if (s.me.calling) return ['Imitating a field case', 'Each click lights up nearby shapes. Stay shut for the last pull. Sonar stops the call.'];
-      if (s.me.canSignal) return ['Make the lid worth opening', 'Press E to imitate a field case. The real ones hold a cell or a drill, and the lift needs those cells.'];
+      const shell = disguise(me.kind);
+      if (s.me.calling) return ['Imitating a case', 'Wait for the last pull.', null, [shell.calling, 'Wait', 'grip']];
+      if (s.me.canSignal) return ['Lure a miner', 'Imitate a field case.', null, [shell.folded, 'E', shell.calling]];
       if (s.me.job === JOB.sabotage || s.me.offer === JOB.sabotage) {
         return this.scenery.stations[s.me.focusId]?.what === STATION.strings
-          ? ['Cut the string lights', 'Every bulb in the diggings goes out.']
-          : ['Tear it open', 'Somebody has to bring the wrench to mend it.'];
+          ? ['Cut the lights', 'Darken the diggings.', null, ['strings', 'Hold E', 'lampOff']]
+          : ['Tear it open', 'Ambush the repair.', null, [fixturePicture(this.scenery.stations[s.me.focusId]), 'Hold E', 'broken']];
       }
-      if (me.native) return ['Copy a prop', 'Look at a crate or locker.', null, ['case', 'E', 'shell']];
-      if (KINDS[me.kind].opens && me.used) return ['Shut your lid', 'Give them a reason to open it.', null, ['shell', 'F', 'case']];
+      if (s.me.offer === JOB.morph) {
+        const next = disguise(this.scenery.props[s.me.focusId].kind);
+        return [me.native ? 'Copy a prop' : 'Change shape', 'Faster in shadow.', null, [next.prop, 'E', next.walking]];
+      }
+      if (s.me.focus === FOCUS.prop && this.scenery.props[s.me.focusId]?.kind === CRADLE) {
+        return ['Fixed to the floor', 'Find a loose object.', null, ['socket', 'barred']];
+      }
+      if (me.native) return ['Copy a prop', 'Look at a loose object.', null, ['target', 'E', 'shell']];
+      if (KINDS[me.kind].opens && me.used) return ['Shut your lid', 'Give them a reason to open it.', null, [s.me.setting ? shell.folded : shell.walking, 'F', shell.prop]];
       const down = this.#down(s).filter((st) => st.what !== STATION.valve && (st.what !== STATION.machine || st.sector === 5)).sort((a, b) => away(a, me) - away(b, me))[0];
-      if (down && !s.me.setting) return [`Ambush the repair in ${SECTORS[down.sector]}`, 'Hide beside it. Watch for the wrench.', null, ['shell', 'Space', 'hiding']];
+      if (down && !s.me.setting) return [`Ambush the repair in ${SECTORS[down.sector]}`, 'Hide beside it. Watch for the wrench.', null, [shell.walking, 'Space', shell.folded]];
       if (s.me.setting) {
         return KINDS[me.kind].opens
-          ? ['Listen for footsteps', 'Wait for the last pull.', null, ['hiding', 'Wait', 'grip']]
+          ? ['Listen for footsteps', 'Wait for the last pull.', null, [shell.folded, 'Wait', 'grip']]
           : ['Listen for footsteps', 'They hear the pulse too.', null, ['Right mouse', 'sonar']];
       }
-      return ['Fold into cover', s.me.blend < 0.4 ? 'Stand beside others like you.' : 'Wait for busy hands.', null, ['shell', 'Space', 'hiding']];
+      return ['Fold into cover', s.me.blend < 0.4 ? 'Stand beside others like you.' : 'Wait for busy hands.', null, [shell.walking, 'Space', shell.folded]];
     }
     const m = s.me;
     if (m.lamp) this.litOnce = true;
     if (m.held) return ['', ''];
     if (s.lift === LIFT_STATE.open) {
-      if (aboard(me)) return ['You’re aboard', 'Cover the gate. Keep your crew free.'];
+      if (aboard(me)) return ['You’re aboard', 'Cover the gate.', null, ['spray', 'freed']];
       return ['Get in the lift', 'One rider wins.', this.gate, ['walker', 'W', 'aboard']];
     }
-    if (s.lift === LIFT_STATE.called) return ['Hold out by the shaft', !s.grid ? 'Cover the gate with your lamps until the lift lands.' : m.charges < m.fullCharges && s.stock ? 'Refill at the cabinet, then watch the way in.' : 'There is one way in. Watch it while the lights hold.', this.gate];
+    if (s.lift === LIFT_STATE.called) return ['Hold the gate', !s.grid ? 'Keep a lamp on them.' : 'Keep spray ready.', this.gate, [s.grid ? 'spray' : 'lamp', 'lift']];
     if (s.canCall) return ['Call the lift', s.grid ? 'Refill first. Cover the gate.' : 'Steady the needle on green.', this.box, ['call', 'E + mouse', 'lift']];
+    if (m.job === JOB.pull) return ['Pull!', 'Follow the swing.', null, ['hand', 'A or D', 'freed']];
+    const caught = rescue || s.actors.find(a => a.held === HELD.grappled && Math.hypot(me.x - a.x, me.z - a.z) < 10);
+    if (caught) {
+      const ready = me.tool === TOOL.spray, help = `Free ${this.name(caught)}`;
+      if (m.charges) return [help, 'Spray the hunter.', null, ready ? ['spray', 'Left mouse', 'freed'] : ['R', 'spray', 'freed']];
+      if (m.offer === JOB.pull) return [help, 'Pull with the swing.', null, ['grip', 'E', 'hand']];
+      return [help, 'Get close. Light slows the grip.', null, m.lamp ? ['lamp', 'grip'] : ['F', 'lamp', 'grip']];
+    }
     if (m.core) return this.#deliver(s, me);
     if (m.parts) return this.#fit(s, me);
     const nearShaft = Math.hypot(me.x - LIFT.x, me.z - LIFT.z) < 13;
     if (m.ore) return ['Load the ore cart', m.harnessed ? 'Running wears the straps.' : 'Drawing spray drops the load.', this.cart, ['heap', 'Hold E', 'cart']];
-    const caught = rescue || s.actors.find(a => a.held === HELD.grappled && Math.hypot(me.x - a.x, me.z - a.z) < 10);
-    if (m.job === JOB.pull) return ['Pull!', 'Swing the way they’re dragged and stay with them. Light on the hunter loosens its arms. Back away to let go.'];
-    if (caught) return [`Help ${this.name(caught)}`, m.charges ? 'Get close. Aim at the hunter and spray it off.' : 'Nothing to spray, so use your hands. Take hold and pull. The more light on the hunter, the better.'];
     if (!this.litOnce && m.light < 0.2 && m.fuel > 0) return ['Headlamp', 'Switch off in light to save fuel.', null, ['F', 'lamp']];
     if (me.torn && !s.shop.vise.broken) return ['Mend your harness', 'Use the repair bench.', this.bench, ['harness', 'bench']];
     const leak = this.valves.find((st) => s.regions[st.sector].leaking && away(st, me) < 14);
-    if (leak) return ['Shut the valve', 'The tank is draining.', leak, ['valve', 'E + mouse', 'clear']];
+    if (leak) return ['Shut the valve', 'Save the spray.', leak, ['valve', 'E + mouse', 'clear']];
     // Close by it is yours to deal with. Once the grid is badly shaken it is everybody's.
     const short = this.receptacles.filter((st) => s.regions[st.sector].shorting && (away(st, me) < 26 || s.grid < 0.65)).sort((a, b) => away(a, me) - away(b, me))[0];
     if (short) return [`Cut off the short in ${SECTORS[short.sector]}`, 'Save the lamps. Anyone can do it.', short, ['power', 'E + mouse', 'clear']];
     if (m.charges === 0) {
       const tap = this.valves.filter((st) => st.sector && s.regions[st.sector].tap >= 1 && !s.regions[st.sector].burst).sort((a, b) => away(a, me) - away(b, me))[0];
-      if (tap && (!s.stock || away(tap, me) < away(this.refill, me))) return ['You’re out of spray', `There’s one in the line in ${SECTORS[tap.sector]}. Fill up at the valve.`, tap];
-      if (s.stock) return ['You’re out of spray', `The tank at the green cabinet has ${sprays(s.stock)}.`, this.refill];
+      if (tap && (!s.stock || away(tap, me) < away(this.refill, me))) return ['You’re out of spray', `Refill in ${SECTORS[tap.sector]}.`, tap, ['valve', 'E + mouse', 'spray']];
+      if (s.stock) return ['You’re out of spray', `Cabinet · ${sprays(s.stock)}.`, this.refill, ['refill', 'E + mouse', 'spray']];
       const stop = stoppage(s, this.scenery), at = stop && this.scenery.stations.find((st) => st.what === stop.what && st.sector === stop.sector);
-      return ['You’re out of spray, and the tank is dry', stop ? `${cause(stop)}. The still can top up the tank.`
-        : 'The pump is filling the line. Keep somebody with spray beside you.', stop ? at : undefined];
+      return ['No spray left', stop ? cause(stop) : 'The line is filling.', at,
+        stop ? ['dry', 'wrench', stop.what === STATION.machine ? 'pump' : 'valve'] : ['pump', 'Wait', 'spray']];
     }
-    if (m.lowFuel) return m.lamp ? ['Your lamp is dying', 'Refill at the green cabinet in the Shaft, or switch off to get a little back.', this.refill] : ['Low fuel', 'Walk with the lamp off to recover a little, or fill up at the green cabinet.', this.refill];
+    if (m.lowFuel) return m.lamp
+      ? ['Low fuel', 'Switch off or refill.', this.refill, ['F', 'lampOff']]
+      : ['Low fuel', 'Walk unlit or refill.', this.refill, ['refill', 'E + mouse', 'fuel']];
     const chore = this.#chore(s, me, nearShaft);
     if (chore) return chore;
     if (nearShaft && s.shop.rack[KIT.harness - 1] && s.shop.wear[KIT.harness - 1] < 1 && !s.actors.some((a) => a.alive && a.harnessed) && (!me.kit || s.time > 60)) {
@@ -345,9 +449,9 @@ export class Hud {
       }
     }
     const left = !me.kit && s.tools.toSorted((a, b) => away(a, me) - away(b, me))[0];
-    if (left && away(left, me) < 30) return [`There’s a ${gear[left.kit].name.toLowerCase()} on the floor`, `${gear[left.kit].perk}. Your suit has room for a tool.`, left];
+    if (left && away(left, me) < 30) return [`Dropped ${gear[left.kit].name.toLowerCase()}`, gear[left.kit].perk, left, [gear[left.kit].icon, 'E', 'miner']];
     if (nearShaft && !me.kit && s.time < 60 && !s.shop.rack[KIT.drill - 1] && !s.shop.rack[KIT.harness - 1] && s.shop.hidden[KIT.drill] && s.shop.hidden[KIT.harness]) {
-      return ['Two hooks on the wall are empty', 'The last shift took the drill and the harness out to the diggings. Neither came back.', this.wall];
+      return ['Two empty hooks', 'Search the diggings.', this.wall, ['case', ['drill', 'harness']]];
     }
     if (nearShaft && s.shop.rack[KIT.drill - 1] && s.ore < s.quota && me.kit !== KIT.drill) {
       return ['Take the rock drill', 'Cut the whole seam. Keep watch.', this.wall, ['hook', 'E', 'drill']];
@@ -355,11 +459,11 @@ export class Hud {
     const lacking = s.ore < s.quota, heap = lacking && s.heaps.toSorted((a, b) => away(a, me) - away(b, me))[0];
     const seam = lacking && this.scenery.veins.find((v, i) => yields(s.veins[i], me.kit === KIT.drill) > 0 && away(v, me) < 3);
     if (seam && (!heap || away(heap, me) > 3 || heap.lumps < ORE_CAP)) {
-      return ['Cut the richium', heap && away(heap, me) < 3 ? `${heap.lumps} on the floor. ${ORE_CAP} make a full armful, or take what you have.` : `The lumps fall at your feet. ${ORE_CAP} make a full armful.`];
+      return ['Cut the richium', `${ORE_CAP} make a full load.`, null, ['seam', me.kit === KIT.drill ? 'Hold E' : 'E + mouse', 'heap']];
     }
-    if (heap && away(heap, me) < 9) return ['Pick up the richium', m.harnessed ? 'Carry it hands-free.' : 'Get cover for the walk back.', heap, ['heap', 'cart']];
+    if (heap && away(heap, me) < 9) return ['Pick up the richium', m.harnessed ? 'Carry it hands-free.' : 'Get cover for the walk back.', heap, ['heap', 'E', 'cart']];
     if (s.cores < s.coresNeeded && !(me.kit === KIT.drill && lacking)) return s.toFind ? this.#find(s) : this.#region(s, me);
-    if (heap) return ['Fetch the richium', m.harnessed ? 'Somebody left it on the floor. You have the harness for it.' : 'Somebody left it on the floor. It takes both arms.', heap];
+    if (heap) return ['Fetch the richium', 'Check the floor.', heap, ['heap', 'E', 'cart']];
     return ['Mine richium', 'Find gold in the side tunnels.', null, ['seam', 'cart']];
   }
 
@@ -376,13 +480,10 @@ export class Hud {
     this.found = undefined;
     // What they had before it, since the box may have filled them up or dressed them.
     if (loot) {
-      const tool = gear[foundTool[loot]], had = this.before ?? {}, spare = tool && had.kit === foundTool[loot];
-      const [name, note, ink] = tool ? [tool.name, spare ? 'You have one. This one’s at your feet for somebody else' : `${tool.perk}. ${me.kit === foundTool[loot] ? 'It’s on your suit' : `It’s at your feet${m.laden ? '' : '. Tap E to swap'}`}`, tool.ink]
-        : loot === LOOT.core ? ['Power cell', `${this.foundLoose ? 'It’s at your feet' : 'The lift needs it'}. ${s.toFind ? `${s.toFind} more ${s.toFind === 1 ? 'is' : 'are'} still shut in boxes` : 'That was the last one in a box'}`, INK.cell]
-          : loot === LOOT.collar ? ['Pipe collar', 'Put it on any spray pipe that’s whole, and gas can’t burst it', INK.mist]
-            : ['Can of spray', had.charges < m.fullCharges ? 'Your sprays are full again' : 'You were full, so it went in the crew’s tank', INK.mist];
+      const [name, note, ink, steps] = receipt(loot, me, m, this.before, this.foundLoose);
       this.#say('#found b', name);
-      this.#say('#found span', note);
+      this.#say('#found > span', note);
+      this.#say('#found .route', routeArt(steps), true);
       this.#say('#found em', this.provision, true);
       this.provision = '';
       box.style.setProperty('--ink', ink);
@@ -405,7 +506,10 @@ export class Hud {
     const { what, sector } = this.scenery.stations[id];
     if (what !== STATION.valve && !(what === STATION.machine && sector === 5)) return;
     const stop = stoppage(s, this.scenery);
-    this.feed(stop ? `Still no spray. ${cause(stop)}` : 'Spray is running to the tank', stop ? 'bad' : 'good');
+    this.flow?.remove();
+    this.flow = stop
+      ? this.feed(cause(stop), 'bad', SECTORS[stop.sector], stop.what === STATION.machine ? 'pump' : 'valve', 'broken')
+      : this.feed('Spray is running to the tank', 'good', 'Flowing', 'valve', 'refill');
   }
 
   /** The tool on your suit, big enough to know it from the corner of your eye. */
@@ -445,9 +549,9 @@ export class Hud {
   /** What to do with a repair kit in both hands. */
   #fit(s, me) {
     const st = this.#urgent(s, me, true);
-    if (!st) return ['Nothing needs that kit', 'Hang it back on the rack, or draw your spray to drop it.', this.press];
-    if (me.kit !== KIT.wrench) return ['Take the kit to whoever has the wrench', 'Drawing spray drops it. Anyone can pick it up again.', this.actorWith(s, KIT.wrench) ?? this.wall];
-    return [`Mend ${this.#name(st)}`, `${st.what === STATION.machine ? MACHINES[st.sector].gives : st.what === STATION.receptacle ? 'The lamps there come back on.' : 'You can’t hold spray with a kit in your hands.'} Bring somebody who can spray.`, st];
+    if (!st) return ['Return the kit', 'Hang it on the rack.', this.press, ['kit', 'kitBench']];
+    if (me.kit !== KIT.wrench) return ['Find the wrench', 'Share your kit.', this.actorWith(s, KIT.wrench) ?? this.wall, ['kit', 'wrench']];
+    return [`Mend ${this.#name(st)}`, 'Bring a lookout.', st, [['wrench', 'kit'], fixturePicture(st)]];
   }
   #name(st) { return this.#fixture(this.scenery.stations.indexOf(st)).replace('The ', 'the '); }
   actorWith(s, kit) { return s.actors.find((a) => !a.mimic && a.alive && !a.escaped && a.kit === kit && a.slot !== s.slot); }
@@ -456,19 +560,19 @@ export class Hud {
   #chore(s, me, nearShaft) {
     const hands = this.#urgent(s, me, false), kits = this.#urgent(s, me, true);
     if (me.kit === KIT.wrench) {
-      if (hands) return [`Mend ${this.#name(hands)}`, 'Just the wrench.', hands, ['wrench', 'E + mouse', 'clear']];
+      if (hands) return [`Mend ${this.#name(hands)}`, 'Just the wrench.', hands, ['wrench', 'E + mouse', fixturePicture(hands)]];
       if (!kits) return null;
       const near = s.kits.toSorted((a, b) => away(a, me) - away(b, me))[0];
-      if (near && (!s.shop.kits || away(near, me) < away(this.press, me))) return ['Pick up the repair kit', `It’s for ${this.#name(kits)}.`, { ...near, kit: true }];
-      if (s.shop.kits) return ['Take a repair kit', `It’s for ${this.#name(kits)}. The kits hang at the kit bench.`, this.press];
-      return ['The crew is out of repair kits', this.actorWith(s, KIT.crimper) ? 'Whoever has the crimper can make one.' : 'Swap to the crimper at the wall and make one.', this.press];
+      if (near && (!s.shop.kits || away(near, me) < away(this.press, me))) return ['Pick up the repair kit', `For ${this.#name(kits)}.`, { ...near, kit: true }, ['kit', 'E', 'wrench']];
+      if (s.shop.kits) return ['Take a repair kit', `For ${this.#name(kits)}.`, this.press, ['kitBench', 'E', 'kit']];
+      return ['No repair kits', this.actorWith(s, KIT.crimper) ? 'Find the crimper carrier.' : 'Take the crimper.', this.press, ['crimper', 'kitBench', 'kit']];
     }
     if (me.kit === KIT.crimper && !s.shop.press.broken && s.shop.kits < KIT_RACK && (nearShaft || kits && !s.shop.kits)) {
       return ['Make a repair kit', `${s.shop.kits} / ${KIT_RACK} on the rack.`, this.press, ['crimper', 'kitBench', 'kit']];
     }
-    if (nearShaft && s.shop.bench && !s.shop.vise.broken) return [`Mend the ${gear[s.shop.bench].name.toLowerCase()}`, 'Match the leads at the bench. Any tool will do, or none.', this.bench];
+    if (nearShaft && s.shop.bench && !s.shop.vise.broken) return [`Mend the ${gear[s.shop.bench].name.toLowerCase()}`, 'Match the leads.', this.bench, ['bench', 'E + mouse', gear[s.shop.bench].icon]];
     const dry = kits?.sector === 5 && s.stock < 6;
-    if (nearShaft && (hands || dry) && !this.actorWith(s, KIT.wrench) && s.shop.rack[KIT.wrench - 1]) return [`${cap(this.#name(hands ?? kits))} is broken`, 'Nobody has the wrench. Take it from the wall.', this.wall];
+    if (nearShaft && (hands || dry) && !this.actorWith(s, KIT.wrench) && s.shop.rack[KIT.wrench - 1]) return [`${cap(this.#name(hands ?? kits))} is broken`, 'Take the wrench.', this.wall, ['hook', 'E', 'wrench']];
     return null;
   }
 
@@ -476,12 +580,14 @@ export class Hud {
   #deliver(s, me) {
     const m = s.me, dark = SECTORS.findIndex((_, i) => i && !s.regions[i].cell && i === sectorAt(this.scenery, me.x, me.z));
     if (s.cores < s.coresNeeded) return ['Fill the lift sockets', dark > 0 && s.grid ? `Or relight ${SECTORS[dark]}.` : 'Behind the lift cage.', this.banks.toSorted((a, b) => away(a, me) - away(b, me))[0], ['cell', 'socket']];
-    return ['The lift has all its cells', 'Light a dark region with this one, or put it down.'];
+    return ['The lift is powered', 'Relight a room or drop it.', null, ['cell', 'socket', 'lamp']];
   }
 
   /** The lift is short of cells nobody has seen. */
   #find(s) {
-    return [`Find ${s.toFind === 1 ? 'a power cell' : `${s.toFind} power cells`}`, 'Search with a lookout.', null, ['case', 'cell']];
+    const prop = s.me.offer === JOB.search && this.#prop(s, s.me.focusId);
+    const target = prop && prop.kind !== CRADLE ? propPicture(prop.kind) : 'case';
+    return [`Find ${s.toFind === 1 ? 'a power cell' : `${s.toFind} power cells`}`, 'Search with a lookout.', null, [target, 'cell']];
   }
 
   /** Every cell is accounted for, and the last of them are lighting somebody's way. */
@@ -489,8 +595,8 @@ export class Hud {
     const here = sectorAt(this.scenery, me.x, me.z), at = s.regions[here];
     if (here && at.cell) return ['Take the blue cell', s.grid ? 'The lights here go with it.' : 'Find the blue glow.', null, ['socket', 'cell']];
     const left = SECTORS.filter((_, i) => i && s.regions[i].cell);
-    return left.length ? ['Bring the lift its cells', `${left.length > 1 ? `There’s one in ${list(left)}` : `Only ${left[0]} has one`}. Hold Tab for the way.`]
-      : ['Bring the last cells to the lift', 'They’re all out of their cradles. Find any that were dropped, or search for a spare.'];
+    return left.length ? ['Bring cells to the lift', list(left), null, ['Hold Tab', 'socket', 'cell']]
+      : ['Find the last cells', 'Check the floor and closed cases.', null, ['plan', 'cell']];
   }
 
   #prompt(s, me, rescue, bud) {
@@ -664,7 +770,7 @@ export class Hud {
 
     this.dash.draw(s, this.scenery, me.mimic);
     // A hold has that corner of the screen to itself.
-    this.#say('#fault', m.held || m.grip !== GRIP.open ? '' : !s.grid ? `Only the red lamps are left · ${me.mimic ? 'You’re getting stronger' : 'Hunters get stronger'}` : '');
+    this.#say('#fault', m.held || m.grip !== GRIP.open ? '' : !s.grid ? `Blackout · ${me.mimic ? 'You grow stronger' : 'Hunters grow stronger'}` : '');
     const rescue = s.actors.find(a => a.sprayRescue);
     const bud = s.clouds.find(c => c.sighted && c.inCone) ?? s.clouds.find(c => c.inCone);
     const [main, note, target, route] = alive ? this.#task(s, me, rescue) : ['', ''];
@@ -745,7 +851,7 @@ export class Hud {
       this.#say('#lamp span', lamp);
       this.#class('#lamp', 'low', m.lamp && m.lowFuel);
       this.#class('#lamp', 'lit', m.lamp);
-      if (this.lampWas && !m.lamp && m.fuel < 1) this.feed('Your lamp is out of fuel', 'bad');
+      if (this.lampWas && !m.lamp && m.fuel < 1) this.feed('Your lamp is out of fuel', 'bad', 'Empty', 'fuel', 'refill');
       this.lampWas = m.lamp;
       this.#say('#charges', pips(m.charges, Math.max(m.fullCharges, m.charges)), true);
       this.#spray(m, me);

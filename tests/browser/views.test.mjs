@@ -1,9 +1,57 @@
 // What each side is shown, checked a frame at a time.
 import assert from 'node:assert/strict';
 import { browser } from './page.mjs';
-import { decode } from '../../web/src/core.js';
+import { FOCUS, JOB, KINDS, decode } from '../../web/src/core.js';
 
 const { test, ready } = await browser();
+
+test('the copy hint follows the actual object, including a cradle that cannot be worn', async () => {
+  const page = await ready('&seed=7');
+  const hints = await page.evaluate(({ props, focus, offer }) => {
+    mh.solo('mimic', 7);
+    const { game, input } = mh;
+    const view = game.session.frame(1 / 60, input);
+    game.session.frame = () => view;
+    const m = view.snap.me;
+    return props.map(kind => {
+      m.focus = focus;
+      m.focusId = mh.hud.scenery.props.findIndex(p => p.kind === kind);
+      m.offer = kind === props.at(-1) ? 0 : offer;
+      mh.tick(1 / 60);
+      return [...document.querySelectorAll('#task-route img')].map(img => img.getAttribute('src'));
+    });
+  }, { props: ['barrel', 'locker', 'cell cradle'].map(name => KINDS.findIndex(k => k.name === name)), focus: FOCUS.prop, offer: JOB.morph });
+  assert.deepEqual(hints, [
+    ['assets/item-barrel.webp', 'assets/item-shell-barrel.webp'],
+    ['assets/item-locker.webp', 'assets/item-shell-locker.webp'],
+    ['assets/item-socket.webp'],
+  ]);
+  await page.close();
+});
+
+test('a radio fault has one home and repeated kit news stays off the dashboard', async () => {
+  const page = await ready('&seed=33');
+  await page.setViewportSize({ width: 960, height: 540 });
+  const result = await page.evaluate(() => {
+    mh.solo('miner', 33);
+    const { game, input } = mh;
+    const view = game.session.frame(1 / 60, input);
+    game.session.frame = () => view;
+    view.snap.time = 200;
+    const event = (what, a) => ({ what, a, b: 0, x: 48, z: 10 });
+    view.events = [event('kitMade', 3), event('kitMade', 3), event('rupture', 5)];
+    mh.tick(1 / 60);
+    const bounds = selector => document.querySelector(selector).getBoundingClientRect();
+    return {
+      count: document.querySelectorAll('#feed li').length,
+      repeats: document.querySelector('#feed li').dataset.count,
+      clear: bounds('#feed').left > bounds('#top').right && bounds('#dispatch').top >= bounds('#top').bottom,
+      warning: document.querySelector('#dispatch.on img')?.getAttribute('src'),
+    };
+  });
+  assert.deepEqual(result, { count: 1, repeats: '2', clear: true, warning: 'assets/item-valve.webp' });
+  await page.close();
+});
 
 test('a trusted scan and the work that follows are visible when rewinding a featured shift', async () => {
   const page = await ready('&seed=7');

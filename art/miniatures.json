@@ -19,6 +19,13 @@
     "pick": {"library": "crew", "models": ["pick"], "view": [6, 8, 6]},
     "spore": {"library": "mine", "models": ["spore.root", "spore.sac"]},
     "valve": {"library": "mine", "models": ["station.7", "valve.wheel"], "offsets": {"valve.wheel": [0, -0.285, 1.18]}},
+    "refill": {"library": "mine", "models": ["station.1"]},
+    "strings": {"library": "mine", "models": ["station.10"]},
+    "press": {"library": "mine", "models": ["machine.1"]},
+    "still": {"library": "mine", "models": ["machine.2"]},
+    "maker": {"library": "mine", "models": ["machine.3"]},
+    "battery": {"library": "mine", "models": ["machine.4"]},
+    "collar": {"library": "mine", "models": ["valve.collar"]},
     "pump": {"library": "mine", "models": ["machine.5"]},
     "bench": {"library": "mine", "models": ["station.6"]},
     "kitBench": {"library": "mine", "models": ["station.9"]},
@@ -42,6 +49,6 @@
     "walker": {"lesson": "lift", "step": 3, "offset": 57, "lead": 19, "angle": 2.05, "height": 0.86, "exposure": 1.8},
     "grip": {"lesson": "clutch", "step": 1, "offset": 14, "lead": 28, "angle": 1.85, "height": 0.9, "exposure": 3.6, "paired": true},
     "mimic": {"lesson": "copy", "step": -1, "offset": 32, "angle": 2.77, "height": 0.92},
-    "shell": {"lesson": "copy", "step": 2, "offset": 12, "angle": 1.22, "height": 0.63, "exposure": 3.2}
+    "shell": {"lesson": "copy", "step": 2, "offset": 12, "angle": 0.66, "height": 0.63, "cameraHeight": 3.55, "distance": 6.2, "exposure": 3.95}
   }
 }

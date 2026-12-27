@@ -14,8 +14,7 @@ test('a miner can walk, look, search, draw and spray', async () => {
   await page.waitForFunction(([x, z]) => { const v = mh.game.view, a = v.actors.get(v.snap.slot); return Math.hypot(a.x - x, a.z - z) > 1.5; }, [from.x, from.z], { timeout: 8000 });
   await page.keyboard.up('KeyW');
 
-  // Walk to a closed container and open it, steering with the mouse's angles. Only two in a
-  // region have anything in them, and none is near the lift, so start in front of one.
+  // Start near a closed container and walk up to it, steering with the mouse's angles.
   await page.evaluate(() => {
     {
       const { session, view } = mh.game, { game } = session, scenery = game.scenery();
@@ -116,6 +115,9 @@ test('what comes out of a box turns over in the middle of the screen, with its n
     await find(loot);
     await page.waitForFunction((source) => new RegExp(source).test(document.querySelector('#found').innerText.replace(/\n+/g, ' · ')), words.source);
     assert.match(await shown(), words);
+    const route = await page.locator('#found .route .mini').evaluateAll(images => images.map(img => img.getAttribute('src')));
+    if (loot === LOOT.core) assert.deepEqual(route, ['assets/item-cell.webp', 'assets/item-socket.webp']);
+    if (loot === LOOT.collar) assert.deepEqual(route, ['assets/item-collar.webp', 'assets/item-valve.webp']);
     // The thing is really there, and the marks stay clear of it.
     assert.ok(await page.evaluate(() => { const { find } = mh.renderer; return find.on && find.item.geometry.attributes.position.count > 50 && getComputedStyle(document.querySelector('#ways')).maskImage.startsWith('radial-gradient'); }));
   }

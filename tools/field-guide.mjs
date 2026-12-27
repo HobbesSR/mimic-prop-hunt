@@ -2,6 +2,8 @@
 import { writeFile } from 'node:fs/promises';
 import { FloatType } from 'three';
 import miniatures from '../art/miniatures.json' with { type: 'json' };
+import { KINDS } from '../web/src/core.js';
+import { disguise } from '../web/src/illustrations.js';
 import { plates } from '../web/src/field-plates.js';
 import { features } from '../web/src/screening.js';
 import { launch } from './browser.mjs';
@@ -51,7 +53,12 @@ try {
     await save(page, 'guide-' + name, plate.crop);
   }
   if (!names.length || names.includes('portraits')) {
-    const poses = await page.evaluate(portraits, { recipes: miniatures.portraits, floatType: FloatType });
+    const recipes = { ...miniatures.portraits };
+    for (const kind of KINDS.keys()) {
+      const shell = disguise(kind);
+      if (shell) recipes[shell.walking] = { ...recipes.shell, kind };
+    }
+    const poses = await page.evaluate(portraits, { recipes, floatType: FloatType });
     for (const [name, data] of Object.entries(poses)) {
       await writeFile(`web/assets/item-${name}.webp`, Buffer.from(data, 'base64'));
     }
@@ -92,7 +99,10 @@ function portraits({ recipes, floatType }) {
   cam.fov = 50;
   cam.updateProjectionMatrix();
 
-  function pose({ lesson, step, offset, angle, height, exposure = 2.5, paired = false, lead = 0 }) {
+  function pose({
+    lesson, step, offset, angle, height, cameraHeight = 2.05, distance = 3.1,
+    exposure = 2.5, paired = false, lead = 0, kind,
+  }) {
     if (mh.game.session.lesson?.id !== lesson) {
       document.querySelector(`#drills [data-film-for="${lesson}"]`).click();
     }
@@ -108,17 +118,28 @@ function portraits({ recipes, floatType }) {
     mh.tick(0);
     const { scene, bodies } = mh.renderer;
     const { snap } = mh.game.view;
-    const actor = snap.actors.find(a => a.slot === snap.slot);
+    let actor = snap.actors.find(a => a.slot === snap.slot);
     if (lesson === 'copy' && (actor.native !== (step < 0) || (!actor.native && (actor.kind !== 0 || actor.set)))) {
       throw Error('Missed the copy pose');
     }
     const body = bodies.get(String(actor.slot));
+    if (kind !== undefined) {
+      // Animate the recorded actor with each real shell in the capture view.
+      actor = { ...actor, kind, vx: Math.sin(actor.body) * 1.2, vz: Math.cos(actor.body) * 1.2 };
+      body.molt.reset();
+      for (let i = 0; i < 12; i++) {
+        body.update(1 / 30, mh.renderer.time + i / 30, actor, {
+          cutaway: 0, wasSet: false, scenery: mh.renderer.scenery, snap,
+          opened: mh.renderer.opened,
+        });
+      }
+    }
     const partner = paired && snap.actors.find(a => a.slot === actor.partner);
     if (paired && !partner) throw Error('Missed the catch in ' + lesson);
     const yaw = actor.yaw + angle;
     const x = partner ? (actor.x + partner.x) / 2 : actor.x;
     const z = partner ? (actor.z + partner.z) / 2 : actor.z;
-    cam.position.set(x + Math.sin(yaw) * 3.1, 2.05, z + Math.cos(yaw) * 3.1);
+    cam.position.set(x + Math.sin(yaw) * distance, cameraHeight, z + Math.cos(yaw) * distance);
     cam.lookAt(x, height, z);
     if (actor.mimic) body.colony.mesh.material.uniforms.uEye.value.copy(cam.position);
 

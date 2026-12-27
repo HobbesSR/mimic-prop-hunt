@@ -503,6 +503,23 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 /* ---- In play ---- */
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 2px #000, 0 0 5px #000b, 0 0 10px #0009; font-variant-numeric: tabular-nums; }
 #hud > * { position: absolute; }
+/* The gauges change width with the roster and the fault on the line. Let
+   them reserve the middle. The two side columns can never cover the glass. */
+body:not(.training, .staged) #hud {
+  --edge: clamp(.85rem, 2.2vw, 1.8rem);
+  display: grid; grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr);
+  grid-template-rows: max-content minmax(0, 1fr); align-items: start;
+}
+body:not(.training) #top, #hud #dispatch {
+  position: relative; grid-area: 1 / 2; left: auto; translate: none; justify-self: center;
+}
+#hud #dispatch { grid-row: 2; margin-top: .55rem; }
+#hud :is(#task, #feed) {
+  position: relative; grid-row: 1 / 3; margin: 1.25rem var(--edge);
+  max-width: min(20rem, calc(100% - 2 * var(--edge))); min-width: 0;
+}
+#hud #task { grid-column: 1; justify-self: start; }
+#hud #feed { grid-column: 3; justify-self: end; }
 #work { display: none; inset: 0; place-items: center; background: radial-gradient(ellipse, #08080bee 30%, #08070b5c 79%, #0c0909ab); }
 #work canvas { width: min(95vw, 157vh); filter: drop-shadow(0 1.1rem 1rem #0009); }
 #hud.working > :not(#work) { visibility: hidden; }
@@ -583,32 +600,48 @@ body:not(.calm) #top.shorting .grid { animation: beat 1.3s ease-in-out infinite;
 .pips { display: inline-flex; gap: 4px; vertical-align: middle; }
 .pips i { width: 9px; height: 16px; border-radius: 2px; background: rgb(255 255 255 / 0.16); }
 .pips i.on { background: var(--mist); }
-#dispatch { top: 7.3rem; left: 50%; translate: -50%; max-width: min(32rem, 44vw); text-align: center; font-weight: 600; font-size: 1.1rem; text-wrap: balance; padding: 0.25rem 0.9rem 0.35rem; border-radius: 4px; background: rgb(8 10 12 / 0.62); opacity: 0; transition: opacity 0.35s; }
+#dispatch {
+  display: flex; align-items: center; gap: .6rem; max-width: min(27rem, 44vw); text-align: left;
+  font-weight: 600; text-wrap: balance; line-height: 1.25; padding: .25rem .8rem .25rem .45rem;
+  border-radius: 4px; background: #080e13de; opacity: 0; transition: opacity .25s;
+}
 #dispatch.on { opacity: 1; }
-#hud.miner #dispatch:not(.order)::before { content: "Dispatch"; color: var(--amber); margin-right: 0.6rem; }
-#hud.mimic #dispatch { color: #d9c8ff; font-style: italic; }
-#task { top: 1.4rem; left: 1.8rem; max-width: min(22rem, 50vw - 20rem); }
-#task-route { display: inline-flex; gap: .55rem; align-items: center; padding: .22rem .4rem; margin-bottom: .32rem; background: #0a1014c7; border-radius: .28rem; color: var(--amber); }
+#dispatch .route, #feed .route { display: flex; flex: none; align-items: center; gap: .18rem; --size: 2.3rem; }
+#hud.mimic #dispatch, #hud.mimic #task-route { color: #dac8ff; }
+#task-route {
+  display: inline-flex; gap: .4rem; align-items: center; padding: .22rem .4rem; margin-bottom: .32rem;
+  max-width: 100%; background: #0a1014d4; border-radius: .28rem; color: var(--amber);
+}
 #task-route:empty { display: none; }
 .route { --size: 2.85rem; }
 .route .subject { width: var(--size); }
 .route .subject .mini { height: var(--size); }
 .route .subject i { width: 76%; }
-.route .subject:has(.key-face) { width: auto; gap: .2rem; font-size: .91rem; padding-bottom: .25rem; }
+.route .example i { height: var(--size); align-items: center; }
+.route .subject:has(.key-face) { flex: none; width: auto; gap: .2rem; font-size: .91rem; padding-bottom: .25rem; }
 .route b:not(.key-face) { font-size: 1.35rem; font-weight: 600; line-height: 1; }
 #dispatch.order {
-  top: 6.2rem; background: #080e13d9; color: var(--bone); padding: .25rem .75rem .42rem;
-  font-size: 1rem; font-style: normal; max-width: none;
+  display: block; padding: .25rem .75rem .4rem; max-width: none; text-align: center;
 }
-.order .route, .order .load { display: flex; align-items: center; gap: .26rem; }
-.order .route { --size: clamp(1.9rem, 4vw, 3.2rem); justify-content: center; }
+#dispatch.order .route, .order .load { display: flex; align-items: center; gap: .26rem; }
+#dispatch.order .route { --size: clamp(1.9rem, 4vw, 3.2rem); justify-content: center; }
 .order .load { border-right: 1px solid #ead9c84d; padding-right: .5rem; margin-right: .2rem; font-variant-numeric: tabular-nums; }
 .order .load:first-child { color: var(--cell); }
 .order .load:nth-child(2) { color: var(--amber); }
 #task-main { font-size: 1.25rem; font-weight: 600; text-wrap: balance; }
 #task-note { color: #cfc6b1; text-wrap: pretty; }
-#feed { top: 1.4rem; right: 1.8rem; list-style: none; padding: 0; text-align: right; max-width: min(24rem, 50vw - 11rem); }
-#feed li { animation: fade 6s forwards; }
+#feed { list-style: none; padding: 0; display: grid; justify-items: end; gap: .22rem; }
+#feed li {
+  animation: fade 6s forwards; display: flex; align-items: center; gap: .4rem; max-width: 100%;
+  text-align: right; padding: .1rem .3rem .1rem .55rem; border-radius: .25rem; background: #080e13ca;
+  font-weight: 600; line-height: 1.12;
+}
+#feed .route { --size: 2rem; color: var(--bone); }
+#feed .route > b { font-size: 1rem; }
+#feed li > span:first-child {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  min-width: 0; overflow-wrap: anywhere; overflow: hidden;
+}
 #feed li.bad { color: var(--raw); } #feed li.good { color: var(--mist); } #feed li.cell { color: var(--cell); }
 @keyframes fade { 0%, 75% { opacity: 1; } 100% { opacity: 0; } }
 #cross { left: 50%; top: 50%; width: 5px; height: 5px; margin: -2.5px; border-radius: 50%; background: rgb(255 255 255 / 0.65); transition: scale 0.12s; }
@@ -618,12 +651,14 @@ body:not(.calm) #top.shorting .grid { animation: beat 1.3s ease-in-out infinite;
 #found { left: 50%; top: 50.5%; translate: -50%; display: grid; justify-items: center; gap: 0.1rem; width: max-content; max-width: 80vw; text-align: center; visibility: hidden; opacity: 0; }
 #found.on { visibility: visible; opacity: 1; animation: found 0.35s 0.08s both cubic-bezier(0.2, 1.3, 0.5, 1); }
 /* The marks keep out from in front of it, and the prompt from under it. */
-#hud.finding #prompt { top: 64%; }
+#hud.finding #prompt { top: max(68%, calc(51% + 7rem)); }
 #hud.finding :is(#ways, #marks) { mask-image: radial-gradient(circle at 50% 40%, transparent 16vh, #000 18vh); }
 #found.gone { opacity: 0; transition: opacity 0.2s; animation: none; }
 #found > b { font-size: 2rem; line-height: 1.1; color: var(--ink); text-shadow: 0 0 1.1rem color-mix(in srgb, var(--ink) 45%, transparent), 0 2px 4px #000; }
 #found > span { padding: 0.12rem 0.7rem 0.2rem; border-radius: 4px; background: #0a0c0ecc; color: #efe7d4; font-size: 1.02rem; }
 @keyframes found { from { opacity: 0; transform: translateY(0.9rem) scale(0.8); } }
+#found > div, #found .route { display: flex; align-items: center; gap: .45rem; }
+#found .route { --size: 2.3rem; padding: .15rem .35rem; border-radius: 4px; background: #0a0c0ecc; }
 #found em { display: flex; gap: .45em; align-items: center; font-style: normal; font-weight: 700; color: var(--amber); background: #0a0c0ecc; padding: 0.12rem 0.7rem; border-radius: 4px; }
 #found em:empty { display: none; }
 #found em .mini { width: 2.2rem; height: 2.2rem; }
@@ -631,7 +666,7 @@ body:not(.calm) #top.shorting .grid { animation: beat 1.3s ease-in-out infinite;
 #found em .key-face { font-size: .78em; }
 body.calm #found.on { animation: none; }
 #prompt { left: 50%; top: 58%; translate: -50%; display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; gap: 0.3rem 0.6rem; width: max-content; max-width: 92vw; font-size: 1.15rem; padding: 0.35rem 0.8rem; opacity: 0; }
-#prompt.on { opacity: 1; background: rgb(5 12 14 / 0.78); border-radius: 4px; }
+#prompt.on { opacity: 1; background: rgb(5 12 14 / 0.94); border-radius: 4px; }
 #prompt.copy { top: 32%; }
 #prompt.spore { top: 69%; background: #0b0c12ed; border-top: 2px solid var(--bruise); }
 #prompt.spore div { gap: 0.82rem; }
@@ -843,6 +878,8 @@ body.calm :is(#pod .heart, #pod.ripe .ring) { animation: none; }
 #ways .up::after { bottom: calc(100% + 0.2rem); rotate: -135deg; }
 #ways .down::after { top: calc(100% + 0.2rem); rotate: 45deg; }
 #miner-kit .row { white-space: nowrap; }
+/* Labels above the mine stay behind the key and the dials. */
+#marks, #ways { z-index: -1; }
 #marks { inset: 0; }
 #marks svg { width: 1.15rem; height: 1.15rem; margin-right: 0.3rem; vertical-align: -0.22rem; filter: drop-shadow(0 0 1px #000); }
 #marks span { position: absolute; translate: -50% -100%; white-space: nowrap; font-size: 0.95rem; color: #cfc6b1; }
@@ -883,6 +920,7 @@ body.calm :is(#pod .heart, #pod.ripe .ring) { animation: none; }
 #hud:has(#map.on) :is(#task, #dispatch, #feed, #miner-kit, #mimic-kit, #top, #prompt, #cross) { visibility: hidden; }
 @media (min-aspect-ratio: 3/2) {
   body:not(.training) #hud:has(#map.on) #task {
+    position: absolute; grid-area: auto; margin: 0;
     visibility: visible; text-align: center; top: 50%; left: max(4px, (100vw - 101vh) / 4); translate: -50% -50%;
     width: min(16rem, (100vw - 101vh) / 2 - 1rem); max-width: none; background: #070d12de; border-radius: .4rem;
     padding: .7rem .45rem; z-index: 1;
@@ -909,15 +947,37 @@ body.calm :is(#pod .heart, #pod.ripe .ring) { animation: none; }
   #replay-map { width: min(100%, 30rem); }
 }
 @media (max-height: 620px) { html { font-size: 14px; } #menu > section { max-width: 46rem; } }
+@media (max-width: 1080px) {
+  #top .glass { zoom: .84; }
+  #task-route { --size: 2.45rem; gap: .25rem; }
+  #feed .route { --size: 1.85rem; }
+  #feed { font-size: .93rem; }
+}
 @media (max-width: 900px), (max-height: 520px) {
-  #task, #feed { top: 0.8rem; }
-  #task, #feed { max-width: 29vw; font-size: 0.88rem; }
-  #task, #miner-kit, #mimic-kit { left: 1rem; }
-  #feed { right: 1rem; }
+  #hud :is(#task, #feed) { margin-top: .8rem; font-size: .88rem; }
+  #miner-kit, #mimic-kit { left: 1rem; }
+  #task-route { --size: 2.1rem; gap: .12rem; }
+  #task-route .subject:has(.key-face) { font-size: .8rem; }
+  #task-note { display: none; }
+  #feed .route, #dispatch .route { --size: 1.7rem; }
+  #feed li { gap: .15rem; padding: .1rem .2rem; }
+  #dispatch { font-size: .92rem; }
+  #dispatch.order .route { --size: 1.9rem; }
+  #hud #dispatch { margin-top: .3rem; }
   #task-main { font-size: 1.02rem; }
   #alarm.committed { top: 0.8rem; left: 1rem; }
   #alarm.committed #alarm-main { font-size: 1.3rem; }
   #top { font-size: 0.8rem; top: 0; }
   #top .glass { zoom: 0.72; }
+}
+@media (max-width: 760px) {
+  #top .glass { zoom: .62; }
+  #task-main { font-size: .92rem; }
+  #feed li { flex-wrap: wrap; justify-content: flex-end; }
+  #feed li:nth-last-child(n+3) { display: none; }
+  #task-route { --size: 1.85rem; padding-inline: .15rem; }
+}
+@media (max-height: 505px) {
+  #hud.mimic:has(#prompt.copy.on) #dispatch { visibility: hidden; }
 }
 body.calm :is(#cross, #trace, #after.on) { transition: none; }

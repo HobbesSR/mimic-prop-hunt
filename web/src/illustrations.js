@@ -1,7 +1,8 @@
 // A pictured instruction reads from left to right: object, input, outcome.
 // The card's two photographs identify it even when the reader switches sides.
 import miniatures from '../../art/miniatures.json' with { type: 'json' };
-import { KINDS } from './core.js';
+import { KINDS, STATION } from './core.js';
+import { MACHINES } from './regions.js';
 import { svg } from './glyphs.js';
 import { INK, SIGN_INK } from './palette.js';
 import { gesture } from './gestures.js';
@@ -14,15 +15,38 @@ const props = new Map(Object.entries(miniatures.models)
 
 export const propPicture = kind => props.get(KINDS[kind]?.name);
 
+const fixtures = {
+  [STATION.bench]: 'bench', [STATION.kitBench]: 'kitBench', [STATION.receptacle]: 'socket',
+  [STATION.strings]: 'strings', [STATION.valve]: 'valve',
+};
+export const fixturePicture = st => st?.what === STATION.machine ? MACHINES[st.sector].sign : fixtures[st?.what] ?? 'machine';
+
 // The same load, creature or plant can change state during an instruction.
 const examples = {
   aboard: ['lift', 'rise', INK.mist],
   emptyLift: ['lift', 'barred', INK.raw],
   hiding: ['case', 'mimic', INK.bruise],
+  dry: ['spray', 'barred', INK.raw],
+  short: ['socket', 'broken', INK.raw],
+  lampOff: ['lamp', 'barred', INK.raw],
   freed: ['walker', 'clear', INK.mist],
   trusted: ['scan', 'clear', INK.mist],
   lost: ['miner', 'skull', INK.raw],
 };
+// The owner sees the legs while moving and the hive mark once folded.
+const disguises = new Map();
+for (const prop of props.values()) {
+  if (prop === 'socket') continue;
+  const folded = 'hiding-' + prop;
+  const calling = 'calling-' + prop;
+  examples[folded] = [prop, 'mimic', INK.bruise];
+  examples[calling] = [prop, 'sonar', INK.amber];
+  const walking = prop === 'case' ? 'shell' : 'shell-' + prop;
+  objects.add(walking);
+  disguises.set(prop, { prop, walking, folded, calling });
+}
+export const disguise = kind => disguises.get(propPicture(kind));
+
 const stages = { grown: 3, smaller: 2, bud: 1, cleared: 0 };
 
 export function pips(n, of) {
