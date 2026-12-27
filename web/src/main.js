@@ -130,7 +130,7 @@ function watchStory(setup) {
     told.seek(told.t);
   }
   show(null);
-  const original = setup ? null : { data: game.session.game.report(), ...told.film() };
+  const original = setup ?? { data: game.session.game.report(), ...told.film() };
   screening.open(core, game.session, original);
 }
 function closeStory() {
@@ -732,7 +732,8 @@ try {
   else {
     attract();
     show('home');
-    if (query.has('story')) notice('Choose a valid seed, 1–8 miners and 1–4 mimics.');
+    if (query.has('film')) notice('That film is missing from Shift stories.');
+    else if (query.has('story')) notice('Choose a valid seed, 1–8 miners and 1–4 mimics.');
   }
   requestAnimationFrame(frame);
   $('#boot').classList.add('done');

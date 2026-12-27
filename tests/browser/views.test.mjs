@@ -142,7 +142,9 @@ test('a trusted scan and the work that follows are visible when rewinding a feat
   assert.equal(await page.isVisible('#story-hunter'), false);
   await page.click('#story-camera');
   await page.waitForSelector('#story-camera[aria-pressed=true]');
-  const final = await page.evaluate(() => Array.from(mh.screening.game.snapshot(0)));
+  // A recorded shift uses the installed game only for the layout and sight lines.
+  assert.equal(await page.evaluate(() => mh.screening.game.snapshot(0)[0]), 0);
+  const final = await page.evaluate(() => Array.from(mh.screening.takes.at(-1).frames.at(-1)));
   const rider = await frame();
   const crew = decode(Float32Array.from(final)).actors.filter(a => !a.mimic);
   assert.ok(crew.find(a => a.slot === rider.slot)?.escaped);

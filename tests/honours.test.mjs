@@ -2,9 +2,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { END, decode, loadCore, readReport } from '../web/src/core.js';
+import { gunzipSync } from 'node:zlib';
+import { END, decode, loadCore, readReport, snapshotTime } from '../web/src/core.js';
 import { hidingShot, highlights, Reel } from '../web/src/stories.js';
 import { castNames } from '../web/src/cast.js';
+import { readFilm } from '../web/src/film-file.js';
 import { features, storyFrom } from '../web/src/screening.js';
 import { picture } from '../web/src/illustrations.js';
 import { fateLine, hidingPlaces, honours, moments, tell } from '../web/src/honours.js';
@@ -142,10 +144,25 @@ test('a quick delivery can share the cut with the rescue that made it possible',
   assert.deepEqual(highlights({ beats, hides: [], time: 12 }, name).map(c => c.type), ['rescue']);
 });
 
-test('the featured shifts still deliver the moments on their posters after tuning', () => {
-  const [scans, debt, tickets, doors, pair, seconds] = features.map(({ seed, miners, mimics, cover, preview }) => {
-    const { report, actors } = played(seed, miners, mimics);
-    const cuts = highlights(report, castNames(actors));
+test('the featured shifts still deliver the moments on their posters after tuning', async () => {
+  const [scans, debt, tickets, doors, pair, seconds] = await Promise.all(features.map(async ({ seed, miners, mimics, cover, preview, recording }) => {
+    const bytes = gunzipSync(await readFile(new URL('../web/dist/' + recording, import.meta.url)));
+    const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    const game = core.newGame(seed, miners, mimics);
+    const { report, finalFrame, takes } = readFilm(data, game);
+    assert.throws(() => readFilm(data.slice(0, -4), game), /incomplete/);
+    game.free();
+    const { actors } = decode(finalFrame);
+    const cuts = takes.map(take => take.cut);
+    const edit = highlights(readReport(report), castNames(actors));
+    assert.deepEqual(cuts, JSON.parse(JSON.stringify(edit)));
+    for (const { slot, frames, hunter } of takes) {
+      assert.equal(decode(frames[0]).slot, slot);
+      if (hunter) {
+        assert.equal(decode(hunter.frames[0]).slot, hunter.slot);
+        assert.deepEqual(hunter.frames.map(snapshotTime), frames.map(snapshotTime));
+      }
+    }
     assert.ok(cuts[cover], `Revisit the cover for seed ${seed}`);
     assert.ok(cuts.at(-1).closing);
     const depicted = new Set();
@@ -158,7 +175,7 @@ test('the featured shifts still deliver the moments on their posters after tunin
     }
     for (const item of preview) assert.ok(depicted.has(item), 'Revisit the poster for ' + seed + ' · ' + item);
     return cuts;
-  });
+  }));
   const clear = scans.filter(c => c.reading?.result === 'clear');
   assert.equal(clear.length, 2);
   assert.match(clear[0].result, /Hush fools.*Vance/);
@@ -181,6 +198,12 @@ test('the featured shifts still deliver the moments on their posters after tunin
 
 test('only valid story links can start a simulation', () => {
   const parse = s => storyFrom(new URLSearchParams(s));
+  for (const film of features) {
+    assert.equal(parse('film=' + film.seed), film);
+    assert.deepEqual(parse(`story=${film.seed}&miners=${film.miners}&mimics=${film.mimics}`),
+      { seed: film.seed, miners: film.miners, mimics: film.mimics });
+  }
+  assert.equal(parse('film=0'), undefined);
   assert.deepEqual(parse('story=4294967295'), { seed: 4294967295, miners: 4, mimics: 3 });
   for (const query of ['', 'story=', 'story=0.5', 'story=4294967296', 'story=2&miners=9', 'story=3&mimics=5']) assert.equal(parse(query), undefined);
 });

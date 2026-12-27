@@ -1,7 +1,7 @@
 // The projection owns neither the current match nor the player's record.
 // Returning to a debrief leaves the original map and its playhead in place.
-import features from '../../art/stories.json' with { type: 'json' };
-import { OUTCOME, TOOL, JOB, decode, readReport } from './core.js';
+import programme from '../../art/stories.json' with { type: 'json' };
+import { OUTCOME, TOOL, JOB, decode } from './core.js';
 import { drawBreath, drawTrace } from './trace.js';
 import { Mechanism } from './mechanism.js';
 import { routeArt, showPicture } from './illustrations.js';
@@ -10,15 +10,17 @@ import { svg } from './glyphs.js';
 import { clock } from './honours.js';
 import { actorName, castNames, suitInk } from './cast.js';
 import { mineName } from './record.js';
-import { highlights, Reel } from './stories.js';
+import { Reel } from './stories.js';
 import { ending } from './stage.js';
-import { finishBots, recordCuts, tripod, picture } from './footage.js';
+import { cutFilm, tripod, picture } from './footage.js';
+import { loadFilm } from './film-file.js';
 
 const $ = s => document.querySelector(s);
 
-export { features };
+export const features = programme.map(film => ({ ...film, recording: `assets/story-${film.seed}.film` }));
 
 export function storyFrom(query) {
+  if (query.has('film')) return features.find(film => String(film.seed) === query.get('film'));
   const read = (key, fallback) => {
     const s = query.get(key);
     if (s === null) return fallback;
@@ -34,7 +36,7 @@ export function shelf(watch) {
   const cards = features.map(feature => {
     const { seed, miners, mimics, title, hook, preview } = feature;
     const card = document.createElement('a');
-    card.href = `?story=${seed}&miners=${miners}&mimics=${mimics}`;
+    card.href = `?film=${seed}`;
     card.innerHTML = `<img alt="" loading="lazy" src="assets/story-${seed}.webp">${svg('play')}
       <small>${mineName(seed)}<span>${svg('miner')}${miners} <em>v</em> ${svg('mimic')}${mimics}</span></small>
       <b>${title}</b><span class="route" aria-hidden="true">${routeArt(preview)}</span><p>${hook}</p>`;
@@ -122,7 +124,7 @@ export class Screening {
 
   async open(core, session, original) {
     const { game, inputLog } = session;
-    const job = this.active = {};
+    const job = this.active = new AbortController();
     $('#screening').hidden = false;
     $('#story-controls').hidden = true;
     $('#story-crew').replaceChildren();
@@ -135,23 +137,22 @@ export class Screening {
     progress.hidden = false;
     progress.removeAttribute('value');
     $('#projecting span').textContent = '';
-    const pause = async (label, fraction) => {
-      $('#projecting span').textContent = label;
+    const pause = async (t, fraction) => {
+      $('#projecting span').textContent = fraction === undefined
+        ? 'Finding the turning points · ' + clock(t)
+        : 'Cutting the film · ' + Math.floor(100 * fraction) + '%';
       if (fraction !== undefined) progress.value = fraction;
       await new Promise(resolve => setTimeout(resolve, 0));
       if (job !== this.active) throw new Error('Closed');
     };
     try {
-      const report = original?.data ?? await finishBots(game, t => pause('Finding the turning points · ' + clock(t)));
-      if (!report) throw new Error('The shift ran too long to show.');
-      const last = decode(game.snapshot(0));
-      const name = castNames(last.actors);
-      const cuts = original?.cuts ?? highlights(readReport(report), name);
-      if (!cuts.length) throw new Error('No encounters to show in this shift.');
-      const rider = last.actors.find(a => !a.mimic && a.escaped) ?? last.actors.find(a => !a.mimic && a.alive);
-      const takes = await recordCuts(core, { ...game, inputLog, rider: rider?.slot }, report, cuts,
-        t => pause('Cutting the film · ' + Math.floor(100 * t / last.time) + '%', t / last.time));
+      const { finalFrame, takes } = original?.recording
+        ? await loadFilm(original.recording, game, job.signal)
+        : await cutFilm(core, session, original, pause);
       if (job !== this.active) return;
+      const last = decode(finalFrame);
+      const name = castNames(last.actors);
+      const cuts = takes.map(take => take.cut);
       this.ending = original?.hiding ? null : verdict(last);
       for (const id of ['#story-index', '#story-previous', '#story-next']) $(id).hidden = takes.length === 1;
       this.crew = last.actors.filter(a => !a.mimic).map(a => {
@@ -185,6 +186,7 @@ export class Screening {
   }
 
   close() {
+    this.active?.abort();
     this.active = this.frame = this.reel = this.takes = this.game = this.showChapters = null;
     this.audio.quiet();
     $('#screening').hidden = true;

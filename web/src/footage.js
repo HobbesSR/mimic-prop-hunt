@@ -2,6 +2,8 @@
 // Only keep the few seconds around the chosen decisions in memory.
 import { TICK, decode, eventSequence, readReport, snapshotTime } from './core.js';
 import { clamp, poses } from './session.js';
+import { castNames } from './cast.js';
+import { highlights } from './stories.js';
 
 const limit = 72000;
 const step = Math.fround(TICK);
@@ -15,6 +17,21 @@ export async function finishBots(game, progress) {
     if (progress && tick % 300 === 0) await progress(tick * TICK);
   }
   return null;
+}
+
+/** Cut a match using the same editor and rider selection on the shelf
+ * and at the end of a solo game. Preserve the exact last view for the seats. */
+export async function cutFilm(core, { game, inputLog }, original, progress) {
+  const report = original?.data ?? await finishBots(game, progress);
+  if (!report) throw new Error('The shift ran too long to show.');
+  const finalFrame = game.snapshot(0);
+  const last = decode(finalFrame);
+  const cuts = original?.cuts ?? highlights(readReport(report), castNames(last.actors));
+  if (!cuts.length) throw new Error('No encounters to show in this shift.');
+  const rider = last.actors.find(a => !a.mimic && a.escaped) ?? last.actors.find(a => !a.mimic && a.alive);
+  const takes = await recordCuts(core, { ...game, inputLog, rider: rider?.slot }, report, cuts,
+    progress && (t => progress(t, t / last.time)));
+  return { report, finalFrame, takes };
 }
 
 /** The second pass must reproduce the chronicle, including the moments

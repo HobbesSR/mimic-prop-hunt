@@ -68,8 +68,8 @@ try {
   }
   await page.close();
   if (!names.length || names.includes('stories')) {
-    for (const { seed, miners, mimics, cover, before = 0.5 } of features) {
-      const story = await browser.open(`&story=${seed}&miners=${miners}&mimics=${mimics}`);
+    for (const { seed, cover, before = 0.5 } of features) {
+      const story = await browser.open(`&film=${seed}`);
       await story.waitForSelector('#story-controls');
       await story.addStyleTag({ content: '#screening { visibility: hidden; }' });
       await story.evaluate(({ cover, before }) => {
