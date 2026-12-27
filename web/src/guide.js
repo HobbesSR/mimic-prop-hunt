@@ -41,19 +41,19 @@ function frame(other) {
 const sections = {
   'Out on shift': [
     ['miner', 'Miner'], ['mimic', 'Mimic'], ['box', 'Searchable'], ['scan', 'Scanner'],
-    ['sonar', 'Sonar'], ['spray', 'Spray'], ['spore', 'Spore'], ['flare', 'Flare'],
+    ['sonar', 'Sonar'], ['pinned', 'Pinned'], ['spray', 'Spray'], ['spore', 'Spore'], ['flare', 'Flare'],
   ],
   'Bring it home': [
-    ['lift', 'Lift'], ['cell', 'Power cell'], ['lamp', 'Light'], ['power', 'Grid'],
+    ['lift', 'Lift'], ['call', 'Call box', 'lift'], ['cell', 'Power cell'], ['lamp', 'Light'], ['power', 'Grid'],
     ['seam', 'Richium'], ['heap', 'Heap', 'cart'], ['cart', 'Ore cart'], ['hand', NEEDS.hand.name],
   ],
   'At the wall': [
     ['hook', 'Tool hook', 'wrench'], ['wrench', NEEDS.wrench.name], ['crimper', NEEDS.crimper.name, 'pump'],
     ['drill', NEEDS.drill.name], ['harness', NEEDS.harness.name, 'cart'], ['bench', 'Repair bench', 'cart'],
-    ['kitBench', 'Kit bench', 'pump'], ['kit', NEEDS.kit.name, 'pump'],
+    ['kitBench', 'Kit bench', 'pump'], ['kit', NEEDS.kit.name, 'pump'], ['collar', 'Pipe collar', 'valve'],
   ],
   'Keep it running': [
-    ['broken', 'Broken', 'wrench'], ['valve', 'Pipe valve'], ['machine', 'Machine'],
+    ['broken', 'Broken', 'wrench'], ['valve', 'Pipe valve'], ['leak', 'Leak', 'valve'], ['machine', 'Machine'],
     ...Object.values(MACHINES).map(({ sign, name }) => [sign, name, sign === 'pump' ? 'pump' : 'machine']),
   ],
 };
@@ -61,7 +61,7 @@ const sections = {
 // Match a painted sign to the object as the player sees it.
 const specimens = {
   miner: 'walker', box: 'case', sonar: 'echo', lamp: 'bulb', power: 'socket',
-  hand: 'glove', hook: 'rack', broken: 'short', machine: 'pump',
+  hand: 'glove', hook: 'rack', broken: 'short', machine: 'pump', pinned: 'grip', leak: 'leaking',
 };
 
 function signIndex() {

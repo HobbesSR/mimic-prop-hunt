@@ -67,7 +67,7 @@ test('signs open their card and picture instructions survive the film round trip
   await page.click('#guide-index');
   assert.equal(await page.getAttribute('#guide-index', 'aria-expanded'), 'true');
   const signs = page.locator('#signs button');
-  assert.equal(await signs.count(), 32);
+  assert.equal(await signs.count(), 36);
   assert.equal(await signs.locator('img.mini').count(), await signs.count());
   await signs.locator('img.mini').evaluateAll(images => Promise.all(images.map(image => image.decode())));
   await page.getByRole('button', { name: 'Power cell', exact: true }).click();

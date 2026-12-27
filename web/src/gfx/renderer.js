@@ -17,15 +17,15 @@ import { Casting, LAMP_ANGLE } from './casting.js';
 import { Jets } from './jet.js';
 import { Air, Spores } from './gas.js';
 import { model, propGeometry, stationGeometry } from './models.js';
-import { MACHINES, SECTORS, SECTOR_PAINT, banks } from '../regions.js';
+import { MACHINES, SECTOR_PAINT, banks } from '../regions.js';
 import { BROKEN, paint } from '../glyphs.js';
-import { NEEDS, callAge, fault, gear, peg } from '../workshop.js';
+import { NEEDS, callAge, fault, peg } from '../workshop.js';
 import { kitGeometry, rackSlot, tornHarness } from './workshop.js';
 import { stringLights } from './strings.js';
 import { plumb, tankSign } from './spray-line.js';
-import { gatePlates, label, lettering, liftBoard } from './boards.js';
+import { bayBoard, doorBoard, doorSigns, gatePlates, label, liftBoard, valveBadge } from './boards.js';
 import { Spinners } from './spinners.js';
-import { reaches, stoppage } from '../spray-line.js';
+import { reaches, stoppage, valveNumber } from '../spray-line.js';
 import { Find } from './find.js';
 import { Post } from './post.js';
 import { Outlines } from './outlines.js';
@@ -352,34 +352,15 @@ export class Renderer {
     return m;
   }
 
-  /** Over each doorway on the trunk, the place on the other side of it, and on the way out which way to turn. */
   #signs(d) {
-    const across = d.alongX ? [1, 0] : [0, 1];
-    const at = (k) => this.scenery.sectors[Math.floor((d.z + across[1] * k) / 0.5) * SIZE.tx + Math.floor((d.x + across[0] * k) / 0.5)];
-    const [near, far] = [at(-3), at(3)], gate = !near && !far;
-    if (near === far && !gate) return;
-    for (const [side, to] of [[-1, far], [1, near]]) {
-      const { c, g, texture } = this.#canvas(512, 72);
-      g.fillStyle = '#0b0d0f'; g.fillRect(0, 0, c.width, c.height);
-      g.fillStyle = SECTOR_PAINT[to]; g.fillRect(0, 0, 14, c.height);
-      g.textBaseline = 'middle';
-      // Walking out of a room west of the trunk, the lift is on the left and the caves are on the right.
-      const [lift, caves] = !d.alongX ? ['↑ Lift', ''] : side < 0 ? ['← Lift', `${SECTORS[5]} →`] : ['Lift →', `← ${SECTORS[5]}`];
-      const [first, last] = to ? [SECTORS[to], ''] : gate && side < 0 ? ['Workings ↑', ''] : side < 0 || !d.alongX ? [lift, caves] : [caves, lift];
-      for (const [text, x, align] of [[first, 34, 'left'], [last, 494, 'right']]) {
-        if (!text) continue;
-        g.fillStyle = text === lift ? INK.lift : text === caves ? SECTOR_PAINT[5] : SECTOR_PAINT[to];
-        g.textAlign = align;
-        g.font = lettering(text === caves ? 30 : 46, 600);
-        g.fillText(text, x, 39);
-        if (text === lift) {
-          const end = align === 'left' ? x + g.measureText(text).width + 10 : x - g.measureText(text).width - 54;
-          paint(g, 'lift', end, 14, 44, INK.lift);
-        }
-      }
-      const m = this.#panel(texture, 1.7, 0.24, 0.55);
-      m.position.set(d.x + across[0] * side * 0.315, 2.72, d.z + across[1] * side * 0.315);
-      m.rotation.y = d.alongX ? side * Math.PI / 2 : side > 0 ? 0 : Math.PI;
+    for (const sign of doorSigns(this.scenery, d)) {
+      const { g, texture } = this.#canvas(768, 96);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      doorBoard(g, sign);
+      const m = this.#panel(texture, 2.32, 0.29);
+      const offset = sign.side * 0.315;
+      m.position.set(d.x + (d.alongX ? offset : 0), 2.72, d.z + (d.alongX ? 0 : offset));
+      m.rotation.y = d.alongX ? sign.side * Math.PI / 2 : sign.side > 0 ? 0 : Math.PI;
     }
   }
 
@@ -396,7 +377,7 @@ export class Renderer {
     }
   }
   #drawShelf(s) {
-    const stop = stoppage(s, this.scenery), key = `${s.stock} ${stop?.what} ${stop?.sector}`;
+    const stop = stoppage(s, this.scenery), key = `${s.stock} ${stop?.what} ${stop?.sector} ${stop?.leaking}`;
     if (key === this.shelfKey) return;
     this.shelfKey = key;
     tankSign(this.shelfArt, s.stock, stop);
@@ -458,23 +439,28 @@ export class Renderer {
     this.plateArt = new Map();
     this.plates = this.stations.filter(({ what }) => what === STATION.machine || what === STATION.valve || what === STATION.receptacle).map(({ mesh, what, sector }) => {
       const machine = what === STATION.machine, size = machine ? 0.38 : 0.3;
-      const back = new THREE.Mesh(new THREE.BoxGeometry(size + 0.03, size + 0.03, 0.03), new THREE.MeshBasicMaterial({ color: '#050607' }));
-      const face = this.#panel(this.#plate(''), size, size);
-      if (machine) back.position.set(-0.7, 1.32, -0.02); else if (what === STATION.receptacle) back.position.set(0, 1.62, 0); else back.position.set(-0.42, 1.52, 0.2);
+      const number = what === STATION.valve ? valveNumber(this.scenery, sector) : 0;
+      const width = number ? size * 1.5 : size;
+      const back = new THREE.Mesh(new THREE.BoxGeometry(width + 0.03, size + 0.03, 0.03), new THREE.MeshBasicMaterial({ color: '#050607' }));
+      const face = this.#panel(this.#plate(''), width, size);
+      if (machine) back.position.set(-0.7, 1.32, -0.02);
+      else if (number) back.position.set(-0.36, 1.52, 0.2);
+      else back.position.set(0, 1.62, 0);
       face.position.z = 0.017;
       this.mineResources.add(back.geometry);
       this.panels.push(back);
       back.add(face);
       mesh.add(back);
-      return { face, back, at: { what, sector } };
+      return { face, back, number, at: { what, sector } };
     });
   }
   /** One picture for each thing a plate can say, shared by all that say it. */
-  #plate(key) {
-    if (this.plateArt.has(key)) return this.plateArt.get(key);
-    const { g, texture } = this.#canvas(256, 256), [icon, ...needs] = key.split(' ');
+  #plate(key, number = 0) {
+    const id = number ? key + ' ' + number : key;
+    if (this.plateArt.has(id)) return this.plateArt.get(id);
+    const { c, g, texture } = this.#canvas(number ? 384 : 256, 256), [icon, ...needs] = key.split(' ');
     texture.colorSpace = THREE.SRGBColorSpace;
-    g.fillStyle = '#0b0d0f'; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = '#0b0d0f'; g.fillRect(0, 0, c.width, c.height);
     if (icon === 'broken') {
       g.strokeStyle = BROKEN; g.lineWidth = 8; g.strokeRect(6, 6, 244, 244);
       paint(g, 'broken', 78, 20, 100, BROKEN);
@@ -488,8 +474,9 @@ export class Renderer {
       g.strokeStyle = INK.mist; g.lineWidth = 10; g.lineCap = g.lineJoin = 'round';
       g.beginPath(); g.moveTo(120, 108); g.lineTo(138, 128); g.lineTo(120, 148); g.stroke();
     } else if (icon) paint(g, icon, 48, 48, 160, INK.mist);
+    if (number) valveBadge(g, 320, 128, 54, number);
     this.mineResources.add(texture);
-    this.plateArt.set(key, texture);
+    this.plateArt.set(id, texture);
     return texture;
   }
   #hanger({ x, z, yaw }) {
@@ -510,7 +497,7 @@ export class Renderer {
         plate.back.rotation.y = Math.atan2(this.camera.position.x - plate.back.parent.position.x, this.camera.position.z - plate.back.parent.position.z) - plate.back.parent.rotation.y;
       }
       const key = wrong ? `broken ${wrong.needs.join(' ')}` : what === STATION.valve ? reaches(s, this.scenery, sector) ? 'spray' : `dry ${stop.what === STATION.machine ? 'pump' : 'valve'}` : `${MACHINES[sector].sign} ${MACHINES[sector].icon}`;
-      if (key !== plate.key) { plate.key = key; plate.face.material.map = this.#plate(key); }
+      if (key !== plate.key) { plate.key = key; plate.face.material.map = this.#plate(key, plate.number); }
       // It beats slowly while there is something to do, and is only just lit while there is not.
       plate.face.material.color.setScalar(wrong ? 0.72 + 0.28 * Math.sin(s.time * 3.2) : what === STATION.valve ? 0.7 : 0.32);
     }
@@ -534,37 +521,14 @@ export class Renderer {
       const { kit, kits, tool, art: { g, texture } } = bay;
       const n = kits ? shop.kits : kit ? shop.rack[kit - 1] : shop.queued;
       const broken = kits ? shop.press.broken : !kit && shop.vise.broken;
-      const online = !broken;
       const wear = kit ? shop.wear[kit - 1] : 0;
-      const key = [n, online, broken, shop.bench, shop.hidden[kit], wear].join();
+      const key = [n, broken, shop.bench, shop.hidden[kit], wear].join();
       if (key === bay.key) continue;
       bay.key = key;
       if (tool) tool.visible = n > 0;
       kits?.forEach((item, i) => { item.visible = i < n; });
       if (tool && !kit && shop.bench) tool.geometry = model(`kit.${shop.bench}`);
-      const item = gear[kit], color = item?.ink ?? (kits ? NEEDS.kit.ink : NEEDS.harness.ink);
-      let status;
-      if (broken) status = 'BROKEN';
-      else if (!online) status = 'OFFLINE';
-      else if (kits) status = n ? `${n} OF ${KIT_RACK}` : 'EMPTY';
-      else if (!kit) status = n ? `FIX · ${gear[shop.bench].short.toUpperCase()}` : 'READY';
-      else if (n && wear >= 1) status = 'TORN';
-      else if (n) status = wear ? `${n} READY · ${Math.ceil((1 - wear) * 100)}%` : `${n} LEFT`;
-      else if (shop.bench === kit) status = 'AT BENCH';
-      else status = shop.hidden[kit] ? 'NOT RETURNED' : 'IN USE';
-      const ink = broken ? BROKEN : color;
-      g.fillStyle = '#091012'; g.fillRect(0, 0, 448, 128);
-      paint(g, broken ? 'broken' : item?.icon ?? (kits ? 'kit' : 'bench'), 14, 20, 88, ink, '#091012');
-      g.textAlign = 'left';
-      g.font = lettering(46);
-      g.fillStyle = ink;
-      g.fillText(item ? item.name.toUpperCase() : kits ? 'REPAIR KITS' : 'REPAIR', 118, 55, 316);
-      // On the right, what the tool is for, or what the bench is waiting for.
-      const beside = broken ? [['wrench', NEEDS.wrench.ink]] : item ? item.uses.map(([icon]) => [icon, ink]) : kits ? [['crimper', color]] : [['harness', NEEDS.harness.ink]];
-      beside.forEach(([icon, tone], i) => paint(g, icon, 432 - 44 * (beside.length - i), 74, 38, tone, '#091012'));
-      g.font = lettering(33, 600);
-      g.fillStyle = online && n ? '#edfcf5' : '#adb4af';
-      g.fillText(status, 118, 106, 300 - 44 * beside.length);
+      bayBoard(g, { kit, press: !!kits, count: n, wear, broken }, shop);
       texture.needsUpdate = true;
     }
   }
@@ -640,7 +604,7 @@ export class Renderer {
   }
   #drawBoard(s) {
     const charge = Math.ceil(s.grid * 100);
-    const key = [s.cores, s.ore, s.lift, Math.ceil(s.liftT), charge].join();
+    const key = [s.cores, s.ore, s.canCall, s.lift, Math.ceil(s.liftT), charge].join();
     if (key === this.boardKey) return;
     this.boardKey = key;
     liftBoard(this.boardArt, s, charge);

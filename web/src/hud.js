@@ -4,7 +4,7 @@ import { INK } from './palette.js';
 import { AWAKE, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LIFT_STATE, LOOT, ORE_CAP, SEAR, STATION, STRAINS, TOOL, changingShape, yields } from './core.js';
 import { actorName } from './cast.js';
 import { gesture, showGesture } from './gestures.js';
-import { disguise, fixturePicture, picture, pips, propPicture } from './illustrations.js';
+import { disguise, fixturePicture, picture, pips, propPicture, tapPicture } from './illustrations.js';
 import { fateLine } from './honours.js';
 import { dispatchLine, radioCue, unfound, welcome } from './dispatch.js';
 import { MACHINES, SECTORS, banks, lastLegs, list, sectorAt } from './regions.js';
@@ -88,7 +88,14 @@ function wanted(more, card) {
     return `<span><i class="need" style="--ink:var(--bruise)">${svg('spore')}</i><b class="spoken">Stage ${more.spore} spore</b>${pips(more.spore, 3)}</span>`
       + `<span><i class="need${more.equipped ? ' have' : ''}" style="--ink:${drill.ink}">${svg(drill.icon)}</i>${drill.name}</span>`;
   }
-  if (more?.uses) return `For ${gear[more.uses].uses.map(([icon, name]) => `<i class="need" style="--ink:${gear[more.uses].ink}">${svg(icon)}</i>${name}`).join('')}`;
+  if (more?.fit) return `<span class="route" aria-hidden="true">${routeArt(['collar', more.fit])}</span>` + facts(card ?? {});
+  if (more?.uses) {
+    const item = gear[more.uses];
+    const pickup = more.from ? [more.from, item.icon] : [item.icon];
+    const uses = item.uses.map(([icon]) => routeArt([icon])).join('<span>/</span>');
+    return `<span class="route" aria-hidden="true">${routeArt(pickup)}<b>→</b>${uses}</span>
+      <span class="spoken">For ${item.uses.map(([, name]) => name).join(', ')}</span>`;
+  }
   return facts(card ?? { needs: more.needs.map((need) => ({ icon: need, ...NEEDS[need] })) }, true);
 }
 
@@ -201,7 +208,7 @@ export class Hud {
     const { stations } = this.scenery;
     const line = dispatchLine(e, { ...view, stations }, slot => this.name(actors.get(slot)));
     if (line) {
-      const [topic, route] = radioCue(e, snap, stations, hive);
+      const [topic, route] = radioCue(e, snap, this.scenery, hive);
       const r = this.radio;
       if (e.what === 'gridLost') {
         r.lines.length = 0;
@@ -249,12 +256,12 @@ export class Hud {
         break;
       case 'blackout': this.feed(`${SECTORS[e.a]} is dark. Its cell is out`, trouble, SECTORS[e.a], 'lampOff'); break;
       case 'sabotage':
-        if (!line) this.feed(`${this.#fixture(e.a)} broken`, trouble, SECTORS[stations[e.a].sector], fixturePicture(stations[e.a]), 'broken');
+        if (!line) this.feed(`${this.#fixture(e.a)} broken`, trouble, SECTORS[stations[e.a].sector], fixturePicture(stations[e.a], this.scenery), 'broken');
         break;
       case 'repaired':
         if (!line) {
-          const sign = fixturePicture(stations[e.b]);
-          this.#cancel(sign === 'valve' ? 'line' : sign);
+          const station = stations[e.b], sign = fixturePicture(station, this.scenery);
+          this.#cancel(station.what === STATION.valve ? 'line' : sign);
           this.feed(`${subject} mended ${this.#name(stations[e.b])}`, relief, subject, sign, 'clear');
         }
         if (!hive) this.#flowing(snap, e.b);
@@ -275,7 +282,7 @@ export class Hud {
         }
         break;
       }
-      case 'collared': this.feed(`${subject} protected the ${SECTORS[e.b]} line`, relief, SECTORS[e.b], 'collar', 'valve'); break;
+      case 'collared': this.feed(`${subject} protected the ${SECTORS[e.b]} line`, relief, SECTORS[e.b], 'collar', tapPicture(this.scenery, e.b)); break;
       case 'kitMade': if (!hive) this.feed(`${subject} made a repair kit`, 'good', subject, 'kitBench', 'kit'); break;
       case 'kitTaken': if (you) this.feed('You have a repair kit. Drawing spray drops it', 'good', subject, 'kit'); break;
       case 'kitDropped': if (you) this.feed('You put the repair kit down', '', subject, 'kit', 'drop'); break;
@@ -294,10 +301,10 @@ export class Hud {
         if (!line && snap.grid) this.feed(`${subject} cut off the short in ${SECTORS[e.b]}`, relief, SECTORS[e.b], 'short', 'clear');
         break;
       case 'rupture':
-        if (!line) this.feed(`Spray pipe burst in ${SECTORS[e.a]}`, trouble, SECTORS[e.a], 'valve', 'broken');
+        if (!line) this.feed(`Spray pipe burst in ${SECTORS[e.a]}`, trouble, SECTORS[e.a], tapPicture(this.scenery, e.a), 'broken');
         break;
       case 'sealed':
-        if (!line) this.feed(`${subject} shut the valve in ${SECTORS[e.b]}`, relief, SECTORS[e.b], 'valve', 'clear');
+        if (!line) this.feed(`${subject} shut the valve in ${SECTORS[e.b]}`, relief, SECTORS[e.b], tapPicture(this.scenery, e.b), 'clear');
         break;
       case 'kitLost':
         if (!hive && !line) this.feed(`${subject} lost a ${gear[e.b].name.toLowerCase()}. Mend it at the bench`, 'bad', subject, gear[e.b].icon, 'bench');
@@ -389,7 +396,7 @@ export class Hud {
       if (s.me.job === JOB.sabotage || s.me.offer === JOB.sabotage) {
         return this.scenery.stations[s.me.focusId]?.what === STATION.strings
           ? ['Cut the lights', 'Darken the diggings.', null, ['strings', 'Hold E', 'lampOff']]
-          : ['Tear it open', 'Ambush the repair.', null, [fixturePicture(this.scenery.stations[s.me.focusId]), 'Hold E', 'broken']];
+          : ['Tear it open', 'Ambush the repair.', null, [fixturePicture(this.scenery.stations[s.me.focusId], this.scenery), 'Hold E', 'broken']];
       }
       const prop = this.scenery.props[s.me.focusId];
       if (s.me.offer === JOB.morph && !sameFinish(me, prop)) {
@@ -435,17 +442,17 @@ export class Hud {
     if (!this.litOnce && m.light < 0.2 && m.fuel > 0) return ['Headlamp', 'Switch off in light to save fuel.', null, ['F', 'lamp']];
     if (me.torn && !s.shop.vise.broken) return ['Mend your harness', 'Use the repair bench.', this.bench, ['harness', 'bench']];
     const leak = this.valves.find((st) => s.regions[st.sector].leaking && away(st, me) < 14);
-    if (leak) return ['Shut the valve', 'Save the spray.', leak, ['valve', 'E + mouse', 'clear']];
+    if (leak) return ['Shut the valve', 'Save the spray.', leak, [fixturePicture(leak, this.scenery), 'E + mouse', 'clear']];
     // Close by it is yours to deal with. Once the grid is badly shaken it is everybody's.
     const short = this.receptacles.filter((st) => s.regions[st.sector].shorting && (away(st, me) < 26 || s.grid < 0.65)).sort((a, b) => away(a, me) - away(b, me))[0];
     if (short) return [`Cut off the short in ${SECTORS[short.sector]}`, 'Save the lamps. Anyone can do it.', short, ['power', 'E + mouse', 'clear']];
     if (m.charges === 0) {
       const tap = this.valves.filter((st) => st.sector && s.regions[st.sector].tap >= 1 && !s.regions[st.sector].burst).sort((a, b) => away(a, me) - away(b, me))[0];
-      if (tap && (!s.stock || away(tap, me) < away(this.refill, me))) return ['You’re out of spray', `Refill in ${SECTORS[tap.sector]}.`, tap, ['valve', 'E + mouse', 'spray']];
+      if (tap && (!s.stock || away(tap, me) < away(this.refill, me))) return ['You’re out of spray', `Refill in ${SECTORS[tap.sector]}.`, tap, [fixturePicture(tap, this.scenery), 'E + mouse', 'spray']];
       if (s.stock) return ['You’re out of spray', `Cabinet · ${sprays(s.stock)}.`, this.refill, ['refill', 'E + mouse', 'spray']];
       const stop = stoppage(s, this.scenery), at = stop && this.scenery.stations.find((st) => st.what === stop.what && st.sector === stop.sector);
       return ['No spray left', stop ? cause(stop) : 'The line is filling.', at,
-        stop ? ['dry', 'wrench', stop.what === STATION.machine ? 'pump' : 'valve'] : ['pump', 'Wait', 'spray']];
+        stop ? ['dry', stop.leaking ? 'hand' : 'wrench', fixturePicture(stop, this.scenery)] : ['pump', 'Wait', 'spray']];
     }
     if (m.lowFuel) return m.lamp
       ? ['Low fuel', 'Switch off or refill.', this.refill, ['F', 'lampOff']]
@@ -522,7 +529,7 @@ export class Hud {
     const stop = stoppage(s, this.scenery);
     this.flow?.remove();
     this.flow = stop
-      ? this.feed(cause(stop), 'bad', SECTORS[stop.sector], stop.what === STATION.machine ? 'pump' : 'valve', 'broken')
+      ? this.feed(cause(stop), 'bad', SECTORS[stop.sector], fixturePicture(stop, this.scenery), 'broken')
       : this.feed('Spray is running to the tank', 'good', 'Flowing', 'valve', 'refill');
   }
 
@@ -565,7 +572,7 @@ export class Hud {
     const st = this.#urgent(s, me, true);
     if (!st) return ['Return the kit', 'Hang it on the rack.', this.press, ['kit', 'kitBench']];
     if (me.kit !== KIT.wrench) return ['Find the wrench', 'Share your kit.', this.actorWith(s, KIT.wrench) ?? this.wall, ['kit', 'wrench']];
-    return [`Mend ${this.#name(st)}`, 'Bring a lookout.', st, [['wrench', 'kit'], fixturePicture(st)]];
+    return [`Mend ${this.#name(st)}`, 'Bring a lookout.', st, [['wrench', 'kit'], fixturePicture(st, this.scenery)]];
   }
   #name(st) { return this.#fixture(this.scenery.stations.indexOf(st)).replace('The ', 'the '); }
   actorWith(s, kit) { return s.actors.find((a) => !a.mimic && a.alive && !a.escaped && a.kit === kit && a.slot !== s.slot); }
@@ -574,7 +581,7 @@ export class Hud {
   #chore(s, me, nearShaft) {
     const hands = this.#urgent(s, me, false), kits = this.#urgent(s, me, true);
     if (me.kit === KIT.wrench) {
-      if (hands) return [`Mend ${this.#name(hands)}`, 'Just the wrench.', hands, ['wrench', 'E + mouse', fixturePicture(hands)]];
+      if (hands) return [`Mend ${this.#name(hands)}`, 'Just the wrench.', hands, ['wrench', 'E + mouse', fixturePicture(hands, this.scenery)]];
       if (!kits) return null;
       const near = s.kits.toSorted((a, b) => away(a, me) - away(b, me))[0];
       if (near && (!s.shop.kits || away(near, me) < away(this.press, me))) return ['Pick up the repair kit', `For ${this.#name(kits)}.`, { ...near, kit: true }, ['kit', 'E', 'wrench']];
@@ -732,7 +739,7 @@ export class Hud {
         const pipe = s.regions[st.sector], wrong = fault(st, s);
         if (m.offer === JOB.seal) return ['E', me.kit === KIT.wrench ? 'Half turn with the wrench' : 'Hold to shut the valve', 0, wrong];
         if (m.offer === JOB.repair) return ['E', 'Hold to mend the pipe · Uses the kit', 0, wrong];
-        if (m.offer === JOB.fit) return ['E', 'Hold to fit a collar · Gas can’t burst it after', 0];
+        if (m.offer === JOB.fit) return ['E', 'Fit a collar · Stops gas damage', 0, { fit: fixturePicture(st, this.scenery) }];
         if (m.offer === JOB.resupply) return ['E', 'Fill one spray from the line', 0];
         if (pipe.leaking) return ['', `Put down the ${cargo(m)} to shut this valve`, 0, wrong];
         if (pipe.burst) return ['', 'Spray pipe', 0, wrong];

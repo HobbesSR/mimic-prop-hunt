@@ -68,9 +68,10 @@ test('a radio fault has one home and repeated kit news stays off the dashboard',
       repeats: document.querySelector('#feed li').dataset.count,
       clear: bounds('#feed').left > bounds('#top').right && bounds('#dispatch').top >= bounds('#top').bottom,
       warning: document.querySelector('#dispatch.on img')?.getAttribute('src'),
+      number: document.querySelector('#dispatch.on .valve-number')?.textContent,
     };
   });
-  assert.deepEqual(result, { count: 1, repeats: '2', clear: true, warning: 'assets/item-valve.webp' });
+  assert.deepEqual(result, { count: 1, repeats: '2', clear: true, warning: 'assets/item-valve.webp', number: '1' });
   await page.close();
 });
 

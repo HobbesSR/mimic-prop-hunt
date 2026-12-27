@@ -1,5 +1,5 @@
 // The voice on the radio, and the one the hive hears. They only say what both sides are already told.
-import { fixturePicture } from './illustrations.js';
+import { fixturePicture, tapPicture } from './illustrations.js';
 import { KIT, STATION } from './core.js';
 import { MACHINES, SECTORS, lastLegs, list } from './regions.js';
 const NUMBER = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
@@ -29,8 +29,6 @@ function broken(st, snap, hive) {
 /** Only the latest call about the same job belongs on the radio. */
 const calls = {
   gridLost: ['grid', ['power', 'barred']],
-  rupture: ['line', ['valve', 'broken']],
-  sealed: ['line', ['valve', 'clear']],
   repaired: ['pump', ['pump', 'clear']],
   shorted: ['grid', ['short', 'power']],
   cutOff: ['grid', ['short', 'clear']],
@@ -38,10 +36,12 @@ const calls = {
   eaten: ['loss', ['lost']],
   liftCalled: ['order', ['call', 'lift']],
 };
-export function radioCue(e, snap, stations, hive) {
+export function radioCue(e, snap, scenery, hive) {
+  if (e.what === 'rupture') return ['line', [tapPicture(scenery, e.a), 'hand']];
+  if (e.what === 'sealed') return ['line', [tapPicture(scenery, e.b), ['wrench', 'kit']]];
   if (e.what === 'sabotage') {
-    const subject = fixturePicture(stations[e.a]);
-    return [subject, [subject, 'broken']];
+    const st = scenery.stations[e.a], subject = fixturePicture(st, scenery);
+    return [st.what === STATION.valve ? 'line' : subject, [subject, 'broken']];
   }
   if (e.what === 'coreFed' || e.what === 'oreBanked') {
     if (hive) return ['order', ['cell', 'socket']];
@@ -76,7 +76,7 @@ export function dispatchLine(e, { snap, actors, stations }, name) {
       if (hive || !snap.grid) return null;
       return snap.regions.some(r => r.shorting) ? 'Another short is still live.' : 'Grid settling. Repair the cradle.';
     case 'sealed':
-      return hive || !snap.regions[e.b].burst ? null : `Leak shut · ${snap.stock} in the tank`;
+      return hive || !snap.regions[e.b].burst ? null : 'Leak shut · Mend the pipe';
     case 'repaired':
       return stations?.[e.b]?.what === STATION.machine && stations[e.b].sector === 5 ? 'Pump repaired.' : null;
     case 'coreFed':

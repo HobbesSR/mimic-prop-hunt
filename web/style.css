@@ -128,6 +128,11 @@ button.go:hover { background: #ffc26a; }
   display: grid; aspect-ratio: 1; width: 40%; padding: 3%; background: #091113; border-radius: 50%;
   position: absolute; right: 0; bottom: .08rem; --back: #091113; box-shadow: 0 0 3px #000a;
 }
+.valve-number {
+  display: inline-grid; place-items: center; flex: none; width: 1.32em; height: 1.32em; border-radius: 50%;
+  background: var(--bone); color: var(--enamel); line-height: 1; font-variant-numeric: tabular-nums;
+}
+.example > .valve-number { position: absolute; right: -.16rem; bottom: .03rem; font-size: .94rem; box-shadow: 0 0 0 2px var(--enamel); }
 .example.aboard > span { top: 0; bottom: auto; right: -3%; }
 .example.aboard img + img { position: absolute; bottom: 3%; width: 46%; height: 65%; left: 19%; filter: drop-shadow(0 0 2px #050505); }
 .example.lost .mini { rotate: 50deg; opacity: .68; }
@@ -748,6 +753,8 @@ body.calm #found.on { animation: none; }
 #prompt.spore div .need { width: 1.85rem; height: 1.85rem; margin-left: 0; }
 #prompt div { grid-column: 1 / -1; display: flex; justify-content: center; align-items: center; gap: 0.2rem 0.45rem; font-size: 1rem; color: #d8cfb9; padding-bottom: 0.15rem; }
 #prompt div:empty { display: none; }
+#prompt .route { display: flex; align-items: center; gap: .3em; --size: 2.55rem; }
+#prompt .route > span:not(.subject) { color: var(--dust); }
 #prompt .also-scan { display: inline-flex; align-items: center; gap: .45rem; color: var(--mist); padding: .1rem 0 .38rem; }
 #prompt .also-scan .glyph { width: 1.3rem; height: 1.3rem; }
 #prompt .key-face { font-size: .87em; }

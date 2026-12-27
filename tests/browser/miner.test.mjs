@@ -161,7 +161,9 @@ test('a dry pipe says what has stopped the spray, and so does the tank', async (
   }, [STATION, pump, burst]);
   const says = (prompt, tank) => page.waitForFunction(([p, t]) => document.querySelector('#prompt').textContent.includes(p) && document.querySelector('#top').getAttribute('aria-label').endsWith(t), [prompt, tank]);
   await stand(true, false); await says('DryNeedsExcavation', 'The pump in Excavation is broken');
-  await stand(false, true); await says('DryNeedsQuarters', 'The pipe has burst in Quarters');
+  await stand(false, true); await says('DryNeeds3Quarters', 'The pipe has burst in Quarters');
+  assert.equal(await page.textContent('#prompt .of .valve-number'), '5', 'the dry tap in Refinery');
+  assert.equal(await page.textContent('#top .stop .valve-number'), '3', 'the break in Quarters');
   await stand(false, false); await says('Filling', 'Tank has 10');
   assert.doesNotMatch(await page.textContent('#prompt'), /Dry|Needs/);
   await page.close();

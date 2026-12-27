@@ -13,7 +13,7 @@ export const SIGN_INK = {
   cell: INK.cell, lamp: INK.lamp, power: INK.lamp, flare: INK.lamp,
   scan: INK.mist, spray: INK.mist, valve: INK.mist, leak: INK.mist, pump: INK.mist,
   wrench: INK.wrench, harness: INK.harness, drill: INK.drill, crimper: INK.crimper,
-  kit: INK.crimper, kitBench: INK.crimper, bench: INK.harness, broken: INK.raw,
+  collar: INK.lift, kit: INK.crimper, kitBench: INK.crimper, bench: INK.harness, broken: INK.raw,
   clear: INK.mist, target: INK.mist, pinned: INK.raw, shade: INK.bruise, fuel: INK.amber,
   press: INK.amber, still: INK.mist, maker: INK.crimper, battery: INK.lamp,
 };

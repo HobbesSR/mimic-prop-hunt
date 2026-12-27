@@ -6,7 +6,7 @@ import { BROKEN, paint, svg } from './glyphs.js';
 import { MACHINES, SECTORS, SECTOR_PAINT, banks, placeName } from './regions.js';
 import { NEEDS, callAge, gear, peg } from './workshop.js';
 import { picture } from './illustrations.js';
-import { reaches, sprayOrder, stoppage } from './spray-line.js';
+import { reaches, sprayOrder, stoppage, valveNumber } from './spray-line.js';
 
 const BENCHES = { [STATION.bench]: 'vise', [STATION.kitBench]: 'press' };
 
@@ -215,7 +215,7 @@ export function drawMap(canvas, panel, scenery, s, me, actors, name, gas, goal) 
       g.lineWidth = 2; g.stroke();
       g.font = '700 18px Bahnschrift, sans-serif'; g.textAlign = 'center';
       g.fillStyle = live ? INK.enamel : INK.bone;
-      g.fillText(String(order.indexOf(st.sector) + 1), x, y + 6.5);
+      g.fillText(String(valveNumber(scenery, st.sector)), x, y + 6.5);
       continue;
     }
     if (st.what === STATION.receptacle) {

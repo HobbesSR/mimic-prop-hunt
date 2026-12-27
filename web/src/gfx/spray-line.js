@@ -1,7 +1,7 @@
 // The last length of the spray line, from the riser in the Shaft to the crew's tank, and the sign over the tank.
 import { STATION } from '../core.js';
 import { INK } from '../palette.js';
-import { lettering } from './boards.js';
+import { lettering, valveBadge } from './boards.js';
 import { SPRAY, culprit } from '../card.js';
 import { BROKEN, paint } from '../glyphs.js';
 
@@ -28,12 +28,14 @@ export function tankSign({ c, g, texture }, stock, stop) {
   paint(g, 'spray', x, y, size, g.fillStyle, BACK);
   g.fillText(String(stock), x + size + 26, y + size / 2 + 6);
   if (stop) {
-    const { icon, place } = culprit(stop);
+    const { icon, flag, place } = culprit(stop);
     g.font = lettering(50);
-    const text = place.toUpperCase(), all = 66 + 62 + g.measureText(text).width, from = (w - all) / 2;
-    paint(g, 'broken', from, h - 68, 56, BROKEN, BACK);
+    const text = place.toUpperCase(), gap = stop.number ? 198 : 134;
+    const width = Math.min(w - gap - 24, g.measureText(text).width), from = (w - gap - width) / 2;
+    paint(g, flag, from, h - 68, 56, BROKEN, BACK);
     paint(g, icon, from + 64, h - 68, 56, INK.bone, BACK);
-    g.fillStyle = BROKEN; g.fillText(text, from + 134, h - 36);
+    g.fillStyle = BROKEN; g.fillText(text, from + gap, h - 36, width);
+    if (stop.number) valveBadge(g, from + 156, h - 40, 27, stop.number);
   }
   texture.needsUpdate = true;
 }

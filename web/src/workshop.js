@@ -42,6 +42,13 @@ export function fault({ what, sector }, { regions, shop }) {
 /** Whether this miner has it with them. `m` is their own row of the snapshot. A kit goes under one arm, and leaves a hand for a valve. */
 export const has = (need, kit, m) => (need === 'kit' ? !!m.parts : need === 'hand' ? !m.laden || !!m.parts : gear[kit]?.icon === need);
 export const peg = { [STATION.wrench]: KIT.wrench, [STATION.harness]: KIT.harness, [STATION.drill]: KIT.drill, [STATION.crimper]: KIT.crimper };
+/** An empty hook can point to a kind of place, never to an individual box. */
+export function emptyHook(kit, shop) {
+  if (shop.bench === kit) return { sign: 'bench', picture: 'bench', label: 'At bench', hint: 'Mend it at the bench' };
+  if (shop.hidden[kit]) return { sign: 'box', picture: 'case', label: 'In boxes', hint: 'Search the diggings' };
+  return { sign: 'hook', label: 'Away', hint: 'Off the wall' };
+}
+
 /** The tool in a lid, by what was found. */
 export const foundTool = { [LOOT.wrench]: KIT.wrench, [LOOT.harness]: KIT.harness, [LOOT.drill]: KIT.drill, [LOOT.crimper]: KIT.crimper };
 
@@ -89,9 +96,8 @@ export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
     if (id === KIT.harness && wear >= 1) return ['E', `${take} · Torn. The repair bench mends it`, 0, uses];
     return ['E', `${take}${wear ? ` · ${Math.ceil(100 * (1 - wear))}% left` : ''} · ${item.perk}`, 0, uses];
   }
-  if (shop.bench === id) return ['', `${item.name} · Mend it at the bench`, 0];
-  if (shop.hidden[id]) return ['', `${item.name} · Signed out last shift. It never came back`, 0, { uses: id }];
-  return ['', `${item.name} · Somebody has it`, 0, { uses: id }];
+  const from = emptyHook(id, shop);
+  return ['', `${item.name} · ${from.hint}`, 0, { uses: id, from: from.picture }];
 }
 
 /** Seconds between the double clicks of a field case. */

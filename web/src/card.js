@@ -4,7 +4,8 @@ import { INK } from './palette.js';
 import { KIT_RACK, STATION, yields } from './core.js';
 import { BROKEN, markup, svg } from './glyphs.js';
 import { MACHINES, SECTORS, SECTOR_PAINT, placeName, sectorAt } from './regions.js';
-import { reaches, stoppage } from './spray-line.js';
+import { reaches, stoppage, valveNumber } from './spray-line.js';
+import { valveTag } from './illustrations.js';
 import { NEEDS, fault, gear, has, oreRoom } from './workshop.js';
 
 export const SPRAY = INK.mist, CELL = INK.cell, ORE = INK.amber, LIFT_INK = INK.lift;
@@ -17,7 +18,10 @@ const good = (text) => ({ tone: 'good', text }), idle = (text) => ({ tone: 'idle
 const lumps = (n) => `${n} lump${n === 1 ? '' : 's'}`;
 
 /** What stops the spray, as something that a dry pipe or the tank is waiting for. */
-export const culprit = (stop) => (stop.what === STATION.machine ? { icon: 'pump', name: 'Pump', broken: true, ink: BROKEN, place: SECTORS[5] } : { icon: 'valve', name: 'Pipe', broken: true, ink: BROKEN, place: placeName(stop.sector) });
+export function culprit(stop) {
+  if (stop.what === STATION.machine) return { icon: 'pump', name: 'Pump', flag: 'broken', broken: true, ink: BROKEN, place: SECTORS[5] };
+  return { icon: 'valve', number: stop.number, name: 'Pipe', flag: stop.leaking ? 'leak' : 'wrench', broken: true, ink: BROKEN, place: placeName(stop.sector) };
+}
 
 /**
  * `at` is a fixture, or a loose thing if `kind` says which. The card has an `icon` with its `ink`, a `name`, up to two
@@ -61,7 +65,7 @@ export function describe(at, s, scenery, me, kind) {
     case STATION.valve: {
       const dry = !reaches(s, scenery, at.sector), worn = r.rust > 0.02 && !r.collar ? `${Math.floor((1 - r.rust) * 100)}% sound` : '';
       const tap = !at.sector ? 'Running' : r.tap >= 1 ? '1 spray' : r.tap > 0 ? `Filling ${Math.floor(r.tap * 100)}%` : 'Filling';
-      return card('valve', SPRAY, 'Spray pipe', [region(at.sector), gives('spray')], dry && r.tap < 1 ? idle('Dry') : good([tap, r.collar ? 'Collared' : worn].filter(Boolean).join(' · ')), dry ? [culprit(stoppage(s, scenery))] : []);
+      return card('valve', SPRAY, 'Spray pipe', [{ ...region(at.sector), number: valveNumber(scenery, at.sector) }, gives('spray')], dry && r.tap < 1 ? idle('Dry') : good([tap, r.collar ? 'Collared' : worn].filter(Boolean).join(' · ')), dry ? [culprit(stoppage(s, scenery))] : []);
     }
     case STATION.receptacle: return card('power', INK.lamp, 'Cradle', [region(at.sector), { icon: 'lamp', text: 'Lamps', ink: INK.lamp }], good('Whole'));
     case STATION.strings: return card('lamp', INK.lamp, 'String lights', [region(at.sector)], r.lit ? good('On') : idle('No power'));
@@ -71,10 +75,10 @@ export function describe(at, s, scenery, me, kind) {
 
 /** The second line of a card. `words` adds the name of everything it wants, where there is room for that. Only fixed words and numbers go in, so it can be markup. */
 export function facts({ of = [], state, needs = [] }, words = false) {
-  const about = of.map((o) => (o.paint ? `<span><i class="place" style="--ink:${o.paint}"></i>${o.text}</span>` : `<span><i class="sign" style="--ink:${o.ink}">${svg(o.icon)}</i>${words ? o.text : ''}</span>`)).join('');
+  const about = of.map((o) => (o.paint ? `<span>${valveTag(o.number)}<i class="place" style="--ink:${o.paint}"></i>${o.text}</span>` : `<span><i class="sign" style="--ink:${o.ink}">${svg(o.icon)}</i>${words ? o.text : ''}</span>`)).join('');
   const how = state ? `<span class="state ${state.tone}">${state.tone === 'bad' ? svg('broken') : '<i class="dot"></i>'}${state.text}</span>` : '';
-  const wants = needs.map((n) => `<i class="need${n.have ? ' have' : ''}${n.broken ? ' down' : ''}" style="--ink:${n.ink}">${svg(n.icon)}${n.broken ? `<svg viewBox="0 0 16 16" class="flag" aria-hidden="true">${markup('broken')}</svg>` : ''}</i>${n.count > 1 ? `<b>${n.count}</b>` : ''}${n.place ?? (words ? n.name : '')}`).join('');
+  const wants = needs.map((n) => `<i class="need${n.have ? ' have' : ''}${n.broken ? ' down' : ''}" style="--ink:${n.ink}">${svg(n.icon)}${n.broken ? `<svg viewBox="0 0 16 16" class="flag" aria-hidden="true">${markup(n.flag ?? 'broken')}</svg>` : ''}</i>${n.count > 1 ? `<b>${n.count}</b>` : ''}${valveTag(n.number)}${n.place ?? (words ? n.name : '')}`).join('');
   return [about && `<span class="of">${about}</span>`, how, wants && `<span class="wants"><em>Needs</em>${wants}</span>`].filter(Boolean).join('');
 }
 /** The same in words, for whoever cannot see the signs. */
-export const spoken = ({ name, of = [], state, needs = [] }) => [name, ...of.map((o) => o.text), state?.text, needs.length ? `Needs ${needs.map((n) => (n.broken ? `the ${n.name.toLowerCase()} in ${n.place}` : [n.count, n.name.toLowerCase()].filter(Boolean).join(' '))).join(' and ')}` : ''].filter(Boolean).join('. ');
+export const spoken = ({ name, of = [], state, needs = [] }) => [name, ...of.map((o) => o.number ? `Valve ${o.number}, ${o.text}` : o.text), state?.text, needs.length ? `Needs ${needs.map((n) => (n.broken ? `the ${n.name.toLowerCase()}${n.number ? ` ${n.number}` : ''} in ${n.place}` : [n.count, n.name.toLowerCase()].filter(Boolean).join(' '))).join(' and ')}` : ''].filter(Boolean).join('. ');

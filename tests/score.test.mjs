@@ -47,7 +47,7 @@ test('the radio makes sense all the way through a match, on both sides', () => {
   const said = new Set();
   for (let seed = 1; seed <= 8; seed++) {
     const game = core.newGame(seed, 4, 3), after = [0, 0];
-    const { stations } = game.scenery();
+    const scenery = game.scenery(), { stations } = scenery;
     for (let tick = 0; tick < 40000; tick += 6) {
       for (let i = 0; i < 6; i++) game.step();
       const over = [0, 4].map((slot, k) => {
@@ -57,7 +57,7 @@ test('the radio makes sense all the way through a match, on both sides', () => {
           const line = dispatchLine(e, { snap, actors, stations }, name);
           if (!line) continue;
           said.add(line);
-          const [topic, steps] = radioCue(e, snap, stations, actors.get(slot).mimic);
+          const [topic, steps] = radioCue(e, snap, scenery, actors.get(slot).mimic);
           assert.ok(topic && steps.length > 0 && steps.every(picture), e.what);
         }
         after[k] = snap.events.at(-1)?.seq ?? after[k];

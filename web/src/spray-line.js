@@ -9,18 +9,21 @@ export function sprayOrder(scenery) {
   if (!orders.has(scenery)) orders.set(scenery, [1, 2, 3, 4, 5].sort((a, b) => scenery.mouths[b].z - scenery.mouths[a].z).concat(0));
   return orders.get(scenery);
 }
+/** One-based addresses on the pipe, shared by the plan, alerts and physical signs. */
+export const valveNumber = (scenery, sector) => sprayOrder(scenery).indexOf(sector) + 1;
+
 const torn = (r) => r.burst || r.leaking;
 
 /** Where the spray stops: the pump, or else the first burst after it. `null` while it runs all the way to the tank. */
 export function stoppage(s, scenery) {
   if (!s.regions[5].running) return { what: STATION.machine, sector: 5 };
   const sector = sprayOrder(scenery).find((k) => torn(s.regions[k]));
-  return sector === undefined ? null : { what: STATION.valve, sector };
+  return sector === undefined ? null : { what: STATION.valve, sector, number: valveNumber(scenery, sector), leaking: s.regions[sector].leaking };
 }
 /** Whether what the pump makes gets as far as this region's tap. */
 export function reaches(s, scenery, sector) {
-  const stop = stoppage(s, scenery), order = sprayOrder(scenery);
-  return !stop || stop.what === STATION.valve && order.indexOf(sector) < order.indexOf(stop.sector);
+  const stop = stoppage(s, scenery);
+  return !stop || stop.what === STATION.valve && valveNumber(scenery, sector) < stop.number;
 }
 const place = (sector) => SECTORS[sector].replace('The', 'the');
 /** What has stopped it, as a sentence without its full stop. */

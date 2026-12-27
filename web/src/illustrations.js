@@ -3,6 +3,7 @@
 import miniatures from '../../art/miniatures.json' with { type: 'json' };
 import { KINDS, STATION } from './core.js';
 import { MACHINES } from './regions.js';
+import { valveNumber } from './spray-line.js';
 import { svg } from './glyphs.js';
 import { INK, SIGN_INK } from './palette.js';
 import { gesture } from './gestures.js';
@@ -17,9 +18,14 @@ export const propPicture = kind => props.get(KINDS[kind]?.name);
 
 const fixtures = {
   [STATION.bench]: 'bench', [STATION.kitBench]: 'kitBench', [STATION.receptacle]: 'socket',
-  [STATION.strings]: 'strings', [STATION.valve]: 'valve',
+  [STATION.strings]: 'strings',
 };
-export const fixturePicture = st => st?.what === STATION.machine ? MACHINES[st.sector].sign : fixtures[st?.what] ?? 'machine';
+export const tapPicture = (scenery, sector) => 'valve-' + valveNumber(scenery, sector);
+export const valveTag = number => number ? `<strong class="valve-number">${number}</strong>` : '';
+export function fixturePicture(st, scenery) {
+  if (st?.what === STATION.valve) return tapPicture(scenery, st.sector);
+  return st?.what === STATION.machine ? MACHINES[st.sector].sign : fixtures[st?.what] ?? 'machine';
+}
 
 // The same load, creature or plant can change state during an instruction.
 const examples = {
@@ -36,6 +42,7 @@ const examples = {
   echo: ['locker', 'sonar', INK.bruise],
   leaking: ['valve', 'leak', INK.mist],
   shut: ['valve', 'wrench', INK.wrench],
+  collared: ['valve', 'collar', SIGN_INK.collar],
   trusted: ['scan', 'clear', INK.mist],
   lost: ['miner', 'skull', INK.raw],
 };
@@ -67,6 +74,8 @@ export function pips(n, of) {
 
 export function picture(name) {
   if (Array.isArray(name)) return name.map(picture).join('<b>+</b>');
+  const tap = /^valve-(\d+)$/.exec(name);
+  if (tap) return `<span class="example">${picture('valve')}${valveTag(tap[1])}</span>`;
   if (Object.hasOwn(stages, name)) {
     const stage = stages[name];
     return `<span class="growth stage-${stage}">${picture('spore')}${stage ? '' : svg('clear')}${pips(stage, 3)}</span>`;
@@ -187,6 +196,7 @@ export const rows = {
     ['leaking', 'E + mouse', 'shut', 'Stop the drain'],
     [['wrench', 'kit'], 'E + mouse', 'valve', 'Mend the pipe'],
     ['valve', 'E + mouse', 'spray', 'Refill at a full tap'],
+    [['collar', 'valve'], 'E + mouse', 'collared', 'Protect a sound pipe'],
   ],
   'repair kit': [
     ['press', '', 'heap', 'Processing makes ore'],
