@@ -8,6 +8,8 @@ export const SUITS = [
 export const HIVE = ['Skitter', 'Lurch', 'Hush', 'Gullet'];
 export const actorName = a => a.mimic ? HIVE[a.name % HIVE.length] : SUITS[a.name % SUITS.length].name;
 
+export const suitInk = actor => `color(srgb-linear ${SUITS[actor.name % SUITS.length].color.join(' ')})`;
+
 export function castNames(actors) {
   const names = new Map(actors.map(a => [a.slot, actorName(a)]));
   return slot => names.get(slot) ?? 'Someone';

@@ -18,7 +18,7 @@ import { RideDown, ending } from './stage.js';
 import { fieldCalls } from './workshop.js';
 import { Lock, grip } from './struggle.js';
 import { svg } from './glyphs.js';
-import { routeArt } from './illustrations.js';
+import { routeArt, showPicture } from './illustrations.js';
 import { applyPalette, SIGN_INK } from './palette.js';
 import { bindGuide, guide } from './guide.js';
 import { lessons } from './first-shift/course.js';
@@ -262,6 +262,12 @@ function finish(view) {
     [OUTCOME.dark]: hive ? ['They missed the lift', 'The car fell past the gate. The dark is yours.'] : ['The lift fell past', 'The emergency brake never caught. You’re down here with them.'],
     [OUTCOME.abandoned]: hive ? ['The lift left empty', 'They’re all still down here with you.'] : ['The lift left empty', 'Nobody was standing in it.'],
   }[snap.outcome];
+  showPicture($('#over-picture'), {
+    [OUTCOME.escaped]: snap.stowaway ? 'stowaway' : 'aboard',
+    [OUTCOME.eaten]: 'lost',
+    [OUTCOME.dark]: 'lampOff',
+    [OUTCOME.abandoned]: 'emptyLift',
+  }[snap.outcome]);
   $('#over-title').textContent = title;
   $('#over-note').textContent = note;
   const all = [...actors.values()];
@@ -271,7 +277,7 @@ function finish(view) {
   written(view, report, titles);
   $('.report').classList.toggle('untold', !story);
   $('#watch-film').hidden = !story || !game.session.inputLog || !told.cuts.length;
-  $('#again').innerHTML = game.mode === 'net' ? 'Back to the lobby' : svg('replay') + ' Play again';
+  $('#again').innerHTML = game.mode === 'net' ? svg('return') + ' Back to the lobby' : svg('replay') + ' Play again';
   $('#swap').hidden = $('#same').hidden = game.mode === 'net';
   $('#swap').innerHTML = game.team === 'miner' ? svg('mimic') + ' Play as a mimic' : svg('miner') + ' Play as a miner';
   input.active = false;

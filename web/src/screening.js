@@ -3,23 +3,25 @@
 import { OUTCOME, TOOL, JOB, decode, readReport } from './core.js';
 import { drawBreath, drawTrace } from './trace.js';
 import { Mechanism } from './mechanism.js';
-import { picture as illustration, showPicture } from './illustrations.js';
+import { routeArt, showPicture } from './illustrations.js';
+import { chapterStrip } from './chapters.js';
 import { svg } from './glyphs.js';
 import { clock } from './honours.js';
-import { SUITS, actorName, castNames } from './cast.js';
+import { actorName, castNames, suitInk } from './cast.js';
 import { mineName } from './record.js';
 import { highlights, Reel } from './stories.js';
+import { ending } from './stage.js';
 import { finishBots, recordCuts, tripod, picture } from './footage.js';
 
 const $ = s => document.querySelector(s);
 
 export const features = [
   { seed: 3382592944, miners: 4, mimics: 3, title: 'Two clear scans', cover: 2,
-    hook: 'Vance scans. Hush holds still. What happens when Vance opens the toolbox?' },
+    preview: ['scan', 'trusted', 'box'], hook: 'Vance scans. Hush holds still. Would you open it?' },
   { seed: 3391866093, miners: 3, mimics: 3, title: 'I owe you one', cover: 1,
-    hook: 'Vance saves Ruiz. Ruiz returns the favour. Then the cage arrives.' },
+    preview: ['grip', 'freed', 'cell'], hook: 'Vance saves Ruiz. Ruiz returns the favour.' },
   { seed: 3402034089, miners: 6, mimics: 4, title: 'Six tickets up', cover: 4,
-    hook: 'Three crates and a desk all bite back. How many miners can still get out?' },
+    preview: ['case', 'desk', 'lift'], hook: 'Three crates and a desk bite back. Who gets out?' },
 ];
 
 export function storyFrom(query) {
@@ -36,11 +38,12 @@ export function storyFrom(query) {
 
 export function shelf(watch) {
   for (const feature of features) {
-    const { seed, miners, mimics, title, hook } = feature;
+    const { seed, miners, mimics, title, hook, preview } = feature;
     const card = document.createElement('a');
     card.href = `?story=${seed}&miners=${miners}&mimics=${mimics}`;
     card.innerHTML = `<img alt="" loading="lazy" src="assets/story-${seed}.webp">${svg('play')}
-      <small>${mineName(seed)} · ${miners} v ${mimics}</small><b>${title}</b><p>${hook}</p>`;
+      <small>${mineName(seed)}<span>${svg('miner')}${miners} <em>v</em> ${svg('mimic')}${mimics}</span></small>
+      <b>${title}</b><span class="route" aria-hidden="true">${routeArt(preview)}</span><p>${hook}</p>`;
     card.addEventListener('click', event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
@@ -118,10 +121,15 @@ export class Screening {
     $('#projecting').hidden = false;
     $('#story-source').textContent = inputLog ? 'Your shift' : 'Shift stories';
     $('#story-mine').textContent = `${mineName(game.seed)} · ${game.miners} v ${game.mimics}`;
-    $('#story-exit').textContent = inputLog ? 'Back to report' : 'All stories';
+    $('#story-exit span').textContent = inputLog ? 'Back to report' : 'All stories';
     $('#story-exit').focus({ preventScroll: true });
-    const pause = async label => {
-      $('#projecting').textContent = label;
+    const progress = $('#projecting progress');
+    progress.hidden = false;
+    progress.removeAttribute('value');
+    $('#projecting span').textContent = '';
+    const pause = async (label, fraction) => {
+      $('#projecting span').textContent = label;
+      if (fraction !== undefined) progress.value = fraction;
       await new Promise(resolve => setTimeout(resolve, 0));
       if (job !== this.active) throw new Error('Closed');
     };
@@ -134,14 +142,14 @@ export class Screening {
       if (!cuts.length) throw new Error('No encounters to show in this shift.');
       const rider = last.actors.find(a => !a.mimic && a.escaped) ?? last.actors.find(a => !a.mimic && a.alive);
       const takes = await recordCuts(core, { ...game, inputLog, rider: rider?.slot }, report, cuts,
-        t => pause('Cutting the film · ' + Math.floor(100 * t / last.time) + '%'));
+        t => pause('Cutting the film · ' + Math.floor(100 * t / last.time) + '%', t / last.time));
       if (job !== this.active) return;
       this.ending = original?.hiding ? null : verdict(last);
       for (const id of ['#story-index', '#story-previous', '#story-next']) $(id).hidden = takes.length === 1;
       this.crew = last.actors.filter(a => !a.mimic).map(a => {
         const seat = document.createElement('span');
         seat.setAttribute('role', 'img');
-        seat.style.setProperty('--suit', `color(srgb-linear ${SUITS[a.name % SUITS.length].color.join(' ')})`);
+        seat.style.setProperty('--suit', suitInk(a));
         return seat;
       });
       $('#story-crew').replaceChildren(...this.crew);
@@ -153,16 +161,7 @@ export class Screening {
         if (take.hunter) take.hunter.name = name(take.hunter.slot);
       }
       this.reel = new Reel(cuts);
-      $('#story-index').replaceChildren(...cuts.map((cut, i) => {
-        const b = document.createElement('button');
-        b.innerHTML = `<span class="subject" aria-hidden="true">${illustration(cut.subject)}</span>
-          <span><small>${clock(cut.time)}</small></span>`;
-        b.lastElementChild.append(cut.title);
-        b.title = `${clock(cut.time)} · ${cut.title}`;
-        b.setAttribute('aria-label', b.title);
-        b.onclick = () => this.select(i);
-        return b;
-      }));
+      this.showChapters = chapterStrip($('#story-index'), cuts, last.actors, index => this.select(index));
       $('#projecting').hidden = true;
       $('#story-controls').hidden = false;
       this.lens = 'wide';
@@ -170,14 +169,15 @@ export class Screening {
       $('#story-pause').focus({ preventScroll: true });
     } catch (error) {
       if (job === this.active) {
-        $('#projecting').textContent = error.message;
+        progress.hidden = true;
+        $('#projecting span').textContent = error.message;
         console.error(error);
       }
     }
   }
 
   close() {
-    this.active = this.frame = this.reel = this.takes = this.game = null;
+    this.active = this.frame = this.reel = this.takes = this.game = this.showChapters = null;
     this.audio.quiet();
     $('#screening').hidden = true;
   }
@@ -198,10 +198,16 @@ export class Screening {
   #chapter() {
     // A scrub can arrive in the same frame as the chapter change. Let
     // the browser clamp it to the new shot, even before the first draw.
-    const { from, to } = this.reel.current;
+    const { from, to, cues } = this.reel.current;
+    $('#story-events').replaceChildren(...cues.slice(1).map(cue => {
+      const tick = document.createElement('i');
+      tick.style.left = 100 * (cue.time - from) / (to - from) + '%';
+      return tick;
+    }));
     this.range.min = from;
     this.range.max = to;
     this.range.value = this.reel.time;
+    this.showChapters(this.reel);
     this.frame = null;
   }
   changeView(lens) {
@@ -249,8 +255,9 @@ export class Screening {
       const viewpoint = wide ? 'Wide shot' : hunter ? take.hunter.name : take.witness;
       $('#story-count').textContent = this.takes.length === 1
         ? viewpoint : `Moment ${reel.index + 1} / ${this.takes.length} · ${viewpoint}`;
-      [...$('#story-index').children].forEach((button, i) => button.setAttribute('aria-current', String(i === reel.index)));
+      this.crew.forEach((seat, slot) => seat.classList.toggle('watching', this.lens === 'miner' && slot === take.slot));
     }
+    this.showChapters(reel);
     const cue = reel.cue;
     showPicture($('#story-cue'), cue.subject);
     const heading = cue.title ?? title;
@@ -270,6 +277,14 @@ export class Screening {
       return;
     }
     const next = picture(hunter ? take.hunter : take, reel.time, this.frame, wide);
+    if (take.cut.type === 'ending' && next.view.snap.outcome === OUTCOME.escaped) {
+      // Escape removes riders from the mine. Hold the opening frame of
+      // their actual departure, in the selected camera, before the gate shuts.
+      const departure = ending(next.view, (...line) => this.game.reach(...line));
+      const still = departure.dress(0, next.view);
+      still.events = next.view.events;
+      next.view = still;
+    }
     const { view, look } = next;
     renderer.draw(this.playing ? dt : 0, view, look, this.frame ? null : []);
     updateCrew(this.crew, view.snap);

@@ -1,6 +1,8 @@
 // The shift, told back: a map that replays where everyone went, and every place something hid.
-import { svg } from './glyphs.js';
-import { picture, propPicture, showPicture } from './illustrations.js';
+import { paint, svg } from './glyphs.js';
+import { suitInk } from './cast.js';
+import { propPicture, showPicture } from './illustrations.js';
+import { chapterStrip } from './chapters.js';
 import { INK } from './palette.js';
 import { KINDS, LIFT, SIZE, STRAINS } from './core.js';
 import { clock, hidingPlaces, honours, moments, tell } from './honours.js';
@@ -89,14 +91,7 @@ export class Report {
     Object.assign(this, { report, scenery, actors, mine, name, over: null, pick: null, t: 0, playing: true });
     this.cuts = highlights(report, name, mine);
     $('#edit-mode').hidden = !this.cuts.length;
-    $('#chapters').replaceChildren(...this.cuts.map((cut, index) => {
-      const button = el('button');
-      button.innerHTML = `<span class="subject" aria-hidden="true">${picture(cut.subject)}</span>${clock(cut.time)}`;
-      button.title = cut.title;
-      button.setAttribute('aria-label', cut.title + ' · ' + clock(cut.time));
-      button.addEventListener('click', () => this.#play(index));
-      return button;
-    }));
+    this.showChapters = chapterStrip($('#chapters'), this.cuts, actors, index => this.#play(index));
     this.places = hidingPlaces(report);
     this.moments = moments(report, name);
     this.deaths = this.moments.filter((m) => m.what === 'eaten');
@@ -196,10 +191,7 @@ export class Report {
     const place = this.pick?.place;
     showPicture($('#replay-cue'), place ? propPicture(place.kind) : cue?.subject);
     $('#replay-title').textContent = cue?.title ?? cut?.title ?? '';
-    if (cut) {
-      const buttons = $('#chapters').children;
-      for (let i = 0; i < buttons.length; i++) buttons[i].setAttribute('aria-current', String(this.reel.index === i));
-    }
+    if (cut) this.showChapters(this.reel);
     $('#replay-clock').textContent = clock(t);
     const last = this.moments.findLast((m) => m.time <= t && t - m.time < 14);
     $('#replay-note').textContent = place ? `${this.name(place.slot)} · ${tell(place, this.name)}` : this.reel?.caption ?? last?.text ?? '';
@@ -233,6 +225,17 @@ export class Report {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalAlpha = 1;
     g.fillStyle = '#0b0d0f'; g.fillRect(0, 0, canvas.width, canvas.height);
+    // Hold the plan still for the duration of a chapter. The full timeline
+    // and individual hiding places use the complete mine.
+    const cut = this.reel?.current;
+    const zoom = cut ? 2 : 1;
+    const width = canvas.width / zoom, height = canvas.height / zoom;
+    const [x, y] = cut ? at(cut) : [0, 0];
+    const left = clamp(x - width / 2, 0, canvas.width - width);
+    const top = clamp(y - height / 2, 0, canvas.height - height);
+    this.window = { left, top, width, height };
+    g.scale(zoom, zoom);
+    g.translate(-left, -top);
     g.globalAlpha = 0.62;
     g.drawImage(floorPlan(this.scenery), 0, 0, canvas.width, SIZE.depth * k);
     g.globalAlpha = 1;
@@ -240,7 +243,6 @@ export class Report {
     g.strokeStyle = MINER; g.lineWidth = 2;
     g.strokeRect(...onPlan(LIFT.x + LIFT.half, LIFT.z + LIFT.half).map((v) => v * k), LIFT.half * 2 * k, LIFT.half * 2 * k);
 
-    const cut = this.reel?.current;
     const over = !cut && t >= report.time - 0.1, focus = this.over ?? this.pick?.place;
     if (cut) {
       const [x, y] = at(cut);
@@ -256,34 +258,59 @@ export class Report {
       this.#place(g, k, h, h === focus || now ? 1 : i < 6 ? 0.5 : 0.18, h === focus || now || (over && i < 3));
     });
     for (const a of this.actors) this.#trail(g, k, a, t, over);
-    this.labels = [];
-    if (focus) this.#label(g, `${this.name(focus.slot)}, ${KINDS[focus.kind].says}`, at(focus)[0], at(focus)[1] - 20, '#fff');
+    const dots = [];
+    this.occupied = [];
+    if (!over) {
+      for (const actor of this.actors) {
+        const p = this.#at(actor.slot, t);
+        if (!p || p.doing >= 4) continue;
+        const [x, y] = at(p), mine = this.mine.has(actor.slot), featured = cut?.cast.includes(actor.slot);
+        const priority = (featured ? 2 : 0) + mine;
+        dots.push({ actor, x, y, mine, featured, priority });
+        const radius = featured ? 13 : 9;
+        this.occupied.push({ x, half: radius, top: y - radius, bottom: y + radius });
+      }
+      dots.sort((a, b) => b.priority - a.priority);
+    }
+    if (cut?.type === 'ending' && t >= cut.time) this.#riders(g, ...at(LIFT));
+    if (focus) this.#label(g, `${this.name(focus.slot)}, ${KINDS[focus.kind].says}`, at(focus)[0], at(focus)[1], '#fff', 21, true);
     for (const m of this.deaths) {
       if (m.time > t) continue;
       const [x, y] = at(m);
       for (const [color, width] of [['#0b0d0f', 8], [CATCH, 4]]) { g.strokeStyle = color; g.lineWidth = width; g.beginPath(); g.moveTo(x - 7, y - 7); g.lineTo(x + 7, y + 7); g.moveTo(x + 7, y - 7); g.lineTo(x - 7, y + 7); g.stroke(); }
-      if (over || t - m.time < 14) this.#label(g, this.name(m.a), x, y - 13, BONE);
+      if (over || t - m.time < 14) this.#label(g, this.name(m.a), x, y, BONE, 19, true);
     }
-    if (!over) {
-      const priority = a => (cut?.cast.includes(a.slot) ? 2 : 0) + this.mine.has(a.slot);
-      for (const a of [...this.actors].sort((p, q) => priority(q) - priority(p))) {
-        const p = this.#at(a.slot, t);
-        if (!p || p.doing >= 4) continue;
-        const mine = this.mine.has(a.slot), [x, y] = at(p);
-        const featured = cut?.cast.includes(a.slot);
-        if (featured) {
-          g.strokeStyle = '#fff'; g.lineWidth = 2;
-          g.beginPath(); g.arc(x, y, 12, 0, 2 * Math.PI); g.stroke();
-        }
-        g.fillStyle = a.mimic ? MIMIC : MINER; g.strokeStyle = mine ? '#fff' : '#0b0d0f'; g.lineWidth = mine ? 3 : 2;
-        g.beginPath();
-        // Two shapes, so the sides can be told apart without the colours.
-        if (a.mimic) { g.moveTo(x, y - 8); g.lineTo(x + 8, y); g.lineTo(x, y + 8); g.lineTo(x - 8, y); g.closePath(); } else g.arc(x, y, 6.5, 0, 2 * Math.PI);
-        g.fill(); g.stroke();
-        if (!cut?.cast.length || featured || mine) this.#label(g, this.name(a.slot), x, y + 28, mine || featured ? '#fff' : BONE, featured ? 24 : 19);
+    for (const { actor, x, y, priority, featured } of dots) {
+      if (!cut || priority) {
+        this.#label(g, this.name(actor.slot), x, y, priority ? '#fff' : BONE, featured ? 21 : 19,
+          actor.mimic, featured ? actor : null);
       }
     }
+    // Keep a catch visible when two dots occupy the same doorway.
+    for (const { actor, x, y, mine, featured } of dots.reverse()) {
+      if (featured) {
+        g.strokeStyle = '#fff'; g.lineWidth = 2;
+        g.beginPath(); g.arc(x, y, 12, 0, 2 * Math.PI); g.stroke();
+      }
+      g.fillStyle = actor.mimic ? MIMIC : MINER; g.strokeStyle = mine ? '#fff' : '#0b0d0f'; g.lineWidth = mine ? 3 : 2;
+      g.beginPath();
+      // Two shapes, so the sides can be told apart without the colours.
+      if (actor.mimic) { g.moveTo(x, y - 8); g.lineTo(x + 8, y); g.lineTo(x, y + 8); g.lineTo(x - 8, y); g.closePath(); } else g.arc(x, y, 6.5, 0, 2 * Math.PI);
+      g.fill(); g.stroke();
+    }
   }
+  /** A row below the gate stays countable even when two dots overlap. */
+  #riders(g, x, y) {
+    const riders = this.actors.filter(a => a.escaped);
+    const size = 24, half = size * (riders.length + 1) / 2;
+    y += 43;
+    this.occupied.push({ x, half: half + 4, top: y - 4, bottom: y + size + 4 });
+    g.fillStyle = '#0b0d0fee';
+    g.fillRect(x - half - 4, y - 4, 2 * half + 8, size + 8);
+    riders.forEach((a, i) => paint(g, 'miner', x - half + i * size, y, size, suitInk(a)));
+    paint(g, riders.length ? 'rise' : 'barred', x + half - size, y, size, riders.length ? INK.mist : INK.raw);
+  }
+
   /** The shape it wore, at three times its size so that it can be seen. */
   #place(g, k, h, alpha, bright) {
     const { hx, hz } = KINDS[h.kind], s = 2.6 * k;
@@ -306,22 +333,35 @@ export class Report {
       g.beginPath(); g.moveTo(u * k, v * k); g.lineTo(u2 * k, v2 * k); g.stroke();
     }
   }
-  #label(g, text, x, y, color, px = 21) {
-    y = Math.max(px, Math.min(this.canvas.height - 6, y));
+  #label(g, text, x, y, color, px, above, actor = null) {
+    const { left, top, width, height } = this.window;
+    if (x < left || x > left + width || y < top || y > top + height) return;
+    const icon = actor ? px + 3 : 0;
     g.font = `600 ${px}px ${FONT}`; g.textAlign = 'center';
-    const half = g.measureText(text).width / 2 + 4;
-    x = Math.max(half, Math.min(this.canvas.width - half, x));
-    // Two people side by side: stack the names, and leave out what still will not fit.
-    const free = [0, px + 2, -px - 22, 2 * px + 4].map((d) => y + d).find((at) => at >= px && at <= this.canvas.height - 5 && !this.labels.some((l) => Math.abs(l.y - at) < px && Math.abs(l.x - x) < l.half + half));
-    if (free === undefined) return;
-    y = free;
-    this.labels.push({ x, y, half });
+    const half = (g.measureText(text).width + icon) / 2 + 4;
+    x = clamp(x, left + half, left + width - half);
+    // Prefer opposite sides of a grab. Keep every dot and earlier name visible.
+    const up = y - 19, down = y + px + 15, row = px + 6;
+    const places = above ? [up, down, up - row, down + row] : [down, up, down + row, up - row];
+    if (actor) places.push(up - 2 * row, down + 2 * row);
+    y = places.find(at => at >= top + px && at <= top + height - 5 &&
+      !this.occupied.some(l => l.bottom > at - px && l.top < at + 5 && Math.abs(l.x - x) < l.half + half));
+    if (y === undefined) return;
+    this.occupied.push({ x, half, top: y - px, bottom: y + 5 });
+    if (actor) {
+      g.fillStyle = '#0b0d0fde';
+      g.fillRect(x - half, y - px, 2 * half, px + 4);
+      paint(g, actor.mimic ? 'mimic' : 'miner', x - half + 3, y - px + 1, px, actor.mimic ? MIMIC : suitInk(actor));
+      x += icon / 2;
+    }
     g.lineWidth = 4; g.strokeStyle = '#0b0d0f'; g.strokeText(text, x, y);
     g.fillStyle = color; g.fillText(text, x, y);
   }
   #hover(e) {
-    const box = this.canvas.getBoundingClientRect(), k = SIZE.width / box.width;
-    const [x, z] = onPlan((e.clientX - box.left) * k, (e.clientY - box.top) * k);
+    const box = this.canvas.getBoundingClientRect(), k = SIZE.width / this.canvas.width;
+    const { left, top, width, height } = this.window;
+    const [x, z] = onPlan((left + (e.clientX - box.left) * width / box.width) * k,
+      (top + (e.clientY - box.top) * height / box.height) * k);
     const near = this.places.filter((h) => h.from <= this.t).map((h) => ({ h, d: Math.hypot(h.x - x, h.z - z) })).sort((p, q) => p.d - q.d)[0];
     const over = near && near.d < 2.4 ? near.h : null;
     if (over === this.over) return;

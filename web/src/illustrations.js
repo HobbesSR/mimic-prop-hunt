@@ -30,6 +30,7 @@ export function fixturePicture(st, scenery) {
 // The same load, creature or plant can change state during an instruction.
 const examples = {
   aboard: ['lift', 'rise', INK.mist],
+  stowaway: ['lift', 'mimic', INK.bruise],
   fed: ['socket', 'clear', INK.mist],
   loaded: ['cart', 'clear', INK.mist],
   isolated: ['socket', 'barred', INK.bone],
@@ -83,7 +84,7 @@ export function picture(name) {
   }
   if (examples[name]) {
     const [model, mark, ink] = examples[name];
-    return `<span class="example ${name}">${picture(model)}${name === 'aboard' ? picture('walker') : ''}
+    return `<span class="example ${name}">${picture(model)}${name === 'aboard' || name === 'stowaway' ? picture('walker') : ''}
       <span style="color:${ink}">${svg(mark)}</span></span>`;
   }
   if (objects.has(name)) return `<img class="mini" src="assets/item-${name}.webp" alt="">`;

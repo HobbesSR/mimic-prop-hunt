@@ -24,8 +24,8 @@ function encounters(report, name, mine = new Set()) {
     if (to <= from) return;
     // Keep the synopsis for the search tool. In a film or on the plan,
     // change the pictures only when the corresponding action happens.
-    const cues = shot.cues ?? [{ time: from, subject, text: lead }];
-    cues.push({ time: event.time, subject: outcome, text: result });
+    const cues = shot.cues ?? [{ time: from, subject, text: lead, pair: shot.before, title: shot.opening }];
+    cues.push({ time: event.time, subject: outcome, text: result, pair: shot.after ?? [subject, outcome], rescue: shot.rescue });
     candidates.push({
       type, title, lead, result, subject, from, to, cues, closing: event === finish,
       reading: reading && { time: reading.time, result: reading.what === 'bluffed' ? 'clear' : 'mimic', shiver: true },
@@ -46,7 +46,8 @@ function encounters(report, name, mine = new Set()) {
       if (!grip) {
         // A quick rescue can break the snare before it becomes a grapple.
         if (rescue) add(e, 'rescue', 'Before the grip closes', `${name(a)} is in reach.`,
-          `${name(b)} gets ${name(a)} free.`, 43, [b, a], { outcome: 'freed' });
+          `${name(b)} gets ${name(a)} free.`, 43, [b, a],
+          { before: ['mimic', 'walker'], outcome: 'freed', rescue: [b, a] });
         continue;
       }
       const hunter = grip.b % 100;
@@ -84,22 +85,34 @@ function encounters(report, name, mine = new Set()) {
       const subject = trap ? propPicture(trap.kind) : subjects[type];
       const cues = [];
       if (reading) {
-        cues.push({ time: 0, subject: 'scan', title: 'The scan', text: `${name(a)} checks ${shape(trap)}.` });
+        cues.push({ time: 0, subject: 'scan', pair: [subject, 'scan'], title: 'The scan', text: `${name(a)} checks ${shape(trap)}.` });
       }
       cues.push({
         time: reading?.time ?? 0, subject: reading ? 'trusted' : subject,
+        pair: trap ? [subject, reading ? 'trusted' : 'bolt'] : ['mimic', 'walker'],
+        title: trap ? undefined : 'In reach',
         text: trap ? `${name(a)} reaches into ${shape(trap)}.` : lead,
       });
-      cues.push({ time: grip.time, subject: 'grip', text: trap
-        ? `${name(hunter)} waited ${wait(trap.to - trap.from)} inside.`
-        : `${name(hunter)} has ${name(a)}.` });
-      add(e, type, title, lead, result, score, cast, { focus: grip, subject, reading, cues, outcome: saved ? 'freed' : 'lost' });
+      cues.push({
+        time: grip.time, subject: 'grip', pair: [trap ? subject : 'mimic', 'grip'], title: trap ? undefined : 'In the grip',
+        text: trap ? `${name(hunter)} waited ${wait(trap.to - trap.from)} inside.` : `${name(hunter)} has ${name(a)}.`,
+      });
+      const outcome = saved ? 'freed' : 'lost';
+      add(e, type, title, lead, result, score, cast, {
+        focus: grip, subject, reading, cues, outcome, after: ['grip', outcome], rescue: rescue ? [b, a] : undefined,
+      });
     } else if (e.what === 'bluffed' || e.what === 'scanMimic') {
       const lied = e.what === 'bluffed';
+      const hide = report.hides.findLast(h => h.slot === b && h.from <= time && time <= h.to + 0.1);
+      const disguise = hide && propPicture(hide.kind);
+      const result = lied ? 'trusted' : 'mimic';
       add(e, 'scan', lied ? 'Holding its breath' : 'Caught on the trace',
         `${name(a)} checks a suspicious shape.`,
         lied ? `${name(b)} fools the scanner. ${name(a)} gets a clear reading.` : `${name(a)} exposes ${name(b)}.`,
-        lied ? 74 : 38, [a, b], { reading: e, outcome: lied ? 'trusted' : 'mimic' });
+        lied ? 74 : 38, [a, b], {
+          reading: e, outcome: result, opening: 'The scan',
+          before: [disguise ?? 'walker', 'scan'], after: [disguise ?? 'scan', result],
+        });
     } else if (e.what === 'coreFed' || e.what === 'oreBanked') {
       const save = saves.get(a);
       saves.delete(a);
@@ -108,13 +121,16 @@ function encounters(report, name, mine = new Set()) {
       add(e, 'load', comeback ? 'Worth the rescue' : 'Back to the Shaft',
         comeback ? `${name(save.b)} freed ${name(a)} ${wait(time - save.time)} before this delivery.` : `${name(a)} brings a load home.`,
         `${name(a)} ${delivery} at the lift.`, comeback ? 82 : 20, [a],
-        e.what === 'coreFed' ? { subject: 'cell', outcome: 'socket' } : { subject: 'heap', outcome: 'cart' });
+        e.what === 'coreFed'
+          ? { subject: 'cell', before: ['cell', 'lift'], outcome: 'socket' }
+          : { subject: 'heap', before: ['heap', 'lift'], outcome: 'cart' });
     } else if (e.what === 'liftCalled') {
-      add(e, 'call', 'Hold the gate', `${name(a)} works the call box.`, 'The lift is coming. Hold the Shaft.', 46, [a], { outcome: 'lift' });
+      add(e, 'call', 'Hold the gate', `${name(a)} works the call box.`, 'The lift is coming. Hold the Shaft.', 46, [a],
+        { before: ['call', 'wait'], outcome: 'lift' });
     } else if (e.what === 'liftGone') {
       add(e, 'ending', a ? 'The ride out' : 'An empty cage', 'The lift is about to leave.',
         a ? `${a} ${a === 1 ? 'miner escapes' : 'miners escape'}.` : 'The doors close without the crew.', 85, [],
-        { outcome: a ? 'aboard' : 'emptyLift' });
+        { opening: 'At the gate', before: ['lift', 'wait'], outcome: a ? 'aboard' : 'emptyLift' });
     }
   }
 
@@ -167,7 +183,7 @@ export function hidingShot(report, hide, name) {
   return {
     type: 'hide', time, title: 'In plain sight', x: hide.x, z: hide.z, yaw: hide.yaw, subject, cast,
     from: Math.max(0, time - 5), to: Math.min(time + 3, report.time),
-    cues: [{ time: 0, subject, text }],
+    cues: [{ time: 0, subject, text, pair: [subject, 'eye'] }],
   };
 }
 

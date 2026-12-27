@@ -6,6 +6,7 @@ import { END, decode, loadCore, readReport } from '../web/src/core.js';
 import { hidingShot, highlights, Reel } from '../web/src/stories.js';
 import { castNames } from '../web/src/cast.js';
 import { features, storyFrom } from '../web/src/screening.js';
+import { picture } from '../web/src/illustrations.js';
 import { fateLine, hidingPlaces, honours, moments, tell } from '../web/src/honours.js';
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
@@ -40,15 +41,19 @@ test('a trusted lid, a hand inside and a rescue become one cut with a held endin
   assert.deepEqual(hidingShot(report, report.hides[0], name), reel.current);
   assert.deepEqual(reel.current.cast, [0, 4, 1]);
   assert.equal(reel.cue.subject, 'scan');
+  assert.deepEqual(reel.cue.pair, ['case', 'scan']);
   assert.match(reel.caption, /N0 checks a crate/);
   reel.seek(36);
   assert.equal(reel.cue.subject, 'trusted');
+  assert.deepEqual(reel.cue.pair, ['case', 'trusted']);
   assert.match(reel.caption, /N0 reaches into a crate/);
   reel.seek(38);
   assert.equal(reel.cue.subject, 'grip');
+  assert.deepEqual(reel.cue.pair, ['case', 'grip']);
   assert.match(reel.caption, /N4 waited/);
   reel.step(9);
   assert.equal(reel.cue.subject, 'freed');
+  assert.deepEqual(reel.cue.rescue, [1, 0]);
   assert.match(reel.caption, /bluff.*N1 frees N0/);
   reel.step(1);
   assert.equal(reel.ended, false);
@@ -86,11 +91,20 @@ test('calling the lift cannot crowd the last catch out of the edit', () => {
 });
 
 test('the featured shifts still deliver the moments on their posters after tuning', () => {
-  const [scans, debt, tickets] = features.map(({ seed, miners, mimics, cover }) => {
+  const [scans, debt, tickets] = features.map(({ seed, miners, mimics, cover, preview }) => {
     const { report, actors } = played(seed, miners, mimics);
     const cuts = highlights(report, castNames(actors));
     assert.ok(cuts[cover], `Revisit the cover for seed ${seed}`);
     assert.ok(cuts.at(-1).closing);
+    const depicted = new Set();
+    for (const cue of cuts.flatMap(cut => cut.cues)) {
+      assert.equal(cue.pair.length, 2);
+      for (const key of cue.pair) {
+        assert.ok(picture(key), key);
+        depicted.add(key);
+      }
+    }
+    for (const item of preview) assert.ok(depicted.has(item), 'Revisit the poster for ' + seed + ' · ' + item);
     return cuts;
   });
   const clear = scans.filter(c => c.reading?.result === 'clear');
@@ -100,6 +114,7 @@ test('the featured shifts still deliver the moments on their posters after tunin
   assert.match(clear[1].lead, /Vance.*toolbox.*Hush/);
   assert.match(clear[1].result, /Okafor frees Vance/);
   assert.match(debt.map(c => c.result).join(' '), /Vance frees Ruiz.*Ruiz frees Vance.*Vance loads a cell/);
+  assert.deepEqual(debt[0].cues.at(-1).rescue, debt[1].cues.at(-1).rescue.toReversed());
   assert.ok(debt.some(c => c.type === 'call'));
   assert.equal(debt.at(-1).cues.at(-1).subject, 'lost');
   assert.deepEqual(tickets.filter(c => c.type === 'trap').map(c => c.subject), ['case', 'desk', 'case', 'case']);

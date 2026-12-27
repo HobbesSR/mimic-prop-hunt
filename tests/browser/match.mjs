@@ -29,7 +29,9 @@ export async function wholeMatch(team) {
     await page.click('#watch-whole');
     await page.waitForFunction(() => Number(document.querySelector('#replay-time').value) > 1);
     await page.click('#watch-cuts');
-    assert.ok(await page.locator('#chapters button').count() > 0);
+    const chapters = await page.locator('#chapters button').count();
+    assert.ok(chapters > 0 && await page.isVisible('#over-picture'));
+    assert.equal(await page.locator('#chapters .route .subject').count(), 2 * chapters);
     if (team === 'miner') {
       const chapter = Math.min(1, await page.locator('#chapters button').count() - 1);
       await page.locator('#chapters button').nth(chapter).click();

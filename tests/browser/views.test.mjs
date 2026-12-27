@@ -78,6 +78,7 @@ test('a radio fault has one home and repeated kit news stays off the dashboard',
 test('a trusted scan and the work that follows are visible when rewinding a featured shift', async () => {
   const page = await ready('&seed=7');
   await page.click('#home [data-open=stories]');
+  assert.equal(await page.locator('#shelf .route .subject').count(), 9);
   await page.locator('#shelf a').first().click();
   await page.waitForSelector('#story-controls', { timeout: 45000 });
   const { index, time, caught, freed, victim } = await page.evaluate(() => {
@@ -86,19 +87,25 @@ test('a trusted scan and the work that follows are visible when rewinding a feat
     const cut = cuts[index];
     return { index, time: cut.reading.time, caught: cut.contact, freed: cut.time, victim: cut.cast[0] };
   });
-  await page.locator('#story-index button').nth(index).click();
+  const chapter = page.locator('#story-index button').nth(index);
+  await chapter.click();
+  assert.equal(await chapter.locator('.helmet').count(), 0);
+  assert.equal(await chapter.getAttribute('aria-current'), 'true');
   const seek = async t => page.locator('#story-time').evaluate((slider, seconds) => {
     slider.value = seconds;
     slider.dispatchEvent(new Event('input'));
   }, t);
   await seek(time + 0.5);
   await page.waitForSelector('#story-trace[data-state=clear]');
+  await chapter.locator('.trusted').waitFor();
   assert.equal(await page.isVisible('#story-work'), false);
   await page.click('#story-camera');
   await page.waitForSelector('#story-work');
   await seek(time - 1);
   await page.waitForSelector('#story-trace[data-state=scan]');
   assert.equal(await page.isVisible('#story-work'), false);
+  assert.equal(await chapter.locator('.trusted').count(), 0);
+  assert.equal(await page.locator('#story-crew .watching').count(), 1);
   const frame = () => page.evaluate(() => {
     const { frame, playing } = mh.screening;
     return { time: frame.time, scan: frame.view.snap.me.scanned, slot: frame.view.snap.slot, playing };
@@ -106,6 +113,7 @@ test('a trusted scan and the work that follows are visible when rewinding a feat
   const miner = await frame();
   await page.click('#story-hunter');
   await page.waitForSelector('#story-breath.on');
+  assert.equal(await page.locator('#story-crew .watching').count(), 0);
   const hunter = await frame();
   assert.notEqual(hunter.slot, miner.slot);
   assert.equal(hunter.scan, true);
@@ -120,6 +128,7 @@ test('a trusted scan and the work that follows are visible when rewinding a feat
   await seek(caught + 0.5);
   await page.waitForSelector(helmet + '[data-state=held]');
   await seek(freed + 0.5);
+  await chapter.locator('.helmet').nth(1).waitFor();
   await page.waitForSelector(helmet + '[data-state=free]');
   await page.click('#story-hunter');
   await seek(caught + 0.5);
@@ -135,6 +144,15 @@ test('a trusted scan and the work that follows are visible when rewinding a feat
   assert.ok(crew.find(a => a.slot === rider.slot)?.escaped);
   await seek(await page.evaluate(() => mh.screening.reel.current.to));
   await page.waitForSelector('#story-crew [data-state=aboard]');
+  const atGate = () => page.evaluate(() => {
+    const { view } = mh.screening.frame;
+    const riders = view.snap.actors.filter(a => a.escaped);
+    return view.stage?.gate === 1 && riders.every(a => !view.actors.get(a.slot).escaped);
+  });
+  assert.ok(await atGate());
+  await page.click('#story-wide');
+  await page.waitForSelector('#story-wide[aria-pressed=true]');
+  assert.ok(await atGate());
   assert.equal(await page.locator('#story-crew [data-state=aboard]').count(), crew.filter(a => a.escaped).length);
   await page.keyboard.press('Escape');
   await page.waitForSelector('#shelf');
