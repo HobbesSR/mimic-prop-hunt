@@ -10,6 +10,19 @@ export const actorName = a => a.mimic ? HIVE[a.name % HIVE.length] : SUITS[a.nam
 
 export const suitInk = actor => `color(srgb-linear ${SUITS[actor.name % SUITS.length].color.join(' ')})`;
 
+// The film, final crew and score table all read the same fate.
+export const crewStates = {
+  free: ['miner', 'Free'], held: ['pinned', 'Caught'], lost: ['skull', 'Eaten'],
+  aboard: ['rise', 'Escaped'], behind: ['barred', 'Left behind'],
+};
+
+export function crewState(actor, outcome) {
+  if (actor.escaped) return 'aboard';
+  if (!actor.alive) return 'lost';
+  if (outcome) return 'behind';
+  return actor.held ? 'held' : 'free';
+}
+
 export function castNames(actors) {
   const names = new Map(actors.map(a => [a.slot, actorName(a)]));
   return slot => names.get(slot) ?? 'Someone';

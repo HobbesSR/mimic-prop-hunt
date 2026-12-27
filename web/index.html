@@ -512,10 +512,24 @@
       <div class="told">
         <header>
           <span id="over-picture" class="subject" aria-hidden="true"></span>
-          <div><h2 id="over-title"></h2><p id="over-note" class="lead"></p></div>
+          <div class="verdict">
+            <h2 id="over-title"></h2>
+            <div class="riders">
+              <span id="over-crew" role="group" aria-label="Crew"></span>
+              <b aria-hidden="true">→</b>
+              <span id="over-scene" class="subject" aria-hidden="true"></span>
+              <strong id="over-count" role="img"></strong>
+            </div>
+            <p id="over-note"></p>
+          </div>
         </header>
         <p id="over-record"></p>
-        <div class="friends"><button id="again" class="go">Play again</button><button id="swap">Switch sides</button><button id="same"><i data-sign="plan"></i> Same mine</button><button data-quit><i data-sign="return"></i> Main menu</button></div>
+        <div class="friends" role="group" aria-label="Next shift">
+          <button id="again" class="go">New mine</button>
+          <button id="same">Same mine</button>
+          <button id="swap">Switch sides</button>
+          <button data-quit><i data-sign="return"></i>Main menu</button>
+        </div>
         <ul id="honours"></ul>
         <table id="over-table"></table>
       </div>

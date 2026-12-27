@@ -1,5 +1,5 @@
 // Menus, the frame loop, and the socket.
-import { HELD, LIFT_STATE, OUTCOME, RIDE, isReport, loadCore, readReport, waking } from './core.js';
+import { HELD, LIFT_STATE, RIDE, isReport, loadCore, readReport, waking } from './core.js';
 import { isHarm } from './harm.js';
 import { LocalSession, NetSession, clamp, ease, wrap } from './session.js';
 import { Renderer } from './gfx/renderer.js';
@@ -11,14 +11,14 @@ import { Hud } from './hud.js';
 import { Record, mineName } from './record.js';
 import { Pace } from './pace.js';
 import { hidingPlaces } from './honours.js';
-import { Report, scoreboard } from './report.js';
+import { Report, results } from './report.js';
 import { Screening, shelf, storyFrom } from './screening.js';
 import { endingScene, reportScene } from './score.js';
 import { RideDown, ending } from './stage.js';
 import { fieldCalls } from './workshop.js';
 import { Lock, grip } from './struggle.js';
 import { svg } from './glyphs.js';
-import { routeArt, showPicture } from './illustrations.js';
+import { routeArt } from './illustrations.js';
 import { applyPalette, SIGN_INK } from './palette.js';
 import { bindGuide, guide } from './guide.js';
 import { lessons } from './first-shift/course.js';
@@ -252,34 +252,14 @@ function resume() {
 input.onLock = (locked) => { if (!locked && input.active && !game.ended) pause(); };
 
 function finish(view) {
-  const { snap, actors } = view, me = actors.get(snap.slot), hive = me.mimic;
-  const out = [...actors.values()].filter((a) => !a.mimic && a.escaped).length, of = [...actors.values()].filter((a) => !a.mimic).length;
-  const [title, note] = {
-    [OUTCOME.escaped]: hive
-      ? [snap.stowaway ? 'You rode up with them' : 'They got away', snap.stowaway ? 'There’s a whole town up there.' : `${out} of ${of} made it to the lift.`]
-      : [me.escaped ? 'You got out' : me.alive ? 'They left without you' : 'They got out. You didn’t', snap.stowaway ? `${out} of ${of} got out. Something else was in the lift.` : `${out} of ${of} got out.`],
-    [OUTCOME.eaten]: hive ? ['Nobody left', 'The mine is yours.'] : ['Nobody came back up', 'The company is already hiring.'],
-    [OUTCOME.dark]: hive ? ['They missed the lift', 'The car fell past the gate. The dark is yours.'] : ['The lift fell past', 'The emergency brake never caught. You’re down here with them.'],
-    [OUTCOME.abandoned]: hive ? ['The lift left empty', 'They’re all still down here with you.'] : ['The lift left empty', 'Nobody was standing in it.'],
-  }[snap.outcome];
-  showPicture($('#over-picture'), {
-    [OUTCOME.escaped]: snap.stowaway ? 'stowaway' : 'aboard',
-    [OUTCOME.eaten]: 'lost',
-    [OUTCOME.dark]: 'lampOff',
-    [OUTCOME.abandoned]: 'emptyLift',
-  }[snap.outcome]);
-  $('#over-title').textContent = title;
-  $('#over-note').textContent = note;
-  const all = [...actors.values()];
-  scoreboard(all, snap.slot, a => hud.name(a));
+  const { snap, actors } = view, all = [...actors.values()];
+  const how = results(snap, all, a => hud.name(a));
   const story = game.report ?? game.session.game.report();
   const report = story && readReport(story), titles = !story ? [] : told.open({ report, scenery: renderer.scenery, actors: all, name: (slot) => hud.name(actors.get(slot)), mine: game.seats });
-  written(view, report, titles);
+  written(view, report, titles, how);
   $('.report').classList.toggle('untold', !story);
   $('#watch-film').hidden = !story || !game.session.inputLog || !told.cuts.length;
-  $('#again').innerHTML = game.mode === 'net' ? svg('return') + ' Back to the lobby' : svg('replay') + ' Play again';
-  $('#swap').hidden = $('#same').hidden = game.mode === 'net';
-  $('#swap').innerHTML = game.team === 'miner' ? svg('mimic') + ' Play as a mimic' : svg('miner') + ' Play as a miner';
+  nextShift();
   input.active = false;
   input.release();
   hud.stop();
@@ -288,12 +268,27 @@ function finish(view) {
   show('over');
 }
 
+function nextShift() {
+  const online = game.mode === 'net';
+  $('#swap').hidden = online;
+  if (online) {
+    $('#same').hidden = true;
+    $('#again').innerHTML = svg('host') + 'Lobby';
+    return;
+  }
+  const side = game.team, other = side === 'miner' ? 'mimic' : 'miner';
+  const fixed = query.has('seed') && game.session.game.seed === seed();
+  const play = (team, mine) => `<span class="start-as ${team}">${svg(team)}${svg(mine)}</span>`;
+  const roll = fixed ? 'replay' : 'dice';
+  $('#again').innerHTML = play(side, roll) + (fixed ? 'Same mine' : 'New mine');
+  $('#same').hidden = fixed;
+  $('#same').innerHTML = play(side, 'replay') + 'Same mine';
+  $('#swap').innerHTML = play(other, roll) + (other === 'mimic' ? 'Be a mimic' : 'Be a miner');
+}
+
 /** Put the shift on record. What a player did is what their first body did, and how it ended is their last's. */
-function written({ snap, actors }, report, titles) {
+function written({ snap, actors }, report, titles, how) {
   const first = actors.get([...game.seats][0]), me = actors.get(snap.slot), side = first.mimic ? 'mimic' : 'miner', at = game.session.game.seed;
-  const how = me.mimic
-    ? { [OUTCOME.escaped]: snap.stowaway ? 'Rode up with them' : 'They got away', [OUTCOME.eaten]: 'Nobody left', [OUTCOME.dark]: 'Missed the lift', [OUTCOME.abandoned]: 'Nobody got out' }[snap.outcome]
-    : me.escaped ? 'Got out' : me.alive ? 'Left behind' : 'Eaten';
   const hide = report ? hidingPlaces(report).filter((h) => h.slot === first.slot).sort((p, q) => q.time - p.time)[0] : null;
   const news = record.add({ seed: at, side, score: first.mimic ? first.stats[0] : +(!me.mimic && me.escaped), how, hide, titles: titles.filter((h) => game.seats.has(h.slot)).map((h) => h.title) });
   $('#over-record').textContent = [`Shift ${record.shifts}, ${mineName(at)}.`, ...news].join(' ');

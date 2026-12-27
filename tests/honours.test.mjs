@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { END, decode, loadCore, readReport, snapshotTime } from '../web/src/core.js';
+import { END, LIFT, OUTCOME, decode, loadCore, readReport, snapshotTime } from '../web/src/core.js';
 import { hidingShot, highlights, Reel } from '../web/src/stories.js';
 import { castNames } from '../web/src/cast.js';
 import { readFilm } from '../web/src/film-file.js';
 import { features, storyFrom } from '../web/src/screening.js';
 import { picture } from '../web/src/illustrations.js';
-import { fateLine, hidingPlaces, honours, moments, tell } from '../web/src/honours.js';
+import { fateLine, hidingPlaces, honours, moments, result, tell } from '../web/src/honours.js';
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
 const name = (slot) => `N${slot}`;
@@ -25,6 +25,31 @@ function played(seed, miners = 4, mimics = 3) {
   stories.set(key, story);
   return story;
 }
+
+test('the same departure has a different picture and record for each witness', () => {
+  const escaped = { outcome: OUTCOME.escaped, stowaway: true };
+  const miner = { alive: true, mimic: false };
+  const hunter = { alive: true, mimic: true, x: LIFT.x, z: LIFT.z };
+  const cases = [
+    [{ ...miner, escaped: true }, 'rider', 'Got out'],
+    [miner, 'stranded', 'Left behind'],
+    [{ ...miner, alive: false }, 'lost', 'Eaten'],
+    [hunter, 'hitchhiker', 'Rode up with them'],
+    [{ ...hunter, z: LIFT.z + LIFT.half }, 'missed', 'They got away'],
+  ];
+  for (const [seat, subject, record] of cases) {
+    const ending = result(escaped, seat);
+    assert.equal(ending.scene, 'stowaway');
+    assert.equal(ending.portrait, subject);
+    assert.equal(ending.how, record);
+    assert.match(picture(subject), /class="mini"/);
+  }
+  for (const outcome of [OUTCOME.eaten, OUTCOME.dark, OUTCOME.abandoned]) {
+    const snap = { outcome, stowaway: false };
+    assert.equal(result(snap, hunter).portrait, 'hiveWin');
+    assert.equal(result(snap, { ...miner, alive: false }).portrait, 'lost');
+  }
+});
 
 test('a trusted lid, a hand inside and a rescue become one cut with a held ending', () => {
   const report = {

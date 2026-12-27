@@ -1,6 +1,36 @@
 // What a shift was like for each person in it, worked out from the core's report. No page needed.
-import { END, KINDS, TICK } from './core.js';
+import { END, KINDS, OUTCOME, TICK } from './core.js';
 import { propPicture } from './illustrations.js';
+import { aboard } from './stage.js';
+import { crewState } from './cast.js';
+
+/** One ending for the last suit or hunter you controlled. Stowaway belongs to the whole match. */
+export function result(snap, me) {
+  const { outcome, stowaway } = snap;
+  const [scene, note] = {
+    [OUTCOME.escaped]: [stowaway ? 'stowaway' : 'aboard', stowaway ? 'A mimic rode up with the crew.' : ''],
+    [OUTCOME.eaten]: ['emptyLift', me.mimic ? 'Nobody left.' : 'The company is already hiring.'],
+    [OUTCOME.dark]: ['lampOff', 'The lift fell past the gate.'],
+    [OUTCOME.abandoned]: ['emptyLift', 'The lift left empty.'],
+  }[outcome];
+  if (!me.mimic) {
+    const [title, portrait, how] = {
+      aboard: ['You got out', 'rider', 'Got out'],
+      lost: ['You were eaten', 'lost', 'Eaten'],
+      behind: ['Left behind', 'stranded', 'Left behind'],
+    }[crewState(me, outcome)];
+    const others = !me.escaped && outcome === OUTCOME.escaped && !stowaway;
+    return { title, portrait, how, scene, note: others ? 'The crew got out.' : note };
+  }
+  if (outcome !== OUTCOME.escaped) {
+    const how = { [OUTCOME.eaten]: 'Nobody left', [OUTCOME.dark]: 'Missed the lift', [OUTCOME.abandoned]: 'Nobody got out' }[outcome];
+    return { title: 'The mine is yours', portrait: 'hiveWin', how, scene, note };
+  }
+  if (stowaway && me.alive && aboard(me)) {
+    return { title: 'You rode up', portrait: 'hitchhiker', how: 'Rode up with them', scene, note: 'There’s a whole town up there.' };
+  }
+  return { title: 'They got away', portrait: 'missed', how: 'They got away', scene, note };
+}
 
 export const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);

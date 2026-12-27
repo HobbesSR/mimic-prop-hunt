@@ -8,7 +8,7 @@ import { routeArt, showPicture } from './illustrations.js';
 import { chapterStrip } from './chapters.js';
 import { svg } from './glyphs.js';
 import { clock } from './honours.js';
-import { actorName, castNames, suitInk } from './cast.js';
+import { actorName, castNames, crewState, crewStates, suitInk } from './cast.js';
 import { mineName } from './record.js';
 import { Reel } from './stories.js';
 import { ending } from './stage.js';
@@ -75,18 +75,6 @@ function verdict(snap) {
 
 // Carry the suit colours across the gaps between shots. Read the sampled
 // frame on every seek so a rescue or a death can also play backwards.
-const crewStates = {
-  free: ['miner', 'Free'], held: ['pinned', 'Caught'], lost: ['skull', 'Eaten'],
-  aboard: ['rise', 'Escaped'], behind: ['barred', 'Left behind'],
-};
-
-function crewState(actor, outcome) {
-  if (actor.escaped) return 'aboard';
-  if (!actor.alive) return 'lost';
-  if (outcome) return 'behind';
-  return actor.held ? 'held' : 'free';
-}
-
 function updateCrew(seats, snap) {
   for (const a of snap.actors) {
     if (a.mimic) continue;

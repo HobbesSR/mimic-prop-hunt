@@ -48,6 +48,11 @@ export const examples = {
   collared: ['valve', 'collar', SIGN_INK.collar],
   trusted: ['scan', 'clear', INK.mist],
   lost: ['miner', 'skull', INK.raw],
+  rider: ['walker', 'rise', INK.mist],
+  stranded: ['walker', 'barred', INK.warning],
+  hiveWin: ['mimic', 'clear', INK.mist],
+  missed: ['mimic', 'barred', INK.raw],
+  hitchhiker: ['mimic', 'rise', INK.bruise],
 };
 // The owner sees the legs while moving and the hive mark once folded.
 const disguises = new Map();

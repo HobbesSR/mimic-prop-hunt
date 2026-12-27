@@ -31,6 +31,17 @@ export async function wholeMatch(team) {
     await page.click('#watch-cuts');
     const chapters = await page.locator('#chapters button').count();
     assert.ok(chapters > 0 && await page.isVisible('#over-picture'));
+    const result = await page.evaluate(() => {
+      const { actors, slot } = mh.game.view.snap;
+      const crew = actors.filter(a => !a.mimic);
+      return {
+        count: `${crew.filter(a => a.escaped).length}/${crew.length}`,
+        seats: crew.map(a => [a.slot === slot, a.escaped ? 'aboard' : a.alive ? 'behind' : 'lost']),
+      };
+    });
+    assert.equal(await page.textContent('#over-count'), result.count);
+    assert.deepEqual(await page.locator('#over-crew .subject').evaluateAll(icons =>
+      icons.map(icon => [icon.classList.contains('you'), icon.dataset.state])), result.seats);
     assert.equal(await page.locator('#chapters .route .subject').count(), 2 * chapters);
     if (team === 'miner') {
       const chapter = Math.min(1, await page.locator('#chapters button').count() - 1);

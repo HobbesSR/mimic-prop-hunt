@@ -1,11 +1,11 @@
 // The shift, told back: a map that replays where everyone went, and every place something hid.
 import { paint, svg } from './glyphs.js';
-import { suitInk } from './cast.js';
+import { crewState, crewStates, suitInk } from './cast.js';
 import { propPicture, showPicture } from './illustrations.js';
-import { chapterStrip } from './chapters.js';
+import { chapterStrip, helmet } from './chapters.js';
 import { INK } from './palette.js';
 import { KINDS, LIFT, SIZE, STRAINS } from './core.js';
-import { clock, hidingPlaces, honours, moments, tell } from './honours.js';
+import { clock, hidingPlaces, honours, moments, result, tell } from './honours.js';
 import { hidingShot, highlights, Reel } from './stories.js';
 import { clamp } from './session.js';
 import { floorPlan, onPlan } from './map.js';
@@ -26,6 +26,33 @@ function subject(key) {
   return icon;
 }
 
+export function results(snap, actors, name) {
+  const me = snap.actors.find(a => a.slot === snap.slot);
+  const ending = result(snap, me);
+  showPicture($('#over-picture'), ending.portrait);
+  showPicture($('#over-scene'), ending.scene);
+  $('#over-title').textContent = ending.title;
+  $('#over-note').hidden = !ending.note;
+  $('#over-note').textContent = ending.note;
+  const crew = actors.filter(a => !a.mimic);
+  const out = crew.filter(a => a.escaped).length;
+  $('#over-count').textContent = `${out}/${crew.length}`;
+  $('#over-count').setAttribute('aria-label', `${out} of ${crew.length} miners escaped`);
+  $('#over-crew').replaceChildren(...crew.map(a => {
+    const seat = el('span', '', a.slot === me.slot ? 'subject you' : 'subject');
+    const state = crewState(a, snap.outcome);
+    const [mark, label] = crewStates[state];
+    seat.dataset.state = state;
+    seat.innerHTML = helmet(a, mark);
+    seat.title = `${name(a)} · ${label}`;
+    seat.setAttribute('role', 'img');
+    seat.setAttribute('aria-label', seat.title);
+    return seat;
+  }));
+  scoreboard(actors, me.slot, name);
+  return ending.how;
+}
+
 export function scoreboard(actors, me, name) {
   function header(team, stats) {
     const row = el('tr');
@@ -42,15 +69,19 @@ export function scoreboard(actors, me, name) {
   }
   const rows = hive => actors.filter(a => a.mimic === hive).map(a => {
     const row = el('tr', '', a.slot === me ? 'you' : '');
-    row.append(el('td', name(a)));
+    const person = el('td', name(a));
+    const id = el('span', '', 'suit');
+    id.style.color = hive ? MIMIC : suitInk(a);
+    id.innerHTML = svg(hive ? 'mimic' : 'miner');
+    person.prepend(id);
+    row.append(person);
     for (const n of a.stats) row.append(el('td', Math.round(n)));
-    const result = hive ? (a.native ? STRAINS[a.strain] : KINDS[a.kind].says)
-      : a.escaped ? 'Got out' : a.alive ? 'Left behind' : 'Eaten';
-    const sign = hive ? (a.native ? 'mimic' : propPicture(a.kind))
-      : a.escaped ? 'rise' : a.alive ? 'barred' : 'skull';
+    const [sign, label] = hive
+      ? (a.native ? ['mimic', STRAINS[a.strain]] : [propPicture(a.kind), KINDS[a.kind].says])
+      : crewStates[crewState(a, true)];
     const last = el('td');
-    last.title = result;
-    last.append(subject(sign), el('span', result, 'stat-name'));
+    last.title = label;
+    last.append(subject(sign), el('span', label, 'stat-name'));
     row.append(last);
     return row;
   });

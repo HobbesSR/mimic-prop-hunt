@@ -5,15 +5,17 @@ import { clock } from './honours.js';
 import { routeArt } from './illustrations.js';
 import { svg } from './glyphs.js';
 
+export function helmet(actor, mark) {
+  return `<span class="example helmet" style="color:${suitInk(actor)}">
+    <i>${svg('miner')}</i><span>${svg(mark)}</span>
+  </span>`;
+}
+
 function rescue(actors, slots) {
   const [helper, ...friends] = slots.map(slot => actors.find(a => a.slot === slot));
   if (!helper || friends.some(friend => !friend)) return '';
-  const helmet = (actor, mark) => `<span class="subject" style="width:calc(2 * var(--size) / ${slots.length})">
-    <span class="example helmet" style="color:${suitInk(actor)}">
-      <i>${svg('miner')}</i><span>${svg(mark)}</span>
-    </span>
-  </span>`;
-  return helmet(helper, 'hand') + '<b>→</b>' + friends.map(a => helmet(a, 'clear')).join('');
+  const badge = (actor, mark) => `<span class="subject" style="width:calc(2 * var(--size) / ${slots.length})">${helmet(actor, mark)}</span>`;
+  return badge(helper, 'hand') + '<b>→</b>' + friends.map(a => badge(a, 'clear')).join('');
 }
 
 export function chapterStrip(nav, cuts, actors, jump) {
