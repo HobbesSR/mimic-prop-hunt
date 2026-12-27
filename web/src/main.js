@@ -404,7 +404,8 @@ input.onKey = (code, down) => {
   if (game.mode === 'practice') {
     if (!coach.film && code === 'Tab') hud.mapOn = down;
     if (!down) return;
-    if (coach.film) {
+    if (code === 'KeyH') $('#show-tip').click();
+    else if (coach.film) {
       if (code === 'Escape') drills();
       if (code === 'ArrowLeft') coach.control('back');
       if (code === 'ArrowRight') coach.control('forward');

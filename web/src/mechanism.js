@@ -89,19 +89,23 @@ function controls(g, dial, draw) {
   plate(g, 105, 539, 33, 3, 1, amber);
   type(g, 'Hold', 148, 523, 20, INK.lamp);
   type(g, '+', 218, 522, 27, INK.bone, 'center');
-  paint(g, 'mouse', 239, 503, 38, INK.bone, back);
+  paint(g, 'steer', 234, 497, 48, INK.bone, back);
   type(g, '/', 298, 523, 23, INK.dust, 'center');
   const keys = dial ? ['←', '→'] : ['←', '↑', '↓', '→'];
   for (const [i, direction] of keys.entries()) face(323 + i * 38, direction, INK.bone);
 
-  const release = draw ? 553 : 702;
+  const release = draw ? 531 : 681;
   face(release, 'E', INK.mist);
-  arrow(g, release + 46, 521, -Math.PI / 2, 7, INK.mist);
-  type(g, 'Release', release + 63, 523, 20, INK.mist);
-  paint(g, 'eye', release + 146, 504, 36, INK.mist, back);
+  arrow(g, release + 47, 517, -Math.PI / 2, 8, INK.mist);
+  g.fillStyle = INK.mist;
+  g.fillRect(release + 45, 517, 4, 14);
+  type(g, 'Release', release + 66, 523, 20, INK.mist);
+  arrow(g, release + 155, 522, 0, 8, INK.mist);
+  paint(g, 'eye', release + 174, 503, 38, INK.mist, back);
   if (draw) {
     face(786, 'R', amber);
-    paint(g, 'spray', 838, 503, 38, INK.mist, back);
+    arrow(g, 838, 522, 0, 8, amber);
+    paint(g, 'spray', 857, 503, 38, INK.mist, back);
   }
 }
 
@@ -301,6 +305,17 @@ function dialFace(g, notch) {
   type(g, 'CONTACT', 231, 402, 18, '#dcd5bd', 'center');
 }
 
+// The fill is measured by the simulation, so slipping off a contact or
+// scrubbing a film also moves the ring back.
+function contactRing(g, x, y, radius, progress) {
+  if (progress <= 0) return;
+  g.beginPath();
+  g.arc(x, y, radius, -Math.PI / 2, -Math.PI / 2 + Math.min(1, progress) * Math.PI * 2);
+  g.lineWidth = 5;
+  g.strokeStyle = mint;
+  g.stroke();
+}
+
 function drawNeedle(g, work) {
   const notch = work.track[work.stop + 1];
   const matched = Math.abs(work.x - notch.x) <= notch.z;
@@ -324,6 +339,11 @@ function drawNeedle(g, work) {
   g.fillStyle = '#ffab72';
   g.fillRect(20, -3, 231, 2);
   g.restore();
+  const target = needleAngle(notch.x);
+  const x = 500 + 141 * Math.cos(target), y = 412 + 141 * Math.sin(target);
+  circle(g, x, y, 26, '#17412f');
+  paint(g, 'wait', x - 21, y - 21, 42, matched ? mint : '#e0fce1');
+  contactRing(g, x, y, 24, work.z);
   circle(g, 500, 416, 36, '#30221990');
   circle(g, 500, 412, 34, '#211e19');
   circle(g, 500, 412, 30, wash(g, 480, 392, 526, 426, '#afaa95', '#5b5d58', '#282a27'));
@@ -411,6 +431,27 @@ function drawPatchLead(g, work, hand, powered, bite) {
   const x = px(work), y = py(work);
   patchCable(g, px(source), py(source), x, y, '#c2964c');
   patchSocket(g, px(source), py(source), work.stop + 1, false, false);
+  const target = targets[work.stop];
+  const dx = px(target) - x, dy = py(target) - y;
+  const distance = Math.hypot(dx, dy);
+  if (distance > 120) {
+    // Broken amber is the way to pull. A connected cable is solid.
+    g.save();
+    g.translate(x, y);
+    g.rotate(Math.atan2(dy, dx));
+    g.shadowColor = '#070b0b';
+    g.shadowBlur = 4;
+    g.beginPath();
+    g.setLineDash([4, 13]);
+    g.strokeStyle = amber;
+    g.lineWidth = 4;
+    g.moveTo(36, 0);
+    g.lineTo(distance - 84, 0);
+    g.stroke();
+    g.setLineDash([]);
+    arrow(g, distance - 67, 0, 0, 10, amber);
+    g.restore();
+  }
   reachIn(g, hand, work, bite, powered);
   // The loose plug is centered on the simulation's moving point.
   g.save();
@@ -423,14 +464,7 @@ function drawPatchLead(g, work, hand, powered, bite) {
   circle(g, 0, 0, 18, '#252b25');
   type(g, String(work.stop + 1), 0, 0, 20, '#ffe9b6', 'center');
   g.restore();
-  const progress = Math.max(0, Math.min(1, work.track[0].z));
-  if (progress > 0) {
-    g.beginPath();
-    g.arc(x, y, 33, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
-    g.lineWidth = 5;
-    g.strokeStyle = mint;
-    g.stroke();
-  }
+  contactRing(g, x, y, 33, bite);
 }
 
 const splices = (job) => job === JOB.repair || job === JOB.rebuild || job === JOB.assemble;

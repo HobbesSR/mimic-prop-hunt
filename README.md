@@ -14,7 +14,7 @@ The scanner says the toolbox is clear. Your partner takes a step back and raises
 
 ## One miner has to get out
 
-[![Four steps to escape. Slide a blue cell into each socket, tip the gold ore into the cart, tune the call box into green, then walk through the open gate.](media/first-order.png)](media/first-order.png)
+[![Fill the sockets with blue cells and the cart with gold ore. Both unlock the call box. Steady the needle in green, then board the lift.](media/first-order.png)](media/first-order.png)
 
 **Learn the way home first.** The lift is in the Shaft. Follow the yellow signs back or hold **Tab** for the map. The gauge counts **power cells** for the wall and **richium** for the cart. Fill both, call the cage and keep somebody alive long enough to ride it up.
 
@@ -48,7 +48,7 @@ Go in pairs. One carries. One watches.
 - **Low on spray?** Hold **Tab**. Follow the arrows from the pump to the first red ring. Shut a leak, then take a wrench and kit to the break. The Refinery still feeds the tank directly.
 - **The hunter is still here.** A folded mimic grows a bud. Press **G** to plant it. Its gas eats machinery. Spray a root once per stage or point the rock drill at its foot and hold **E**. The bigger it grows, the longer you stand there.
 
-Open **How to play** for pictures. Flip between the two views, match a mark to its object in **Signs** or open **Full rules**. **Watch & practise** pauses the scene at each decision. Tap **?** for the tip, step back, or try it yourself. [Miner controls](docs/14.1-miners.md) · [Mimic tactics](docs/14.2-mimics.md) · [The way out](docs/14.4-lift-and-objectives.md)
+Open **How to play** for pictures. Flip between the two views, match a mark to its object in **Signs** or open **Full rules**. **Watch & practise** pauses the scene at each decision. Step back or choose **Try it** to take control. Press **H** for a tip in either mode. [Miner controls](docs/14.1-miners.md) · [Mimic tactics](docs/14.2-mimics.md) · [The way out](docs/14.4-lift-and-objectives.md)
 
 ## Watch a shift
 

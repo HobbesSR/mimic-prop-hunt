@@ -26,17 +26,18 @@ test('a cut through a panel follows the same lattice as its fittings', () => {
 
 test('every copyable shape and the cell cradle have a distinct picture of their own model', async () => {
   const subjects = new Set();
-  for (const [kind, { name }] of KINDS.entries()) {
+  for (const [kind, { name, opens }] of KINDS.entries()) {
     const key = propPicture(kind);
     assert.ok(key && !subjects.has(key), name);
     subjects.add(key);
     const shell = disguise(kind);
     assert.equal(!!shell, name !== 'cell cradle', name);
     if (shell) {
+      assert.equal(!!shell.open, !!opens, name);
       assert.ok(picture(shell.folded).includes(`item-${key}.webp`), name);
       assert.ok(picture(shell.calling).includes(`item-${key}.webp`), name);
     }
-    for (const image of shell ? [key, shell.walking] : [key]) {
+    for (const image of [key, shell?.walking, shell?.open].filter(Boolean)) {
       assert.ok(picture(image).includes(`item-${image}.webp`), name);
       const data = await readFile(new URL(`../web/assets/item-${image}.webp`, import.meta.url));
       assert.equal(data.toString('ascii', 8, 12), 'WEBP', name);

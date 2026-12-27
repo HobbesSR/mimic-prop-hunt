@@ -133,6 +133,9 @@ export class Practice extends LocalSession {
     if (me.work) {
       if (step.demo === BTN.draw || step.demo === BTN.fire) return { ...step, key: 'Release E', hint: 'Pull your hands free so you can draw the can with R.' };
       if (step.demo === BTN.alt && !this.body.mimic) return { ...step, key: 'Release E', hint: 'Pull your hand out, then check the closed lid with the scanner.' };
+      if (me.work.job === JOB.callLift && !hand(me.work).mx) {
+        return { ...step, key: 'Hold E', hint: 'Keep E down and stop steering. Let the ring fill.' };
+      }
       if (this.recording) {
         if ([JOB.mine, JOB.repair, JOB.rebuild, JOB.assemble].includes(me.work.job)) return { ...step, key: 'E + mouse' };
         const { mx, mz } = hand(me.work);
@@ -141,22 +144,22 @@ export class Practice extends LocalSession {
       }
       return { ...step, key: 'E + mouse or arrows' };
     }
-    if (me.job === JOB.draw) return { title: 'Bringing the can up', hint: 'Wait for the spray to be ready.' };
+    if (me.job === JOB.draw) return { key: 'Wait', title: 'Bringing the can up', hint: 'Wait for the spray to be ready.' };
     if (step.demo === BTN.fire && !this.body.mimic && this.body.tool !== TOOL.spray) {
       return { key: 'R', title: 'Draw your spray', hint: 'Let go of E and tap R. Get the can ready before you fire.' };
     }
-    if (me.job === JOB.morph) return { title: 'Growing the shell', hint: 'Watch the legs. You can move again once they are free.' };
-    if (me.job === JOB.spring) return { title: 'The shell splits', hint: 'Let the spring carry you to the miner.' };
-    if (me.grip === GRIP.snare && step.demo !== 0) return { title: 'The line is tight', hint: 'Stay close until the grip locks. A spray can still break it.' };
-    if (me.setting && me.set < 1) return { title: 'Folding away', hint: 'Hold still until your legs disappear.' };
+    if (me.job === JOB.morph) return { key: 'Wait', title: 'Growing the shell', hint: 'Watch the legs. You can move again once they are free.' };
+    if (me.job === JOB.spring) return { key: 'Wait', title: 'The shell splits', hint: 'Let the spring carry you to the miner.' };
+    if (me.grip === GRIP.snare && step.demo !== 0) return { key: 'Wait', title: 'The line is tight', hint: 'Stay close until the grip locks. A spray can still break it.' };
+    if (me.setting && me.set < 1) return { key: 'Wait', title: 'Folding away', hint: 'Hold still until your legs disappear.' };
     if (me.set < 1 && (step.hidden || step.demo === BTN.set)) {
-      if (me.guarded) return { title: 'They’re facing you', hint: 'You can’t fold this close. Let the miner pass, then try again.' };
-      if (me.noRoom) return { title: 'Give the shell room', hint: 'Step clear of the wall and props, then tap Space.' };
-      if (this.buttons & BTN.set) return { title: 'Let go of Space', hint: 'Tap again to tuck your legs away.' };
+      if (me.guarded) return { key: 'Wait', title: 'They’re facing you', hint: 'You can’t fold this close. Let the miner pass, then try again.' };
+      if (me.noRoom) return { key: 'A or D', title: 'Give the shell room', hint: 'Step clear of the wall and props, then tap Space.' };
+      if (this.buttons & BTN.set) return { key: 'Release Space', title: 'Let go of Space', hint: 'Tap again to tuck your legs away.' };
       if (step.hidden) return { key: 'Space', title: 'Fold back down', hint: 'Standing up clears the bud. Settle again to continue.' };
     }
     if (step.hidden && step.demo === BTN.alt && this.buttons & BTN.alt) {
-      return { title: 'Let go of right mouse', hint: 'Now that you’re fully folded, click again for a fresh pulse.' };
+      return { key: 'Release right mouse', title: 'Let go of right mouse', hint: 'Now that you’re fully folded, click again for a fresh pulse.' };
     }
     return step.guide?.(this) ?? step;
   }

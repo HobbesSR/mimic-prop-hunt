@@ -1,6 +1,7 @@
 import { BTN } from '../core.js';
 import { lessons } from './course.js';
-import { lessonArt, picture } from '../illustrations.js';
+import { lessonArt, showPicture } from '../illustrations.js';
+import { svg } from '../glyphs.js';
 import { showGesture } from '../gestures.js';
 
 const cues = {
@@ -12,6 +13,16 @@ const $ = s => document.querySelector(s);
 const key = 'mimic-first-shift';
 const two = n => String(n).padStart(2, '0');
 const time = frames => '0:' + two(Math.floor(frames / 30));
+
+function cueImages(key, expected, before, result) {
+  if (!key || key.startsWith('Release ') || key.startsWith('Mouse ')) return [before];
+  if (key === expected || key === 'Wait' || key.startsWith('E + ')) return [before, result];
+  if (key === 'Hold Tab') return ['plan', 'lift'];
+  if (key === 'R') return ['miner', 'spray'];
+  if (key === 'W' && expected) return ['walker', before];
+  if (key === 'Space') return [before];
+  return [before, result];
+}
 
 function say(selector, text) {
   const node = $(selector);
@@ -75,9 +86,7 @@ export class Coach {
 
   start(r, film) {
     this.film = film;
-    this.subject = null;
     this.expanded = false;
-    $('#show-tip').hidden = !film;
     $('#show-tip').setAttribute('aria-expanded', 'false');
     $('#show-tip').setAttribute('aria-label', 'Show the full tip');
     const other = lessons.find(l => l.id === r.lesson.opposite);
@@ -85,7 +94,8 @@ export class Coach {
       button.hidden = !other;
       if (other) {
         button.dataset.filmFor = other.id;
-        button.textContent = '⇄ Other side';
+        const role = other.cast[0].mimic ? 'mimic' : 'miner';
+        button.innerHTML = '⇄ ' + svg(role) + ' Other side';
         button.title = other.skill;
       }
     }
@@ -100,7 +110,9 @@ export class Coach {
     say('#film-announcement', '');
     $('#projector').hidden = !film;
     if (!film) return;
-    say('#projector [data-drills]', film.fromGuide ? 'Field guide' : 'All drills');
+    const back = $('#projector [data-drills]');
+    back.title = film.fromGuide ? 'Field guide' : 'All drills';
+    back.querySelector('span').textContent = back.title;
     $('#continuous').checked = film.continuous;
     $('#film-time').max = film.length;
     $('#film-time').value = 0;
@@ -136,23 +148,23 @@ export class Coach {
     const part = frame?.part ?? r.index;
     const total = r.lesson.steps.length;
     const art = lessonArt[r.lesson.id];
-    const target = part >= total ? 'clear' : art.steps[Math.max(0, part)];
-    if (this.subject !== target) {
-      this.subject = target;
-      $('#subject').innerHTML = picture(target);
-    }
+    const [before, result] = part >= total ? ['clear'] : art.steps[Math.max(0, part)];
+    const expectedKey = r.lesson.steps[part]?.key;
+    // Turning back to a missed target or releasing a button is a correction,
+    // not the action that earns the pictured result.
+    const [from, to] = cueImages(gesture, expectedKey, before, result);
+    showPicture($('#subject'), from);
+    showPicture($('#outcome'), to);
     const role = frame?.reverse ? 'Miner’s view' : r.team === 'mimic' ? 'Mimic' : 'Miner';
     const progress = part < 0 ? '▶' : part >= total ? '✓' : (part + 1) + ' / ' + total;
     const speed = frame?.speed === 0.5 ? ' ½×' : frame?.speed > 1 ? ' ' + frame.speed + '×' : '';
     say('#take', (film ? role : 'Your turn') + '   ·   ' + progress + speed);
     say('#action', title);
-    const brief = film && !this.expanded;
-    say('#tip', brief ? art.why : hint);
-    // Full instructions are always available during practice. While watching,
-    // hold the illustration on screen and let the reader open the text.
-    $('#tip').hidden = brief && part >= 0;
+    say('#tip', !this.expanded && part < 0 ? art.why : hint);
+    $('#tip').hidden = !this.expanded && part >= 0;
     const keys = $('#gesture');
     showGesture(keys, gesture);
+    keys.classList.toggle('operation', !$('#outcome').hidden);
     const pressed = frame?.buttons ?? r.buttons;
     const expected = gesture?.startsWith('E + ') ? BTN.use : cues[gesture];
     keys.classList.toggle('press', !!(pressed & expected));
@@ -167,7 +179,9 @@ export class Coach {
     say('#film-prompt', prompt);
     say('#film-announcement', film.playing ? '' : [title, gesture, hint, prompt].filter(Boolean).join('. '));
     $('[data-film="play"]').setAttribute('aria-pressed', String(film.playing));
-    say('[data-film="play"]', film.playing ? 'Pause' : film.cursor === film.length ? 'Play again' : 'Continue');
+    $('[data-film="back"]').disabled = film.cursor === 0;
+    $('[data-film="forward"]').disabled = film.cursor === film.length;
+    say('[data-film="play"] span', film.playing ? 'Pause' : film.cursor === film.length ? 'Play again' : 'Continue');
   }
 
   debrief(r) {
@@ -184,10 +198,10 @@ export class Coach {
     $('#continue').hidden = !r.passed || !next;
     if (next) {
       $('#continue').dataset.filmFor = next.id;
-      say('#continue', 'Next · ' + next.title);
+      say('#continue span', 'Next · ' + next.title);
     }
     $('#retry').classList.toggle('go', !r.passed);
     $('#graduate').dataset.play = r.team;
-    say('#graduate', 'Play as a ' + r.team);
+    $('#graduate').innerHTML = svg(r.team) + ' Play as a ' + r.team;
   }
 }

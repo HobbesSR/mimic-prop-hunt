@@ -13,18 +13,39 @@ test('the copy hint follows the actual object, including a cradle that cannot be
     const view = game.session.frame(1 / 60, input);
     game.session.frame = () => view;
     const m = view.snap.me;
-    return props.map(kind => {
+    const images = () => [...document.querySelectorAll('#task-route img')].map(img => img.getAttribute('src'));
+    const targets = props.map(kind => {
       m.focus = focus;
       m.focusId = mh.hud.scenery.props.findIndex(p => p.kind === kind);
       m.offer = kind === props.at(-1) ? 0 : offer;
       mh.tick(1 / 60);
-      return [...document.querySelectorAll('#task-route img')].map(img => img.getAttribute('src'));
+      return images();
     });
+    const locker = props[1];
+    m.focusId = mh.hud.scenery.props.findIndex(p => p.kind === locker);
+    m.offer = offer;
+    view.snap.used[m.focusId] = 1;
+    mh.tick(1 / 60);
+    targets.push(images());
+    const hunter = view.actors.get(view.snap.slot);
+    Object.assign(hunter, { native: false, kind: locker, tint: mh.hud.scenery.props[m.focusId].tint, used: true });
+    m.offer = 0;
+    mh.tick(1 / 60);
+    targets.push(images());
+    hunter.used = false;
+    m.offer = offer;
+    mh.tick(1 / 60);
+    targets.push(document.querySelector('#prompt').classList.contains('on'), images());
+    return targets;
   }, { props: ['barrel', 'locker', 'cell cradle'].map(name => KINDS.findIndex(k => k.name === name)), focus: FOCUS.prop, offer: JOB.morph });
   assert.deepEqual(hints, [
     ['assets/item-barrel.webp', 'assets/item-shell-barrel.webp'],
     ['assets/item-locker.webp', 'assets/item-shell-locker.webp'],
     ['assets/item-socket.webp'],
+    ['assets/item-open-locker.webp', 'assets/item-shell-locker.webp'],
+    ['assets/item-open-locker.webp', 'assets/item-locker.webp'],
+    false,
+    ['assets/item-shell-locker.webp', 'assets/item-locker.webp'],
   ]);
   await page.close();
 });

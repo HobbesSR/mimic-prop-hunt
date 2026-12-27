@@ -4,11 +4,11 @@ import { markup } from './glyphs.js';
 
 const mouse = button => `<svg viewBox="2 0 12 16" class="mouse" aria-hidden="true">
   ${markup('mouse')}
-  ${button ? `<path d="M3.5 6.6V6A4.5 4.5 0 0 1 7.5 1.5V6.6Z" fill="currentColor" transform="${button === 'right' ? 'translate(16 0) scale(-1 1)' : ''}"/>` : ''}
+  <path d="M3.5 6.6V6A4.5 4.5 0 0 1 7.5 1.5V6.6Z" fill="currentColor" transform="${button === 'right' ? 'translate(16 0) scale(-1 1)' : ''}"/>
 </svg>`;
 
 const faces = new Map([
-  ['Left mouse', mouse('left')], ['Right mouse', mouse('right')], ['Mouse', mouse()],
+  ['Left mouse', mouse('left')], ['Right mouse', mouse('right')], ['Mouse', `<svg viewBox="0 0 16 16" class="mouse steer">${markup('steer')}</svg>`],
   ['Space', '<span class="space-bar">Space</span>'], ['A or D', 'A ↔ D'], ['Wait', `<svg viewBox="0 0 16 16" class="wait">${markup('wait')}</svg>`], ['Tab', 'Tab'],
 ]);
 for (const name of ['A', 'C', 'D', 'S', 'Shift', 'E', 'F', 'G', 'Q', 'R', 'T', 'W', '←', '↑', '→', '↓']) faces.set(name, name);
@@ -24,6 +24,9 @@ export function gesture(name) {
   if (face === 'W A S D') {
     return '<span class="movement">' + face.split(' ').map(n => key(n, 'move')).join('') + '</span>';
   }
+  if (/^Mouse [←↑→↓]$/.test(face)) {
+    return key('Mouse', 'move') + `<b aria-hidden="true" class="look">${face.at(-1)}</b>`;
+  }
   if (face.startsWith('E + ')) {
     const using = face.slice(4);
     const other = using.startsWith('mouse') ? 'Mouse' : using;
@@ -35,9 +38,9 @@ export function gesture(name) {
     face = face.replace(/^(Keep holding|Hold) /, '').replace('right mouse', 'Right mouse');
   } else if (face.startsWith('Release ')) {
     mode = 'release';
-    face = face.slice(8);
+    face = face.slice(8).replace('left mouse', 'Left mouse').replace('right mouse', 'Right mouse');
   }
-  if (face === 'Mouse' || face === 'A or D' || face === 'Wait') mode = 'move';
+  if (mode === 'tap' && (face === 'Mouse' || face === 'A or D' || face === 'Wait')) mode = 'move';
   return faces.has(face) ? key(face, mode) : '';
 }
 

@@ -67,7 +67,7 @@ const liftHeap = {
     const near = Math.abs(turn) < 0.05 && Math.abs(dip) < 0.05;
     return { yaw: r.body.yaw + turn * 0.12, pitch: r.body.pitch + dip * 0.12, buttons: near && r.since % 2 ? BTN.use : 0 };
   },
-  guide: r => r.now.me.focus === FOCUS.heap ? null : { key: 'Mouse', title: 'Pick up the richium', hint: 'Look down at the lumps in front of the seam.' },
+  guide: r => r.now.me.focus === FOCUS.heap ? null : { key: 'Mouse ↓', title: 'Pick up the richium', hint: 'Look down at the lumps in front of the seam.' },
   passed: r => r.now.me.ore > 1,
 };
 const atCart = r => r.now.me.offer === JOB.deposit || r.now.me.job === JOB.deposit;
@@ -96,7 +96,7 @@ function lookBack(r, target) {
   const turn = turnTo(r, target);
   if (Math.abs(turn) < 0.55) return;
   const way = turn > 0 ? 'left' : 'right';
-  return { title: r.action.title, key: 'Mouse', hint: 'Turn ' + way + ' to bring the target back into view.' };
+  return { title: r.action.title, key: turn > 0 ? 'Mouse ←' : 'Mouse →', hint: 'Turn ' + way + ' to bring the target back into view.' };
 }
 
 // Use the original sight line, even if a learner is now aiming at a
@@ -114,7 +114,7 @@ function lineUp(r) {
   }
   if (Math.abs(r.body.pitch - start.pitch) > 0.45) {
     const way = r.body.pitch > start.pitch ? 'down' : 'up';
-    return { title: r.action.title, key: 'Mouse', hint: 'Look ' + way + ' until you see the prompt.' };
+    return { title: r.action.title, key: r.body.pitch > start.pitch ? 'Mouse ↓' : 'Mouse ↑', hint: 'Look ' + way + ' until you see the prompt.' };
   }
 }
 
@@ -130,7 +130,7 @@ const at = cradle => r => r.now.me.focus === FOCUS.prop && r.now.me.focusId === 
 const approach = (cradle, title, face, walk) => r => {
   if (at(cradle)(r)) return;
   const turn = turnTo(r, cradle);
-  if (Math.abs(turn) > 0.28) return { key: 'Mouse', title: 'Turn ' + (turn > 0 ? 'left' : 'right'), hint: face };
+  if (Math.abs(turn) > 0.28) return { key: turn > 0 ? 'Mouse ←' : 'Mouse →', title: 'Turn ' + (turn > 0 ? 'left' : 'right'), hint: face };
   return { key: 'W', title, hint: walk };
 };
 const toCell = approach(full, 'Approach the blue cell', 'Face the blue cell on its white stand. Keep it in the centre of your view.',
@@ -152,7 +152,7 @@ function budGuide(r) {
   const { incubation, prey } = r.now.me;
   const hint = prey >= 0 ? 'You could spring now, but it would cost the bud. Let them pass.'
     : 'Stay folded. Follow the footsteps. Your gas will eat whatever stands in it: machines, pipes and their benches.';
-  return { title: 'Growing a bud · ' + Math.floor(incubation * 100) + '%', hint };
+  return { key: 'Wait', title: 'Growing a bud · ' + Math.floor(incubation * 100) + '%', hint };
 }
 
 // The escort uses the same rescue prompt the player gets in Get them out.
@@ -211,7 +211,7 @@ function atGate(r) {
 function bluffGuide(r) {
   const { needle, scanned } = r.now.me;
   if (!scanned) return;
-  if (Math.abs(needle) < 1) return { title: 'Let go', hint: 'Keep the needle in green until the scan finishes.' };
+  if (Math.abs(needle) < 1) return { key: 'Release A or D', title: 'Let go', hint: 'Keep the needle in green until the scan finishes.' };
   return { key: needle > 0 ? 'A' : 'D', title: 'Steer into green', hint: 'Let go as the needle reaches the middle.' };
 }
 
@@ -364,7 +364,7 @@ const crew = [
         demo: BTN.fire, passed: event('sporeHit'), guide: r => lookBack(r, r.now.clouds.find(c => c.stage)) },
       { key: 'Left mouse', title: 'Finish the root', hint: 'Release and click again before the bud starts growing back.',
         demo: BTN.fire, passed: r => r.now.events.some(e => e.what === 'sporeHit' && e.b === 0),
-        guide: r => r.now.me.job === JOB.spray ? { title: 'Can cycling', hint: 'Let go of left mouse. Wait for the can to show Ready.' } : null },
+        guide: r => r.now.me.job === JOB.spray ? { key: 'Release left mouse', title: 'Can cycling', hint: 'Let go of left mouse. Wait for the can to show Ready.' } : null },
     ],
     failed(r) {
       const bud = r.now.clouds.find(c => c.stage);
@@ -464,7 +464,7 @@ const crew = [
         demo: 0, passed: r => r.now.lift === LIFT_STATE.open },
       { key: 'W', title: 'Get inside', hint: 'Go all the way into the cage and stay there until the doors close.',
         demo: r => ({ mz: r.body.z > LIFT.z + 0.5 ? 1 : 0 }), passed: r => r.body.escaped,
-        guide: r => aboard(r.body) ? { title: 'You’re aboard', hint: 'Hold your ground. The gate closes early once the whole crew is inside.' } : lookBack(r, LIFT) },
+        guide: r => aboard(r.body) ? { key: 'Wait', title: 'You’re aboard', hint: 'Hold your ground. The gate closes early once the whole crew is inside.' } : lookBack(r, LIFT) },
     ],
     failed(r) {
       if (!r.index && !r.now.me.core) return 'The lift needs that cell. Keep both hands on it until it drops into the socket.';
@@ -513,8 +513,8 @@ const hive = [
         demo: BTN.flare, passed: event('planted'),
         guide(r) {
           if (r.now.me.incubation < 1) return budGuide(r);
-          if (!r.now.me.site) return { title: 'Find open ground', hint: 'Turn away from walls and equipment until the aiming ring appears.' };
-          if (r.buttons & BTN.flare) return { title: 'Let go of G', hint: 'The bud is ripe now. Tap G again to plant it.' };
+          if (!r.now.me.site) return { key: 'Mouse', title: 'Find open ground', hint: 'Turn away from walls and equipment until the aiming ring appears.' };
+          if (r.buttons & BTN.flare) return { key: 'Release G', title: 'Let go of G', hint: 'The bud is ripe now. Tap G again to plant it.' };
         } },
     ],
     failed(r) {
@@ -554,8 +554,8 @@ const hive = [
       { key: 'Left mouse', title: 'Catch the exposed back', hint: 'Click when the spring prompt appears. Your legs need time to unfold.',
         demo: r => r.now.me.prey >= 0 ? BTN.fire : 0, passed: r => r.now.me.grip === GRIP.grapple, delay: 24,
         guide(r) {
-          if (r.buttons & BTN.fire) return { title: 'Let go of left mouse', hint: 'You need a fresh click when their back is turned.' };
-          if (r.now.me.prey < 0) return { title: 'The miner turned back', hint: 'Wait for another chance. Watch the helmet.' };
+          if (r.buttons & BTN.fire) return { key: 'Release left mouse', title: 'Let go of left mouse', hint: 'You need a fresh click when their back is turned.' };
+          if (r.now.me.prey < 0) return { key: 'Wait', title: 'The miner turned back', hint: 'Wait for another chance. Watch the helmet.' };
         } },
     ],
     failed: r => r.now.me.set < 1 && r.now.me.job !== JOB.spring && !r.now.me.grip
@@ -573,16 +573,16 @@ const hive = [
     steps: [
       { key: 'Left mouse', title: 'Catch the miner', hint: 'Click to snare the miner facing away from you. Watch their partner.',
         demo: BTN.fire, passed: r => r.now.me.grip === GRIP.snare, guide: r => lookBack(r, quarry) },
-      { title: 'A rescue is coming', hint: 'The miner on your left has spray. Get ready to steer away from the light.',
+      { key: 'Wait', title: 'A rescue is coming', hint: 'The miner on your left has spray. Get ready to steer away from the light.',
         demo: 0, passed: event('repelled') },
       { guide: flee, demo: { mx: -1 }, delay: 28, speed: () => 2, passed: r => inShade(r, 0.12) },
-      { title: 'Cooling off', hint: 'Stay in the shade. The spray still blocks your powers. Listen for two clicks.',
+      { key: 'Wait', title: 'Cooling off', hint: 'Stay in the shade. The spray still blocks your powers. Listen for two clicks.',
         demo: 0, speed: () => 3, passed: r => !r.now.me.seized, guide: r => inShade(r) ? null : flee(r) },
       { key: 'R', title: 'Shed the crate', hint: 'Your powers are back. Tap R once. Shedding holds you still for a moment.',
         demo: BTN.draw,
         guide(r) {
           if (!inShade(r)) return flee(r);
-          if (r.now.me.job === JOB.shed) return { title: 'Slipping free', hint: 'Bare skin is quick in the dark. Light bites harder.' };
+          if (r.now.me.job === JOB.shed) return { key: 'Wait', title: 'Slipping free', hint: 'Bare skin is quick in the dark. Light bites harder.' };
         },
         passed: r => r.body.native && inShade(r) },
     ],
@@ -603,7 +603,7 @@ const hive = [
     steps: [
       { key: 'Left mouse', title: 'Catch the miner', hint: 'Click to snare the miner facing away from you.',
         demo: BTN.fire, passed: r => r.now.me.grip === GRIP.grapple, guide: r => lookBack(r, caught) },
-      { title: 'Somebody takes hold', hint: 'They have no spray, so they’ll use their hands. You feed at half your pace while they pull.',
+      { key: 'Wait', title: 'Somebody takes hold', hint: 'They have no spray, so they’ll use their hands. You feed at half your pace while they pull.',
         demo: 0, passed: r => !!r.now.me.contest },
       { key: 'Mouse', title: 'Swing them away', hint: 'Swing the mouse away from the side they pull to. When they catch up, swing back the other way.',
         demo: swing(), passed: event('eaten') },

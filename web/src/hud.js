@@ -61,6 +61,18 @@ function routeArt(steps) {
   }).join('<b>→</b>');
 }
 
+// If only the lid differs, F already does that job. Offering E here would
+// invite a second copy the instant a hunter shuts a freshly copied lid.
+const sameFinish = (me, prop) => !me.native && me.kind === prop.kind && me.tint === prop.tint;
+
+function shellKeys(shell, used, folded) {
+  const action = (key, to, hint) => `<span class="route" title="${hint}">
+    <span class="spoken">${key} to ${hint}</span><span aria-hidden="true">${routeArt([key, to])}</span></span>`;
+  const pose = folded ? action('Space', shell.walking, 'get up') : action('Space', used ? shell.foldedOpen : shell.folded, 'hide');
+  const lid = used ? action('F', shell.prop, 'shut your lid') : action('F', shell.open, 'open your lid');
+  return `<span class="choices">${pose}${lid}</span>`;
+}
+
 function order(s, hive) {
   if (hive) return routeArt(['mimic', 'grip', 'emptyLift']);
   const load = (count, from, to) => `<span class="load">×${count} ${routeArt([from, to])}</span>`;
@@ -379,15 +391,17 @@ export class Hud {
           ? ['Cut the lights', 'Darken the diggings.', null, ['strings', 'Hold E', 'lampOff']]
           : ['Tear it open', 'Ambush the repair.', null, [fixturePicture(this.scenery.stations[s.me.focusId]), 'Hold E', 'broken']];
       }
-      if (s.me.offer === JOB.morph) {
-        const next = disguise(this.scenery.props[s.me.focusId].kind);
-        return [me.native ? 'Copy a prop' : 'Change shape', 'Faster in shadow.', null, [next.prop, 'E', next.walking]];
+      const prop = this.scenery.props[s.me.focusId];
+      if (s.me.offer === JOB.morph && !sameFinish(me, prop)) {
+        const next = disguise(prop.kind);
+        const model = s.used[s.me.focusId] ? next.open : next.prop;
+        return [me.native ? 'Copy a prop' : 'Change shape', 'Faster in shadow.', null, [model, 'E', next.walking]];
       }
-      if (s.me.focus === FOCUS.prop && this.scenery.props[s.me.focusId]?.kind === CRADLE) {
+      if (s.me.focus === FOCUS.prop && prop?.kind === CRADLE) {
         return ['Fixed to the floor', 'Find a loose object.', null, ['socket', 'barred']];
       }
       if (me.native) return ['Copy a prop', 'Look at a loose object.', null, ['target', 'E', 'shell']];
-      if (KINDS[me.kind].opens && me.used) return ['Shut your lid', 'Give them a reason to open it.', null, [s.me.setting ? shell.folded : shell.walking, 'F', shell.prop]];
+      if (me.used && shell.open) return ['Shut your lid', 'Give them a reason to open it.', null, [shell.open, 'F', shell.prop]];
       const down = this.#down(s).filter((st) => st.what !== STATION.valve && (st.what !== STATION.machine || st.sector === 5)).sort((a, b) => away(a, me) - away(b, me))[0];
       if (down && !s.me.setting) return [`Ambush the repair in ${SECTORS[down.sector]}`, 'Hide beside it. Watch for the wrench.', null, [shell.walking, 'Space', shell.folded]];
       if (s.me.setting) {
@@ -633,6 +647,7 @@ export class Hud {
       if (m.guarded) return ['', 'Circle behind them', 0];
       if (m.offer === JOB.morph) {
         const p = this.scenery.props[m.focusId], used = !!s.used[m.focusId];
+        if (sameFinish(me, p)) return null;
         return ['E', `Copy the ${used ? 'open ' : ''}${KINDS[p.kind].says}`, 0];
       }
       if (m.offer === JOB.sabotage) return ['E', 'Hold to tear it open', 0];
@@ -824,20 +839,26 @@ export class Hud {
       $('#ringing').hidden = !ringing;
       if (ringing) this.#say('#ringing', `False echoes · ${Math.ceil(m.ringing)}s`);
       const lid = !me.native && KINDS[me.kind].opens;
+      let choices = '';
       let state = m.seen ? 'Someone is watching you' : 'Space to hide · R to shed';
       if (m.tag > 0) state = `Marked for ${Math.ceil(m.tag)}s`;
       else if (m.seized) state = 'Can’t grab, copy or set';
       else if (m.grip !== GRIP.open) state = '';
       else if (m.job === JOB.spring) state = 'Committed to the spring';
-      else if (m.set >= 1) state = `${m.still ? 'Still' : 'Settling'} · Space to get up${lid ? ` · F to ${me.used ? 'shut' : 'open'}` : ''}`;
-      else if (changingShape(m.job)) state = 'Rooted · Spray interrupts';
+      else if (m.set >= 1) {
+        state = m.still ? 'Still' : 'Settling';
+        if (lid) {
+          const icon = svg(m.still ? 'clear' : 'wait');
+          choices = `<span class="posture">${icon}${state}</span>` + shellKeys(disguise(me.kind), me.used, true);
+        } else state += ' · Space to get up';
+      } else if (changingShape(m.job)) state = 'Rooted · Spray interrupts';
       else if (m.guarded) state = me.native ? 'Bare · Circle behind' : 'Too close to set';
       else if (m.noRoom) state = 'No room to set';
       else if (m.setting) state = 'Space to cancel';
       else if (m.set > 0) state = 'Space to fold again';
-      else if (lid && !m.seen) state = `Space to hide · F to ${me.used ? 'shut' : 'open'} your lid`;
+      else if (lid && !m.seen) choices = shellKeys(disguise(me.kind), me.used, false);
       else if (me.native && !m.seen) state = me.exposure > DIM ? 'Bare · Light bites harder' : 'Bare · Fast in the dark';
-      this.#say('#state', state.replace(/\b(Space|F|R)\b/g, key => `${gesture(key)}<span class="spoken">${key}</span>`), true);
+      this.#say('#state', choices || state.replace(/\b(Space|F|R)\b/g, key => `${gesture(key)}<span class="spoken">${key}</span>`), true);
       const hold = m.scanned && alive;
       this.#class('#breath', 'on', hold);
       if (hold) drawBreath($('#breath'), m);

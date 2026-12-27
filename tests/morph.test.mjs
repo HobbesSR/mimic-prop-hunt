@@ -149,6 +149,26 @@ test('each foot pulls on the cable drum as the hunter runs', () => {
   body.dispose();
 });
 
+test('on foot a lid moves both ways and only opens fully when the plates meet', () => {
+  const body = new MimicBody(props);
+  const moving = { ...pose, kind: 0, vx: 1 };
+  const open = { ...moving, used: true };
+  const sample = (step, frame) => {
+    body.update(step, 0, frame, view);
+    return body.molt.baseShell.skin.uniforms.uOpen.value;
+  };
+  assert.equal(sample(0, moving), 0);
+  const lifting = sample(1 / 60, open);
+  const ajar = sample(0.2, open);
+  assert.ok(0 < lifting && lifting < ajar && ajar < 1);
+  assert.ok(sample(1 / 60, moving) < ajar);
+  assert.equal(sample(0.2, moving), 0);
+  assert.equal(sample(0, open), ajar);
+  assert.equal(sample(1 / 60, { ...open, set: 1 }), 1);
+  assert.equal(sample(1 / 60, { ...moving, set: 1 }), 0);
+  body.dispose();
+});
+
 test('closing each shell restores its panels even while another hunter wears it', () => {
   const closing = new MimicBody(props), moving = new MimicBody(props);
   for (const [kind, { name }] of KINDS.entries()) {

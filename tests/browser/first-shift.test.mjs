@@ -27,6 +27,40 @@ test('the field guide compares both views, then returns from the film to the spo
   await page.close();
 });
 
+test('an open crate closes with the same key and pictures on the card and at the stopped cue', async () => {
+  const page = await ready('&seed=7');
+  await page.click('#home [data-open=how]');
+  await page.click('[data-guide=mimic]');
+  const diagram = page.locator('#how-mimic article:visible .diagram li').nth(1);
+  const cue = page.locator('#instruction .demonstration');
+  const images = el => el.locator('img').evaluateAll(items => items.map(i => i.getAttribute('src')));
+  const card = await images(diagram);
+  assert.deepEqual(card, ['assets/item-open-case.webp', 'assets/item-case.webp']);
+  assert.equal(await diagram.locator('.key-face').textContent(), 'F');
+  await page.click('#watch-topic');
+  await page.waitForFunction(() => mh.coach.film?.cuts.length > 2);
+  const closing = await page.evaluate(() => {
+    const { cuts, frames } = mh.coach.film;
+    return cuts.find(index => frames[index].part === 1);
+  });
+  await page.fill('#film-time', String(closing));
+  await page.waitForSelector('#gesture[data-gesture="F"]');
+  assert.deepEqual(await images(cue), card);
+  await page.locator('[data-film=forward] svg').click();
+  await page.waitForSelector('#gesture[data-gesture=Space]');
+  assert.equal(await page.getAttribute('#subject img', 'src'), 'assets/item-shell.webp');
+  await page.locator('#try [data-sign=keys]').click();
+  await page.waitForSelector('#practice-keys');
+  assert.equal(await page.getAttribute('#subject img', 'src'), 'assets/item-open-case.webp');
+  assert.ok(await page.isHidden('#tip'));
+  await page.keyboard.press('h');
+  await page.waitForSelector('#tip:not([hidden])');
+  assert.match(await page.textContent('#tip'), /Look at a crate/);
+  await page.keyboard.press('h');
+  await page.waitForSelector('#tip[hidden]', { state: 'attached' });
+  await page.close();
+});
+
 test('signs open their card and picture instructions survive the film round trip', async () => {
   const page = await ready('&seed=7');
   await page.click('#home [data-open=how]');

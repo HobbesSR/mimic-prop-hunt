@@ -14,6 +14,7 @@ kbd { font: 600 0.92em var(--face); padding: 0.05em 0.45em; border: 1px solid cu
   color: var(--bone); background: #0b1114; border: 1.5px solid currentColor; border-radius: .32em; white-space: nowrap;
 }
 .key-face .mouse { width: 1.45em; height: 1.9em; }
+.key-face .mouse.steer { width: 2.16em; height: 2.16em; }
 .key-face .wait { width: 1.35em; height: 1.35em; }
 .key-face:has(.wait) { border: none; background: none; }
 .space-bar { font-size: .8em; padding-inline: .35em; }
@@ -110,12 +111,15 @@ button.go:hover { background: #ffc26a; }
 @media (min-width: 821px) {
   .diagram:has(li:nth-child(4)) li { min-height: clamp(3rem, 7.6vh, 4.8rem); }
   .diagram:has(li:nth-child(4)) .mini { height: clamp(2.8rem, 7vh, 4.5rem); }
+  .diagram:has(li:nth-child(5)) li { min-height: clamp(2.85rem, 6.4vh, 4.15rem); }
+  .diagram:has(li:nth-child(5)) .mini { height: clamp(2.6rem, 6vh, 3.9rem); }
 }
 .diagram li + li { border-top: 1px solid #cadad91c; }
 .diagram li > span:last-child { padding-left: .55em; text-wrap: balance; color: #ddd7c8; }
 .subject { display: flex; align-items: center; justify-content: center; min-width: 0; }
 .mini { height: clamp(3.5rem, 8.5vh, 5.4rem); width: 100%; object-fit: contain; filter: drop-shadow(0 3px 3px #0008); }
-.subject > .mini:not(:only-child) { width: 46%; }
+.subject > :is(.mini, .example):not(:only-child) { width: 46%; min-width: 0; }
+.subject > .example:not(:only-child) > span { width: 52%; }
 .subject b { position: relative; z-index: 1; margin-inline: -1px; color: var(--dust); }
 .subject i { display: grid; width: min(65%, 3rem); --back: var(--enamel); }
 .subject .glyph { width: 100%; aspect-ratio: 1; }
@@ -437,34 +441,54 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #debrief:has(#retry.go) #verdict { color: var(--amber); }
 #coach { inset: 0; position: fixed; pointer-events: none; color: #fff8e8; }
 #instruction {
-  position: absolute; top: 1.35rem; left: 1.8rem; width: max-content; max-width: min(30rem, 49vw); padding: .66rem 1rem;
+  position: absolute; top: 1.35rem; left: 1.8rem; width: max-content; max-width: min(32rem, 53vw); padding: .66rem 1rem;
   background: #0e191ef5; border: 1px solid #e9dfc752; border-left: 4px solid var(--ink); text-shadow: 0 1px 3px #000;
 }
 #take { color: var(--ink); white-space: pre; }
 .direction { display: flex; align-items: center; gap: .85rem; }
 .direction h3 { margin: .12rem 0 0; font-size: 1.35rem; line-height: 1.2; }
-#subject { flex: none; width: 4rem; height: 4rem; }
-#subject .mini { height: 100%; }
-#show-tip { pointer-events: auto; padding: 0; border-radius: 50%; background: none; height: 1.7em; width: 1.7em; flex: none; }
+.demonstration { --size: 4rem; display: flex; flex: none; align-items: center; gap: .3rem; }
+.demonstration .subject { width: var(--size); height: var(--size); }
+.demonstration .mini { height: var(--size); }
+#show-tip { margin-left: auto; pointer-events: auto; padding: 0; border-radius: 50%; background: none; height: 1.7em; width: 1.7em; flex: none; }
+.watching #show-tip kbd { display: none; }
+.training:not(.watching) #show-tip { border-radius: .3rem; width: auto; height: auto; padding: .28rem .44rem; }
+#show-tip kbd { margin-right: .35em; }
 #show-tip[aria-expanded=true], #show-tip:hover { color: #0e191e; background: var(--ink); border-color: var(--ink); }
-#gesture { color: var(--ink); font-size: 1.17rem; margin-left: auto; white-space: nowrap; }
+#gesture { color: var(--ink); border: none; padding: 0; font-size: 1.06rem; white-space: nowrap; }
+#gesture .look { font-size: 1.4em; vertical-align: middle; }
+#gesture .key-face.release { margin-right: 1em; }
+#gesture.operation { min-width: 3rem; padding-bottom: .9em; }
+#gesture.operation::before { width: 94%; }
+#gesture.operation::after { right: 3%; }
 #gesture.press .key-face { color: var(--mist); background: #133629; }
 #tip { margin-top: .45rem; text-wrap: pretty; font-size: 1.04rem; color: #e3ddcf; }
 .spoken, .film-announcement { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #film-prompt { color: var(--ink); font-size: 0.85rem; margin-top: 0.45rem; }
 #other-view { margin-top: 0.68rem; color: var(--ink); font-size: 0.96rem; padding: 0.3rem 0.6rem; pointer-events: auto; }
 #practice-keys { position: absolute; top: 1.35rem; right: 1.8rem; padding: 0.35rem 0.6rem; background: #070b11bc; }
-#practice-keys kbd + kbd { margin-left: 0.85rem; }
+#practice-keys kbd ~ kbd { margin-left: 0.85rem; }
+#practice-keys .glyph { width: 1.15rem; height: 1.15rem; vertical-align: -.22em; }
 #projector {
   position: absolute; inset: auto 3vw 1.25rem; margin: auto; max-width: 69rem; padding: 0.65rem;
   background: #102d2df5; border: 1px solid #e9dfc75c; border-top: 3px solid var(--ink); pointer-events: auto;
   display: flex; gap: 0.5rem; align-items: center;
 }
-#projector button { white-space: nowrap; padding-inline: 0.86rem; min-height: 2.75rem; }
-#projector [data-film=play] { min-width: 5rem; }
-#projector [data-film=play]::before { content: '▶ '; color: var(--ink); }
-#projector [data-film=play][aria-pressed=true]::before { content: 'Ⅱ '; }
-#projector [data-film=replay]::before { content: '↻ '; }
+#projector button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .38rem; white-space: nowrap;
+  min-width: 2.75rem; padding-inline: .68rem; min-height: 2.75rem;
+}
+#projector button:disabled { opacity: .4; cursor: default; }
+#projector i { display: flex; }
+#projector .glyph { width: 1.28em; height: 1.28em; }
+#projector [data-film=back] .glyph { rotate: 180deg; }
+#projector [data-film=play] { min-width: 7.8rem; }
+#projector [data-film=play] i { color: var(--ink); }
+#projector [aria-pressed=true] [data-sign=play], #projector [aria-pressed=false] [data-sign=pause] { display: none; }
+#projector #try { gap: .16rem; }
+#projector #try .glyph { width: 1.54em; height: 1.54em; }
+#projector #try [data-sign=mouse] { margin-right: .25rem; }
+#other-view .glyph { width: 1.22em; height: 1.22em; vertical-align: -.22em; }
 #projector .go { background: var(--ink); border-color: var(--ink); min-width: 7.2rem; }
 #projector .go:hover { filter: brightness(1.15); }
 .scrubber { flex: 1; min-width: 5rem; position: relative; padding: 0 0.4rem; }
@@ -503,14 +527,25 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
   #instruction { top: 0.8rem; left: 1rem; padding: 0.5rem 0.8rem; }
   #tip { font-size: 1rem; }
   .direction h3 { font-size: 1.16rem; }
-  #instruction #subject { width: 3.2rem; height: 3.2rem; }
+  .demonstration { --size: 3.2rem; gap: .22rem; }
+  #gesture { font-size: .95rem; }
   #projector { bottom: 0.6rem; inset-inline: 1rem; padding: 0.46rem; }
   #projector button { padding: 0.4rem 0.6rem; }
   .training.watching #hud :is(#miner-kit, #mimic-kit) { bottom: 4.9rem; }
   .training.watching #hud #work canvas { width: min(90vw, 98vh); }
 }
+@media (max-width: 1060px) {
+  #projector { gap: .32rem; }
+  #projector button { padding-inline: .48rem; }
+  #projector [data-film=replay] span, #projector .continuous span { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+}
+@media (max-width: 905px) {
+  #instruction { max-width: min(29rem, 60vw); }
+  #projector [data-drills] span { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+  #film-clock { display: none; }
+}
 @media (max-width: 700px) {
-  #learned, #film-clock { display: none; }
+  #learned { display: none; }
   .library { gap: .5rem; }
   .library button { flex: auto; gap: .35rem; }
   #home .friends [data-open=settings] { margin-left: 0; }
@@ -521,8 +556,17 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
   .training #hud #alarm.committed { top: 32%; }
   #practice-keys { top: auto; bottom: 1rem; right: 1rem; font-size: 0.86rem; }
   #projector { flex-wrap: wrap; justify-content: center; }
+  #projector [data-film=play] { min-width: 6.8rem; }
   .scrubber { order: -1; flex-basis: 100%; }
   .training.watching #hud :is(#miner-kit, #mimic-kit) { bottom: 7.5rem; }
+}
+
+@media (max-width: 560px) {
+  #projector [data-film=play] span { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+  #projector [data-film=play] { min-width: 2.75rem; }
+  .demonstration { --size: 2.7rem; }
+  .direction h3 { font-size: 1rem; }
+  #take { font-size: .72rem; }
 }
 
 /* ---- In play ---- */
@@ -813,6 +857,13 @@ body.calm :is(#pod .heart, #pod.ripe .ring) { animation: none; }
 #can.ready { color: var(--mist); }
 #shape { font-size: 1.3rem; font-weight: 600; }
 #state { color: #cfc6b1; }
+#state .route { display: inline-block; --size: 2.45rem; color: var(--bone); }
+#state .route > [aria-hidden] { display: flex; gap: .14rem; align-items: center; }
+#state .route + .route { margin-left: .6rem; border-left: 1px solid #ffffff49; padding-left: .6rem; }
+#state .choices, #state .posture { display: flex; align-items: center; }
+#state .posture { gap: .4rem; font-size: .92rem; }
+#state .posture .glyph { width: 1.15rem; height: 1.15rem; color: var(--bruise); }
+#state .route b:not(.key-face) { font-size: 1.04rem; color: var(--bruise); }
 #ringing { color: var(--mist); font-weight: 600; }
 .breath { display: none; z-index: 1; left: 50%; bottom: 55%; translate: -50%; text-align: center; width: min(25rem, 86vw); padding: 0.55rem 1rem; background: linear-gradient(90deg, transparent, #0d071bee 15% 85%, transparent); }
 .breath.on { display: block; }

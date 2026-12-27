@@ -23,7 +23,10 @@ test('every lesson records a film and can be completed through live inputs', () 
       const art = lessonArt[item.id];
       assert.ok(art?.photo && art.why, item.id);
       assert.equal(art.steps.length, item.steps.length, item.id);
-      for (const subject of art.steps) assert.ok(picture(subject), item.id);
+      for (const [before, after] of art.steps) {
+        assert.ok(picture(before), item.id);
+        if (after) assert.ok(picture(after), item.id);
+      }
       const film = new Film(recording);
       assert.ok(film.length > 0, item.id);
       assert.ok(film.cuts.length >= item.steps.length + 2, item.id);
@@ -35,7 +38,9 @@ test('every lesson records a film and can be completed through live inputs', () 
       if (item.id === 'root') assert.ok(film.cuts.length < 20, 'progress updates do not become holds');
       for (const frame of film.frames) {
         assert.ok(frame.cue.title && frame.cue.hint, item.id);
-        if (frame.cue.key) assert.ok(gesture(frame.cue.key), `${item.id}: ${frame.cue.key}`);
+        if (frame.part >= 0 && frame.part < item.steps.length) {
+          assert.ok(gesture(frame.cue.key), `${item.id}: ${frame.cue.title} needs a pictured input or wait`);
+        }
         if (frame.reverse) {
           assert.ok(frame.view.snap.disguised.length, item.id);
           assert.ok(![...frame.view.actors.values()].some(a => a.mimic), item.id);

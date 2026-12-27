@@ -81,27 +81,30 @@
 <aside id="coach" hidden aria-label="First shift">
   <div id="instruction">
     <div class="direction">
-      <div id="subject" class="subject" aria-hidden="true"></div>
+      <div class="demonstration">
+        <div id="subject" class="subject" aria-hidden="true"></div>
+        <kbd id="gesture"></kbd>
+        <div id="outcome" class="subject" aria-hidden="true" hidden></div>
+      </div>
       <div><p id="take" class="eyebrow"></p><h3 id="action"></h3></div>
-      <kbd id="gesture"></kbd>
-      <button id="show-tip" aria-label="Show the full tip" aria-controls="tip" aria-expanded="false">?</button>
+      <button id="show-tip" aria-label="Show the full tip" aria-controls="tip" aria-expanded="false" aria-keyshortcuts="H"><kbd>H</kbd>?</button>
     </div>
     <p id="tip"></p>
     <p id="film-prompt" class="spoken" hidden></p>
     <p id="film-announcement" role="status" class="film-announcement"></p>
     <button id="other-view" data-film-for hidden></button>
   </div>
-  <p id="practice-keys"><kbd>Esc</kbd> Pause <kbd>Backspace</kbd> Retry</p>
+  <p id="practice-keys"><kbd>Esc</kbd> <i data-sign="pause"></i><span class="spoken">Pause</span> <kbd>Backspace</kbd> <i data-sign="replay"></i><span class="spoken">Retry</span></p>
   <div id="projector" hidden>
-    <button data-drills>All drills</button>
-    <button data-film="back" aria-label="Previous step" title="Previous step">◀</button>
-    <button data-film="play" aria-describedby="action tip film-prompt">Continue</button>
-    <button data-film="forward" aria-label="Next step" title="Next step">▶</button>
+    <button data-drills><i data-sign="return"></i><span>All drills</span></button>
+    <button data-film="back" aria-label="Previous step" title="Previous step"><i data-sign="step"></i></button>
+    <button data-film="play" aria-describedby="action tip film-prompt"><i data-sign="play"></i><i data-sign="pause"></i><span>Continue</span></button>
+    <button data-film="forward" aria-label="Next step" title="Next step"><i data-sign="step"></i></button>
     <div class="scrubber"><div id="cuts"></div><input type="range" id="film-time" min="0" value="0" aria-label="Film position"></div>
     <span id="film-clock"></span>
-    <label class="continuous"><input type="checkbox" id="continuous"> Continuous</label>
-    <button data-film="replay">Replay</button>
-    <button id="try" class="go" data-practise>Try it</button>
+    <label class="continuous" title="Play through all steps"><input type="checkbox" id="continuous"><i data-sign="sequence"></i><span>Continuous</span></label>
+    <button data-film="replay" title="Replay"><i data-sign="replay"></i><span>Replay</span></button>
+    <button id="try" class="go" data-practise><i data-sign="keys"></i><i data-sign="mouse"></i>Try it</button>
   </div>
 </aside>
 
@@ -144,7 +147,7 @@
 
   <section id="drills" hidden>
     <header><h2>First shift</h2><button data-quit>Main menu</button></header>
-    <p><i data-sign="play"></i> Watch a step. <b>Try it</b> puts you in control.</p>
+    <p><i data-sign="play"></i> Watch a step. &nbsp; <i data-sign="keys"></i><i data-sign="mouse"></i> <b>Try it</b> puts you in control.</p>
     <div class="courses">
       <div><h3><i data-mark="miner"></i> Miners</h3><ol id="miner-lessons"></ol></div>
       <div><h3><i data-mark="mimic"></i> Mimics</h3><ol id="mimic-lessons"></ol></div>
@@ -156,10 +159,10 @@
     <h2 id="drill-name"></h2>
     <p id="lesson-result" class="lead"></p>
     <div class="friends">
-      <button id="continue" class="go" data-film-for></button>
-      <button id="retry" data-practise>Try again</button>
-      <button data-film-for>Watch again</button>
-      <button data-drills>All drills</button>
+      <button id="continue" class="go" data-film-for><i data-sign="step"></i> <span></span></button>
+      <button id="retry" data-practise><i data-sign="keys"></i> Try again</button>
+      <button data-film-for><i data-sign="replay"></i> Watch again</button>
+      <button data-drills><i data-sign="film"></i> All drills</button>
     </div>
     <div class="friends">
       <button id="other-role" data-film-for hidden></button>
@@ -280,7 +283,7 @@
           <article data-film="repair" data-mark="pump" data-scenes="wire pump" hidden>
             <h3>Keep spray in the tank</h3>
             <p>All five machines start broken. Check the cabinet before you send someone deep. The <strong>pump in Excavation</strong> feeds the taps and the tank. The still in Refinery adds spray straight to the tank.</p>
-            <p>Take the crimper to the <i data-sign="kitBench"></i> <strong>kit bench</strong>. Hold <kbd>E</kbd> and join numbered leads. A wrench carrier taps <kbd>E</kbd> to take the <i data-sign="kit"></i> kit from the rack and mends the pump.</p>
+            <p>Take the crimper to the <i data-sign="kitBench"></i> <strong>kit bench</strong>. Hold <kbd>E</kbd>. Follow the dotted arrow to the matching number. A wrench carrier taps <kbd>E</kbd> to take the <i data-sign="kit"></i> kit from the rack and mends the pump.</p>
             <p>A broken kit bench needs only a wrench. Get it working first if the hive beat you there.</p>
           </article>
           <article data-film="valve" data-mark="valve" data-scenes="leak valve" hidden>
@@ -316,7 +319,7 @@
           </article>
           <article data-film="lift" data-mark="lift" data-scenes="dial gate" hidden>
             <h3>Hold the gate</h3>
-            <p>When both counts are full, hold <kbd>E</kbd> at the yellow call box. Steady the needle in green. The <strong>klaxon</strong> starts the wait and locks the cells in place.</p>
+            <p>When both counts are full, hold <kbd>E</kbd> at the yellow call box. Keep the needle in green until the clock fills. The <strong>klaxon</strong> starts the wait and locks the cells in place.</p>
             <p>Stay in light, refill and cover the opening. When the cage lands, <strong>step inside</strong>. The cart rolls in by itself.</p>
             <p>If you’re eaten, see what caught you. Click to watch, press <kbd>1</kbd> for a free miner or <kbd>2</kbd> to join the hive when a seat opens.</p>
           </article>

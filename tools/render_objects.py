@@ -12,6 +12,8 @@ from mathutils import Matrix, Vector
 
 ROOT = Path(__file__).resolve().parents[1]
 RECIPES = json.loads((ROOT / 'art' / 'miniatures.json').read_text(encoding='utf-8'))['models']
+RECIPES.update({f'open-{name}': {**recipe, 'opened': True}
+                for name, recipe in RECIPES.items() if recipe.get('opens')})
 
 # Give item names after -- to refresh just those cutouts.
 names = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
@@ -63,6 +65,29 @@ lights = [
     (add_light('Rim', (1, .91, .76)), (1, 5, 6), 900),
 ]
 
+
+def opened_mesh(child, root, transform):
+    """Apply the in-game hinge in Blender's Z-up space, omitting loose contents."""
+    owner = child
+    while owner != root and 'hinge' not in owner:
+        owner = owner.parent
+    if 'hinge' not in owner:
+        return transform
+    kind, a, b, travel = owner['hinge']
+    if kind == 4:
+        return None
+    if kind == 3:
+        return Matrix.Translation((0, -travel, 0)) @ transform
+    if kind == 1:
+        pivot, axis = Vector((0, -b, a)), 'X'
+    elif kind == 2:
+        pivot, axis = Vector((a, -b, 0)), 'Z'
+    else:
+        raise ValueError(f'Unsupported hinge type {kind} on {child.name}')
+    rotation = Matrix.Rotation(-travel, 4, axis)
+    return Matrix.Translation(pivot) @ rotation @ Matrix.Translation(-pivot) @ transform
+
+
 for name, recipe in RECIPES.items():
     if names and name not in names:
         continue
@@ -77,11 +102,16 @@ for name, recipe in RECIPES.items():
         for child in root.children_recursive:
             if child.type != 'MESH' or any(part in child.name for part in excluded):
                 continue
+            transform = root.matrix_world.inverted() @ child.matrix_world
+            if recipe.get('opened'):
+                transform = opened_mesh(child, root, transform)
+                if transform is None:
+                    continue
             obj = child.copy()
             obj.hide_render = False
             scene.collection.objects.link(obj)
             obj.parent = None
-            obj.matrix_world = root.matrix_world.inverted() @ child.matrix_world
+            obj.matrix_world = transform
             if key in offsets:
                 obj.matrix_world = Matrix.Translation(offsets[key]) @ obj.matrix_world
             # Suit materials are coloured by the game at runtime.
