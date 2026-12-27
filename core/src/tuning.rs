@@ -210,6 +210,12 @@ pub const LIFT_PURSUIT: f32 = 12.0;
 /// Distance from the lift centre to the crew, with a clear first stride beyond it.
 pub const CREW_START: f32 = 5.35;
 pub const CLEAR_RUN: f32 = 1.65;
+/// Boarding marks (across, towards the door) from the centre of the lift.
+/// Fill the middle first. The loaded cart rides in the back right corner.
+pub const BOARD_PLACES: [(f32, f32); 8] = [
+    (-1.60, 0.40), (-0.70, -0.60), (0.40, 0.40), (1.50, 0.00),
+    (-1.55, -1.45), (1.60, 1.40), (0.00, -1.55), (-1.65, 1.55),
+];
 /// Clearance against walls and furniture. A hunter can get closer to a miner's boots.
 pub const WALK_RADIUS: f32 = 0.34;
 pub const FIXTURE_RADIUS: f32 = 0.32;

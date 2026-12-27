@@ -1120,14 +1120,14 @@ impl Sim {
     }
 
     fn board(&mut self, i: usize, b: &mut Brain, input: &mut Input, me: &Actor) {
-        let spot = LIFT + v2((i as f32 * 1.1 - 1.8).clamp(-1.6, 1.6), 0.4 - (i % 2) as f32);
         let door = LIFT + v2(0.0, LIFT_HALF + 1.3);
         if matches!(self.lift, Lift::Open(_)) {
             // Once aligned, back all the way in. A circle around the approach point
             // can send miners at either edge of the doorway back out mid-step.
             let aligned = (me.pos.x - LIFT.x).abs() < LIFT_HALF - 0.5 && (LIFT.z..door.z + 1.4).contains(&me.pos.z);
             if Self::aboard(me.pos) || aligned {
-                let to = spot - me.pos;
+                let (x, z) = BOARD_PLACES[i];
+                let to = LIFT + v2(x, z) - me.pos;
                 self.look(i, input, door + v2(0.0, 3.0), 1.2, 5.0);
                 if to.len() > 0.3 {
                     Self::walk(input, to.norm());
@@ -1875,6 +1875,31 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_crew_backs_into_the_cage_with_room_for_every_rider() {
+        let mut sim = Sim::new(42, 8, 1);
+        sim.actors[8].human = true; // Leave the hunter at its starting point.
+        sim.lift = Lift::Open(LIFT_HOLD);
+        let walls: Vec<_> = sim.map.lift_walls(true).collect();
+        for &(x, z) in &BOARD_PLACES {
+            let mark = LIFT + v2(x, z);
+            assert!(Sim::aboard(mark) && sim.map.can_stand(mark, WALK_RADIUS, &walls));
+        }
+        for (i, a) in sim.actors[..8].iter_mut().enumerate() {
+            a.pos = LIFT + v2((i % 4) as f32 - 1.5, LIFT_HALF + 0.8 + (i / 4) as f32);
+        }
+        for _ in 0..(LIFT_HOLD / DT).ceil() as usize + 1 {
+            sim.step();
+            if sim.outcome != Outcome::Playing { break; }
+        }
+        for (i, a) in sim.actors[..8].iter().enumerate() {
+            assert!(a.escaped, "miner {i} missed the lift");
+            for (j, other) in sim.actors[..i].iter().enumerate() {
+                assert!(a.pos.dist(other.pos) >= 2.0 * WALK_RADIUS, "miners {i} and {j} share a spot");
+            }
+        }
+    }
 
     #[test]
     fn a_floor_tool_pickup_finishes_the_take_goal() {
