@@ -78,6 +78,8 @@ pub struct Brain {
     flee_again: f32,
     /// 0 is reckless, 1 scans everything.
     caution: f32,
+    /// Where I just set a load down for a harness. If I have to take it back, carry it.
+    offered: Option<V2>,
     /// Places to keep away from for a while, and props already judged.
     avoid: Vec<(V2, f32)>,
     judged: Option<bool>,
@@ -416,6 +418,9 @@ impl Sim {
         let now = self.time;
         let me = self.actors[i].clone();
         let mut input = Input { yaw: me.yaw, pitch: me.pitch * 0.9, ..Input::default() };
+        if b.offered.is_some_and(|p| p.dist(me.pos) >= HANDOFF) {
+            b.offered = None;
+        }
         // Buttons a bot presses are released on alternate ticks so that each one is a fresh press.
         let pulse = self.tick.is_multiple_of(2);
 
@@ -615,6 +620,10 @@ impl Sim {
     /// A nearby lid beats an empty stretch of floor. Both kinds of case
     /// arrive through the same observations, including the sound alone.
     fn glance(&mut self, i: usize, b: &mut Brain, me: &Actor) {
+        if let Some(at) = self.collect(i, b, me) {
+            b.go(Goal::Take(at), self.time + 26.0);
+            return;
+        }
         if let Some(at) = self.detour(i, b, me) {
             b.go(Goal::Search(at), self.time + 26.0);
             return;
@@ -768,6 +777,7 @@ impl Sim {
             return goal;
         }
         if self.leave_it(i, b) {
+            b.offered = Some(me.pos);
             return Goal::Drop;
         }
         if me.cells > 0 {
@@ -1994,6 +2004,44 @@ mod tests {
                 assert!(a.pos.dist(other.pos) >= 2.0 * WALK_RADIUS, "miners {i} and {j} share a spot");
             }
         }
+    }
+
+    #[test]
+    fn a_miner_offers_a_load_once_then_carries_it_if_they_get_it_back() {
+        let mut sim = Sim::new(42, 2, 1);
+        let at = *sim.nav.survey.iter().find(|&&p| sim.map.walk(p, LIFT) > LEAVE_FAR
+            && sim.map.sees(p, p + v2(0.0, 1.5))).unwrap();
+        let mut b = Brain { goal: Goal::Take(at), ..Brain::default() };
+        sim.actors[0].pos = at;
+        sim.actors[0].ore = ORE_CAP;
+        sim.actors[1].kit = Kit::Harness;
+        let cart = Goal::Visit(sim.map.station(Station::Cart));
+        assert_eq!(sim.choose(0, &mut b), cart, "the harness is still at the lift");
+        sim.actors[1].pos = at + v2(0.0, 1.5);
+        sim.actors[1].parts = true;
+        assert_eq!(sim.choose(0, &mut b), cart, "the wearer's hands are full");
+        sim.actors[1].parts = false;
+        assert_eq!(sim.choose(0, &mut b), Goal::Drop);
+        // Nobody came. Same load in hand again, the first hook is still nearby.
+        assert_eq!(sim.choose(0, &mut b), cart);
+    }
+
+    #[test]
+    fn the_escort_uses_a_spare_hook_but_leaves_a_players_pickup_alone() {
+        let mut sim = Sim::new(42, 2, 1);
+        let at = sim.actors[0].pos;
+        sim.actors[1].kit = Kit::Harness;
+        sim.actors[1].cells = 1;
+        sim.actors[1].pos = at + v2(0.0, 1.5);
+        let wearer = sim.actors[1].clone();
+        let mut b = Brain { goal: Goal::Follow(0), ..Brain::default() };
+        sim.heaps.push((at, ORE_CAP));
+        sim.actors[0].human = true;
+        sim.glance(1, &mut b, &wearer);
+        assert_eq!(b.goal, Goal::Follow(0));
+        sim.actors[0].human = false;
+        sim.glance(1, &mut b, &wearer);
+        assert_eq!(b.goal, Goal::Take(at));
     }
 
     #[test]

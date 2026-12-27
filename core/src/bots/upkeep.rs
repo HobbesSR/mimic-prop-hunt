@@ -78,15 +78,35 @@ impl Sim {
         Goal::Reach(self.map.machine(region).unwrap())
     }
 
-    /// Whether to set a load down for whoever has the harness, and get on with something else. They are twice as fast
-    /// with it or better, so it is worth it unless they are a long way off or home is close.
+    /// Only leave a load on a long walk home with a free pair of hands in the room.
     pub(super) fn leave_it(&self, i: usize, b: &Brain) -> bool {
         let me = &self.actors[i];
-        if !me.burdened() || self.late() { return false; }
-        let home = self.map.walk(me.pos, LIFT);
-        home > LEAVE_FAR && !b.shuns(me.pos, 4.0) && self.actors.iter().enumerate().any(|(j, a)| {
-            j != i && !a.human && a.free_miner() && a.harnessed() && a.loads() < a.hooks() && self.map.walk(a.pos, me.pos) < home * LEAVE_NEAR
-        })
+        if !me.burdened() || self.late() || b.offered.is_some() || b.shuns(me.pos, 4.0) { return false; }
+        self.mates(i).any(|(_, a)| {
+            !a.human && a.free() && a.harnessed() && a.cell_room() && a.job == Job::None
+                && a.pos.dist(me.pos) < HANDOFF && self.map.sees(a.pos, me.pos)
+        }) && self.map.walk(me.pos, LIFT) > LEAVE_FAR
+    }
+
+    /// Loose loads the lift and cart still need, allowing for those already on their way.
+    fn loose_loads(&self, i: usize) -> impl Iterator<Item = V2> + '_ {
+        let short = self.cells_short() > 0;
+        let more = self.to_haul(i) > self.actors[i].ore;
+        let cells = self.cores.iter().copied().filter(move |_| short);
+        let heaps = self.heaps.iter().map(|h| h.0).filter(move |_| more);
+        cells.chain(heaps)
+    }
+
+    /// A load on the floor nearby is worth picking up before the next lid.
+    pub(super) fn collect(&self, i: usize, b: &Brain, me: &Actor) -> Option<V2> {
+        if !me.harnessed() || !me.cell_room() || self.lift != Lift::Waiting
+            || !matches!(b.goal, Goal::Survey(_) | Goal::Search(_) | Goal::Mine(_) | Goal::Follow(_)) {
+            return None;
+        }
+        self.loose_loads(i)
+            .filter(|&p| me.pos.dist(p) < HANDOFF && !b.shuns(p, 1.0) && self.map.sees(me.pos, p))
+            .filter(|&p| !self.mates(i).any(|(_, a)| a.free() && a.human && a.pos.dist(p) < REACH))
+            .min_by(|&p, &q| me.pos.dist(p).total_cmp(&me.pos.dist(q)))
     }
 
     /// Something for the other hook, if there is anything on the way home.
@@ -95,11 +115,9 @@ impl Sim {
         if !me.harnessed() || !me.hauling() || me.loads() >= me.hooks() { return None; }
         let claimed = |g: Goal| self.theirs(i, b, g);
         let home = self.map.walk(me.pos, LIFT);
-        let short = self.cells_short() > 0;
-        let cells = self.cores.iter().filter(|_| short).map(|&c| (c, Goal::Take(c)));
-        let heaps = self.heaps.iter().filter(|_| self.to_haul(i) > me.ore).map(|h| (h.0, Goal::Take(h.0)));
-        let cradles = b.lids.iter().filter(|l| short && l.cradle() && l.wanted(self) && !self.wary(b, l.at)).map(|l| (l.at, Goal::Search(l.at)));
-        cells.chain(heaps).chain(cradles)
+        let loads = self.loose_loads(i).map(|p| (p, Goal::Take(p)));
+        let cradles = b.lids.iter().filter(|l| l.cradle() && l.wanted(self) && !self.wary(b, l.at)).map(|l| (l.at, Goal::Search(l.at)));
+        loads.chain(cradles)
             .filter(|&(p, g)| !b.shuns(p, 2.0) && !claimed(g))
             .map(|(p, g)| (self.map.walk(me.pos, p) + self.map.walk(p, LIFT) - home, g))
             .filter(|&(extra, _)| extra < SECOND_LOAD)

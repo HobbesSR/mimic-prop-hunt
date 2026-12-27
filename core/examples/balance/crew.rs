@@ -1,4 +1,5 @@
 use super::Match;
+use mimic_core::bots::Goal;
 use mimic_core::map::Station;
 use mimic_core::math::V2;
 use mimic_core::sim::{DT, Event, Focus, Grip, Held, Job, Lift, Sim, What, btn};
@@ -14,6 +15,7 @@ pub struct Crew {
     missed_tap: Bouts,
     retakes: u64,
     repeated: u64,
+    loads: Loads,
 }
 
 #[derive(Default)]
@@ -52,6 +54,67 @@ impl Bouts {
     }
 }
 
+/// Estimate who took a load set down with Q. Floor pickups give the
+/// miner's position rather than the handle of a heap or cell.
+struct SetDown {
+    owner: usize,
+    tick: u32,
+    ore: bool,
+    at: V2,
+    picked: Option<usize>,
+    run: usize,
+    start: u32,
+}
+
+#[derive(Default)]
+struct Loads {
+    drops: u64,
+    back: u64,
+    passed: u64,
+    hooks: u64,
+    repeats: u64,
+    deliveries: u64,
+    still_loaded: u64,
+    longest: Option<(usize, u32, usize)>,
+}
+
+impl Loads {
+    fn observe(&mut self, floor: &mut Vec<SetDown>, sim: &Sim, e: &Event) {
+        let i = e.a as usize;
+        if matches!(e.what, What::CoreFed | What::OreBanked) {
+            self.deliveries += u64::from(sim.actors[i].harnessed());
+            self.still_loaded += u64::from(sim.actors[i].hauling());
+            return;
+        }
+        let ore = matches!(e.what, What::OreTaken | What::OreDropped);
+        let a = &sim.actors[i];
+        floor.retain(|item| sim.tick - item.tick <= 720);
+        if matches!(e.what, What::CoreDropped | What::OreDropped) {
+            if sim.lift != Lift::Waiting || a.brain.goal != Goal::Drop || a.before & btn::DROP == 0 { return; }
+            self.drops += 1;
+            let mut current = SetDown { owner: i, tick: sim.tick, ore, at: e.pos, picked: None, run: 1, start: sim.tick };
+            if let Some(last) = floor.iter().rev().find(|d| d.owner == i && d.ore == ore)
+                && last.picked == Some(i) && last.at.dist(e.pos) <= 2.0 {
+                current.run += last.run;
+                current.start = last.start;
+                self.repeats += 1;
+                if self.longest.is_none_or(|(length, _, _)| length < current.run) {
+                    self.longest = Some((current.run, current.start, i));
+                }
+            }
+            floor.push(current);
+        } else if let Some(last) = floor.iter_mut().rev().find(|d| d.ore == ore && d.picked.is_none() && d.at.dist(e.pos) <= 2.0) {
+            last.picked = Some(i);
+            if last.owner == i {
+                self.back += 1;
+            } else {
+                self.passed += 1;
+                self.hooks += u64::from(a.harnessed());
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 struct Miner {
     lamp: bool,
@@ -67,12 +130,14 @@ struct Miner {
 pub struct Sample {
     stats: Crew,
     miners: Vec<Miner>,
+    floor: Vec<SetDown>,
 }
 
 impl Sample {
     pub fn new(sim: &Sim, miners: usize) -> Self {
         Self {
             stats: Crew::default(),
+            floor: vec![],
             miners: sim.actors.iter().take(miners).map(|a| Miner {
                 lamp: a.lamp, ..Miner::default()
             }).collect(),
@@ -107,6 +172,12 @@ impl Sample {
     pub fn observe(&mut self, sim: &Sim, e: &Event) {
         let slot = e.a as usize;
         match e.what {
+            What::CoreFed | What::OreBanked if slot < self.miners.len() =>
+                self.stats.loads.observe(&mut self.floor, sim, e),
+            What::CoreDropped | What::OreDropped | What::OreTaken =>
+                self.stats.loads.observe(&mut self.floor, sim, e),
+            What::CoreTaken if matches!(sim.actors[slot].focus, Focus::Core(_)) =>
+                self.stats.loads.observe(&mut self.floor, sim, e),
             What::KitReturned => self.miners[slot].returned = true,
             What::KitTaken if matches!(sim.actors[slot].focus, Focus::Station(s) if sim.map.stations[s].what == Station::KitBench) => {
                 let state = &mut self.miners[slot];
@@ -150,4 +221,14 @@ pub fn report(all: &[Match]) {
         println!();
     }
     println!("crew rapid kit retakes {}, runs of three or more {}", sum(|c| c.retakes), sum(|c| c.repeated));
+    print!("crew loads set down {}, collected by a teammate {} ({} on hooks), taken back {}, set down again {}",
+        sum(|c| c.loads.drops), sum(|c| c.loads.passed), sum(|c| c.loads.hooks), sum(|c| c.loads.back), sum(|c| c.loads.repeats));
+    let longest = all.iter().filter_map(|m| m.crew.loads.longest.map(|run| (m.seed, run)))
+        .max_by_key(|(_, run)| run.0);
+    if let Some((index, (length, tick, slot))) = longest {
+        print!(", longest run {length} at index {index} slot {slot} tick {tick}");
+    }
+    println!();
+    println!("crew deposits on hooks {}, with a load left after depositing {}",
+        sum(|c| c.loads.deliveries), sum(|c| c.loads.still_loaded));
 }

@@ -421,10 +421,9 @@ pub const ESCORT: f32 = 58.0;
 pub const HAULER: f32 = 12.0;
 /// How much readier one without is to leave it for them.
 pub const LEAVE_IT: f32 = 15.0;
-/// How far from home a bot has to be before it leaves its load for whoever has the harness, and how near they have to
-/// be, as a share of that.
+/// Minimum distance home to justify passing a load, and maximum range to a wearer.
 pub const LEAVE_FAR: f32 = 30.0;
-pub const LEAVE_NEAR: f32 = 0.5;
+pub const HANDOFF: f32 = 9.0;
 /// How many seconds the bots leave the only harness for a person who has yet to take a tool.
 pub const AFTER_YOU: f32 = 45.0;
 /// How far out of its way a bot goes to fill the other hook.
