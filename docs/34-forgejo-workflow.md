@@ -24,7 +24,7 @@ The owner's checkout is for reviewing, merging and playing. Agents do not edit, 
 
 Whoever made the change commits it, under their own account. Each worktree pins its agent's name, and each branch prefix carries the same identity into any worktree made later.
 
-Two hooks hold this. One refuses a commit that Claude Code is about to make in another name. The other refuses a push to Forgejo when the identity is not pinned, when an agent pushes outside its own prefix, or when someone else committed part of it. After a refusal, fix the identity and make the commit again with `--reset-author`. Never pass `--no-verify`.
+Two hooks hold this. One refuses a commit that Claude Code is about to make in another name, or that any agent is about to make outside its own prefix. The other refuses a push to Forgejo when the identity is not pinned, when an agent pushes outside its own prefix, or when someone else committed part of it. After a refusal, fix the identity and make the commit again with `--reset-author`. Never pass `--no-verify`.
 
 Commits made before 28 December 2026 all carry the owner's name, whoever wrote them. They stay that way, because these documents and the public copy cite them by hash.
 

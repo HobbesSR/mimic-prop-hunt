@@ -54,12 +54,12 @@ if (unknown.length) {
   process.exit(1);
 }
 const names = Object.keys(suites).filter((name) => !wanted.length || wanted.includes(name));
-// These need no build to themselves and next to no CPU, so they never wait for a place.
-const light = ['licences', 'docs', 'identity'];
-if (names.some((name) => !light.includes(name))) {
+// These read the source alone and use next to no CPU, so on their own they neither build nor wait.
+const light = ['licences', 'docs', 'identity'], heavy = names.some((name) => !light.includes(name));
+if (heavy) {
   try { await takePlace({ wait: !args.includes('--no-wait') }); } catch (e) { console.error(e.message); process.exit(1); }
 }
-if (!args.includes('--built')) await build();
+if (heavy && !args.includes('--built')) await build();
 const start = (name) => (typeof suites[name] === 'function' ? suites[name](name) : run(name, ...suites[name]));
 const results = await Promise.all(names.filter((name) => name !== 'server').map(start));
 // The socket tests send real-time input packets against a wall clock.

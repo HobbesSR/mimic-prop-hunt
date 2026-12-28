@@ -76,12 +76,12 @@ test('the installed hook blocks an unpinned push and allows a pinned one', () =>
   try {
     spawnSync('git', ['init', '-q', '--bare', path.join(dir, 'remote.git')], { env });
     spawnSync('git', ['init', '-q', path.join(dir, 'work')], { env });
-    git('config', 'core.hooksPath', HOOKS);
     git('config', 'extensions.worktreeConfig', 'true');
     git('config', 'user.name', 'agent-claudecode'); // the shared fallback the hook must not accept
     git('config', 'user.email', 'claudecode@local.host');
     git('remote', 'add', 'forgejo', remote);
     git('commit', '-q', '--allow-empty', '-m', 'first');
+    git('config', 'core.hooksPath', HOOKS); // after the commit, whose branch the commit hook would refuse
 
     const refused = git('push', '-q', 'forgejo', 'HEAD:refs/heads/a');
     assert.notEqual(refused.status, 0);
@@ -110,35 +110,69 @@ test('the installed hook blocks an unpinned push and allows a pinned one', () =>
 });
 
 test('an agent may commit only under its own name, and people are left alone', () => {
-  const claude = { CLAUDECODE: '1' }, own = 'agent-claudecode';
-  assert.equal(checkCommit(claude, { author: own, committer: own }), null);
-  assert.match(checkCommit(claude, { author: 'HobbesSR', committer: 'HobbesSR' }), /made by HobbesSR, but agent-claudecode/);
-  assert.match(checkCommit(claude, { author: own, committer: 'agent-codex' }), /made by agent-codex/);
-  assert.equal(checkCommit({}, { author: 'HobbesSR', committer: 'HobbesSR' }), null);
+  const claude = { CLAUDECODE: '1' }, own = 'agent-claudecode', branch = 'refs/heads/claudecode/fix';
+  assert.equal(checkCommit(claude, { author: own, committer: own, branch }), null);
+  assert.match(checkCommit(claude, { author: 'HobbesSR', committer: 'HobbesSR', branch }), /made by HobbesSR, but agent-claudecode/);
+  assert.match(checkCommit(claude, { author: own, committer: 'agent-codex', branch }), /made by agent-codex/);
+  assert.match(checkCommit({}, { author: 'HobbesSR', committer: 'agent-codex', branch: 'refs/heads/codex/fix' }), /made by HobbesSR, but agent-codex/);
+  assert.equal(checkCommit({}, { author: 'HobbesSR', committer: 'HobbesSR', branch: 'refs/heads/main' }), null);
 });
 
-test('the installed hook refuses a commit, and a merge, in the wrong name', () => {
+test('any agent commits only to its own branches', () => {
+  const by = (account, branch) => checkCommit({}, { author: account, committer: account, branch });
+  assert.equal(by('agent-codex', 'refs/heads/codex/fix'), null);
+  assert.match(by('agent-codex', 'refs/heads/main'), /only to codex\/ branches, not main/);
+  assert.match(by('agent-codex', 'refs/heads/codexish'), /not codexish/);
+  assert.match(by('agent-antigravity', 'refs/heads/codex/fix'), /not codex\/fix/);
+  assert.match(by('agent-antigravity', ''), /not a detached HEAD/);
+});
+
+test('the installed hook refuses commits and merges in the wrong name or place', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'identity-commit-'));
-  const base = { ...process.env, GIT_CONFIG_GLOBAL: path.join(dir, 'none'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: '0' };
-  const git = (as, ...args) => spawnSync('git', ['-C', dir, '-c', `user.name=${as}`, '-c', 'user.email=a@b', ...args], { encoding: 'utf8', env: { ...base, CLAUDECODE: as === 'person' ? '' : '1' } });
-  const commit = (as) => git(as, 'commit', '-q', '--allow-empty', '-m', 'x');
+  const base = { ...process.env, GIT_CONFIG_GLOBAL: path.join(dir, 'none'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: '0', GIT_EDITOR: 'true' };
+  const git = (as, ...args) => spawnSync('git', ['-C', dir, '-c', `user.name=${as}`, '-c', 'user.email=a@b', ...args], { encoding: 'utf8', env: { ...base, CLAUDECODE: '' } });
+  const claude = (as, ...args) => spawnSync('git', ['-C', dir, '-c', `user.name=${as}`, '-c', 'user.email=a@b', ...args], { encoding: 'utf8', env: { ...base, CLAUDECODE: '1' } });
+  const empty = ['commit', '-q', '--allow-empty', '-m', 'x'], merge = ['merge', '-q', '--no-ff', '--no-edit'];
+  const passes = (run) => assert.equal(run.status, 0, run.stderr);
+  const refused = (run, why) => { assert.notEqual(run.status, 0); assert.match(run.stderr, why); };
   try {
     git('person', 'init', '-q', '-b', 'main');
     git('person', 'config', 'core.hooksPath', HOOKS);
-    assert.equal(commit('person').status, 0);
-    const refused = commit('HobbesSR');
-    assert.notEqual(refused.status, 0);
-    assert.match(refused.stderr, /commit refused/);
-    git('person', 'switch', '-q', '-c', 'side');
-    assert.equal(commit('agent-claudecode').status, 0);
-    git('person', 'switch', '-q', 'main');
-    assert.notEqual(git('HobbesSR', 'merge', '-q', '--no-ff', '--no-edit', 'side').status, 0);
+    passes(git('person', ...empty));
+    refused(claude('HobbesSR', ...empty), /made by HobbesSR/);
+    refused(git('agent-codex', ...empty), /not main/);
+    git('person', 'switch', '-q', '--detach');
+    refused(git('agent-codex', ...empty), /not a detached HEAD/);
+    git('person', 'switch', '-q', '-c', 'codex/one', 'main');
+    passes(git('agent-codex', ...empty));
+    git('person', 'switch', '-q', '-c', 'claudecode/two', 'main');
+    refused(claude('HobbesSR', ...merge, 'codex/one'), /made by HobbesSR/);
     git('person', 'merge', '--abort');
-    const merged = git('agent-claudecode', 'merge', '-q', '--no-ff', '--no-edit', 'side');
-    assert.equal(merged.status, 0, merged.stderr);
+    passes(claude('agent-claudecode', ...merge, 'codex/one'));
+    // Stopped partway through a rebase, HEAD is detached but the work is still going to the branch.
+    git('person', 'switch', '-q', 'codex/one');
+    passes(spawnSync('git', ['-C', dir, '-c', 'user.name=agent-codex', '-c', 'user.email=a@b', 'rebase', '-q', '-i', '--keep-empty', '--no-ff', 'HEAD~1'], { encoding: 'utf8', env: { ...base, CLAUDECODE: '', GIT_SEQUENCE_EDITOR: 'sed -i s/^pick/edit/' } }));
+    assert.equal(git('person', 'branch', '--show-current').stdout.trim(), '');
+    passes(git('agent-codex', 'commit', '-q', '--amend', '--allow-empty', '-m', 'y'));
+    refused(git('agent-antigravity', 'commit', '-q', '--amend', '--allow-empty', '--reset-author', '-m', 'z'), /not codex\/one/);
+    passes(git('agent-codex', 'rebase', '--continue'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the hooks can be imported from a command line', () => {
+  for (const hook of ['commit-identity', 'pre-push']) {
+    const run = spawnSync(process.execPath, ['-e', `import(${JSON.stringify(pathToFileURL(path.join(HOOKS, `${hook}.mjs`)).href)})`], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+  }
+});
+
+test('a light suite on its own neither builds nor waits', () => {
+  // A path without cargo, so that an attempt to build fails. Windows puts back a path that is missing.
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== 'path')), PATH: HOOKS };
+  const run = spawnSync(process.execPath, [path.join(HOOKS, '..', 'check.mjs'), 'licences', '--no-wait'], { encoding: 'utf8', env });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
 });
 
 test('heavy test runs take the free places, and the next one waits its turn', async () => {
@@ -156,9 +190,10 @@ test('heavy test runs take the free places, and the next one waits its turn', as
   (await third)();
   second();
   assert.match(said.join('\n'), /^Waiting for pid \d+ in .*\nStarted after/);
-  const benchmark = net.createServer((s) => s.end()).listen(alone, '127.0.0.1');
+  // A benchmark with no time to answer, or to say who it is, still has the computer.
+  const benchmark = net.createServer((s) => s.on('error', () => {})).listen(alone, '127.0.0.1');
   await new Promise((done) => benchmark.once('listening', done));
-  await assert.rejects(take({ wait: false }), /busy/);
+  await assert.rejects(take({ wait: false }), /busy with something/);
   benchmark.close();
   // Inside a run that has a place, and in CI, there is nothing to wait for.
   await take({ wait: false, env: { MACHINE_LOCK_HELD: 'shared' } });

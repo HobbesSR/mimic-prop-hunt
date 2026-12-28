@@ -14,13 +14,16 @@ const listen = (port) => new Promise((done, fail) => {
   const server = net.createServer((socket) => {
     socket.on('error', () => {});
     socket.unref();
-    socket.end(JSON.stringify({ pid: process.pid, cwd: process.cwd(), mode: 'shared', name: 'bench' }));
+    socket.end(JSON.stringify({ pid: process.pid, cwd: process.cwd(), mode: 'shared', name: 'mimic-hunt' }));
   });
   server.once('error', (e) => (e.code === 'EADDRINUSE' ? done(null) : fail(e)));
   server.listen({ port, host: HOST, exclusive: true }, () => { server.unref(); done(server); });
 });
 
-/** Who has a port: null if nobody. A holder too busy to answer still counts. */
+/**
+ * Who has a port: null if nobody. The system accepts or refuses a connection however busy the holder
+ * is, so only the answer is timed. A slow refusal on a loaded computer is still a refusal.
+ */
 const holder = (port) => new Promise((done) => {
   let text = '';
   const socket = net.connect({ port, host: HOST });
@@ -28,7 +31,7 @@ const holder = (port) => new Promise((done) => {
     socket.destroy();
     try { const { pid, cwd } = JSON.parse(text); done(`pid ${pid} in ${cwd}`); } catch { done('something that did not say what it was'); }
   };
-  socket.setTimeout(1000, finish);
+  socket.on('connect', () => socket.setTimeout(1000, finish));
   socket.on('data', (d) => { text += d; });
   socket.on('end', finish);
   socket.on('error', (e) => { if (e.code === 'ECONNREFUSED') { socket.destroy(); done(null); } else finish(); });

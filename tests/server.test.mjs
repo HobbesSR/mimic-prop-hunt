@@ -2,9 +2,11 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { WebSocket } from 'ws';
-import { serve } from '../server/index.mjs';
+import { portFrom, serve } from '../server/index.mjs';
 import { EventEmitter } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { Rooms } from '../server/rooms.mjs';
 import { BTN, SIZE, decode, isReport, loadCore, readReport } from '../web/src/core.js';
 import { Harm, isHarm } from '../web/src/harm.js';
@@ -193,5 +195,19 @@ test('the match waits for the lift, and everyone gets one report once it is over
     }
   } finally {
     rooms.close();
+  }
+});
+
+test('the port comes from the environment, then the worktree, then the usual one', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'mimic-port-')), file = path.join(dir, '.env.local');
+  try {
+    assert.equal(portFrom({}, file), 8080);
+    await writeFile(file, 'PORT=8110\n');
+    assert.equal(portFrom({}, file), 8110);
+    assert.equal(portFrom({ PORT: '9000' }, file), 9000);
+    await writeFile(file, '# nothing here\n');
+    assert.equal(portFrom({}, file), 8080);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
 });
