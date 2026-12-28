@@ -16,6 +16,7 @@ One local repository, with one worktree for each agent beside the owner's checko
 | The owner | `corey` | `mimic-prop-hunt/` | `main` | 8080 |
 | Claude Code | `agent-claudecode` | `../mimic-prop-hunt.agents/claude` | `claudecode/` | 8110 |
 | Codex | `agent-codex` | `../mimic-prop-hunt.agents/codex` | `codex/` | 8120 |
+| Antigravity | `agent-antigravity` | `../mimic-prop-hunt.agents/antigravity` | `antigravity/` | 8130 |
 
 The owner's checkout is for reviewing, merging and playing. Agents do not edit, commit or switch branches there, or in each other's worktrees. If a session starts in the owner's checkout, do the work in your own worktree by its path.
 
@@ -53,4 +54,4 @@ Results stay in a session's context, so ask for little. `list_pull_requests` sho
 - **Git** · Worktrees share one stash. Set work aside as a commit on your own branch instead.
 - **Files** · Temporary files go in a new temporary directory or in `.shots/`, never at a fixed path outside the worktree.
 
-There is no CI yet. The author's `npm test` is the evidence, so say what it covered.
+There is no CI, by the owner's choice for now (28 December 2026). The author's `npm test` is the evidence, so say what it covered.
