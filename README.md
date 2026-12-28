@@ -10,6 +10,14 @@ The scanner says the toolbox is **Clear**. Your partner steps back and raises th
 
 [film]: https://github.com/HobbesSR/mimic-prop-hunt/raw/refs/heads/main/media/mimic-hunt.mp4
 
+Mimic Hunt is a multiplayer team game that pits miners against shape-changing mimics at the bottom of an asteroid mine filled with rare and valuable richium. The crew’s corporate overlords expect their full quota of ore, and nobody may call the lift until it is met. To make matters worse, the lift’s energy cells are depleted, and the crew must scavenge more from the mine’s facilities and containers. Those same cells keep the lights on, so pulling one from its cradle leaves part of the mine in the dark.
+
+Richium is not all that has been unearthed. Alien creatures occupy the mine, and they can morph into other objects, including the very containers that hold the tools and cells the miners need. In the light they are slow, and a watchful miner can hold one off. In the dark they are swift and far more dangerous. A careless miner may end up in a mimic’s clutches, with only moments for a crewmate to come to the rescue.
+
+While disguised, mimics plant spores that grow over time and fill the area with a caustic fog, breaking equipment and eating away at the power grid. Miners must balance repairing, mining and searching, all while avoiding being eaten.
+
+The miners aren’t completely defenseless. A gas pumped up from the deep happens to repel mimics. Loaded into a dust sprayer, it disorients them, drives them off, frees a captured friend and clears spores. But the pump starts out broken, and one burst pipe dries up everything beyond it. Keep the gas flowing, or the mine falls into disrepair and, eventually, darkness.
+
 [Play solo or host](#play-solo-or-host) · [Join a friend](#join-a-friend) · [Watch a shift](#watch-a-shift) · [Work on the game](#work-on-the-game)
 
 ## One miner has to get out
@@ -78,31 +86,9 @@ Open [localhost:8080](http://localhost:8080). Pick a side. Bots fill the other s
 
 To host, use `npm run lan` in place of `npm start`. Choose **Host a game**, share the address and code from the lobby, then press **Start**. Set `PORT` to change the port. Play with people you trust. [Network play](docs/22.5-server.md) · [Information limits](docs/15-information-rules.md#known-leak)
 
-## Edit the mine
-
-[![One cart in three poses. Folded, wireframe on four legs, then a living mimic.](media/ore-cart.jpg)](media/ore-cart.jpg)
-
-- `art/props.blend` · **Overlays → Extras** reveals leg joints. The body under the cart lives in `art/mimic.blend`. [Living shapes](docs/22.4.2-assets.md#living-shapes)
-- `art/crew.blend` · Fit tools to the gloves. [Working hands](docs/22.4.6-miners.md)
-- `art/level.blend` · Move the lift and machines. Export plan and scenery together. [Export commands](docs/22.4.2-assets.md#export)
-
 ## Work on the game
 
-Rust in `core/` owns the mine, light, rules and bots. Its WebAssembly runs locally for solo and in Node (`server/`) for multiplayer. The client (`web/`) uses three.js, shaders, Web Audio and committed models.
-
-| Command | Result |
-| --- | --- |
-| `npm run dev` | Serve locally and rebuild on edits |
-| `npm run build` | Build the browser files in `web/dist/` |
-| `npm run shots -- bluff clear bolt save` | Replay the toolbox sequence in Chrome or Edge |
-| `npm run balance -- 200 4 3 --hive` | Measure ambushes, rescues and meals |
-| `node tools/field-guide.mjs` | Photograph the lessons after a build |
-| `npm run stories -- 20 423000 4 3` | Rank bot games and print story links after a build |
-| `npm test` | Run all suites. Browser play needs Chrome or Edge |
-
-[Art bible](docs/22.4.8-art-direction.md) · [Next experiment](docs/42.3-experiments.md) · `npm run docs` lists the guides. Update the rules and in-game help together.
-
-[Features](docs/13-features.md) · [Code map](docs/22-ownership.md) · [Documentation index](docs/00-index.md) · [Verification](docs/31-verification.md) · [Playtest tools](docs/31.1-tools.md) · [Agent instructions](AGENTS.md)
+The mine, the suits and the creatures are Blender files, and the rules are Rust. [Edit the mine or the code](CONTRIBUTING.md)
 
 ## Licence
 

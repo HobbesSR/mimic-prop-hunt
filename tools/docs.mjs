@@ -115,7 +115,7 @@ function check() {
     if (d.parent && !links(d, parent)) say(name, 0, `does not link back to ${d.parent}`);
   }
 
-  const pages = [...all.map((d) => ({ name: `docs/${d.file}`, text: d.text })), ...['AGENTS.md', 'README.md'].map((name) => ({ name, text: read(path.join(root, name)) }))];
+  const pages = [...all.map((d) => ({ name: `docs/${d.file}`, text: d.text })), ...['AGENTS.md', 'CONTRIBUTING.md', 'README.md'].map((name) => ({ name, text: read(path.join(root, name)) }))];
   for (const { name, text } of pages) {
     const limit = name === 'AGENTS.md' || name.startsWith('docs/00-') ? ENTRY_LIMIT : LIMIT;
     if (text.length > limit) say(name, 0, `is ${text.length} characters, over the limit of ${limit}. Split it (docs/33-maintenance.md)`);
