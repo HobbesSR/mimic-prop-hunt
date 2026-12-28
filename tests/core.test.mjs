@@ -122,7 +122,7 @@ test('a snapshot decodes to exactly its own length, whoever it is for', () => {
     assert.ok(flat.every(Number.isFinite), 'every float is a number');
     assert.ok(s.actors.every((a) => a.x > 0 && a.x < SIZE.width && a.z > 0 && a.z < SIZE.depth));
     const work = s.me.work ? 4 + s.me.work.track.length * 2 : 0;
-    const floats = 155 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.heaps.length * 3 + s.tools.length * 4 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
+    const floats = 157 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.heaps.length * 3 + s.tools.length * 4 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
     assert.equal(flat.length, floats);
   }
   game.free();
@@ -160,6 +160,47 @@ test('the plume stays put and grows in both views after its owner moves away', (
     assert.equal(later.x, first[0].x);
     assert.equal(later.z, first[0].z);
     assert.ok(later.radius > first[0].radius && later.age > first[0].age);
+  } finally {
+    game.free();
+  }
+});
+
+test('the crew sees the plume, hunters see the repelling floor and old films keep their reach', () => {
+  const game = core.newGame(1, 1, 1);
+  try {
+    const slot = game.join(0);
+    const valve = game.scenery().stations.findIndex(s => s.what === STATION.valve);
+    game.works(valve, true, 1);
+    const { x, z } = decode(game.snapshot(slot)).clouds.find(c => c.kind === GAS.pipe);
+    game.root(x, z, 1);
+    const frame = game.snapshot(slot);
+    const now = decode(frame);
+    assert.ok(now.burstReach > 0 && now.burstReach < now.cloudReach);
+    const field = game.air(x, z);
+    const edge = field.findIndex((d, i) => i % 2 === 1 && d >= now.burstReach && d < (now.cloudReach + now.burstReach) / 2);
+    assert.ok(edge > 0, 'the floor continues past the green mist');
+    const pixel = field[edge - 1] * 2;
+    const data = new Uint8Array(SIZE.tx * SIZE.tz * 2);
+    const air = new Air(game, { image: { data } });
+    air.update(now);
+    assert.ok(data[pixel] > 0 && data[pixel + 1] === 0);
+    const crew = data.slice();
+    const thin = crew.findIndex((v, i) => i % 2 === 1 && v > 0 && v < now.burstBite * 255);
+    const thick = crew.findIndex((v, i) => i % 2 === 1 && v > now.burstBite * 255 + 1 && v < 255);
+    assert.ok(thin > 0 && thick > 0);
+
+    // Switch eyes on the same paused frame, then let the last spray clear.
+    air.update(now, true);
+    assert.equal(data[thin], 0);
+    assert.equal(data[thick], 255);
+    air.update(now);
+    assert.deepEqual(data, crew);
+    air.update(now, true);
+    air.update({ ...now, tick: now.tick + 1, clouds: [{ kind: GAS.pipe, x, z, level: now.burstBite }] }, true);
+    assert.ok(data.every(v => v === 0), 'a harmless leak has no warning line');
+
+    air.update(decode(frame.subarray(0, -2)));
+    assert.equal(data[pixel + 1], crew[pixel], 'the old spray reached as far as the root');
   } finally {
     game.free();
   }

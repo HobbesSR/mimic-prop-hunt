@@ -14,8 +14,7 @@ test('a miner can walk, look, search, draw and spray', async () => {
   await page.waitForFunction(([x, z]) => { const v = mh.game.view, a = v.actors.get(v.snap.slot); return Math.hypot(a.x - x, a.z - z) > 1.5; }, [from.x, from.z], { timeout: 8000 });
   await page.keyboard.up('KeyW');
 
-  // Walk to a closed container and open it, steering with the mouse's angles. Only two in a
-  // region have anything in them, and none is near the lift, so start in front of one.
+  // Start near a closed container and walk up to it, steering with the mouse's angles.
   await page.evaluate(() => {
     {
       const { session, view } = mh.game, { game } = session, scenery = game.scenery();
@@ -116,6 +115,9 @@ test('what comes out of a box turns over in the middle of the screen, with its n
     await find(loot);
     await page.waitForFunction((source) => new RegExp(source).test(document.querySelector('#found').innerText.replace(/\n+/g, ' · ')), words.source);
     assert.match(await shown(), words);
+    const route = await page.locator('#found .route .mini').evaluateAll(images => images.map(img => img.getAttribute('src')));
+    if (loot === LOOT.core) assert.deepEqual(route, ['assets/item-cell.webp', 'assets/item-socket.webp']);
+    if (loot === LOOT.collar) assert.deepEqual(route, ['assets/item-collar.webp', 'assets/item-valve.webp']);
     // The thing is really there, and the marks stay clear of it.
     assert.ok(await page.evaluate(() => { const { find } = mh.renderer; return find.on && find.item.geometry.attributes.position.count > 50 && getComputedStyle(document.querySelector('#ways')).maskImage.startsWith('radial-gradient'); }));
   }
@@ -159,7 +161,9 @@ test('a dry pipe says what has stopped the spray, and so does the tank', async (
   }, [STATION, pump, burst]);
   const says = (prompt, tank) => page.waitForFunction(([p, t]) => document.querySelector('#prompt').textContent.includes(p) && document.querySelector('#top').getAttribute('aria-label').endsWith(t), [prompt, tank]);
   await stand(true, false); await says('DryNeedsExcavation', 'The pump in Excavation is broken');
-  await stand(false, true); await says('DryNeedsQuarters', 'The pipe has burst in Quarters');
+  await stand(false, true); await says('DryNeeds3Quarters', 'The pipe has burst in Quarters');
+  assert.equal(await page.textContent('#prompt .of .valve-number'), '5', 'the dry tap in Refinery');
+  assert.equal(await page.textContent('#top .stop .valve-number'), '3', 'the break in Quarters');
   await stand(false, false); await says('Filling', 'Tank has 10');
   assert.doesNotMatch(await page.textContent('#prompt'), /Dry|Needs/);
   await page.close();
@@ -170,9 +174,16 @@ test('places are marked by their signs and open when you look at them, a tool ma
   await page.click('[data-play=miner]');
   await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view);
   const shown = () => page.evaluate(() => [...document.querySelectorAll('#ways > div:not([hidden])')].map((e) => ({ text: e.textContent, tool: e.classList.contains('tool'), ...e.getBoundingClientRect().toJSON() })));
-  // Towards the way out, which every region lies beyond.
+  await page.setViewportSize({ width: 640, height: 463 });
+  // The pump lies behind rock straight down the corridor. Look up at its sign.
   await page.evaluate(() => { mh.input.yaw = Math.PI; });
-  await page.waitForFunction(() => /^Pump.*Excavation.*Broken.*Needs/.test(document.querySelector('#ways .open .card')?.textContent ?? ''));
+  await page.waitForFunction(() => document.querySelector('#ways .broken'));
+  assert.equal(await page.locator('#ways .open:not([hidden])').count(), 0, 'the corridor stays clear at eye level');
+  await page.evaluate(() => { mh.input.pitch = 0.11; });
+  await page.waitForFunction(() => /^Pump.*Excavation.*Broken.*Needs/.test(document.querySelector('#ways .open:not([hidden]) .card')?.textContent ?? ''));
+  const card = await page.locator('#ways .open:not([hidden]) .card').boundingBox();
+  assert.ok(card.x >= 0 && card.x + card.width <= 640);
+  assert.ok(card.x >= 320 || card.x + card.width <= 320, 'the card clears the sight');
   assert.ok((await shown()).every((m) => !m.tool), 'bare hands light nothing up');
   await page.evaluate(() => { const { session, view } = mh.game; session.game.gear(view.snap.slot, 3); });
   await page.waitForFunction(() => document.querySelector('#ways .tool') && /^Drill the seam · \d+ m$/.test(document.querySelector('#tool-use').textContent));

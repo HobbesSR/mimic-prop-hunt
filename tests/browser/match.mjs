@@ -2,8 +2,26 @@
 import assert from 'node:assert/strict';
 import { browser } from './page.mjs';
 
+// The canvas can draw behind a black curtain. Sample the actual screen between
+// the controls, including the edges where a folded hunter sees its nearest echoes.
+async function checkPicture(page) {
+  assert.equal(await page.locator('#veil').evaluate(el => getComputedStyle(el).opacity), '0');
+  const { width, height } = page.viewportSize();
+  const png = await page.screenshot({ clip: { x: 0, y: height * 0.22, width, height: height * 0.35 } });
+  const lit = await page.evaluate(async data => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + data;
+    await image.decode();
+    const ctx = new OffscreenCanvas(96, 19).getContext('2d');
+    ctx.drawImage(image, 0, 0, 96, 19);
+    const pixels = ctx.getImageData(0, 0, 96, 19).data;
+    return pixels.some((value, channel) => channel % 4 !== 3 && value > 8);
+  }, png.toString('base64'));
+  assert.ok(lit, 'Watch in 3D shows the mine after the closing fade');
+}
+
 export async function wholeMatch(team) {
-  const { test, ready } = await browser();
+  const { test, ready } = await browser({ ride: team === 'miner' ? 1 : 0 });
 
   test(`a whole match as a ${team} plays through to the results`, async () => {
     const page = await ready('&seed=33');
@@ -24,13 +42,67 @@ export async function wholeMatch(team) {
       return { outcome: game.view.snap.outcome, title: document.querySelector('#over-title').textContent, rows: document.querySelectorAll('#over-table tr').length, titles: document.querySelectorAll('#honours li').length, places: document.querySelectorAll('#hides button').length };
     });
     assert.ok(end.outcome > 0 && end.title && end.rows >= 9 && end.titles >= 2 && end.places > 0, JSON.stringify(end));
-    // The replay runs by itself. A hiding place stops it at the moment something was in there.
+    // Let the player see the whole mine before choosing any close-ups.
+    assert.equal(await page.getAttribute('#watch-whole', 'aria-pressed'), 'true');
+    assert.equal(await page.getAttribute('#watch-cuts', 'aria-pressed'), 'false');
+    assert.equal(await page.isVisible('#chapters'), false);
     await page.waitForFunction(() => Number(document.querySelector('#replay-time').value) > 5);
+    if (team === 'miner') {
+      await page.click('#watch-film');
+      await page.waitForSelector('#story-wide[aria-pressed=true]');
+      await checkPicture(page);
+      await page.click('#story-exit');
+      assert.equal(await page.getAttribute('#watch-whole', 'aria-pressed'), 'true');
+    }
+    await page.click('#watch-cuts');
+    assert.equal(await page.getAttribute('#watch-cuts', 'aria-pressed'), 'true');
+    assert.equal(await page.isVisible('#chapters'), true);
+    const chapters = await page.locator('#chapters button').count();
+    assert.ok(chapters > 0 && await page.isVisible('#over-picture'));
+    const result = await page.evaluate(() => {
+      const { actors, slot } = mh.game.view.snap;
+      const crew = actors.filter(a => !a.mimic);
+      return {
+        count: `${crew.filter(a => a.escaped).length}/${crew.length}`,
+        seats: crew.map(a => [a.slot === slot, a.escaped ? 'aboard' : a.alive ? 'behind' : 'lost']),
+      };
+    });
+    assert.equal(await page.textContent('#over-count'), result.count);
+    assert.deepEqual(await page.locator('#over-crew .subject').evaluateAll(icons =>
+      icons.map(icon => [icon.classList.contains('you'), icon.dataset.state])), result.seats);
+    assert.equal(await page.locator('#chapters .route .subject').count(), 2 * chapters);
+    if (team === 'miner') {
+      const chapter = Math.min(1, await page.locator('#chapters button').count() - 1);
+      await page.locator('#chapters button').nth(chapter).click();
+      await page.click('#watch-film');
+      await page.waitForSelector('#story-controls');
+      await page.click('#story-pause');
+      assert.equal(await page.evaluate(() => mh.screening.reel.index), chapter);
+      const time = await page.inputValue('#story-time');
+      await page.click('#story-camera');
+      await page.waitForSelector('#story-camera[aria-pressed=true]');
+      assert.equal(await page.inputValue('#story-time'), time);
+      await checkPicture(page);
+      await page.click('#story-exit');
+      await page.waitForSelector('#over:not([hidden])');
+    }
+    await page.click('#watch-whole');
+    assert.equal(await page.isVisible('#chapters'), false);
     await page.click('#hides button');
+    assert.equal(await page.getAttribute('#hides button', 'aria-pressed'), 'true');
     const held = await page.inputValue('#replay-time');
     assert.match(await page.textContent('#replay-note'), / as an? /);
     await page.waitForTimeout(200);
     assert.equal(await page.inputValue('#replay-time'), held);
+    if (team === 'mimic') {
+      await page.click('#watch-film');
+      await page.waitForSelector('#story-controls');
+      assert.equal(await page.isVisible('#story-index'), false);
+      await page.click('#story-hunter');
+      await page.waitForSelector('#story-hunter[aria-pressed=true]');
+      await checkPicture(page);
+      await page.click('#story-exit');
+    }
     await page.click('#swap');
     await page.waitForFunction((t) => mh.game.team !== t && mh.game.view && document.querySelector('#menu').hidden, team);
     await page.close();

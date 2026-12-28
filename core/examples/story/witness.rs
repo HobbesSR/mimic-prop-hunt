@@ -3,7 +3,7 @@ use mimic_core::sim::*;
 use mimic_core::tuning::*;
 use mimic_core::workshop::Kit;
 
-use crate::{REGIONS, SHAPES};
+use crate::{REGIONS, SHAPES, cargo};
 
 /// Closer than this, somebody in the way of a hidden hunter could be taken.
 const REACH: f32 = 5.0;
@@ -75,7 +75,11 @@ impl Witness {
                     *slot = Some((now, d));
                     let what = SHAPES[q.kind as usize];
                     if i < self.miners { say(format!("      (H{} is that {what}, {d:.0} m off{})", h + 1 - self.miners, if q.calling { ", clicking" } else { "" })); }
-                    else { say(format!("  M{} comes within {d:.0} m{}", m + 1, if p.cells > 0 { ", arms round a cell" } else if p.job != Job::None { ", busy" } else { "" })); }
+                    else {
+                        let load = if p.carrying() { format!(", carrying {}", cargo(p)) }
+                            else if p.job != Job::None { ", busy".into() } else { String::new() };
+                        say(format!("  M{} comes within {d:.0} m{load}", m + 1));
+                    }
                 }
                 (Some((_, least)), true) => *least = least.min(d),
                 (slot @ Some(_), false) => {
@@ -100,8 +104,8 @@ impl Witness {
         if job != self.job && job != "None" && !matches!(job.as_str(), "Draw" | "Mine") { say(format!("  starts to {}", job.to_lowercase())); }
         self.job = job;
         let hands = (a.cells, a.parts, a.ore, a.charges, a.kit);
-        if i < self.miners && (hands.0, hands.1, hands.3, hands.4) != (self.hands.0, self.hands.1, self.hands.3, self.hands.4) {
-            say(format!("  has {}{}{} sprays, {:?}, {} richium", if a.cells > 0 { "a CELL in its arms, " } else { "" }, if a.parts { "a repair kit in its arms, " } else { "" }, a.charges, a.kit, a.ore));
+        if i < self.miners && hands != self.hands {
+            say(format!("  has {}, {} spray, {:?}", cargo(a), a.charges, a.kit));
         }
         self.hands = hands;
     }
@@ -113,7 +117,7 @@ impl Witness {
         let place = REGIONS[sim.map.sector_at(e.pos)];
         let whom = |x: usize| if x == i { "it".to_string() } else { self.who(x) };
         match e.what {
-            What::Snare => {
+            What::Snare | What::Grapple if e.what == What::Snare || b >= 100 => {
                 let m = b % 100;
                 if a == i || m == i { say(format!("** {} {} {}", whom(m), if b >= 100 { "was the lid. It has" } else { "takes" }, whom(a))); }
                 else { say(format!("** hears {} caught in {place}, {far:.0} m away", self.who(a))); }
@@ -121,13 +125,19 @@ impl Witness {
             What::Freed => say(format!("** {} is loose{}", whom(a), if a == b { ", by itself".into() } else { format!(", thanks to {}", whom(b)) })),
             What::Eaten => say(format!("†† {} is eaten in {place}, {far:.0} m away", whom(a))),
             What::ScanMimic if a == i || b == i => say(format!("** the scan finds {} out", whom(b))),
-            What::ScanClear if a == i => say("  the scan says it is only a prop".into()),
-            What::Bluffed if a == i || b == i => say(format!("  {} beats the scan by {}", whom(a), whom(b))),
+            What::ScanClear if e.to == To::One(i) => say("  the scan reads clear".into()),
+            What::Bluffed => {
+                if e.to == To::One(i) {
+                    say(format!("  beats the scan by {}", self.who(a)));
+                } else if a == i && let To::One(hunter) = e.to {
+                    say(format!("      ({} fooled the scanner)", self.who(hunter)));
+                }
+            }
             What::Loot if e.to == To::One(i) => say("  opens a lid".into()),
-            What::CoreTaken | What::CoreFed | What::KitMade | What::Repaired | What::Sealed | What::Collared | What::OreBanked if a != i && i < self.miners => {}
-            What::CoreTaken | What::CoreFed | What::KitMade | What::Sealed | What::Collared | What::OreBanked if a == i => say(format!("  {:?}", e.what)),
+            What::CoreTaken | What::CoreFed | What::KitMade | What::KitReturned | What::Repaired | What::Sealed | What::Collared | What::OreBanked if a != i && i < self.miners => {}
+            What::CoreTaken | What::CoreFed | What::KitMade | What::KitReturned | What::Sealed | What::Collared | What::OreBanked if a == i => say(format!("  {:?}", e.what)),
             What::Repaired if a == i => say(format!("  mends the {:?}", sim.map.stations[b].what)),
-            What::Sabotage => say(format!("## the {:?} in {place} breaks, {far:.0} m away{}", sim.map.stations[a].what, if b == i { ". Its own work" } else { "" })),
+            What::Sabotage => say(format!("## the {:?} in {place} breaks, {far:.0} m away{}", sim.map.stations[a].what, if e.b >= 0.0 && b == i { ". Its own work" } else { "" })),
             What::Shorted => say(format!("## the cradle in {place} shorts, {far:.0} m away")),
             What::CutOff => say(format!("   {} cuts the short off in {place}", if a == i { "it".into() } else { format!("M{}", a + 1) })),
             What::Rupture => say(format!("## the pipe in {place} bursts, {far:.0} m away")),
@@ -135,7 +145,7 @@ impl Witness {
             What::LiftCalled | What::LiftHere | What::LiftGone => say(format!("== {:?}", e.what)),
             What::Spray if a == i && i < self.miners => say("  SPRAYS".into()),
             What::Repelled if a == i && i >= self.miners => say("** is sprayed off".into()),
-            What::Planted if a == i => say("  plants a root".into()),
+            What::Planted if sim.gas.spores.iter().any(|s| s.owner == i && s.gas.pos == e.pos) => say("  plants a root".into()),
             _ => {}
         }
     }

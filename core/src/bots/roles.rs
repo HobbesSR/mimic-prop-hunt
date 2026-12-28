@@ -97,7 +97,7 @@ impl Sim {
     /// The feed names whoever did it, on every screen in the crew.
     pub(crate) fn credit(&mut self, what: What, a: f32, b: f32) {
         let (who, role) = match what {
-            What::Repaired | What::Rebuilt | What::KitMade | What::Collared | What::Sealed | What::CutOff => (a, Role::Mender),
+            What::Repaired | What::Rebuilt | What::KitMade | What::KitReturned | What::Collared | What::Sealed | What::CutOff => (a, Role::Mender),
             What::CoreFed | What::OreBanked if b > 0.0 => (a, Role::Loader),
             What::SporeHit => (a, Role::Sweeper),
             What::Freed if a != b => (b, Role::Minder),

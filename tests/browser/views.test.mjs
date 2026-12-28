@@ -1,8 +1,189 @@
 // What each side is shown, checked a frame at a time.
 import assert from 'node:assert/strict';
 import { browser } from './page.mjs';
+import { FOCUS, JOB, KINDS, LIFT_STATE, decode } from '../../web/src/core.js';
 
 const { test, ready } = await browser();
+
+test('the copy hint follows the actual object, including a cradle that cannot be worn', async () => {
+  const page = await ready('&seed=7');
+  const hints = await page.evaluate(({ props, focus, offer }) => {
+    mh.solo('mimic', 7);
+    const { game, input } = mh;
+    const view = game.session.frame(1 / 60, input);
+    game.session.frame = () => view;
+    const m = view.snap.me;
+    const images = () => [...document.querySelectorAll('#task-route img')].map(img => img.getAttribute('src'));
+    const targets = props.map(kind => {
+      m.focus = focus;
+      m.focusId = mh.hud.scenery.props.findIndex(p => p.kind === kind);
+      m.offer = kind === props.at(-1) ? 0 : offer;
+      mh.tick(1 / 60);
+      return images();
+    });
+    const locker = props[1];
+    m.focusId = mh.hud.scenery.props.findIndex(p => p.kind === locker);
+    m.offer = offer;
+    view.snap.used[m.focusId] = 1;
+    mh.tick(1 / 60);
+    targets.push(images());
+    const hunter = view.actors.get(view.snap.slot);
+    Object.assign(hunter, { native: false, kind: locker, tint: mh.hud.scenery.props[m.focusId].tint, used: true });
+    m.offer = 0;
+    mh.tick(1 / 60);
+    targets.push(images());
+    hunter.used = false;
+    m.offer = offer;
+    mh.tick(1 / 60);
+    targets.push(document.querySelector('#prompt').classList.contains('on'), images());
+    return targets;
+  }, { props: ['barrel', 'locker', 'cell cradle'].map(name => KINDS.findIndex(k => k.name === name)), focus: FOCUS.prop, offer: JOB.morph });
+  assert.deepEqual(hints, [
+    ['assets/item-barrel.webp', 'assets/item-shell-barrel.webp'],
+    ['assets/item-locker.webp', 'assets/item-shell-locker.webp'],
+    ['assets/item-socket.webp'],
+    ['assets/item-open-locker.webp', 'assets/item-shell-locker.webp'],
+    ['assets/item-open-locker.webp', 'assets/item-locker.webp'],
+    false,
+    ['assets/item-shell-locker.webp', 'assets/item-locker.webp'],
+  ]);
+  await page.close();
+});
+
+test('a radio fault has one home and repeated kit news stays off the dashboard', async () => {
+  const page = await ready('&seed=33');
+  await page.setViewportSize({ width: 960, height: 540 });
+  const result = await page.evaluate(() => {
+    mh.solo('miner', 33);
+    const { game, input } = mh;
+    const view = game.session.frame(1 / 60, input);
+    game.session.frame = () => view;
+    view.snap.time = 200;
+    const event = (what, a) => ({ what, a, b: 0, x: 48, z: 10 });
+    view.events = [event('kitMade', 3), event('kitMade', 3), event('rupture', 5)];
+    mh.tick(1 / 60);
+    const bounds = selector => document.querySelector(selector).getBoundingClientRect();
+    return {
+      count: document.querySelectorAll('#feed li').length,
+      repeats: document.querySelector('#feed li').dataset.count,
+      clear: bounds('#feed').left > bounds('#top').right && bounds('#dispatch').top >= bounds('#top').bottom,
+      warning: document.querySelector('#dispatch.on img')?.getAttribute('src'),
+      number: document.querySelector('#dispatch.on .valve-number')?.textContent,
+    };
+  });
+  assert.deepEqual(result, { count: 1, repeats: '2', clear: true, warning: 'assets/item-valve.webp', number: '1' });
+  await page.close();
+});
+
+test('a trusted scan and the work that follows are visible when rewinding a featured shift', async () => {
+  const page = await ready('&seed=7');
+  await page.click('#home [data-open=stories]');
+  assert.equal(await page.locator('#shelf .route .subject').count(), 9);
+  await page.click('#shelf-next');
+  assert.equal(await page.locator('#shelf-count').textContent(), '2 / 2');
+  assert.equal(await page.locator('#shelf a > b').nth(1).textContent(), 'Two at once');
+  await page.click('#shelf-back');
+  await page.locator('#shelf a').first().click();
+  await page.waitForSelector('#story-controls', { timeout: 45000 });
+  const { index, time, caught, freed, victim } = await page.evaluate(() => {
+    const cuts = mh.screening.reel.cuts;
+    const index = cuts.findIndex(cut => cut.type === 'trap' && cut.reading);
+    const cut = cuts[index];
+    return { index, time: cut.reading.time, caught: cut.contact, freed: cut.time, victim: cut.cast[0] };
+  });
+  const chapter = page.locator('#story-index button').nth(index);
+  await chapter.click();
+  assert.equal(await chapter.locator('.helmet').count(), 0);
+  assert.equal(await chapter.getAttribute('aria-current'), 'true');
+  const seek = async t => page.locator('#story-time').evaluate((slider, seconds) => {
+    slider.value = seconds;
+    slider.dispatchEvent(new Event('input'));
+  }, t);
+  await seek(time + 0.5);
+  await page.waitForSelector('#story-trace[data-state=clear]');
+  await chapter.locator('.trusted').waitFor();
+  assert.equal(await page.isVisible('#story-work'), false);
+  await page.click('#story-camera');
+  await page.waitForSelector('#story-work');
+  // At the same instant Hush sees the noise of Vance opening the toolbox.
+  // A frozen camera change or seek should bring the rings back in silence.
+  await page.click('#story-hunter');
+  await page.waitForSelector('#story-hunter[aria-pressed=true]');
+  const echoes = () => page.evaluate(() => {
+    const { screening, renderer } = mh;
+    const miner = screening.takes[screening.reel.index].slot;
+    return {
+      rings: renderer.pings.map(p => [p.x, p.z, p.t]),
+      reaching: renderer.bodies.get(String(miner)).work.bend > 0,
+      sounds: screening.frame.view.events.length,
+    };
+  });
+  const still = await echoes();
+  assert.ok(still.reaching && still.rings.some(([, , age]) => age > 0));
+  assert.equal(still.sounds, 0);
+  await seek(time + 0.5);
+  await page.waitForFunction(() => mh.screening.frame);
+  assert.deepEqual(await echoes(), still);
+  await page.click('#story-camera');
+  await seek(time - 1);
+  await page.waitForSelector('#story-trace[data-state=scan]');
+  assert.equal(await page.isVisible('#story-work'), false);
+  assert.equal(await chapter.locator('.trusted').count(), 0);
+  assert.equal(await page.locator('#story-crew .watching').count(), 1);
+  const frame = () => page.evaluate(() => {
+    const { frame, playing } = mh.screening;
+    return { time: frame.time, scan: frame.view.snap.me.scanned, slot: frame.view.snap.slot, playing };
+  });
+  const miner = await frame();
+  await page.click('#story-hunter');
+  await page.waitForSelector('#story-breath.on');
+  assert.equal(await page.locator('#story-crew .watching').count(), 0);
+  const hunter = await frame();
+  assert.notEqual(hunter.slot, miner.slot);
+  assert.equal(hunter.scan, true);
+  assert.equal(hunter.time, miner.time);
+  assert.equal(hunter.playing, false);
+  assert.equal(await page.isVisible('#story-trace'), false);
+  await page.click('#story-camera');
+  await page.waitForSelector('#story-trace[data-state=scan]');
+  assert.deepEqual(await frame(), miner);
+  assert.equal(await page.isVisible('#story-breath'), false);
+  const helmet = '#story-crew > span:nth-child(' + (victim + 1) + ')';
+  await seek(caught + 0.5);
+  await page.waitForSelector(helmet + '[data-state=held]');
+  await seek(freed + 0.5);
+  await chapter.locator('.helmet').nth(1).waitFor();
+  await page.waitForSelector(helmet + '[data-state=free]');
+  await page.click('#story-hunter');
+  await seek(caught + 0.5);
+  await page.waitForSelector(helmet + '[data-state=held]');
+  await page.locator('#story-index button').last().click();
+  await page.waitForSelector('#story-wide[aria-pressed=true]');
+  assert.equal(await page.isVisible('#story-hunter'), false);
+  await page.click('#story-camera');
+  await page.waitForSelector('#story-camera[aria-pressed=true]');
+  // A recorded shift uses the installed game only for the layout and sight lines.
+  assert.equal(await page.evaluate(() => mh.screening.game.snapshot(0)[0]), 0);
+  const final = await page.evaluate(() => Array.from(mh.screening.takes.at(-1).frames.at(-1)));
+  const rider = await frame();
+  const crew = decode(Float32Array.from(final)).actors.filter(a => !a.mimic);
+  assert.ok(crew.find(a => a.slot === rider.slot)?.escaped);
+  await seek(await page.evaluate(() => mh.screening.reel.current.to));
+  await page.waitForSelector('#story-crew [data-state=aboard]');
+  const atGate = () => page.evaluate(() => {
+    const { view } = mh.screening.frame;
+    const riders = view.snap.actors.filter(a => a.escaped);
+    return view.stage?.gate === 1 && riders.every(a => !view.actors.get(a.slot).escaped);
+  });
+  assert.ok(await atGate());
+  await page.click('#story-wide');
+  await page.waitForSelector('#story-wide[aria-pressed=true]');
+  assert.ok(await atGate());
+  assert.equal(await page.locator('#story-crew [data-state=aboard]').count(), crew.filter(a => a.escaped).length);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#shelf');
+  await page.close();
+});
 
 test('a bite clears the scanner, turns the view once and holds the aim to the hunter until the grip opens', async () => {
   const page = await ready('&seed=7');
@@ -21,13 +202,16 @@ test('a bite clears the scanner, turns the view once and holds the aim to the hu
     tick(1 / 60);
     const clear = trace();
     view.events = [];
-    Object.assign(view.snap.me, { held: 1, heldBy: hunter.slot });
+    miner.tool = 0;
+    Object.assign(view.snap.me, { held: 1, heldBy: hunter.slot, charges: 1 });
     tick(1 / 60);
     const snared = trace();
+    const quickDraw = !!document.querySelector('#alarm.on .key-face.hold .mouse');
     for (let i = 1; i < 12; i++) tick(1 / 60);
     const turned = Math.cos(renderer.camera.rotation.y);
     hunter.grip = view.snap.me.held = 2;
     for (let i = 0; i < 40; i++) tick(1 / 60);
+    const pinned = !!document.querySelector('#alarm.on img[src$="item-miner.webp"]') && !document.querySelector('#alarm .key-face');
     // Pinned, a small turn of the mouse stays where it was put. A big one stops at the edge of the grip.
     input.yaw = Math.PI + 0.25;
     const aim = input.yaw;
@@ -40,9 +224,11 @@ test('a bite clears the scanner, turns the view once and holds the aim to the hu
     input.yaw += 0.75;
     const free = input.yaw;
     tick(1 / 60);
-    return { traces: [clear, snared, trace()], turned, moved, held, freed: input.yaw - free, camera: renderer.camera.rotation.y - free };
+    return { traces: [clear, snared, trace()], quickDraw, pinned, turned, moved, held, freed: input.yaw - free, camera: renderer.camera.rotation.y - free };
   });
   assert.deepEqual(result.traces, [true, false, false]);
+  assert.ok(result.quickDraw, 'hold the trigger as the can comes up');
+  assert.ok(result.pinned, 'only a teammate can act once the grip closes');
   assert.ok(result.turned < -0.97);
   assert.equal(result.moved, 0);
   assert.ok(result.held > 0.3 && result.held < 0.5, `held to the hunter: ${result.held}`);
@@ -51,9 +237,9 @@ test('a bite clears the scanner, turns the view once and holds the aim to the hu
   await page.close();
 });
 
-test('a rescue takes priority over a spore in the same spray cone', async () => {
+test('a rescue takes priority over a spore in the same spray cone and an open lift', async () => {
   const page = await ready('&seed=7');
-  const prompts = await page.evaluate(() => {
+  const prompts = await page.evaluate(open => {
     mh.solo('miner', 7);
     const { game, input, tick } = mh;
     const view = game.session.frame(1 / 60, input);
@@ -70,13 +256,16 @@ test('a rescue takes priority over a spore in the same spray cone', async () => 
     };
     const alone = prompt();
     friend.sprayRescue = true;
+    snap.lift = open;
     const both = prompt();
+    const save = !!document.querySelector('#task-route .freed') && !!document.querySelector('#task-route .mouse');
     self.tool = 0;
     const draw = prompt();
     snap.me.charges = 0;
     const empty = prompt();
-    return { alone, both, draw, empty, lamp: document.querySelector('#lamp span').textContent };
-  });
+    return { alone, both, save, draw, empty, lamp: document.querySelector('#lamp span').textContent };
+  }, LIFT_STATE.open);
+  assert.ok(prompts.save, 'the pictured action agrees with the prompt during boarding');
   assert.equal(prompts.alone, 'Kill the root');
   assert.match(prompts.both, /^Free .+ · Kill root$/);
   assert.match(prompts.draw, /^Draw spray to free /);

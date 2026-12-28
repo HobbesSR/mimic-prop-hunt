@@ -5,7 +5,10 @@ import { BTN, OUTCOME, decode, loadCore } from '../web/src/core.js';
 import { lessons } from '../web/src/first-shift/course.js';
 import { demonstrate, Film } from '../web/src/first-shift/film.js';
 import { hand } from '../web/src/first-shift/hand.js';
+import { gesture } from '../web/src/gestures.js';
+import { diagram, lessonArt, lessonPreview, picture, rows, takeaways } from '../web/src/illustrations.js';
 import { Practice } from '../web/src/first-shift/practice.js';
+import { swingTo } from '../web/src/struggle.js';
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
 const lesson = id => lessons.find(item => item.id === id);
@@ -18,11 +21,32 @@ test('every lesson records a film and can be completed through live inputs', () 
   for (const item of lessons) {
     const recording = new Practice(core, item);
     try {
+      const art = lessonArt[item.id];
+      assert.ok(art?.photo && art.why, item.id);
+      assert.equal(art.steps.length, item.steps.length, item.id);
+      const [from, to] = lessonPreview(item.id);
+      assert.ok(picture(from) && picture(to), item.id);
+      assert.ok(Object.values(rows).some(group => group.includes(takeaways[item.id])), item.id);
+      for (const [before, after] of art.steps) {
+        assert.ok(picture(before), item.id);
+        if (after) assert.ok(picture(after), item.id);
+      }
       const film = new Film(recording);
       assert.ok(film.length > 0, item.id);
-      assert.equal(film.cuts.length, item.steps.length + 2, item.id);
+      assert.ok(film.cuts.length >= item.steps.length + 2, item.id);
+      const transitions = film.cuts.filter(i => film.frames[i].cue.completed);
+      assert.equal(transitions.length, item.steps.filter(step => step.cut).length, item.id);
+      if (item.id === 'call') {
+        for (const title of ['Steer into green', 'Let go']) {
+          assert.ok(film.cuts.some(index => film.frames[index].cue.title === title), title);
+        }
+      }
+      if (item.id === 'root') assert.ok(film.cuts.length < 20, 'progress updates do not become holds');
       for (const frame of film.frames) {
         assert.ok(frame.cue.title && frame.cue.hint, item.id);
+        if (frame.part >= 0 && frame.part < item.steps.length) {
+          assert.ok(gesture(frame.cue.key), `${item.id}: ${frame.cue.title} needs a pictured input or wait`);
+        }
         if (frame.reverse) {
           assert.ok(frame.view.snap.disguised.length, item.id);
           assert.ok(![...frame.view.actors.values()].some(a => a.mimic), item.id);
@@ -38,6 +62,14 @@ test('every lesson records a film and can be completed through live inputs', () 
       assert.ok(film.cursor > previous, item.id);
       film.replay();
       assert.equal(film.cursor, 0);
+      assert.equal(film.playing, false);
+      film.playing = true;
+      film.frame(100);
+      assert.equal(film.cursor, film.cuts[1]);
+      assert.equal(film.playing, false);
+      film.replay();
+      film.continuous = true;
+      film.playing = true;
       const expected = film.frames.slice(1).flatMap(frame => frame.view.events);
       const heard = [];
       while (film.playing) heard.push(...film.frame(1 / 30).view.events);
@@ -70,6 +102,23 @@ test('every lesson records a film and can be completed through live inputs', () 
       if (item.id === 'short') assert.ok(solved.now.shop.press.broken && !solved.now.shop.vise.broken);
     } finally { solved.close(); }
   }
+});
+
+test('holding the last pull keeps the result in view until the player releases E', () => {
+  const r = new Practice(core, lesson('lift'));
+  try {
+    for (const step of [0, 1]) {
+      for (let i = 0; i < 900 && !r.awaitRelease; i++) r.step(demonstrate(r));
+      assert.equal(r.index, step);
+      assert.equal(r.hint().key, 'Release E');
+      const result = r.now;
+      drive(r, () => ({ ...idle(r), buttons: BTN.use | BTN.hand, mx: 1 }), 300);
+      assert.equal(r.now, result, 'keep the call clock and the player on the same frame');
+      drive(r, idle, 1);
+      assert.equal(r.index, step + 1);
+      assert.ok(!r.now.me.work);
+    }
+  } finally { r.close(); }
 });
 
 test('getting up with a ripe bud requires another full incubation and a fresh plant input', () => {
@@ -126,6 +175,28 @@ test('a failed search starts over in a fresh attempt', () => {
   } finally { failed.close(); }
 });
 
+test('the spore cue follows direct sight with either tool and stays on an active cut', () => {
+  for (const id of ['prune', 'drill']) {
+    const r = new Practice(core, lesson(id));
+    try {
+      const aimed = idle(r);
+      const root = () => r.now.clouds.find(c => c.stage);
+      assert.equal(root().sighted, true);
+      assert.equal(root().drilling, false);
+      r.step({ ...aimed, yaw: aimed.yaw + Math.PI });
+      assert.equal(root().sighted, false);
+      r.step({ ...aimed, buttons: BTN.use });
+      assert.equal(root().sighted, true);
+      assert.equal(root().drilling, id === 'drill');
+      if (id === 'drill') {
+        r.step({ ...aimed, buttons: BTN.use, pitch: 0.7 });
+        assert.equal(root().sighted, false);
+        assert.equal(root().drilling, true);
+      }
+    } finally { r.close(); }
+  }
+});
+
 test('the opposing locker encounters preserve the disguise and play their own outcomes', () => {
   for (const [id, outcome] of [['decoy', 'scanMimic'], ['call', 'grapple']]) {
     const r = new Practice(core, lesson(id));
@@ -164,4 +235,56 @@ test('a headlamp loosens the arms, and all three see the same struggle', () => {
     assert.ok(Math.abs(mine.side + hive.side) < 1e-6 && Math.abs(mine.side - theirs.side) < 1e-6);
     assert.equal(mine.hands, 1);
   } finally { dark.close(); lit.close(); }
+});
+
+test('every guide card has illustrated rows with drawable subjects and gestures', async () => {
+  const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
+  const scenes = [...html.matchAll(/<article[^>]*data-scenes="([^"]+)"/g)].map(match => match[1]);
+  assert.ok(scenes.length);
+  for (const scene of scenes) {
+    assert.ok(rows[scene]?.length, scene);
+    assert.ok(diagram(scene), scene);
+    for (const [from, key, to, caption] of rows[scene]) {
+      assert.ok(picture(from) && picture(to) && caption, scene);
+      if (key) assert.ok(gesture(key), `${scene}: ${key}`);
+    }
+  }
+});
+
+test('Lights out needs the cell and a lit headlamp, in either order', () => {
+  for (const early of [false, true]) {
+    const r = new Practice(core, lesson('cell'));
+    try {
+      if (early) r.step({ ...idle(r), buttons: BTN.lamp });
+      drive(r, s => s.now.me.core ? idle(s) : demonstrate(s), 600);
+      assert.ok(r.now.me.core);
+      if (!early) {
+        assert.equal(r.passed, false);
+        assert.equal(r.hint().key, 'F');
+        r.step({ ...idle(r), buttons: BTN.lamp });
+      }
+      assert.ok(r.now.me.lamp && r.passed);
+    } finally { r.close(); }
+  }
+});
+
+test('an unlit hand rescue completes the drill', () => {
+  const r = new Practice(core, lesson('haul'));
+  try {
+    let freed;
+    r.step({ ...idle(r), buttons: BTN.use });
+    for (let i = 0; i < 1200 && !r.finished; i++) {
+      const c = r.now.me.contest;
+      r.step({ ...idle(r), yaw: c ? swingTo(c, c.side) : r.body.yaw });
+      freed = r.now.events.find(e => e.what === 'freed');
+      if (freed) break;
+    }
+    assert.ok(freed, 'the partner is freed');
+    assert.equal(freed.b, r.slot, 'the learner made the rescue');
+    assert.equal(r.body.lamp, false);
+    assert.equal(r.now.actors.find(actor => actor.slot === r.slots[1]).held, 0);
+    assert.equal(r.passed, true, `stuck at step ${r.index + 1}`);
+    for (let i = 0; i < 120 && !r.readyForDebrief; i++) r.step(idle(r));
+    assert.equal(r.readyForDebrief, true);
+  } finally { r.close(); }
 });

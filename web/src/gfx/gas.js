@@ -1,12 +1,13 @@
 // The mine supplies sparse distances through open floor. A growing plume
 // moves along those distances, with overlapping sources taking the stronger
-// dose just as they do on the server. Red is caustic gas, green is spray.
+// dose just as they do on the server. Red is caustic gas. The crew sees
+// spray density in green. The hive sees which tiles would repel it.
 import { GAS, SIZE } from '../core.js';
 import { ease } from '../session.js';
 import { model } from './models.js';
 import { objectMaterial } from './shaders.js';
 
-function coat(pixels, field, level, reach, channel) {
+function coat(pixels, field, level, reach, channel, bite = null) {
   if (level <= 0) return;
   const radius = level * reach;
   for (let j = 0; j < field.length; j += 2) {
@@ -14,7 +15,11 @@ function coat(pixels, field, level, reach, channel) {
     if (d >= radius) continue;
     const x = Math.max(0, (d / radius - 0.35) / 0.65);
     const dose = level * (1 - x * x * (3 - 2 * x));
-    pixels[i * 2 + channel] = Math.max(pixels[i * 2 + channel], Math.round(dose * 255));
+    if (bite !== null) {
+      if (dose > bite) pixels[i * 2 + channel] = 255;
+    } else {
+      pixels[i * 2 + channel] = Math.max(pixels[i * 2 + channel], Math.round(dose * 255));
+    }
   }
 }
 
@@ -25,11 +30,14 @@ export class Air {
     this.fields = new Map();
   }
 
-  update(s) {
-    // A tile is half a metre. Over a tenth of a second the fastest front
-    // moves about half a tile. The shader moves the wisps every frame.
+  update(s, hive = false) {
+    // Wisps can drift for a tenth of a second between samples. The hive’s
+    // boundary has to disappear as soon as the leak loses its bite.
     const sources = s.clouds;
-    if (this.tick <= s.tick && s.tick < this.tick + 6 && sources.length === this.count) return;
+    const bite = hive && sources.some(c => c.kind === GAS.pipe) ? s.burstBite : null;
+    const interval = bite === null ? 6 : 1;
+    if (this.bite === bite && this.tick <= s.tick && s.tick < this.tick + interval && sources.length === this.count) return;
+    this.bite = bite;
     this.tick = s.tick;
     this.count = sources.length;
     const pixels = this.texture.image.data;
@@ -41,7 +49,8 @@ export class Air {
         field = this.game.air(c.x, c.z);
         this.fields.set(tile, field);
       }
-      coat(pixels, field, c.level, s.cloudReach, c.kind === GAS.pipe ? 1 : 0);
+      if (c.kind === GAS.pipe) coat(pixels, field, c.level, s.burstReach, 1, bite);
+      else coat(pixels, field, c.level, s.cloudReach, 0);
     }
     this.texture.needsUpdate = true;
   }
@@ -62,7 +71,7 @@ export class Spores {
     this.beds = [this.grow()];
   }
 
-  update(dt, s, particles, mimic) {
+  update(dt, s, particles, mimic, seeking) {
     const live = s.clouds.filter(c => c.kind === GAS.spore && c.stage);
     while (this.beds.length < live.length) this.beds.push(this.grow());
     for (const [i, plant] of this.beds.entries()) {
@@ -75,7 +84,7 @@ export class Spores {
       const breath = Math.sin(s.time * (2.6 + stage * 0.55) + phase);
       const spread = [0, 0.46, 0.77, 1][stage] + (stage < 3 ? growth * 0.12 : 0);
       const scale = [0, 0.35, 0.65, 1][stage] + (stage < 3 ? growth * 0.19 : 0);
-      if (x !== root.position.x || z !== root.position.z) {
+      if (seeking || x !== root.position.x || z !== root.position.z) {
         root.position.set(x, 0, z);
         sac.position.copy(root.position);
         root.rotation.y = sac.rotation.y = angle;

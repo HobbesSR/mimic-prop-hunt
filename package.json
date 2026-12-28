@@ -14,6 +14,7 @@
     "lan": "node tools/build.mjs --serve --lan",
     "build": "node tools/build.mjs",
     "test": "node tools/check.mjs",
+    "stories": "node tools/stories.mjs",
     "balance": "cargo run --release --manifest-path core/Cargo.toml --example balance --",
     "preshots": "npm run build",
     "shots": "node tools/shots.mjs",

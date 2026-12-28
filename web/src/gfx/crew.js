@@ -2,7 +2,8 @@
 import { DynamicDrawUsage, Euler, Quaternion, Vector3 } from 'three';
 import { clamp } from '../session.js';
 import { solve } from './limb.js';
-import { model, SUITS } from './models.js';
+import { model } from './models.js';
+import { SUITS } from '../cast.js';
 
 const suits = new WeakMap();
 

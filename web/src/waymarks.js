@@ -134,54 +134,96 @@ export const hang = (y, d, seen = 0) => { const over = Math.max(y, 2.3) + 0.08 *
 export const TOP = 0.15, FOOT = 0.84;
 
 /** Room for an open card beside its icon, in pixels. */
-const CARD = { wide: 300, over: 26, under: 48 };
+const CARD = { wide: 324, over: 32, under: 110 };
 
 /**
  * Where the marks go on a screen. `see(mark)` gives its projected point, or null if it is behind,
- * and how far it has come into plain view, from 0 to 1. A mark is only its icon until you look at it, and then
- * that one is `open`. What your tool is for next, the task in hand and a short wait at the edge, with how far off they are.
+ * and how far it has come into plain view, from 0 to 1. Point at a sign to open it, unless a prompt is already in reach.
+ * The next use of your tool, the task in hand and a short wait at the edge with their distances.
  */
-export function arrange(marks, width, height, see) {
-  const edge = Math.min(86, width * 0.25), out = [];
+export function arrange(marks, width, height, see, expand = true) {
+  const edge = 36, out = [];
   for (const m of marks) {
     if (m.d < 2.4) continue;
-    const { p, left } = see(m), kept = m.lead || m.urgent || m.goal;
-    const off = !p || p.x < edge * 0.4 || p.x > width - edge * 0.4;
+    const { p, left, seen = 0 } = see(m), kept = m.lead || m.urgent || m.goal;
+    const off = !p || p.x < edge || p.x > width - edge;
     if (off && !kept) continue;
     if (off) {
       const west = p ? p.x < width / 2 : left;
-      out.push({ ...m, px: west ? edge : width - edge, py: height * 0.4, side: west ? 'left' : 'right' });
+      out.push({ ...m, px: west ? edge : width - edge, py: height * 0.33, side: west ? 'left' : 'right' });
       continue;
     }
     const y = p.y - 14, py = Math.max(TOP * height, Math.min(FOOT * height, y));
     if (py !== y && !kept) continue;
-    out.push({ ...m, px: p.x, py, side: y < py ? 'up' : y > py ? 'down' : '' });
+    out.push({ ...m, px: p.x, py, seen, side: y < py ? 'up' : y > py ? 'down' : '' });
   }
-  // The one you look at, if it is near enough to the middle to mean it. How high you look counts for less.
-  const wide = Math.max(46, width * 0.07), stray = (m) => Math.hypot(m.px - width / 2, (m.py - height / 2) / 2);
-  const facing = out.filter((m) => !m.side && Math.abs(m.px - width / 2) < wide && Math.abs(m.py - height / 2) < height * 0.28)
-    .sort((a, b) => stray(a) - stray(b))[0];
-  if (facing) facing.open = true;
-  // It goes first and keeps its place, so that it never moves away from the eye that is on it.
-  const rank = (m) => (m === facing ? 0 : m.goal ? 1 : m.lead ? 2 : m.urgent || m.stops ? 3 : m.tool ? 4 : m.quiet ? 6 : 5);
+  // Pile the signs before aiming. Even a pipe raised above another sign
+  // must open under the sight, and stay there as its card appears.
+  const rank = m => m.goal ? 0 : m.lead ? 1 : m.urgent || m.stops ? 2 : m.tool ? 3 : m.quiet ? 5 : 4;
   out.sort((a, b) => rank(a) - rank(b) || a.d - b.d);
-  // Whoever comes later in the order moves up out of the way.
-  const placed = [];
   for (const m of out) {
-    const own = m.py, long = m.open ? CARD.wide : (m.side || m.goal || m.lead) ? 46 : 0;
-    m.flip = m.side === 'right' || m.px + long > width - 12;
-    [m.from, m.to] = m.flip ? [m.px - 14 - long, m.px + 14] : [m.px - 14, m.px + 14 + long];
-    // Whatever lies behind the open card waits until you look away.
-    if (facing && m !== facing && m.to > facing.from && m.from < facing.to && m.py > facing.py - CARD.over && m.py < facing.py + CARD.under && Math.abs(m.px - facing.px) > 26) {
-      if (!m.goal && !m.lead && !m.urgent) continue;
-      m.py = facing.py - CARD.over - 4;
+    const span = m.side || m.goal || m.lead ? 46 : 0;
+    reserve(m, span, m.side === 'right' || m.px + span > width - 12);
+  }
+  const placed = settle(out, height);
+  if (!expand) return placed;
+
+  // Look at a nearby machine anywhere on its face. Behind rock, look up
+  // at the sign itself so reading the tunnel ahead leaves the view clear.
+  const wide = Math.max(46, width * 0.07), aim = Math.max(28, height * 0.045);
+  let facing, nearest = Infinity;
+  for (const m of placed) {
+    if (m.side) continue;
+    // A stacked sign can slide back to its anchor as you turn towards it.
+    // Accept either point, preferring the sign itself on a close call.
+    const dx = Math.abs(m.px - width / 2);
+    const icon = Math.abs(m.py - height / 2);
+    if (dx <= 12 && icon <= 12) {
+      facing = m;
+      break;
     }
-    for (let tries = 0; tries < 5; tries++) {
-      const hit = placed.find((o) => o.from < m.to && m.from < o.to && Math.abs(o.py - m.py) < 25);
+    const dy = Math.min(icon, Math.abs(m.py - m.aside - height / 2) + 6);
+    if (dx >= wide || dy >= height * 0.2) continue;
+    if (m.seen < 0.5 && Math.max(dx, dy) >= aim) continue;
+    const miss = Math.hypot(dx, dy / 4);
+    if (miss < nearest) { facing = m; nearest = miss; }
+  }
+  if (!facing) return placed;
+  facing.open = true;
+  // Pass this allowance to the DOM as well, including the gap by the icon.
+  facing.room = Math.max(0, Math.min(CARD.wide, width / 2 - wide - 24));
+  reserve(facing, facing.room, facing.px < width / 2 - 12);
+  return settle(placed, height, facing);
+}
+
+function reserve(m, span, flip) {
+  m.flip = flip;
+  m.from = m.px - 13 - (flip ? span : 0);
+  m.to = m.px + 13 + (flip ? 0 : span);
+}
+
+function behindCard(m, open) {
+  const left = open.flip ? open.from : open.px + 15;
+  const right = open.flip ? open.px - 15 : open.to;
+  return m.to > left && m.from < right && m.py > open.py - CARD.over && m.py < open.py + CARD.under;
+}
+
+function settle(marks, height, open) {
+  const placed = open ? [open] : [];
+  for (const m of marks) {
+    if (m === open) continue;
+    const own = m.py - (m.aside ?? 0);
+    if (open && behindCard(m, open)) {
+      if (!m.goal && !m.lead && !m.urgent) continue;
+      m.py = open.py - CARD.over - 4;
+    }
+    // Always move in the same direction, clearing at least one sign a step.
+    for (;;) {
+      const hit = placed.find(o => o.from < m.to && m.from < o.to && Math.abs(o.py - m.py) < 25);
       if (!hit) break;
       m.py = hit.py + (m.side === 'up' ? 26 : -26);
     }
-    if (m.py < height * 0.1 && !m.lead && !m.goal) continue;
+    if (m.py < height * 0.1 && !m.lead && !m.goal && !m.urgent) continue;
     m.aside = m.py - own;
     placed.push(m);
   }
@@ -220,6 +262,7 @@ export class Waymarks {
       const off = `${Math.ceil(m.d)} m`, range = !m.open && (m.side || m.goal || m.lead) ? off : '';
       if (e.at !== range) e.range.textContent = e.at = range;
       if (m.open) {
+        e.card.style.maxWidth = `calc(${m.room}px - .35rem)`;
         const more = facts(m.card);
         if (e.said !== m.card.name) e.name.textContent = e.said = m.card.name;
         if (e.gap !== off) e.far.textContent = e.gap = off;

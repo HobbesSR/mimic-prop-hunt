@@ -3,6 +3,20 @@
 use super::*;
 
 impl Sim {
+    /// The first break gets the pump's output. The last can also draw
+    /// from the tank that the still tops up, even across a second break.
+    pub(super) fn leak_supply(&self, at: V2) -> Option<V2> {
+        let mut breaks = self.gas.line.iter().map(|&s| &self.gas.pipes[s])
+            .filter(|pipe| self.works[pipe.station].broken);
+        let first = breaks.next()?;
+        let last = breaks.next_back().unwrap_or(first);
+        [(first, EXCAVATION), (last, REFINERY)].into_iter().find_map(|(pipe, sector)| {
+            if !pipe.leaking || pipe.cloud.at(Map::tile(at)) <= BURST_BITE { return None; }
+            let machine = self.map.machine(sector)?;
+            (!self.works[machine].broken).then_some(self.map.stations[machine].pos)
+        })
+    }
+
     pub(super) fn clear_spore(&self, i: usize, b: &Brain, me: &Actor, input: &mut Input) -> bool {
         if me.laden() || me.charges == 0
             || !matches!(me.job, Job::None | Job::Draw | Job::Spray)
@@ -43,7 +57,7 @@ impl Sim {
         }
         // Always plant. A second root in a region drains nothing extra while the first is
         // stronger, but it is there when that one dies and costs the crew another spray.
-        if self.plant_site(i).is_some() {
+        if self.plant_site(i).is_some_and(|pos| self.clock > 0.0 || self.gas.spray_at(pos) <= BURST_BITE) {
             input.buttons |= btn::FLARE;
             return true;
         }

@@ -1,10 +1,44 @@
 // What a shift was like for each person in it, worked out from the core's report. No page needed.
-import { END, KINDS, TICK } from './core.js';
+import { END, KINDS, OUTCOME, TICK } from './core.js';
+import { propPicture } from './illustrations.js';
+import { aboard } from './stage.js';
+import { crewState } from './cast.js';
+
+/** One ending for the last suit or hunter you controlled. Stowaway belongs to the whole match. */
+export function result(snap, me) {
+  const { outcome, stowaway } = snap;
+  const [scene, note] = {
+    [OUTCOME.escaped]: [stowaway ? 'stowaway' : 'aboard', stowaway ? 'A mimic rode up with the crew.' : ''],
+    [OUTCOME.eaten]: ['emptyLift', me.mimic ? 'Nobody left.' : 'The company is already hiring.'],
+    [OUTCOME.dark]: ['lampOff', 'The lift fell past the gate.'],
+    [OUTCOME.abandoned]: ['emptyLift', 'The lift left empty.'],
+  }[outcome];
+  if (!me.mimic) {
+    const [title, portrait, how] = {
+      aboard: ['You got out', 'rider', 'Got out'],
+      lost: ['You were eaten', 'lost', 'Eaten'],
+      behind: ['Left behind', 'stranded', 'Left behind'],
+    }[crewState(me, outcome)];
+    const others = !me.escaped && outcome === OUTCOME.escaped && !stowaway;
+    return { title, portrait, how, scene, note: others ? 'The crew got out.' : note };
+  }
+  if (outcome !== OUTCOME.escaped) {
+    const how = { [OUTCOME.eaten]: 'Nobody left', [OUTCOME.dark]: 'Missed the lift', [OUTCOME.abandoned]: 'Nobody got out' }[outcome];
+    return { title: 'The mine is yours', portrait: 'hiveWin', how, scene, note };
+  }
+  if (stowaway && me.alive && aboard(me)) {
+    return { title: 'You rode up', portrait: 'hitchhiker', how: 'Rode up with them', scene, note: 'There’s a whole town up there.' };
+  }
+  return { title: 'They got away', portrait: 'missed', how: 'They got away', scene, note };
+}
 
 export const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 const times = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
 const a = (word) => `${/^[aeiou]/.test(word) ? 'an' : 'a'} ${word}`;
-export const shape = (h) => a(`${h.used ? 'open ' : ''}${KINDS[h.kind].says}`);
+export const shape = h => {
+  const prop = KINDS[h.kind].says;
+  return prop === 'gas cylinders' ? 'a pair of gas cylinders' : a(`${h.used ? 'open ' : ''}${prop}`);
+};
 const total = (list) => list.reduce((n, x) => n + x, 0);
 
 /** Every hiding place worth a mark, with who it caught. A shell that never settled is not one. */
@@ -57,32 +91,32 @@ export function honours(report, actors, name, mine = new Set()) {
     return far;
   };
   /** The title goes to whoever scores highest, if that is enough. Between equals, to a player. */
-  const give = (title, from, score, least, text) => {
+  const give = (title, subject, from, score, least, text) => {
     const best = from.map((x) => ({ x, n: score(x) })).filter((c) => c.n >= least).sort((p, q) => q.n - p.n || mine.has(q.x.slot) - mine.has(p.x.slot))[0];
-    if (best) out.push({ slot: best.x.slot, title, text: text(best.n, best.x) });
+    if (best) out.push({ slot: best.x.slot, title, subject, text: text(best.n, best.x) });
   };
   const met = (slot, test) => total(report.hides.filter(test).map((h) => h.passes[slot] ?? 0));
   const opened = report.fates.map((f, slot) => ({ f, slot })).filter(({ f }) => f?.how === END.opened);
   const deaths = report.beats.filter((b) => b.what === 'eaten');
   const grabbed = new Set(report.beats.filter((b) => b.what === 'grapple').map((b) => b.a));
 
-  give('Straight face', hive, (x) => x.stats[2], 1, (n) => `Scanned ${times(n)}, and read clear.`);
+  give('Straight face', 'trusted', hive, (x) => x.stats[2], 1, (n) => `Scanned ${times(n)}, and read clear.`);
   const longest = [...places].sort((p, q) => q.time - p.time)[0];
-  give('Part of the furniture', hive, (x) => (longest?.slot === x.slot ? longest.time : 0), 20, () => `${clock(longest.time)} as ${shape(longest)}.`);
-  give('Open invitation', hive, (x) => opened.filter(({ f }) => f.by === x.slot).length, 1, (n, x) => `${name(opened.find(({ f }) => f.by === x.slot).slot)} reached right in.`);
-  give('In plain sight', hive, (x) => total(report.hides.filter((h) => h.slot === x.slot).map((h) => total(h.passes))), 2, (n) => `The crew walked past ${times(n)}.`);
-  give('Big appetite', hive, (x) => x.stats[0], 2, (n) => `Ate ${n} of them.`);
-  give('Never sat still', hive, (x) => x.stats[3], 150, (n) => `Crawled ${Math.round(n)} metres.`);
+  give('Part of the furniture', propPicture(longest?.kind), hive, (x) => (longest?.slot === x.slot ? longest.time : 0), 20, () => `${clock(longest.time)} as ${shape(longest)}.`);
+  give('Open invitation', 'grip', hive, (x) => opened.filter(({ f }) => f.by === x.slot).length, 1, (n, x) => `${name(opened.find(({ f }) => f.by === x.slot).slot)} reached right in.`);
+  give('In plain sight', 'eye', hive, (x) => total(report.hides.filter((h) => h.slot === x.slot).map((h) => total(h.passes))), 2, (n) => `The crew walked past ${times(n)}.`);
+  give('Big appetite', 'lost', hive, (x) => x.stats[0], 2, (n) => `Ate ${n} of them.`);
+  give('Never sat still', 'mimic', hive, (x) => x.stats[3], 150, (n) => `Crawled ${Math.round(n)} metres.`);
 
-  give('Took its word', miners, (x) => report.hides.filter((h) => h.trusted & (1 << x.slot)).length, 1, (n, x) => `Scanned ${name(report.hides.find((h) => h.trusted & (1 << x.slot)).slot)} and believed it.`);
-  give('Walked right past', miners, (x) => met(x.slot, () => true), 2, (n) => `Missed a hunter ${times(n)}.`);
-  give('Good neighbour', miners, (x) => x.stats[2], 1, (n) => `Pulled ${n === 1 ? 'someone' : `${n} people`} loose.`);
-  give('Not today', miners, (x) => (x.escaped && !grabbed.has(x.slot) ? 1 + x.stats[1] : 0), 1, () => 'Got out without being touched.');
-  give('Power hungry', miners, (x) => x.stats[0], 2, (n) => `Brought in ${n} cells.`);
-  give('Pack mule', miners, (x) => x.stats[1], 6, (n) => `Banked ${n} richium.`);
-  give('Pest control', miners, (x) => x.stats[3], 2, (n) => `Drove off ${n} hunters.`);
-  give('First to go', miners, (x) => (deaths[0]?.a === x.slot ? 1 : 0), 1, () => `Eaten at ${clock(deaths[0].time)}.`);
-  give('The long way round', miners, (x) => walked(x.slot), 250, (n) => `Walked ${Math.round(n)} metres.`);
+  give('Took its word', 'scan', miners, (x) => report.hides.filter((h) => h.trusted & (1 << x.slot)).length, 1, (n, x) => `Scanned ${name(report.hides.find((h) => h.trusted & (1 << x.slot)).slot)} and believed it.`);
+  give('Walked right past', 'walk', miners, (x) => met(x.slot, () => true), 2, (n) => `Missed a hunter ${times(n)}.`);
+  give('Good neighbour', 'freed', miners, (x) => x.stats[2], 1, (n) => `Pulled ${n === 1 ? 'someone' : `${n} people`} loose.`);
+  give('Not today', 'aboard', miners, (x) => (x.escaped && !grabbed.has(x.slot) ? 1 + x.stats[1] : 0), 1, () => 'Got out without being touched.');
+  give('Power hungry', 'cell', miners, (x) => x.stats[0], 2, (n) => `Brought in ${n} cells.`);
+  give('Pack mule', 'heap', miners, (x) => x.stats[1], 6, (n) => `Banked ${n} richium.`);
+  give('Pest control', 'spray', miners, (x) => x.stats[3], 2, (n) => `Drove off ${n} hunters.`);
+  give('First to go', 'lost', miners, (x) => (deaths[0]?.a === x.slot ? 1 : 0), 1, () => `Eaten at ${clock(deaths[0].time)}.`);
+  give('The long way round', 'walker', miners, (x) => walked(x.slot), 250, (n) => `Walked ${Math.round(n)} metres.`);
 
   // Two each at most, and the best of everyone's before anyone's second.
   const rank = new Map(), counted = out.map((h) => { const n = rank.get(h.slot) ?? 0; rank.set(h.slot, n + 1); return { ...h, n }; }).filter((h) => h.n < 2);

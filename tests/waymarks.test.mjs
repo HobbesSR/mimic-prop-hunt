@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { AWAKE, JOB, KIT, KIT_RACK, LOOSE, ORE_CAP, STATION, decode, loadCore } from '../web/src/core.js';
+import { AWAKE, JOB, KIT, KIT_RACK, LIFT, LOOSE, ORE_CAP, STATION, decode, loadCore } from '../web/src/core.js';
+import { doorSigns } from '../web/src/gfx/boards.js';
 import { GLYPHS } from '../web/src/glyphs.js';
 import { MACHINES, banks, lastLegs } from '../web/src/regions.js';
 import { describe, facts, spoken } from '../web/src/card.js';
@@ -138,6 +139,27 @@ test('a short is marked for everybody and from anywhere, and a burnt-out cradle 
   game.free();
 });
 
+test('door signs point back to the lift from both sides and follow this mine’s valve order', () => {
+  for (const seed of [4, 33]) {
+    const { game, scenery } = bench(0, seed);
+    const taps = [], exits = [], trunk = [];
+    for (const door of scenery.doors) {
+      for (const { destinations, valve } of doorSigns(scenery, door)) {
+        if (valve) taps.push([valve, destinations[0].icons[0]]);
+        else if (destinations.length === 2) {
+          const icons = destinations.map(place => place.icons[0]);
+          assert.deepEqual(icons, door.x < LIFT.x ? ['lift', 'pump'] : ['pump', 'lift']);
+          exits.push(door.x);
+        } else trunk.push(destinations[0].icons);
+      }
+    }
+    assert.equal(exits.length, 4);
+    assert.deepEqual(trunk.sort(), [['cell', 'seam'], ['lift']]);
+    assert.deepEqual(taps.sort(([a], [b]) => a - b), sprayOrder(scenery).map((sector, i) => [i + 1, MACHINES[sector]?.sign ?? 'lift']));
+    game.free();
+  }
+});
+
 test('the spray gets just as far down the line as the screen says, and the mark for what stops it can be seen from anywhere', () => {
   for (const seed of [7, 4]) for (const wrong of [null, 'pump', [1], [2], [3], [4], [5], [1, 4], ['pump', 3]]) {
     const { game, scenery, at, find } = bench(0, seed), pump = find(STATION.machine, 5), faults = [wrong ?? []].flat();
@@ -153,9 +175,35 @@ test('the spray gets just as far down the line as the screen says, and the mark 
     assert.equal(stop?.sector, faults.includes('pump') ? 5 : order.find((r) => faults.includes(r)), said);
     const marks = waymarks(s, scenery, { ...mine(s), kit: KIT.none });
     if (stop) assert.match(cause(stop), stop.what === STATION.machine ? /^The pump in Excavation is broken$/ : /^The pipe has burst in \w+$/);
-    if (stop?.what === STATION.valve) assert.ok(marks.some((m) => m.at === scenery.stations[find(STATION.valve, stop.sector)] && m.broken && m.stops && !m.quiet), said);
+    if (stop?.what === STATION.valve) {
+      const mark = marks.find(m => m.at === scenery.stations[find(STATION.valve, stop.sector)]);
+      assert.ok(mark?.broken && mark.stops && !mark.quiet, said);
+      const number = order.indexOf(stop.sector) + 1;
+      assert.equal(readings(s, scenery).tank.stop.number, number, said);
+      assert.equal(mark.card.of[0].number, number, said);
+    }
     game.free();
   }
+});
+
+test('each leak appears once, including one in the pump room, and a shut leak still needs repair', () => {
+  const { game, scenery, find } = bench(0, 33);
+  const valve = find(STATION.valve, 5), pump = find(STATION.machine, 5);
+  const read = hive => readings(decode(game.snapshot(0)), scenery, hive);
+  game.break(valve);
+  game.break(find(STATION.valve, 3));
+  const leaks = hive => read(hive).lamps.map(lamp => lamp.number).sort();
+  assert.deepEqual(leaks(false), [1, 4]);
+  game.works(pump, false);
+  assert.deepEqual(leaks(false), [4]);
+  assert.deepEqual(leaks(true), [1, 4]);
+  assert.equal(read(false).tank.stop.flag, 'leak');
+  game.works(valve, true, 0);
+  assert.equal(read(false).tank.stop.flag, 'wrench');
+  game.works(valve, false);
+  assert.equal(read(false).tank.stop.number, 4);
+  assert.deepEqual(leaks(false), []);
+  game.free();
 });
 
 test('every pipe has a mark, and only a broken one or one with the spray you are short of stands out', () => {
@@ -354,6 +402,20 @@ test('a mark stays on its place in the mine however high you look, and the one y
     assert.ok(angle > 3.4 && angle < 5, `${angle} degrees up at ${d} m`);
     assert.ok(Math.abs(hang(y, d, 1) - y) < 1e-9, 'in plain view it is on the thing');
   }
+});
+
+test('a sign stacked over another opens where it is drawn and its card clears the sight', () => {
+  const signs = [{ x: 320, d: 21 }, { x: 310, d: 38, quiet: true }];
+  const look = (y, expand = true) => arrange(signs, 640, 460, m => ({ p: { x: m.x, y } }), expand);
+  const stack = look(200);
+  assert.ok(stack[1].aside < 0);
+  assert.ok(!stack.some(m => m.open));
+  const aimed = 200 + 230 - stack[1].py;
+  const open = look(aimed).find(m => m.open);
+  assert.ok(open.quiet, 'the sign the sight is over');
+  assert.equal(open.py, 230);
+  assert.ok(!open.flip && open.to <= 640, 'the card has room to the right of the sight');
+  assert.ok(!look(aimed, false).some(m => m.open), 'a lid or a root in reach has priority');
 });
 
 test('none of the marks covers another or leaves the screen, and only the one you look at opens', () => {

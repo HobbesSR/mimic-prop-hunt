@@ -1,16 +1,18 @@
 // The loop at the top of the README, played by the game: node tools/loop.mjs [--draft] [shot ...]
 //
-// Each shot but the last two is rehearsed here against the compiled rules, by the ordinary controls, and the page
-// plays the inputs again in front of a camera. The lift is staged, and only its ending is the game's own. ffmpeg
-// makes .shots/loop.gif. --draft takes a few frames of each for a contact sheet, and --encode makes the GIF again
-// from frames already there.
+// Rehearse the inputs against the compiled rules, then replay them in the page. Skip the defence
+// after the call. Stage the riders at the open gate and let them walk in and win the round.
+// ffmpeg makes .shots/loop.gif. --draft takes a few frames of each for a contact sheet.
+// --encode makes the GIF again from frames already there.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { launch } from './browser.mjs';
-import { stage } from './last-pull.mjs';
-import { BTN, JOB, KINDS, LIFT, TICK, decode, loadCore } from '../web/src/core.js';
+import { toolbox } from './last-pull.mjs';
+import { BTN, JOB, KINDS, LIFT, LIFT_STATE, ORE_CAP, OUTCOME, STATION, TICK, decode, loadCore } from '../web/src/core.js';
+import { INK, SIGN_INK } from '../web/src/palette.js';
+import { routeArt } from '../web/src/illustrations.js';
 import { hand } from '../web/src/first-shift/hand.js';
 import { sectorAt } from '../web/src/regions.js';
 import { wrap } from '../web/src/session.js';
@@ -19,29 +21,31 @@ const { values, positionals } = parseArgs({ options: { draft: { type: 'boolean' 
 const W = 924, H = 396, SCALE = 2, OUT = '.shots/loop';
 /** Frames of the dissolve, how much a pixel has to change to be drawn again, over three channels, how far
  * off it may stay once the picture stands still, how little counts as still, and colours in a shot. */
-const MELT = 5, QUIET = 26, REST = 13, STILL = 5, COLOURS = 160;
+const MELT = 4, QUIET = 34, REST = 17, STILL = 6, COLOURS = 128;
 const CREW = 4, HIVE = 3, HUNTER = 6, TOOLBOX = KINDS.findIndex((k) => k.name === 'toolbox');
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
 const facing = (from, to) => Math.atan2(from.x - to.x, from.z - to.z), away = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
-// Under a lamp that works, since a film of a dark room is a dark film.
-const bright = (p, { lamps }) => lamps.some((l) => l.sector === p.sector && l.power > 0.6 && Math.hypot(l.x - p.lid.x, l.z - p.lid.z) < 3.2);
-const bluff = stage(core, { after: 150, lit: true, where: bright }), { seed, pitch } = bluff;
+const bluff = toolbox(core, 150), { seed, pitch } = bluff;
 /** Play one seat for a while and keep what it pressed. `play` sees its snapshot and can mark a tick. */
-function rehearse(actors, slot, ticks, play) {
+function rehearse(actors, slot, ticks, play, setup = []) {
   const game = core.newGame(seed, CREW, HIVE);
   for (let i = 0; i < CREW + HIVE; i++) game.join(i < CREW ? 0 : 1);
   if (bluff.cradle >= 0) game.cell(bluff.cradle, true);
   game.pose({ actors, power: [] });
+  for (const [command, ...args] of setup) game[command](...args);
   const script = [], marks = {};
+  // Other actors keep their aim, including the lamp lighting the seam.
+  const onlookers = actors.filter(a => a.slot !== slot).map(a => [a.slot, 0, 0, 0, a.yaw, a.pitch ?? 0]);
   for (let t = 0; t < ticks; t++) {
     const s = decode(game.snapshot(slot)), i = { buttons: 0, mx: 0, mz: 0, yaw: actors[0].yaw, pitch: 0, ...play(s, t, (name) => { marks[name] ??= t; }) };
-    game.input(slot, { ...i, seq: t + 1 });
-    script.push([[slot, i.buttons, i.mx, i.mz, i.yaw, i.pitch]]);
+    const frame = [[slot, i.buttons, i.mx, i.mz, i.yaw, i.pitch], ...onlookers];
+    for (const [seat, buttons, mx, mz, yaw, pitch] of frame) game.input(seat, { seq: t + 1, buttons, mx, mz, yaw, pitch });
+    script.push(frame);
     game.step();
   }
   game.free();
-  return { actors, script, marks };
+  return { actors, script, marks, setup };
 }
 
 const game = core.newGame(seed, CREW, HIVE), scenery = game.scenery();
@@ -66,8 +70,10 @@ const pull = (work, speed) => { const { buttons, mx, mz } = hand(work, speed); r
 
 function mining() {
   const found = scenery.veins.map((v) => ({ v, at: beside(v, 1.5, 3) })).filter((o) => o.at).sort((a, b) => b.at.open - a.at.open)[0], { v, at } = found;
-  const miner = { slot: 1, x: at.x, z: at.z, yaw: facing(at, v), fuel: 90, lamp: true };
-  return { ...rehearse([miner], 1, 260, (s, t, mark) => {
+  const miner = { slot: 3, x: at.x, z: at.z, yaw: facing(at, v), fuel: 90, lamp: true };
+  const look = at.turn - 0.15;
+  const escort = { slot: 0, x: at.x + 3.8 * Math.sin(look), z: at.z + 3.8 * Math.cos(look), yaw: look, pitch: -0.15, lamp: true };
+  return { ...rehearse([miner, escort], 3, 260, (s, t, mark) => {
     if (s.me.work?.stop) mark('struck');
     return { ...(t > 10 ? pull(s.me.work, 0.5) : {}), pitch: Math.atan2(1 - 1.62, away(at, v)) };
   }), at, v };
@@ -84,7 +90,7 @@ function pulling() {
 }
 function copying() {
   const { real, box } = pitch, to = facing(box, real);
-  const hunter = { slot: HUNTER, mimic: true, native: true, x: box.x, z: box.z, yaw: to };
+  const hunter = { slot: HUNTER, mimic: true, native: true, x: box.x, z: box.z, yaw: real.yaw };
   // Somebody has to be alive for there to be a match.
   return rehearse([hunter, { slot: 0, ...pitch.wait, yaw: facing(box, pitch.wait), fuel: 90 }], HUNTER, 520, (s, t, mark) => {
     const a = s.actors.find((o) => o.slot === HUNTER);
@@ -92,13 +98,36 @@ function copying() {
     if (a?.kind === TOOLBOX && !a.native && s.me.job === JOB.none) mark('grown');
     if (a?.set >= 1) mark('set');
     const low = Math.atan2(0.4 - 0.7, away(box, real));
-    if (a?.native || s.me.job) return { buttons: t === 40 ? BTN.use : 0, yaw: to, pitch: low };
+    if (t < 38) return { yaw: real.yaw + Math.PI, pitch: 0 };
+    if (a?.native || s.me.job) return { buttons: t === 65 ? BTN.use : 0, yaw: to, pitch: low };
     // A body turns its back on the view. Line the copy up with the real one before it folds, as the next shot has it.
     const square = a && Math.abs(wrap(a.body - real.yaw)) < 0.01;
     return { buttons: square && !a.set && t % 4 === 0 ? BTN.set : 0, yaw: real.yaw + Math.PI, pitch: low };
   });
 }
 const mine = mining(), cell = pulling(), copy = copying();
+// Each delivery starts at the fixture with the last load. The input that
+// finishes it and the decision to accept the call still belong to the game.
+const cart = scenery.stations.find(s => s.what === STATION.cart);
+const post = scenery.stations.find(s => s.what === STATION.lift);
+const socket = scenery.sockets[Math.floor(scenery.sockets.length / 2)];
+const { quota } = decode(game.snapshot(0));
+function delivery(slot, fixture, pitch, setup, done) {
+  const miner = { slot, x: fixture.x, z: fixture.z + 1.35, yaw: 0, fuel: 90 };
+  return rehearse([miner], slot, 300, (s, t, mark) => {
+    if (done(s)) mark('done');
+    else if (t > 20) return { ...pull(s.me.work, 0.55), pitch };
+    return { pitch };
+  }, setup);
+}
+const tip = delivery(3, cart, -0.46, [
+  ['gear', 3, 0, { ore: ORE_CAP }], ['load', quota - ORE_CAP],
+], s => s.ore === s.quota);
+const feed = delivery(0, socket, -0.3, [['lastCell', 0]], s => s.canCall);
+const call = delivery(0, post, -0.2, [
+  ['lastCell', 0], ['gear', 0, 0], ['cell', socket.handle, true],
+], s => s.lift === LIFT_STATE.called);
+
 /** The bearing nearest to `prefer` from which nothing stands between a camera and what it looks at. */
 function bearing(to, dist, prefer, people = []) {
   const { real } = pitch, inWay = (p, at, room) => {
@@ -114,8 +143,10 @@ function bearing(to, dist, prefer, people = []) {
   return best.turn;
 }
 const middle = { x: (pitch.real.x + pitch.box.x) / 2, z: (pitch.real.z + pitch.box.z) / 2 };
+// Wait behind the tub. The suit on the right follows it along the rails.
 const home = [
-  { slot: 0, x: LIFT.x - 1.15, z: LIFT.z - 0.25, yaw: Math.PI, lamp: true, fuel: 80 }, { slot: 3, x: LIFT.x + 1.15, z: LIFT.z - 0.25, yaw: Math.PI, lamp: true, fuel: 80 },
+  { slot: 0, x: LIFT.x - 1.13, z: LIFT.z + 4.5, yaw: 0, fuel: 80 },
+  { slot: 3, x: LIFT.x + 1.13, z: LIFT.z + 5.25, yaw: 0, fuel: 80 },
   { slot: HUNTER, mimic: true, kind: TOOLBOX, tint: pitch.real.tint, x: LIFT.x, z: LIFT.z - 0.9, yaw: 0, set: 0.999 },
 ];
 const mid = (a, b, u = 0.5) => ({ x: a.x + (b.x - a.x) * u, z: a.z + (b.z - a.z) * u });
@@ -124,24 +155,40 @@ const front = bearing(middle, 3.4, turn + off * 0.6, [pitch.start, pitch.scan, p
 // The spray crosses the frame.
 const across = facing(pitch.cover, box) + [1.45, -1.45].sort((a, b) => Math.abs(Math.sin((facing(pitch.cover, box) + a - turn) / 2)) - Math.abs(Math.sin((facing(pitch.cover, box) + b - turn) / 2)))[0];
 const MINER = 'Play as a miner', MIMIC = 'Play as a mimic';
-/** `ticks` are the first and last of a shot. The camera looks at `to`, `high` up, from `dist` away on
+// Hold each pictured instruction across the cut from an action to its consequence.
+const cards = {
+  copy: { role: MIMIC, path: ['mimic', 'shell-box', 'box'], line: 'Be the toolbox.' },
+  trap: { role: MIMIC, path: ['walker', 'box', 'grip'], line: 'Wait for the click.' },
+  save: { role: MINER, path: ['grip', 'spray', 'freed'], line: 'Free your partner.' },
+  ore: { role: MINER, path: ['seam', 'heap', 'cart'], line: 'Load the cart.' },
+  power: { role: MINER, path: ['cell', 'hauler', 'fed'], line: 'Fill the sockets.' },
+  lift: { role: MINER, path: [['fed', 'loaded'], 'call', 'aboard'], line: 'One rider wins.' },
+  twist: { role: 'A reverse prop hunt', line: 'Who brought the toolbox?' },
+};
+const twins = { to: middle, high: 0.93, dist: 3.65, turn: front + off * 0.16, y: 1.2, fov: 43, side: 0.39 };
+/** `ticks` are the first and last of a shot. `delay` is hundredths of a second per frame, five for fast action.
+ * The camera looks at `to`, `high` up, from `dist` away on
  * the bearing `turn`, and `side` puts that to the right of the lettering. */
 const shots = {
-  mine: { take: mine, seat: 1, frames: 23, ticks: [mine.marks.struck - 30, mine.marks.struck + 40], who: MINER, says: ['Mine ore. Find cells.', 'Power the lift.'],
-    from: { to: mine.at, high: 1.15, dist: 2.7, turn: mine.at.turn, y: 1.3, fov: 44 } },
-  cell: { take: cell, seat: 0, frames: 27, ticks: [cell.marks.out - 26, cell.marks.out + 52], who: MINER, says: ['Mine ore. Find cells.', 'Power the lift.'],
+  copy: { take: copy, seat: 0, frames: 61, ticks: [16, copy.marks.set + 18], card: 'copy', from: twins },
+  come: { take: bluff, seat: 3, frames: 15, delay: 6, ticks: [4, 62], card: 'trap', from: twins },
+  caught: { take: bluff, seat: 3, frames: 35, ticks: [bluff.marks.bolt - 26, bluff.marks.bolt + 52], card: 'trap',
+    from: { to: reach, high: 0.85, dist: 3.3, turn: bearing(reach, 3.3, turn + off * 1.3, [pitch.wait, pitch.cover]), y: 1.1, fov: 44, side: 0.37 } },
+  rescue: { take: bluff, seat: 3, frames: 34, ticks: [bluff.marks.save - 30, bluff.marks.save + 72], card: 'save',
+    from: { to: jet, high: 0.95, dist: 4.02, turn: bearing(jet, 4.02, across, [pitch.cover]) + off * 0.14, y: 1.44, fov: 47, side: 0.39 } },
+  mine: { take: mine, seat: 3, frames: 23, ticks: [mine.marks.struck - 30, mine.marks.struck + 34], card: 'ore',
+    from: { to: mid(mine.at, mine.v, 0.46), high: 1.05, dist: 2.86, turn: mine.at.turn - 0.54, y: 1.67, fov: 48 } },
+  cart: { take: tip, seat: 3, frames: 16, delay: 7, ticks: [tip.marks.done - 43, tip.marks.done + 26], card: 'ore',
+    from: { to: mid(tip.actors[0], cart), high: 1, dist: 2.7, turn: 1.22, y: 1.56, fov: 47 } },
+  cell: { take: cell, seat: 0, frames: 19, delay: 6, ticks: [cell.marks.out - 24, cell.marks.out + 44], card: 'power',
     from: { to: mid(cell.at, cell.p, 0.4), high: 1.05, dist: 2.7, turn: cell.at.turn, y: 1.4, fov: 44 } },
-  copy: { take: copy, seat: 0, frames: 51, ticks: [copy.marks.grows - 12, copy.marks.set + 16], who: MIMIC, says: ['Copy a prop.', 'Lie in wait.'],
-    from: { to: middle, high: 0.6, dist: 3.4, turn: front, y: 1, fov: 40 } },
-  come: { take: bluff, seat: 3, frames: 20, ticks: [4, 62], who: MIMIC, says: ['They hunt for loot.', 'You hunt them.'],
-    from: { to: middle, high: 0.6, dist: 3.4, turn: front, y: 1, fov: 40 } },
-  caught: { take: bluff, seat: 3, frames: 39, ticks: [bluff.marks.bolt - 26, bluff.marks.bolt + 52], who: MIMIC, says: ['They hunt for loot.', 'You hunt them.'],
-    from: { to: reach, high: 0.85, dist: 3.1, turn: bearing(reach, 3.1, turn + off * 1.3, [pitch.wait, pitch.cover]), y: 1.1, fov: 44, side: 0.4 } },
-  rescue: { take: bluff, seat: 3, frames: 36, ticks: [bluff.marks.save - 24, bluff.marks.save + 84], who: MINER, says: ['Rescue your crew.', 'Escape before dark.'],
-    from: { to: jet, high: 0.95, dist: 3.7, turn: bearing(jet, 3.7, across, [pitch.cover]), y: 1.25, fov: 46, side: 0.42 } },
-  gate: { home, frames: 14, ticks: [0, 42], who: MINER, says: ['Rescue your crew.', 'Escape before dark.'],
-    from: { to: LIFT, high: 1.15, dist: 5.6, turn: 0, y: 1.35, fov: 42 } },
-  ride: { home, frames: 40, ticks: [150, 288], who: 'A reverse prop hunt', says: ['Who brought', 'the toolbox?'], rides: true,
+  socket: { take: feed, seat: 0, frames: 16, delay: 7, ticks: [feed.marks.done - 44, feed.marks.done + 33], card: 'power',
+    from: { to: mid(feed.actors[0], socket), high: 1, dist: 2.45, turn: 1.15, y: 1.45, fov: 46 } },
+  call: { take: call, seat: 0, frames: 14, delay: 6, ticks: [call.marks.done - 24, call.marks.done + 26], card: 'lift',
+    from: { to: mid(call.actors[0], post), high: 1.23, dist: 2.6, turn: 1.05, y: 1.45, fov: 43 } },
+  gate: { take: call, home, frames: 31, delay: 6, ticks: [38, 190], card: 'lift',
+    from: { to: LIFT, high: 1.1, dist: 6.6, turn: 0, y: 1.45, fov: 43 } },
+  ride: { take: call, home, frames: 35, delay: 6, ticks: [160, 288], card: 'twist', rides: true,
     from: { to: { x: LIFT.x, z: LIFT.z - 0.7 }, high: 0.85, dist: 2.75, turn: 0, y: 1.15, fov: 62, side: 0.3 } },
 };
 game.free();
@@ -149,47 +196,87 @@ const wanted = positionals.length ? positionals : Object.keys(shots);
 for (const name of wanted) if (!shots[name]) throw new Error(`No shot called ${name}. There are: ${Object.keys(shots).join(' ')}`);
 
 /** Everything below runs in the page. */
-function prepare({ shot, cradle, seed, crew, hive, dt, W, H }) {
+async function prepare({ shot, title, cradle, seed, crew, hive, dt, W, H, open, escaped, centre }) {
   mh.renderer.setQuality('high');
   Object.assign(mh.settings, { crew, hive, ride: false });
   mh.solo('spectate', seed);
   const { game } = mh, { session } = game, sim = session.game;
   for (let i = 0; i < crew + hive; i++) sim.join(i < crew ? 0 : 1);
   if (cradle >= 0) sim.cell(cradle, true);
-  sim.pose({ actors: shot.home ?? shot.take.actors, power: [] });
+  const { take, home } = shot;
+  sim.pose({ actors: take.actors, power: [] });
+  for (const [command, ...args] of take.setup ?? []) sim[command](...args);
+  session.slot = shot.seat ?? 0;
   // The first picture of a mine is a cut, so the lens has no way to go.
   place();
   document.querySelector('#hud').hidden = true;
-  document.body.insertAdjacentHTML('beforeend', `<div id="card"><img src="assets/wordmark.svg"><b></b><p></p></div><style>
-    #card { position: fixed; inset: 0; z-index: 99; pointer-events: none; font-family: inherit; text-align: center;
-      background: linear-gradient(90deg, #04121f 0 30%, #04121fe6 38%, #04121f00 56%); }
-    #card > * { position: absolute; left: ${W * 0.045}px; width: ${W * 0.32}px; margin: 0; }
-    #card img { top: ${H * 0.2}px; } #card b { top: ${H * 0.41}px; font-size: ${H * 0.05}px; letter-spacing: 0.14em; text-transform: uppercase; }
-    #card p { top: ${H * 0.53}px; font-size: ${H * 0.082}px; line-height: 1.24; font-weight: 700; color: #fff8e8; }
+  document.body.insertAdjacentHTML('beforeend', `<div id="card">
+    <img src="assets/wordmark.svg"><strong></strong><div class="route"></div><p></p>
+  </div><style>
+    #card { position: fixed; inset: 0; z-index: 99; pointer-events: none; text-align: center;
+      background: linear-gradient(90deg, #04121f 0 29%, #04121fe6 36%, #04121f00 52%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding-right: 60%; gap: 5vh; }
+    #card > img { width: 81%; }
+    #card strong { font-size: 4.65vh; letter-spacing: .14em; text-transform: uppercase; }
+    #card .route { display: flex; align-items: center; --size: 19.5vh; }
+    #card .route:has(.fed + *) { --size: 16vh; }
+    #card .route:empty { display: none; }
+    #card .route b { color: var(--amber); font-size: 8vh; }
+    #card .subject:has(> b) { width: calc(2.1 * var(--size)); }
+    #card .subject > b { font-size: 6vh; color: var(--bone); }
+    #card p { font-size: 7.85vh; line-height: 1.1; font-weight: 700; color: #fff8e8; margin: 0; max-width: 90%; }
     #stage { display: none !important; }</style>`);
   const card = document.querySelector('#card');
-  card.querySelector('b').textContent = shot.who; card.querySelector('b').style.color = /miner/.test(shot.who) ? '#63d8f2' : '#ffae3d';
-  card.querySelector('p').innerHTML = shot.says.join('<br>');
+  card.querySelector('strong').textContent = title.role;
+  card.querySelector('strong').style.color = title.colour;
+  card.querySelector('.route').innerHTML = title.path;
+  card.querySelector('p').textContent = title.line;
+  await Promise.all([...card.querySelectorAll('img')].map(image => image.decode()));
+  await document.fonts.ready;
+
+  function play(t) {
+    for (const [seat, buttons, mx, mz, yaw, pitch] of take.script[t]) sim.input(seat, { seq: t + 1, buttons, mx, mz, yaw, pitch });
+  }
+  // Play the call out of shot. Skip the defence as in First shift, then walk
+  // both miners through the open gate and have them turn back to the shaft.
+  if (home) {
+    for (let t = 0; t < take.script.length; t++) { play(t); session.step(); }
+    for (let t = 0; session.now.lift !== open; t++) {
+      if (session.now.outcome || t > 120 / dt) throw new Error('The lift did not open');
+      // Let the platform reach the floor before its wheels take the cart.
+      if (!shot.rides && session.now.liftT < 1.5) mh.tick(dt);
+      else session.step();
+    }
+    sim.pose({ actors: home, power: [], tick: session.now.tick });
+    session.events.length = 0;
+    mh.settings.ride = true;
+  }
+  function board() {
+    for (const { slot, mimic } of home) {
+      if (mimic) continue;
+      const walk = session.now.actors.find(a => a.slot === slot)?.z > centre;
+      sim.input(slot, { seq: session.now.tick + 1, buttons: 0, mx: 0, mz: walk ? 1 : 0, yaw: walk ? 0 : Math.PI, pitch: 0 });
+    }
+  }
+  // Count the last close-up from the moment the doors start closing.
+  if (shot.rides) {
+    for (let t = 0; !session.now.outcome; t++) {
+      if (t > 5 / dt) throw new Error('The crew missed the cage');
+      board();
+      session.step();
+    }
+    if (session.now.outcome !== escaped || !session.now.stowaway) throw new Error('The toolbox missed the ride');
+    session.events.length = 0;
+  }
   let t = 0;
   const step = (draw) => {
-    for (const [seat, buttons, mx, mz, yaw, pitch] of shot.take?.script[t] ?? []) sim.input(seat, { seq: t + 1, buttons, mx, mz, yaw, pitch });
+    if (!home) play(t);
+    else if (!session.now.outcome) board();
     t++;
-    if (draw) mh.tick(dt); else { session.step(); session.events.length = 0; }
+    if (draw) mh.tick(dt);
+    else { session.step(); session.events.length = 0; }
   };
-  session.slot = shot.seat ?? 0;
-  if (shot.home) {
-    // Let the shell settle, then say that the shift is over and let the game's own ending play.
-    for (let i = 0; i < 90; i++) step(true);
-    // A result shows everybody where the hive is.
-    session.slot = shot.home.at(-1).slot;
-    step(true);
-    const hid = game.view.actors.get(session.slot), frame = session.frame.bind(session);
-    session.slot = 0;
-    const riders = new Set(shot.home.map((a) => a.slot));
-    mh.settings.ride = true;
-    session.frame = (_, input) => { const v = frame(0, input); return v && { ...v, snap: { ...v.snap, outcome: 1 }, actors: new Map([...v.actors, [hid.slot, hid]].map(([k, a]) => [k, riders.has(k) && !a.mimic ? { ...a, escaped: true } : a])) }; };
-    t = 0;
-  }
   /** Nothing moves the camera but the lift. A GIF pays for every pixel that changes. */
   function place() {
     const { to, high, dist, turn, y, fov, side = 0.36 } = shot.from;
@@ -256,7 +343,7 @@ function encode(names) {
     writeFileSync(`${OUT}/${name}.raw`, film);
   });
   writeFileSync('.shots/loop.gif', join(names.map((name) => {
-    ffmpeg(['-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${W}x${H}`, '-r', '20', '-i', `${OUT}/${name}.raw`,
+    ffmpeg(['-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', `${W}x${H}`, '-r', `100/${shots[name].delay ?? 5}`, '-i', `${OUT}/${name}.raw`,
       '-filter_complex', `split[a][b];[a]palettegen=max_colors=${COLOURS}[p];[b][p]paletteuse=dither=bayer:bayer_scale=5`, '-loop', '0', `${OUT}/${name}.gif`]);
     return readFileSync(`${OUT}/${name}.gif`);
   })));
@@ -274,7 +361,14 @@ try {
       await page.waitForFunction(() => globalThis.mh?.game.view, null, { timeout: 20000 });
       // A frame the page has already asked for would play a few ticks of its own once the scene is set.
       await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => { window.requestAnimationFrame = () => 0; setTimeout(done, 60); })));
-      await page.evaluate(prepare, { shot, cradle: bluff.cradle, seed, crew: CREW, hive: HIVE, dt: TICK, W: W * SCALE, H: H * SCALE });
+      if (![from, till].every(Number.isInteger) || from < 0 || (!shot.home && till > shot.take.script.length)) throw new Error(`Missing action for ${name}`);
+      const card = cards[shot.card];
+      const colour = card.role === MINER ? SIGN_INK.miner : card.role === MIMIC ? SIGN_INK.mimic : INK.bone;
+      const title = { ...card, colour, path: routeArt(card.path ?? []) };
+      await page.evaluate(prepare, {
+        shot, title, cradle: bluff.cradle, seed, crew: CREW, hive: HIVE, dt: TICK, W: W * SCALE, H: H * SCALE,
+        open: LIFT_STATE.open, escaped: OUTCOME.escaped, centre: LIFT.z,
+      });
       for (let i = 0; i < n; i++) {
         const u = i / (n - 1);
         await page.evaluate((t) => globalThis.capture(t), Math.round(from + (till - from) * u));

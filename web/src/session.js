@@ -26,17 +26,19 @@ function blend(a, b, t) {
   };
 }
 
-const poses = (before, after, t) => {
+export const poses = (before, after, t) => {
   const was = new Map(before?.actors.map((a) => [a.slot, a]));
   return new Map(after.actors.map((a) => [a.slot, blend(was.get(a.slot), a, t)]));
 };
 
 /** A match against bots, simulated on this page. */
 export class LocalSession {
-  constructor(core, { seed, miners, mimics, team, awake }) {
+  constructor(core, { seed, miners, mimics, team, awake, record = false }) {
     this.game = core.newGame(seed, miners, mimics, awake);
     this.slot = team === 'spectate' ? 0 : this.game.join(team === 'mimic' ? 1 : 0);
     this.watching = team === 'spectate';
+    // Keep only local controls for the lifetime of this solo debrief.
+    if (record && !this.watching) this.inputLog = { team, inputs: [], possessions: [] };
     this.seq = 0;
     this.seen = 0;
     this.owed = 0;
@@ -51,7 +53,11 @@ export class LocalSession {
     return s;
   }
   step(input) {
-    if (!this.watching) this.game.input(this.slot, { ...input, seq: ++this.seq });
+    if (!this.watching) {
+      const command = { ...input, seq: ++this.seq };
+      this.game.input(this.slot, command);
+      this.inputLog?.inputs.push(command);
+    }
     this.game.step();
     this.before = this.now;
     this.now = this.#read();
@@ -75,6 +81,7 @@ export class LocalSession {
   possess(hive) {
     const slot = this.game.possess(this.slot, hive);
     if (slot < 0) return false;
+    if (this.inputLog) this.inputLog.possessions.push({ tick: this.inputLog.inputs.length, hive, slot });
     this.slot = slot;
     this.now = this.before = this.#read();
     return true;

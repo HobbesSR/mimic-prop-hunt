@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { browser, me } from './page.mjs';
 
-const { test, ready } = await browser({ ride: 1.6 });
+// The server's clock runs while both tabs build the mine under load.
+const { test, ready } = await browser({ ride: 4 });
 
 test('the ride down can be skipped alone, and the first thing pressed in it is forgotten', async () => {
   const page = await ready('&seed=7');
@@ -31,13 +32,19 @@ test('two players come down together and are in step when the gate opens', async
   await b.fill('#code', await a.textContent('#lobby-code'));
   await b.click('#join button');
   await b.waitForSelector('#lobby:not([hidden])');
-  await a.click('#begin');
-  await Promise.all([a, b].map((page) => page.waitForSelector('body.staged')));
+  await Promise.all([
+    a.waitForSelector('body.staged'),
+    b.waitForSelector('body.staged'),
+    a.click('#begin'),
+  ]);
   assert.equal(await a.isVisible('#stage-skip'), false, 'nobody can leave the others in the lift');
-  await Promise.all([a, b].map((page) => page.waitForFunction(() => mh.game.mode === 'net' && !mh.game.stage && mh.game.view?.snap.time > 0.4, null, { timeout: 9000 })));
-  // A clock still set to the wait would play everything back late.
-  const late = await a.evaluate(() => performance.now() / 1000 - mh.game.session.offset - mh.game.session.now.time);
-  assert.ok(late < 0.3, `${late} s behind the newest snapshot`);
+  // Check each passenger's clock on landing. Waiting for the other tab
+  // before sampling can add a rendering stall to the age of a packet.
+  await Promise.all([a, b].map(page => page.waitForFunction(() => {
+    const { mode, session, stage, view } = mh.game;
+    if (mode !== 'net' || stage || !(view?.snap.time > 0.4)) return false;
+    return performance.now() / 1000 - session.offset - session.now.time < 0.3;
+  }, null, { timeout: 9000 })));
   const start = await me(a);
   await a.keyboard.down('KeyW');
   await a.waitForFunction(([x, z]) => { const v = mh.game.view, p = v.actors.get(v.snap.slot); return Math.hypot(p.x - x, p.z - z) > 1; }, [start.x, start.z], { timeout: 5000 });

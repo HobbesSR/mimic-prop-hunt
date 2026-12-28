@@ -52,7 +52,8 @@ export class Find {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(24, 1, 0.1, 20);
     this.camera.position.z = 6.4;
-    this.item = new THREE.Mesh(new THREE.BufferGeometry(), lit());
+    // Warm up with the same vertex attributes the rotating finds will use.
+    this.item = new THREE.Mesh(geometryOf(LOOT.core), lit());
     this.pivot = new THREE.Group();
     this.pivot.add(this.item);
     this.scene.add(this.pivot);

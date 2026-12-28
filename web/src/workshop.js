@@ -3,24 +3,32 @@
 //
 // The two sides see the same field call. Everything about its presentation
 // comes from the snapshot position and time, never the identity of the source.
-import { KIT, KIT_RACK, LOOT, ORE_CAP, STATION } from './core.js';
+import { INK } from './palette.js';
+import { JOB, KIT, KIT_RACK, LOOT, ORE_CAP, STATION } from './core.js';
 
 /** Each tool: its sign in glyphs.js, the colour it is painted, and the signs of what it is for. */
 export const gear = {
-  [KIT.wrench]: { name: 'Line wrench', short: 'Wrench', perk: 'Mends whatever breaks', ink: '#ff9966', icon: 'wrench',
+  [KIT.wrench]: { name: 'Line wrench', short: 'Wrench', perk: 'Mends whatever breaks', ink: INK.wrench, icon: 'wrench',
     uses: [['machine', 'Machines'], ['valve', 'Pipes'], ['kitBench', 'Benches']] },
-  [KIT.harness]: { name: 'Haul harness', short: 'Harness', perk: 'Two loads, at a run', ink: '#74f7cf', icon: 'harness',
+  [KIT.harness]: { name: 'Haul harness', short: 'Harness', perk: 'Two loads, at a run', ink: INK.harness, icon: 'harness',
     uses: [['cell', 'Cells'], ['heap', 'Cut richium']] },
-  [KIT.drill]: { name: 'Rock drill', short: 'Drill', perk: 'Cuts whole seams, digs out roots', ink: '#ffd563', icon: 'drill',
-    uses: [['seam', 'Seams'], ['root', 'Roots']] },
-  [KIT.crimper]: { name: 'Crimper', short: 'Crimper', perk: 'Makes repair kits', ink: '#f2e3b3', icon: 'crimper',
+  [KIT.drill]: { name: 'Rock drill', short: 'Drill', perk: 'Cuts whole seams, digs out roots', ink: INK.drill, icon: 'drill',
+    uses: [['seam', 'Seams'], ['spore', 'Spore roots']] },
+  [KIT.crimper]: { name: 'Crimper', short: 'Crimper', perk: 'Makes repair kits', ink: INK.crimper, icon: 'crimper',
     uses: [['kit', 'Repair kits']] },
 };
+
+const mending = new Set([JOB.repair, JOB.rebuild, JOB.seal, JOB.fit]);
+/** The tool a job puts to use, if this miner wears the right one. */
+export function inUse({ job, kit }) {
+  return kit === KIT.wrench && mending.has(job) || kit === KIT.crimper && job === JOB.assemble ? kit : KIT.none;
+}
+
 /** Everything a job can ask of a miner, by its sign. A repair kit is the colour of the tool that makes it. */
 export const NEEDS = {
   ...Object.fromEntries(Object.values(gear).map(({ icon, short, ink }) => [icon, { name: short, ink }])),
   kit: { name: 'Repair kit', ink: gear[KIT.crimper].ink },
-  hand: { name: 'Free hands', ink: '#e9dfc7' },
+  hand: { name: 'Free hands', ink: INK.bone },
 };
 
 /**
@@ -41,6 +49,13 @@ export function fault({ what, sector }, { regions, shop }) {
 /** Whether this miner has it with them. `m` is their own row of the snapshot. A kit goes under one arm, and leaves a hand for a valve. */
 export const has = (need, kit, m) => (need === 'kit' ? !!m.parts : need === 'hand' ? !m.laden || !!m.parts : gear[kit]?.icon === need);
 export const peg = { [STATION.wrench]: KIT.wrench, [STATION.harness]: KIT.harness, [STATION.drill]: KIT.drill, [STATION.crimper]: KIT.crimper };
+/** An empty hook can point to a kind of place, never to an individual box. */
+export function emptyHook(kit, shop) {
+  if (shop.bench === kit) return { sign: 'bench', picture: 'bench', label: 'At bench', hint: 'Mend it at the bench' };
+  if (shop.hidden[kit]) return { sign: 'box', picture: 'case', label: 'In boxes', hint: 'Search the diggings' };
+  return { sign: 'hook', label: 'Away', hint: 'Off the wall' };
+}
+
 /** The tool in a lid, by what was found. */
 export const foundTool = { [LOOT.wrench]: KIT.wrench, [LOOT.harness]: KIT.harness, [LOOT.drill]: KIT.drill, [LOOT.crimper]: KIT.crimper };
 
@@ -74,9 +89,10 @@ export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
   }
   if (what === STATION.kitBench) {
     if (shop.press.broken) return mend('Kit bench');
-    if (parts) return shop.kits < KIT_RACK ? ['E', 'Hang the repair kit up', 0] : ['', 'The rack is full', 0];
-    if (kit === KIT.crimper && shop.kits < KIT_RACK) return ['E', 'Hold to make a repair kit', 0];
-    if (shop.kits) return ['E', 'Take a repair kit', 0];
+    const rack = (text, from, to) => ['E', text, 0, { rack: [from, to], kits: shop.kits }];
+    if (parts) return shop.kits < KIT_RACK ? rack('Put the kit back', 'kit', 'kitBench') : ['', 'The rack is full', 0];
+    if (kit === KIT.crimper && shop.kits < KIT_RACK) return rack('Make a repair kit', 'crimper', 'kit');
+    if (shop.kits) return rack('Take a repair kit', 'kitBench', 'kit');
     return ['', 'No repair kits on the rack', 0, { needs: ['crimper'] }];
   }
   const id = peg[what], item = gear[id];
@@ -88,9 +104,8 @@ export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
     if (id === KIT.harness && wear >= 1) return ['E', `${take} · Torn. The repair bench mends it`, 0, uses];
     return ['E', `${take}${wear ? ` · ${Math.ceil(100 * (1 - wear))}% left` : ''} · ${item.perk}`, 0, uses];
   }
-  if (shop.bench === id) return ['', `${item.name} · Mend it at the bench`, 0];
-  if (shop.hidden[id]) return ['', `${item.name} · Signed out last shift. It never came back`, 0, { uses: id }];
-  return ['', `${item.name} · Somebody has it`, 0, { uses: id }];
+  const from = emptyHook(id, shop);
+  return ['', `${item.name} · ${from.hint}`, 0, { uses: id, from: from.picture }];
 }
 
 /** Seconds between the double clicks of a field case. */

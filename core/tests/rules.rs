@@ -1416,6 +1416,14 @@ fn rock_stops_a_cloud_from_breaking_a_hold() {
     assert_eq!(sim.actors[1].stats[2], 1.0);
 }
 
+fn finish_scan(sim: &mut Sim, who: usize) {
+    let a = &sim.actors[who];
+    assert!(matches!(a.job, Job::Scan(_)));
+    assert!(a.job_len >= SEARCH);
+    let left = a.job_len - a.job_t;
+    run(sim, left + 2.0 * DT);
+}
+
 #[test]
 fn scans_expose_a_mimic_unless_it_holds_its_breath() {
     for caught in [true, false] {
@@ -1430,7 +1438,7 @@ fn scans_expose_a_mimic_unless_it_holds_its_breath() {
             run(&mut sim, 0.37);
             sim.steer(m, Input::default());
         }
-        run(&mut sim, 1.5);
+        finish_scan(&mut sim, a);
         assert_eq!(sim.actors[m].tag > 0.0, caught);
         assert_eq!(sim.cleared.iter().any(|c| c.0 == DISGUISED + m), !caught);
         assert_eq!(sim.scan_progress(m), 0.0);
@@ -1479,12 +1487,11 @@ fn overlapping_scans_preserve_breath_control() {
             aim_and(&mut sim, a, 0);
             sim.step();
         } else {
-            let left = sim.actors[a].job_len - sim.actors[a].job_t;
-            run(&mut sim, left + 2.0 * DT);
+            finish_scan(&mut sim, a);
             assert_eq!(sim.actors[a].job, Job::None);
         }
         assert!(sim.scan_progress(m) > 0.0);
-        run(&mut sim, 1.5);
+        finish_scan(&mut sim, 1);
         assert_eq!(sim.scan_progress(m), 0.0);
     }
 }
@@ -1498,7 +1505,7 @@ fn getting_up_hides_breath_control_but_scan_can_finish() {
     press(&mut sim, m, btn::SET);
     run(&mut sim, 0.1);
     assert_eq!(sim.scan_progress(m), 0.0);
-    run(&mut sim, 1.5);
+    finish_scan(&mut sim, a);
     assert!(sim.actors[m].tag > 0.0);
 }
 
@@ -2364,6 +2371,7 @@ fn stroll_past(sim: &mut Sim, miner: usize) {
 fn a_victim_learns_how_long_the_furniture_had_been_waiting() {
     let (mut sim, a, m) = stage();
     face_off(&mut sim, a, m, 2.2);
+    let hidden_at = sim.time;
     run(&mut sim, 0.3);
     // There when it settled, then two visits with a walk between them, and the visit that goes wrong.
     for _ in 0..3 {
@@ -2371,7 +2379,8 @@ fn a_victim_learns_how_long_the_furniture_had_been_waiting() {
     }
     // One clean lie to the miner it is about to catch.
     aim_and(&mut sim, a, btn::ALT);
-    for _ in 0..90 {
+    sim.step();
+    for _ in 0..(sim.actors[a].job_len / DT) as usize + 2 {
         sim.actors[m].needle = 0.0;
         sim.step();
     }
@@ -2388,6 +2397,7 @@ fn a_victim_learns_how_long_the_furniture_had_been_waiting() {
     assert_eq!(sim.actors[a].job, Job::Search(DISGUISED + m));
     finish_latch(&mut sim, a);
     assert_eq!(sim.actors[a].held, Held::Grappled(m));
+    let waited = sim.time - hidden_at;
     assert_eq!(fate(&sim, a)[0], -1.0, "nothing is told while a rescue could still come");
     aim_and(&mut sim, a, 0);
     run(&mut sim, tuning_eat() + 0.2);
@@ -2396,7 +2406,7 @@ fn a_victim_learns_how_long_the_furniture_had_been_waiting() {
     assert_eq!(told[0], m as f32);
     assert_eq!(told[1], CRATE as f32);
     assert_eq!(told[4], End::Opened as u8 as f32);
-    assert!(told[5] > 3.0 && told[5] < 7.0, "waited {}", told[5]);
+    assert!((told[5] - waited).abs() < 3.0 * DT, "waited {} of {waited}", told[5]);
     assert_eq!((told[6], told[7]), (2.0, 2.0));
     assert_eq!(told[8], 1.0, "it lied to the scanner");
     for other in [1, 2, m] {

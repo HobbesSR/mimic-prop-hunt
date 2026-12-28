@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { OUTCOME, decode, loadCore } from '../web/src/core.js';
-import { dispatchLine, unfound, welcome } from '../web/src/dispatch.js';
+import { routeArt } from '../web/src/illustrations.js';
+import { dispatchLine, radioCue, unfound, welcome } from '../web/src/dispatch.js';
 import { SCENES, endingScene, reportScene } from '../web/src/score.js';
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
@@ -46,12 +47,19 @@ test('the radio makes sense all the way through a match, on both sides', () => {
   const said = new Set();
   for (let seed = 1; seed <= 8; seed++) {
     const game = core.newGame(seed, 4, 3), after = [0, 0];
+    const scenery = game.scenery(), { stations } = scenery;
     for (let tick = 0; tick < 40000; tick += 6) {
       for (let i = 0; i < 6; i++) game.step();
       const over = [0, 4].map((slot, k) => {
         const snap = decode(game.snapshot(slot, after[k])), actors = new Map(snap.actors.map((a) => [a.slot, a]));
         if (tick === 0) for (const line of [welcome, unfound].map((f) => f({ snap, actors })).filter(Boolean)) said.add(line);
-        for (const e of snap.events) { const line = dispatchLine(e, { snap, actors }, name); if (line) said.add(line); }
+        for (const e of snap.events) {
+          const line = dispatchLine(e, { snap, actors, stations }, name);
+          if (!line) continue;
+          said.add(line);
+          const [topic, steps] = radioCue(e, snap, scenery, actors.get(slot).mimic);
+          assert.ok(topic && steps.length > 0 && routeArt(steps), e.what);
+        }
         after[k] = snap.events.at(-1)?.seq ?? after[k];
         return snap.outcome;
       });

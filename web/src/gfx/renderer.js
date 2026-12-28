@@ -1,4 +1,5 @@
 // Turns a session's view into a picture.
+import { INK } from '../palette.js';
 import * as THREE from 'three';
 import { CART_ROLL, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KIT, KIT_RACK, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, ease, lerp, wrap } from '../session.js';
@@ -16,14 +17,15 @@ import { Casting, LAMP_ANGLE } from './casting.js';
 import { Jets } from './jet.js';
 import { Air, Spores } from './gas.js';
 import { model, propGeometry, stationGeometry } from './models.js';
-import { MACHINES, SECTORS, SECTOR_PAINT, banks } from '../regions.js';
+import { MACHINES, SECTOR_PAINT, banks } from '../regions.js';
 import { BROKEN, paint } from '../glyphs.js';
-import { NEEDS, callAge, fault, gear, peg } from '../workshop.js';
+import { NEEDS, callAge, fault, peg } from '../workshop.js';
 import { kitGeometry, rackSlot, tornHarness } from './workshop.js';
 import { stringLights } from './strings.js';
 import { plumb, tankSign } from './spray-line.js';
+import { bayBoard, doorBoard, doorSigns, gatePlates, label, liftBoard, valveBadge } from './boards.js';
 import { Spinners } from './spinners.js';
-import { reaches, stoppage } from '../spray-line.js';
+import { reaches, stoppage, valveNumber } from '../spray-line.js';
 import { Find } from './find.js';
 import { Post } from './post.js';
 import { Outlines } from './outlines.js';
@@ -350,32 +352,15 @@ export class Renderer {
     return m;
   }
 
-  /** Over each doorway on the trunk, the place on the other side of it, and on the way out which way to turn. */
   #signs(d) {
-    const across = d.alongX ? [1, 0] : [0, 1];
-    const at = (k) => this.scenery.sectors[Math.floor((d.z + across[1] * k) / 0.5) * SIZE.tx + Math.floor((d.x + across[0] * k) / 0.5)];
-    const [near, far] = [at(-3), at(3)], gate = !near && !far;
-    if (near === far && !gate) return;
-    for (const [side, to] of [[-1, far], [1, near]]) {
-      const { c, g, texture } = this.#canvas(512, 72);
-      g.fillStyle = '#0b0d0f'; g.fillRect(0, 0, c.width, c.height);
-      g.fillStyle = SECTOR_PAINT[to]; g.fillRect(0, 0, 14, c.height);
-      g.font = '600 46px "Bahnschrift", "DIN Alternate", "Arial Narrow", sans-serif';
-      g.textBaseline = 'middle';
-      // Walking out of a room west of the trunk, the lift is on the left and the caves are on the right.
-      const [lift, caves] = !d.alongX ? ['↑ Lift', ''] : side < 0 ? ['← Lift', `${SECTORS[5]} →`] : ['Lift →', `← ${SECTORS[5]}`];
-      const [first, last] = to ? [SECTORS[to], ''] : gate && side < 0 ? ['Workings ↑', ''] : side < 0 || !d.alongX ? [lift, caves] : [caves, lift];
-      const small = g.font.replace('46px', '30px');
-      for (const [text, x, align] of [[first, 34, 'left'], [last, 494, 'right']]) {
-        g.fillStyle = text === caves ? SECTOR_PAINT[5] : SECTOR_PAINT[to];
-        g.textAlign = align;
-        if (text === caves) g.font = small;
-        g.fillText(text, x, 39);
-        g.font = small.replace('30px', '46px');
-      }
-      const m = this.#panel(texture, 1.7, 0.24, 0.55);
-      m.position.set(d.x + across[0] * side * 0.315, 2.72, d.z + across[1] * side * 0.315);
-      m.rotation.y = d.alongX ? side * Math.PI / 2 : side > 0 ? 0 : Math.PI;
+    for (const sign of doorSigns(this.scenery, d)) {
+      const { g, texture } = this.#canvas(768, 96);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      doorBoard(g, sign);
+      const m = this.#panel(texture, 2.32, 0.29);
+      const offset = sign.side * 0.315;
+      m.position.set(d.x + (d.alongX ? offset : 0), 2.72, d.z + (d.alongX ? 0 : offset));
+      m.rotation.y = d.alongX ? sign.side * Math.PI / 2 : sign.side > 0 ? 0 : Math.PI;
     }
   }
 
@@ -392,7 +377,7 @@ export class Renderer {
     }
   }
   #drawShelf(s) {
-    const stop = stoppage(s, this.scenery), key = `${s.stock} ${stop?.what} ${stop?.sector}`;
+    const stop = stoppage(s, this.scenery), key = `${s.stock} ${stop?.what} ${stop?.sector} ${stop?.leaking}`;
     if (key === this.shelfKey) return;
     this.shelfKey = key;
     tankSign(this.shelfArt, s.stock, stop);
@@ -454,23 +439,28 @@ export class Renderer {
     this.plateArt = new Map();
     this.plates = this.stations.filter(({ what }) => what === STATION.machine || what === STATION.valve || what === STATION.receptacle).map(({ mesh, what, sector }) => {
       const machine = what === STATION.machine, size = machine ? 0.38 : 0.3;
-      const back = new THREE.Mesh(new THREE.BoxGeometry(size + 0.03, size + 0.03, 0.03), new THREE.MeshBasicMaterial({ color: '#050607' }));
-      const face = this.#panel(this.#plate(''), size, size);
-      if (machine) back.position.set(-0.7, 1.32, -0.02); else if (what === STATION.receptacle) back.position.set(0, 1.62, 0); else back.position.set(-0.42, 1.52, 0.2);
+      const number = what === STATION.valve ? valveNumber(this.scenery, sector) : 0;
+      const width = number ? size * 1.5 : size;
+      const back = new THREE.Mesh(new THREE.BoxGeometry(width + 0.03, size + 0.03, 0.03), new THREE.MeshBasicMaterial({ color: '#050607' }));
+      const face = this.#panel(this.#plate(''), width, size);
+      if (machine) back.position.set(-0.7, 1.32, -0.02);
+      else if (number) back.position.set(-0.36, 1.52, 0.2);
+      else back.position.set(0, 1.62, 0);
       face.position.z = 0.017;
       this.mineResources.add(back.geometry);
       this.panels.push(back);
       back.add(face);
       mesh.add(back);
-      return { face, back, at: { what, sector } };
+      return { face, back, number, at: { what, sector } };
     });
   }
   /** One picture for each thing a plate can say, shared by all that say it. */
-  #plate(key) {
-    if (this.plateArt.has(key)) return this.plateArt.get(key);
-    const { g, texture } = this.#canvas(256, 256), [icon, ...needs] = key.split(' ');
+  #plate(key, number = 0) {
+    const id = number ? key + ' ' + number : key;
+    if (this.plateArt.has(id)) return this.plateArt.get(id);
+    const { c, g, texture } = this.#canvas(number ? 384 : 256, 256), [icon, ...needs] = key.split(' ');
     texture.colorSpace = THREE.SRGBColorSpace;
-    g.fillStyle = '#0b0d0f'; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = '#0b0d0f'; g.fillRect(0, 0, c.width, c.height);
     if (icon === 'broken') {
       g.strokeStyle = BROKEN; g.lineWidth = 8; g.strokeRect(6, 6, 244, 244);
       paint(g, 'broken', 78, 20, 100, BROKEN);
@@ -480,12 +470,13 @@ export class Renderer {
       paint(g, 'spray', 58, 26, 140, '#46524c');
       paint(g, needs[0], 52, 176, 62, BROKEN); paint(g, 'broken', 142, 176, 62, BROKEN);
     } else if (needs.length) {
-      paint(g, icon, 14, 80, 96, '#7dffb0'); paint(g, needs[0], 150, 80, 96, '#7dffb0');
-      g.strokeStyle = '#7dffb0'; g.lineWidth = 10; g.lineCap = g.lineJoin = 'round';
+      paint(g, icon, 14, 80, 96, INK.mist); paint(g, needs[0], 150, 80, 96, INK.mist);
+      g.strokeStyle = INK.mist; g.lineWidth = 10; g.lineCap = g.lineJoin = 'round';
       g.beginPath(); g.moveTo(120, 108); g.lineTo(138, 128); g.lineTo(120, 148); g.stroke();
-    } else if (icon) paint(g, icon, 48, 48, 160, '#7dffb0');
+    } else if (icon) paint(g, icon, 48, 48, 160, INK.mist);
+    if (number) valveBadge(g, 320, 128, 54, number);
     this.mineResources.add(texture);
-    this.plateArt.set(key, texture);
+    this.plateArt.set(id, texture);
     return texture;
   }
   #hanger({ x, z, yaw }) {
@@ -506,7 +497,7 @@ export class Renderer {
         plate.back.rotation.y = Math.atan2(this.camera.position.x - plate.back.parent.position.x, this.camera.position.z - plate.back.parent.position.z) - plate.back.parent.rotation.y;
       }
       const key = wrong ? `broken ${wrong.needs.join(' ')}` : what === STATION.valve ? reaches(s, this.scenery, sector) ? 'spray' : `dry ${stop.what === STATION.machine ? 'pump' : 'valve'}` : `${MACHINES[sector].sign} ${MACHINES[sector].icon}`;
-      if (key !== plate.key) { plate.key = key; plate.face.material.map = this.#plate(key); }
+      if (key !== plate.key) { plate.key = key; plate.face.material.map = this.#plate(key, plate.number); }
       // It beats slowly while there is something to do, and is only just lit while there is not.
       plate.face.material.color.setScalar(wrong ? 0.72 + 0.28 * Math.sin(s.time * 3.2) : what === STATION.valve ? 0.7 : 0.32);
     }
@@ -530,37 +521,14 @@ export class Renderer {
       const { kit, kits, tool, art: { g, texture } } = bay;
       const n = kits ? shop.kits : kit ? shop.rack[kit - 1] : shop.queued;
       const broken = kits ? shop.press.broken : !kit && shop.vise.broken;
-      const online = !broken;
       const wear = kit ? shop.wear[kit - 1] : 0;
-      const key = [n, online, broken, shop.bench, shop.hidden[kit], wear].join();
+      const key = [n, broken, shop.bench, shop.hidden[kit], wear].join();
       if (key === bay.key) continue;
       bay.key = key;
       if (tool) tool.visible = n > 0;
       kits?.forEach((item, i) => { item.visible = i < n; });
       if (tool && !kit && shop.bench) tool.geometry = model(`kit.${shop.bench}`);
-      const item = gear[kit], color = item?.ink ?? (kits ? NEEDS.kit.ink : NEEDS.harness.ink);
-      let status;
-      if (broken) status = 'BROKEN';
-      else if (!online) status = 'OFFLINE';
-      else if (kits) status = n ? `${n} OF ${KIT_RACK}` : 'EMPTY';
-      else if (!kit) status = n ? `FIX · ${gear[shop.bench].short.toUpperCase()}` : 'READY';
-      else if (n && wear >= 1) status = 'TORN';
-      else if (n) status = wear ? `${n} READY · ${Math.ceil((1 - wear) * 100)}%` : `${n} LEFT`;
-      else if (shop.bench === kit) status = 'AT BENCH';
-      else status = shop.hidden[kit] ? 'NOT RETURNED' : 'IN USE';
-      const ink = broken ? BROKEN : color;
-      g.fillStyle = '#091012'; g.fillRect(0, 0, 448, 128);
-      paint(g, broken ? 'broken' : item?.icon ?? (kits ? 'kit' : 'bench'), 14, 20, 88, ink, '#091012');
-      g.textAlign = 'left';
-      g.font = 'bold 46px Bahnschrift, sans-serif';
-      g.fillStyle = ink;
-      g.fillText(item ? item.name.toUpperCase() : kits ? 'REPAIR KITS' : 'REPAIR', 118, 55, 316);
-      // On the right, what the tool is for, or what the bench is waiting for.
-      const beside = broken ? [['wrench', NEEDS.wrench.ink]] : item ? item.uses.map(([icon]) => [icon, ink]) : kits ? [['crimper', color]] : [['harness', NEEDS.harness.ink]];
-      beside.forEach(([icon, tone], i) => paint(g, icon, 432 - 44 * (beside.length - i), 74, 38, tone, '#091012'));
-      g.font = '600 33px Bahnschrift, sans-serif';
-      g.fillStyle = online && n ? '#edfcf5' : '#adb4af';
-      g.fillText(status, 118, 106, 300 - 44 * beside.length);
+      bayBoard(g, { kit, press: !!kits, count: n, wear, broken }, shop);
       texture.needsUpdate = true;
     }
   }
@@ -608,24 +576,20 @@ export class Renderer {
 
   /** What to look for: the call box by the gate, and the two banks of sockets behind the cage. */
   #liftSigns() {
-    const sign = (text, w, color) => {
-      const { g, texture } = this.#canvas(w, 120);
-      g.fillStyle = color;
-      g.fillRect(0, 0, w, 120);
-      g.fillStyle = '#12161a';
-      g.font = 'bold 84px "Bahnschrift", sans-serif';
-      g.textAlign = 'center';
-      g.fillText(text, w / 2, 90, w - 34);
+    const sign = (plate) => {
+      const { g, texture } = this.#canvas(plate.width, 120);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      label(g, plate);
       return texture;
     };
-    const call = this.stations.find((s) => s.what === STATION.lift), art = sign('CALL LIFT', 460, '#ffb330');
+    const call = this.stations.find((s) => s.what === STATION.lift), art = sign(gatePlates.call);
     for (const side of [-1, 1]) {
       const face = this.#panel(art, 0.78, 0.2);
       call.mesh.add(face);
       face.position.set(0.14, 1.83, side * 0.012);
       face.rotation.y = side < 0 ? Math.PI : 0;
     }
-    const power = sign('LIFT POWER', 520, '#57b9f2');
+    const power = sign(gatePlates.bank);
     // Clear of the pipes, which come down beside the far one.
     for (const { x, z } of banks(this.scenery)) this.#panel(power, 1.3, 0.3).position.set(x + 0.42 * Math.sign(LIFT.x - x), 2.05, z - 0.3);
   }
@@ -633,36 +597,17 @@ export class Renderer {
   /** The board over the lift gate: what the company still wants before it will bring you up. */
   #board() {
     this.boardArt = this.#canvas(768, 256);
+    this.boardArt.texture.colorSpace = THREE.SRGBColorSpace;
     this.boardKey = '';
     const m = this.#panel(this.boardArt.texture, 3.3, 1.1, 0.8);
     m.position.set(LIFT.x, 3.62, LIFT.z + LIFT.half + 0.16);
   }
   #drawBoard(s) {
     const charge = Math.ceil(s.grid * 100);
-    const key = [s.cores, s.ore, s.lift, Math.ceil(s.liftT), charge].join();
+    const key = [s.cores, s.ore, s.canCall, s.lift, Math.ceil(s.liftT), charge].join();
     if (key === this.boardKey) return;
     this.boardKey = key;
-    const { c, g, texture } = this.boardArt;
-    const font = (px, w = 600) => { g.font = `${w} ${px}px "Bahnschrift", "DIN Alternate", "Arial Narrow", sans-serif`; };
-    g.fillStyle = '#080a0b'; g.fillRect(0, 0, c.width, c.height);
-    g.textBaseline = 'alphabetic';
-    const [main, note] = s.lift === LIFT_STATE.called ? [`Lift in ${Math.ceil(s.liftT)}`, 'Stay close to the gate']
-      : s.lift === LIFT_STATE.open ? [`Doors close in ${Math.ceil(s.liftT)}`, 'Get in'] : [null, null];
-    if (main) {
-      g.fillStyle = '#ffb347'; font(92); g.fillText(main, 34, 128);
-      g.fillStyle = '#c9c2b0'; font(44, 400); g.fillText(note, 36, 206);
-    } else {
-      g.fillStyle = '#c9c2b0'; font(34, 400); g.fillText('Power cells', 34, 52); g.fillText('Richium', 34, 168);
-      const pips = (x, n, lit, on, off) => { for (let i = 0; i < n; i++) { g.fillStyle = i < lit ? on : off; g.fillRect(x + i * 46, 68, 38, 40); } };
-      pips(34, s.coresNeeded, s.cores, '#4fb8ff', '#1b2730');
-      g.fillStyle = '#2a2114'; g.fillRect(34, 184, 430, 40);
-      g.fillStyle = '#ffae3d'; g.fillRect(34, 184, 430 * Math.min(1, s.ore / s.quota), 40);
-      g.fillStyle = '#e9dfc7'; font(40); g.fillText(`${s.ore} of ${s.quota}`, 482, 218);
-      g.fillStyle = charge < 25 ? '#ff5a3c' : '#e9dfc7';
-      font(34); g.fillText('GRID', 560, 47);
-      font(74); g.fillText(charge ? `${charge}%` : 'DOWN', 560, 118);
-    }
-    texture.needsUpdate = true;
+    liftBoard(this.boardArt, s, charge);
   }
 
   /** The cart's rails, through the gate and onto the car, and the load that comes up the tub. */
@@ -678,60 +623,65 @@ export class Renderer {
 
   // ---- Events ----
 
-  ping(x, z, { range, speed = 10, strength = 1, color, tail = 1.1, privateTo, sonar }) {
-    this.pings.push({ x, z, t: 0, range, speed, strength, color, tail, privateTo, sonar });
+  ping(x, z, { range, speed = 10, strength = 1, color, tail = 1.1, privateTo, sonar }, age = 0) {
+    this.pings.push({ x, z, t: age, range, speed, strength, color, tail, privateTo, sonar });
     if (this.pings.length > MAX_PINGS) {
       const expendable = this.pings.findIndex((p) => p.sonar == null);
       this.pings.splice(Math.max(0, expendable), 1);
     }
   }
 
-  react(e, view) {
-    const P = this.particles, self = view.snap.slot;
+  // A camera cut brings back sound rings at their recorded age. Kicks and
+  // particle bursts belong only to an event the player sees happen.
+  #sound(e, self, age) {
+    const ring = settings => this.ping(e.x, e.z, settings, age);
     switch (e.what) {
       case 'planted': case 'bloom': case 'sporeHit':
-        this.ping(e.x, e.z, { range: 5, speed: 6, color: [0.44, 0.96, 0.76], strength: 0.65 });
-        P.burst(e.what === 'planted' ? 14 : 30, { x: e.x, z: e.z, y: e.what === 'bloom' ? e.b * 0.21 : 0.32, spread: 0.83, vy: 1.4,
-          gravity: 3.2, life: 0.83, jitter: 0.13, size: 0.053, color: [1.1, 0.56, 0.04] });
+        ring({ range: 5, speed: 6, color: [0.44, 0.96, 0.76], strength: 0.65 });
         break;
       case 'rupture': case 'sealed':
-        this.ping(e.x, e.z, { range: 10, speed: 10, color: [0.3, 1.0, 0.6], strength: 0.83 });
+        ring({ range: 10, speed: 10, color: [0.3, 1.0, 0.6], strength: 0.83 });
         break;
       case 'made': case 'sabotage':
-        this.ping(e.x, e.z, { range: 9, speed: 10, color: [0.97, 0.53, 0.14], strength: 0.7 });
+        ring({ range: 9, speed: 10, color: [0.97, 0.53, 0.14], strength: 0.7 });
         break;
       case 'fieldCall':
-        this.ping(e.x, e.z, { range: 8, speed: 12, color: [1, 0.64, 0.19], strength: e.b ? 0.65 : 1, tail: 0.87 });
+        ring({ range: 8, speed: 12, color: [1, 0.64, 0.19], strength: e.b ? 0.65 : 1, tail: 0.87 });
         break;
-      case 'footstep': this.ping(e.x, e.z, { range: 4 + 6 * e.b, color: [0.22, 0.75, 1.0], strength: 0.5 + 0.6 * e.b }); break;
+      case 'footstep': ring({ range: 4 + 6 * e.b, color: [0.22, 0.75, 1.0], strength: 0.5 + 0.6 * e.b }); break;
       case 'falseStep': {
         // The second foot rings longer and carries the green of the repellent.
         const color = e.b ? [0.12, 1.0, 0.55] : [0.22, 0.75, 1.0];
-        this.ping(e.x, e.z, { range: 5, color, strength: 0.86, tail: e.b ? 0.54 : 1.1, privateTo: self });
+        ring({ range: 5, color, strength: 0.86, tail: e.b ? 0.54 : 1.1, privateTo: self });
         break;
       }
-      case 'motor': this.ping(e.x, e.z, { range: 6 + 5 * e.b, speed: 9, color: [0.55, 0.62, 0.9], strength: 0.4 + 0.5 * e.b, tail: 0.8 }); break;
-      case 'landed': case 'gate': this.ping(e.x, e.z, { range: 15, speed: 13, color: [1.0, 0.72, 0.36], strength: 1.1, tail: 0.6 }); break;
-      case 'heartbeat': this.ping(e.x, e.z, { range: 4.5, speed: 6, color: [1.0, 0.10, 0.16], strength: 0.9 }); break;
-      case 'rummage': this.ping(e.x, e.z, { range: 7, color: [1.0, 0.66, 0.22], strength: 0.8 }); break;
-      case 'draw': this.ping(e.x, e.z, { range: 3.6, color: [0.36, 1.0, 0.69], strength: 0.55 }); break;
-      case 'pick': {
-        this.ping(e.x, e.z, { range: 11, color: [1.0, 0.66, 0.22], strength: 1.1 });
-        if (e.a === self) this.cam.kick = 0.5;
-        break;
-      }
-      case 'skitter': if (e.a !== self) this.ping(e.x, e.z, { range: 3, color: [0.5, 0.2, 0.7], strength: 0.4 }); break;
+      case 'motor': ring({ range: 6 + 5 * e.b, speed: 9, color: [0.55, 0.62, 0.9], strength: 0.4 + 0.5 * e.b, tail: 0.8 }); break;
+      case 'landed': case 'gate': ring({ range: 15, speed: 13, color: [1.0, 0.72, 0.36], strength: 1.1, tail: 0.6 }); break;
+      case 'heartbeat': ring({ range: 4.5, speed: 6, color: [1.0, 0.10, 0.16], strength: 0.9 }); break;
+      case 'rummage': ring({ range: 7, color: [1.0, 0.66, 0.22], strength: 0.8 }); break;
+      case 'draw': ring({ range: 3.6, color: [0.36, 1.0, 0.69], strength: 0.55 }); break;
+      case 'pick': ring({ range: 11, color: [1.0, 0.66, 0.22], strength: 1.1 }); break;
+      case 'skitter': if (e.a !== self) ring({ range: 3, color: [0.5, 0.2, 0.7], strength: 0.4 }); break;
       // However far it goes, it gets there in the same time and lingers for as long.
-      case 'sonar': this.ping(e.x, e.z, { range: e.b, speed: e.b * 1.18, color: [0.62, 0.36, 1.0], strength: 1.5, tail: 3.1 / e.b, sonar: e.a }); break;
-      case 'spray': {
-        this.ping(e.x, e.z, { range: 7, color: [0.3, 1.0, 0.6], strength: 1 });
-        if (e.a === self) this.cam.kick = 1;
+      case 'sonar': ring({ range: e.b, speed: e.b * 1.18, color: [0.62, 0.36, 1.0], strength: 1.5, tail: 3.1 / e.b, sonar: e.a }); break;
+      case 'spray': ring({ range: 7, color: [0.3, 1.0, 0.6], strength: 1 }); break;
+      case 'snare': case 'grapple': ring({ range: 9, color: [1, 0.2, 0.3], strength: 1.3 }); break;
+    }
+  }
+
+  react(e, view) {
+    const P = this.particles, self = view.snap.slot;
+    this.#sound(e, self);
+    switch (e.what) {
+      case 'planted': case 'bloom': case 'sporeHit':
+        P.burst(e.what === 'planted' ? 14 : 30, { x: e.x, z: e.z, y: e.what === 'bloom' ? e.b * 0.21 : 0.32, spread: 0.83, vy: 1.4,
+          gravity: 3.2, life: 0.83, jitter: 0.13, size: 0.053, color: [1.1, 0.56, 0.04] });
         break;
-      }
+      case 'pick': if (e.a === self) this.cam.kick = 0.5; break;
+      case 'spray': if (e.a === self) this.cam.kick = 1; break;
       case 'misted': P.burst(60, { x: e.x, y: 0.7, z: e.z, spread: 2.2, vy: 0.8, color: [0.12, 0.5, 0.26], size: 0.11, life: 1.2, drag: 2, grow: 2, jitter: 0.4 }); break;
       case 'seared': P.burst(26, { x: e.x, y: 0.7, z: e.z, spread: 1.7, vy: 1.1, color: [3.2, 0.8, 0.2], size: 0.026, life: 0.7, gravity: 4 }); break;
       case 'eaten': P.burst(22, { x: e.x, y: 0.9, z: e.z, spread: 1.3, vy: 0.8, color: [1.3, 0.54, 0.21], size: 0.025, life: 0.65, gravity: 5, jitter: 0.19 }); break;
-      case 'snare': case 'grapple': this.ping(e.x, e.z, { range: 9, color: [1, 0.2, 0.3], strength: 1.3 }); break;
       case 'coreFed': P.burst(50, { x: e.x, y: 1.1, z: e.z, spread: 1.6, vy: 1.2, color: [0.4, 1.3, 2.4], size: 0.03, life: 0.9, gravity: 2 }); break;
       case 'loot': if (e.a > 0) P.burst(16, { x: e.x, y: 0.9, z: e.z, spread: 0.6, vy: 0.9, color: [0.9, 0.8, 0.5], size: 0.02, life: 0.7 }); break;
       case 'twitch': this.shakes.set(e.a, 1); break;
@@ -754,12 +704,17 @@ export class Renderer {
     gl.compile(this.scene, this.camera);
     gl.compile(this.spares, this.camera);
     for (const pass of this.post.passes) gl.compile(pass.scene, pass.camera);
+    // The first find draws the object offscreen, then its card over the finished frame.
+    gl.setRenderTarget(this.find.target);
+    gl.compile(this.find.scene, this.find.camera);
     gl.setRenderTarget(null);
+    gl.compile(this.find.flat, this.find.camera);
   }
 
   /** Move a recorded view to another instant without carrying a jet,
    * an open lid or the previous camera through the cut. */
   #seek(view, history) {
+    this.find.clear();
     this.time = view.snap.time;
     this.#cage(view.snap, view.stage, 1);
     this.lastSlot = null;
@@ -777,11 +732,7 @@ export class Renderer {
     this.jets.live.clear();
     this.particles.live.length = 0;
     this.pings.length = 0;
-    for (const { event, age } of history) {
-      if (!['sonar', 'fieldCall', 'footstep', 'rummage', 'heartbeat', 'snare', 'grapple'].includes(event.what)) continue;
-      this.react(event, view);
-      this.pings.at(-1).t = age;
-    }
+    for (const { event, age } of history) this.#sound(event, view.snap.slot, age);
   }
 
   draw(dt, view, look, history = null) {
@@ -798,8 +749,7 @@ export class Renderer {
     this.purchase.update(dt, view);
     this.#people(dt, view, me, look);
     this.#falseCrew(dt, view);
-    this.air.update(snap);
-    this.spores.update(dt, snap, this.particles, hive);
+    this.spores.update(dt, snap, this.particles, hive, !!history);
     const target = hive && !look.free && !view.stage && snap.me.site;
     shared.uPlant.value.set(target ? target.x : -1, target ? target.z : -1);
     this.#fixtures(dt, snap, view.stage);
@@ -807,6 +757,7 @@ export class Renderer {
     this.#lights(view, me, hive, look);
     this.#echo(dt, me, snap, hive, view.stage);
     this.#night(dt, me, snap, hive, view.stage, look, !!history);
+    this.air.update(snap, !shared.uMood.value);
     this.#harm(dt, view.harm);
     this.gl.info.reset();
     this.#cast(view);
@@ -830,7 +781,8 @@ export class Renderer {
     lens.uDaze.value = hive && !outside ? Math.max(lens.uSpray.value, still ? 0 : ringing) : 0;
     lens.uSwim.value = still ? 0 : this.time;
     lens.uGray.value += ((me && !me.alive && !view.stage ? (snap.me.fate && c.mourned > 5 ? 0.12 : 0.75) : 0) - lens.uGray.value) * ease(2, dt);
-    lens.uExposure.value = hive ? 1.55 : 1.3;
+    lens.uExposure.value = look.free?.exposure ?? (hive ? 1.55 : 1.3);
+    lens.uHazeWeight.value = look.free?.haze ?? 1;
 
     const gl = this.gl;
     if (shared.uHeadOn.value > 0) {
@@ -971,7 +923,7 @@ export class Renderer {
     if (on) {
       const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
       // A jump of view is a cut. Easing from straight behind would never leave it.
-      if (this.headDir.dot(dir) < 0) this.headDir.copy(dir);
+      if (firstView || this.headDir.dot(dir) < 0) this.headDir.copy(dir);
       this.headDir.lerp(dir, ease(16, dt)).normalize();
       const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
       const at = shared.uHead.value.copy(cam.position).addScaledVector(right, 0.14);

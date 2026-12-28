@@ -8,7 +8,8 @@ pub struct Act {
     pub charges: i32,
     /// How long a repelled or scanned mimic stays outlined.
     pub tag: f32,
-    pub scan: f32,
+    /// Extra time beyond a practised search, before the light credit.
+    pub scan_extra: f32,
     pub scan_fuel: f32,
     /// Snare wind-up: the victim's window to spray for themselves.
     pub snare: f32,
@@ -22,9 +23,9 @@ pub struct Act {
 }
 
 pub const ACTS: [Act; 3] = [
-    Act { miner_speed: 1.00, charges: 2, tag: 12.0, scan: 0.9, scan_fuel: 6.0, snare: 1.7, eat: 12.0, mimic_speed: 2.8, set_time: 0.60, sonar_cooldown: 3.0, bot_bluff: 0.06 },
-    Act { miner_speed: 0.98, charges: 2, tag: 10.0, scan: 1.0, scan_fuel: 8.0, snare: 1.5, eat: 10.0, mimic_speed: 2.9, set_time: 0.50, sonar_cooldown: 2.5, bot_bluff: 0.18 },
-    Act { miner_speed: 0.96, charges: 2, tag: 8.0, scan: 1.1, scan_fuel: 10.0, snare: 1.3, eat: 8.0, mimic_speed: 3.0, set_time: 0.38, sonar_cooldown: 2.0, bot_bluff: 0.32 },
+    Act { miner_speed: 1.00, charges: 2, tag: 12.0, scan_extra: 0.35, scan_fuel: 6.0, snare: 1.7, eat: 12.0, mimic_speed: 2.8, set_time: 0.60, sonar_cooldown: 3.0, bot_bluff: 0.06 },
+    Act { miner_speed: 0.98, charges: 2, tag: 10.0, scan_extra: 0.55, scan_fuel: 8.0, snare: 1.5, eat: 10.0, mimic_speed: 2.9, set_time: 0.50, sonar_cooldown: 2.5, bot_bluff: 0.18 },
+    Act { miner_speed: 0.96, charges: 2, tag: 8.0, scan_extra: 0.75, scan_fuel: 10.0, snare: 1.3, eat: 8.0, mimic_speed: 3.0, set_time: 0.38, sonar_cooldown: 2.0, bot_bluff: 0.32 },
 ];
 
 // The clock is how long the shift has to run before nothing about it gets any worse. It brings on the acts and wears
@@ -75,11 +76,12 @@ pub const TAP_HOLD: f32 = 1.0;
 pub const TANK_PER_MINER: f32 = 3.0;
 /// Sprays a burst pours away each second, for as long as there are any.
 pub const LEAK_RATE: f32 = 0.06;
-/// How fast that cloud fills, and how thick it must be before a hunter reels.
+/// Reach along the floor from a burst valve, time to fill, and dose that repels.
+pub const BURST_REACH: f32 = 9.0;
 pub const BURST_FILL: f32 = 7.0;
 pub const BURST_BITE: f32 = 0.35;
 pub const SEAL: f32 = 4.4;
-/// Longest trip through connected air, including the bends.
+/// Reach of a mature root through connected air, including the bends.
 pub const CLOUD_REACH: f32 = 13.0;
 pub const CLOUD_CLEAR: f32 = 5.0;
 /// How many metres of dense gas block recognition for miners.
@@ -121,8 +123,11 @@ pub const CREW_PER_HEAVY: usize = 4;
 pub const LEFT_OUT: u8 = 1;
 /// Seconds the drill takes over a lump. There is nothing to aim.
 pub const DRILL: f32 = 0.6;
-/// Seconds it takes to grind a spore out of the floor, root and all, however big it has grown.
-pub const UPROOT: f32 = 1.5;
+/// Seat the bit once per hold, then cut through one growth stage at a time.
+pub const UPROOT_SETUP: f32 = 1.2;
+pub const UPROOT_STAGE: f32 = 0.9;
+/// A miner can recognise the job before they are close enough to do it.
+pub const ROOT_SIGHT: f32 = 7.0;
 /// Lumps that stand out of a seam far enough for a pick. The drill cuts all `ORE_CAP`.
 pub const LOOSE: i32 = 2;
 pub const CASE_RANGE: f32 = 18.0;
@@ -206,6 +211,12 @@ pub const LIFT_PURSUIT: f32 = 12.0;
 /// Distance from the lift centre to the crew, with a clear first stride beyond it.
 pub const CREW_START: f32 = 5.35;
 pub const CLEAR_RUN: f32 = 1.65;
+/// Boarding marks (across, towards the door) from the centre of the lift.
+/// Fill the middle first. The loaded cart rides in the back right corner.
+pub const BOARD_PLACES: [(f32, f32); 8] = [
+    (-1.60, 0.40), (-0.70, -0.60), (0.40, 0.40), (1.50, 0.00),
+    (-1.55, -1.45), (1.60, 1.40), (0.00, -1.55), (-1.65, 1.55),
+];
 /// Clearance against walls and furniture. A hunter can get closer to a miner's boots.
 pub const WALK_RADIUS: f32 = 0.34;
 pub const FIXTURE_RADIUS: f32 = 0.32;
@@ -213,6 +224,8 @@ pub const WALK: f32 = 3.1;
 pub const SPRINT: f32 = 4.75;
 pub const CROUCH: f32 = 1.55;
 pub const FUEL_MAX: f32 = 100.0;
+/// Fuel in a sealed tin under a lid. A full tank earns a flare instead.
+pub const CACHE_FUEL: f32 = 18.0;
 pub const SPRINT_FUEL: f32 = 7.5;
 /// What a burning headlamp takes from the same tank each second.
 pub const LAMP_FUEL: f32 = 0.45;
@@ -266,6 +279,19 @@ pub const FAR_FIRST: f32 = 24.0;
 pub const COMPANY: f32 = 26.0;
 pub const COMPANY_RANGE: f32 = 18.0;
 pub const CROWD: f32 = 16.0;
+/// Back off a stalled step and take a wide path round the remembered bump.
+pub const BLOCK_DELAY: f32 = 0.8;
+pub const BLOCK_STEP: f32 = 0.85;
+pub const BLOCK_MEMORY: f32 = 5.0;
+pub const BLOCK_RADIUS: f32 = 1.2;
+pub const BLOCK_COST: f32 = 12.0;
+pub const BLOCK_WIDE: f32 = 2.5;
+/// Risk spray only after pushing towards the same nearby spot again.
+pub const BLOCK_PROBE: f32 = 0.65;
+pub const BLOCK_REACH: f32 = 1.6;
+/// If there is no room to run, stick with the job for a sprint instead.
+pub const FLEE_MIN: f32 = 2.0;
+pub const FLEE_FOR: f32 = 3.0;
 /// Maximum extra walking cost to investigate a field call along a route.
 pub const CALL_DETOUR: f32 = 9.0;
 /// The crew looks into a room before deciding which lid to open.
@@ -301,6 +327,10 @@ pub const SHORT_WORTH: f32 = 66.0;
 pub const SHORT_PANIC: f32 = 50.0;
 /// How much a repair has to be worth, less the walk and the dread of it, before a bot sets out.
 pub const ERRAND_LEAST: f32 = 25.0;
+/// After topping up the free miners, keep this many sprays in the tank before deferring pump duty.
+pub const SPRAY_RESERVE: f32 = 4.0;
+pub const PUMP_URGENT: f32 = 92.0;
+pub const PUMP_SPARE: f32 = 50.0;
 /// The odds of one close by at which a miner walks with the can out.
 pub const DRAW_ODDS: f32 = 0.55;
 /// How far off a bot will ask another to come along, and how long before it asks again.
@@ -392,10 +422,9 @@ pub const ESCORT: f32 = 58.0;
 pub const HAULER: f32 = 12.0;
 /// How much readier one without is to leave it for them.
 pub const LEAVE_IT: f32 = 15.0;
-/// How far from home a bot has to be before it leaves its load for whoever has the harness, and how near they have to
-/// be, as a share of that.
+/// Minimum distance home to justify passing a load, and maximum range to a wearer.
 pub const LEAVE_FAR: f32 = 30.0;
-pub const LEAVE_NEAR: f32 = 0.5;
+pub const HANDOFF: f32 = 9.0;
 /// How many seconds the bots leave the only harness for a person who has yet to take a tool.
 pub const AFTER_YOU: f32 = 45.0;
 /// How far out of its way a bot goes to fill the other hook.
@@ -418,6 +447,8 @@ pub const MINE: f32 = 4.4;
 pub const RESUPPLY: f32 = 1.6;
 pub const REACH: f32 = 2.3;
 pub const SCAN_RANGE: f32 = 6.5;
+pub const SCAN_LIGHT: f32 = 0.6;
+pub const SCAN_CREDIT: f32 = 0.35;
 /// Needle units from centre when the first scanner locks on. The safe band is one unit either side.
 pub const BREATH_START: f32 = 2.15;
 /// Strafe speed across the gauge. Leave time to recognise the direction and release the key.
@@ -488,6 +519,10 @@ pub const BRACE_GAP: f32 = 0.86;
 pub const FLANK_RADIUS: f32 = 1.25;
 /// Extra path cost under a lamp and how far a stalking bot can cut a corner.
 pub const GLARE_COST: f32 = 1.6;
+/// Extra walking cost through a burst pipe's repellent cloud.
+pub const LEAK_COST: f32 = 15.0;
+/// Extra value per metre closer to a machine feeding a sheltered miner's leak.
+pub const STARVE_LEAK: f32 = 8.0;
 pub const STALK_AHEAD: f32 = 2.5;
 pub const SNARE_LEASH: f32 = 4.2;
 pub const SNARE_DRAG: f32 = 0.35;
@@ -561,6 +596,8 @@ pub const SPRAY_SWAY: f32 = 1.0;
 pub const SPRAY_DRAG: f32 = 0.25;
 /// Swerves a second.
 pub const SPRAY_WEAVE: f32 = 0.45;
+/// How fast a reeling hunter bot can turn its back towards cover, in radians per second.
+pub const REPEL_TURN: f32 = 3.0;
 /// How far a sprayed bot keeps from the crew and the cloud.
 pub const REPEL_CLEARANCE: f32 = 4.0;
 pub const DIGEST: f32 = 3.5;

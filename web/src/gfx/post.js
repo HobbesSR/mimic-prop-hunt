@@ -213,7 +213,7 @@ uniform bool uMarked;
 // Somebody you have by the arms: the colour of their outline, and how strong it is.
 uniform vec4 uPull;
 uniform mat4 uUnproject;
-uniform float uTime, uFear, uHurt, uEcho, uExposure, uFlash, uGray, uSpray, uDazzle, uDaze, uSwim, uNight, uMood;
+uniform float uTime, uFear, uHurt, uEcho, uExposure, uHazeWeight, uFlash, uGray, uSpray, uDazzle, uDaze, uSwim, uNight, uMood;
 uniform vec2 uSize;
 in vec2 vUv;
 out vec4 outColor;
@@ -295,7 +295,7 @@ void main() {
     c = mix(c, ghost, 0.36 * uDaze);
   }
   vec4 haze = texture(tHaze, uv);
-  c = mix(c * haze.a + haze.rgb, c, uEcho);
+  c = mix(c, c * haze.a + haze.rgb, uHazeWeight * (1.0 - uEcho));
   c += texture(tBloom, uv).rgb * mix(0.16 * min(1.0, haze.a * 1.5), 0.30, uEcho);
   c *= uExposure;
   // Eyes made for the dark: light on the body washes the whole view out, worst at the edges.
@@ -354,7 +354,7 @@ export class Post {
       ...signals, tReturns: { value: null }, tHaze: { value: null }, tBloom: { value: null }, uTime: shared.uTime, uEcho: shared.uEcho, uNight: shared.uNight, uMood: shared.uMood,
       tMarks: { value: null }, uMarked: { value: false }, uPull: { value: new THREE.Vector4() },
       uFear: { value: 0 }, uHurt: { value: 0 }, uSpray: { value: 0 }, uDazzle: { value: 0 }, uDaze: { value: 0 }, uSwim: { value: 0 },
-      uExposure: { value: 1.25 }, uFlash: { value: 0 }, uGray: { value: 0 }, uSize: { value: new THREE.Vector2() },
+      uExposure: { value: 1.25 }, uHazeWeight: { value: 1 }, uFlash: { value: 0 }, uGray: { value: 0 }, uSize: { value: new THREE.Vector2() },
     });
     this.targets = [];
   }

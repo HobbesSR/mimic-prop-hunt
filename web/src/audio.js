@@ -430,7 +430,7 @@ export class Audio {
       case 'ore': if (mine) chime([988, 1319], 0.18, 0.06); break;
       case 'coreTaken': { const o = mine ? flat(0.8, 0.5) : near(0.6, 0.5); this.#voice(o, { dur: 0.7, from: 110, to: 440, gain: 0.25, attack: 0.05 }); break; }
       case 'kitMade': { const o = near(1); for (const t of [0, 0.09, 0.2]) this.#noise(o, { t, dur: 0.05, from: 1900 - t * 3000, to: 500, gain: 0.7, q: 4 }); if (mine) chime([587, 880], 0.1, 0.07); break; }
-      case 'kitTaken': { const o = near(0.7); this.#noise(o, { dur: 0.09, from: 1300, to: 420, gain: 0.6, q: 2 }); break; }
+      case 'kitReturned': case 'kitTaken': { const o = near(0.7); this.#noise(o, { dur: 0.09, from: 1300, to: 420, gain: 0.6, q: 2 }); break; }
       case 'oreTaken': case 'oreDropped': {
         // Rock knocking on rock in a canvas sling.
         const o = near(e.what === 'oreTaken' ? 0.6 : 1), down = e.what === 'oreDropped';

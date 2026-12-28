@@ -1,14 +1,64 @@
 # Mimic Hunt
 
-A **reverse prop hunt** in your browser. Miners need ore and power cells to escape a dying asteroid mine. Mimics can become the very things the crew has to open. Play either side with bots or friends on a local network.
+The scanner says the toolbox is **Clear**. Your partner steps back and raises the spray anyway.
 
-[![Mimic Hunt. Miners dig for ore and collect a power cell. A mimic copies a toolbox and grabs the miner who opens it. A teammate sprays it off. Another toolbox rides the lift out with them.](media/mimic-hunt.gif)][film]
+**A reverse prop hunt in your browser.** The miners need what’s inside. A mimic can *be* the box. Play either side with bots or friends on a local network. Every shift digs a different mine.
+
+[![A mimic copies a toolbox and catches a miner. A teammate sprays it off. They fill the cart and the sockets, call the lift and ride up with an extra toolbox.](media/mimic-hunt.gif)][film]
 
 [Download The Last Pull · 34 seconds with sound, filmed on an earlier build · MP4, 40 MB][film]
 
 [film]: https://github.com/HobbesSR/mimic-prop-hunt/raw/refs/heads/main/media/mimic-hunt.mp4
 
-[Join a friend](#join-a-friend) · [Play solo or host](#play-solo-or-host) · [Learn both sides](#play-both-sides) · [Edit the mine](#edit-the-mine) · [Work on the game](#work-on-the-game)
+[Play solo or host](#play-solo-or-host) · [Join a friend](#join-a-friend) · [Watch a shift](#watch-a-shift) · [Work on the game](#work-on-the-game)
+
+## One miner has to get out
+
+[![Seat blue cells and load gold ore. Steady the call box needle in green, then board the lift.](media/first-order.png)](media/first-order.png)
+
+Learn the way home first. Yellow signs lead back to the **Shaft**. Hold **Tab** for the map. Fill both gauges to call the lift. The klaxon brings company. Save a burst for the gate.
+
+| Power cells → sockets | Richium → cart |
+| --- | --- |
+| ![A blue cell lights a cradle on the wall.](web/assets/guide-cell.webp) | ![A seam of gold crystals in the rock.](web/assets/guide-ore.webp) |
+| Hold **E** and slide the cell out. The room goes dark. **F** lights your lamp. Boxes on the gauge mean more cells are hidden under lids. | Hold **E** and guide the pick over each crystal. Look down and tap **E** to take the ore. |
+
+**Go in pairs.** One carries. One draws spray with **R**. With both hands full, drawing spray drops your load.
+
+In **Tutorials → Miners**, watch a job, then choose **Try it**. The film waits at each step. Turn on **Continuous** to watch straight through. **Workshop** and **Mimics** show how to keep the mine alive or tear it apart.
+
+## Inside the toolbox
+
+[![Lindqvist’s headlamp picks out one of two orange toolboxes in the Refinery.](media/twins.jpg)](media/twins.jpg)
+
+**Which one do you open?** A scan costs fuel and takes at least as long as a practised search. You keep your eyes up. The hunter gets to lie.
+
+| 1 · Inside the box | 2 · Outside the box |
+| :---: | :---: |
+| [![Sonar shows two miners. The mimic steadies the needle in green.](media/bluff.jpg)](media/bluff.jpg) | [![The scanner gives the nearer toolbox a green tick.](media/clear.jpg)](media/clear.jpg) |
+| The mimic steers with **A** or **D** and lets go in green. | Lindqvist holds **right mouse**. The scanner reads **Clear**. |
+| **3 · The last pull** | **4 · The rescue** |
+| [![One leftward pull will slide the bolt open.](media/bolt.jpg)](media/bolt.jpg) | [![A partner fires green spray at the hunter wrapped around Lindqvist.](media/save.jpg)](media/save.jpg) |
+| Hold **E** and slide the bolt with the mouse. Lost sight of your partner? Release **E** to look up. The bolt waits. | The toolbox opens its arms. One **left click** from the lookout breaks the grip. |
+
+**As a miner**, face an approaching hunter to spoil its lunge. At a lock your eyes are down. Even a head-on attack can catch you. Out of spray? Tap **E** beside a pinned friend and pull with the swing.
+
+**As a mimic**, tap **E** to copy a prop. Shut its lid with **F**. Press **Space** to fold, then listen. Wait for the last pull or spring at a turned back with **left click**. A second hunter can take the rescuer. Stop every rider to win. Stow away with a miner and the crew still wins.
+
+## What changes on the next trip
+
+| Another tool? | Low on spray? | A spore took root |
+| --- | --- | --- |
+| ![A harness and a spare flare.](web/assets/guide-find.webp) | ![An orange wheel on the spray line.](web/assets/guide-leak.webp) | ![A purple crown, three drops and a drill.](web/assets/guide-crown.webp) |
+| Every real case pays. A harness frees your hands. Tools and pipe collars come with fuel or, if the tin won’t fit, a flare to throw with **G**. | Hold **Tab**. Trace the pipe to the first red ring. Match its number to the wheel. Shut the leak, then mend it with a wrench and kit. The Refinery still feeds the tank directly. | A folded mimic plants a bud with **G**. Its gas eats machinery. Spray once per stage or aim the rock drill at its foot and hold **E**. Older roots take longer. |
+
+In **How to play**, flip the picture, look up a mark in **Signs** or open **Full rules**. **Watch & practise** stops at each decision. Step back or press **H** for a tip. [Miner controls](docs/14.1-miners.md) · [Mimic tactics](docs/14.2-mimics.md) · [The way out](docs/14.4-lift-and-objectives.md)
+
+## Watch a shift
+
+In **Shift stories → Two clear scans**, pause as **Vance** checks the toolbox. Switch to **Hush**. See how the hunter fights to keep the trace flat. Now watch **Okafor**. There’s one burst left in that can.
+
+Your report opens on the **Whole shift**. Follow the trails to see where the crew split up. Choose **Highlights** to jump to an ambush or a rescue. After solo play, pick a chapter or a **hiding place** and choose **Watch in 3D** to see who walked past.
 
 ## Join a friend
 
@@ -24,68 +74,17 @@ npm ci
 npm start
 ```
 
-Open [localhost:8080](http://localhost:8080) and choose **Play as a miner** or **Play as a mimic**. Bots take the other seats.
-
-New to the mine? Choose **First shift**. Watch a short scene and choose **Try it**. Rescue a miner, then take the hunter’s side and steer through the spray.
+Open [localhost:8080](http://localhost:8080). Pick a side. Bots fill the other seats.
 
 To host, use `npm run lan` in place of `npm start`. Choose **Host a game**, share the address and code from the lobby, then press **Start**. Set `PORT` to change the port. Play with people you trust. [Network play](docs/22.5-server.md) · [Information limits](docs/15-information-rules.md#known-leak)
 
-## Play both sides
-
-[![A miner in the dark of the Refinery. The headlamp falls on the nearer of two red toolboxes that stand side by side.](media/twins.jpg)](media/twins.jpg)
-
-*Lindqvist is looking for a spare power cell. Only one of those toolboxes was here when the lift arrived.*
-
-**WASD** moves, the mouse looks and **Tab** shows the map. The tunnels change every shift. Listen for footsteps.
-
-**Miners** · Fill the sockets behind the lift with power cells, and the cart beside it with richium. Every cell you take leaves a region dark. Hold **E** and aim at gold to mine, then pick up what falls and carry it home. Mend the pump early or you’ll run out of spray. With everything loaded, call the lift at the yellow box and get aboard.
-
-**Mimics** · Tap **E** to copy a prop. **Space** folds you in or lets you stand. While set you see sound. Let them reach inside, or **left-click** to spring at a turned back. **F** opens or shuts your lid. Tap **R** standing to shed your shell and run bare.
-
-### What breaks
-
-| The tool wall in the Shaft | A repair kit in the making |
-| :---: | :---: |
-| [![Four hooks. A crimper and a wrench hang on two, and two are empty.](media/wall.jpg)](media/wall.jpg) | [![A gloved hand carries the first of four numbered leads across the kit bench.](media/splice.jpg)](media/splice.jpg) |
-| Tap **E** to take a tool. The wrench mends and the crimper makes repair kits. A harness hauls two loads and a drill digs, once you find them. | Only the crimper can, at the bench in the first room off the trunk. Carry it with both hands full and a friend watching. |
-
-Every shut box holds something: a cell, a drill, a harness or a collar for a pipe. The lift can’t leave without some of those cells. [Tools and finds](docs/14.6-workshop.md)
-
-### Lose the grid
-
-A folded mimic grows a spore. Aim at the floor and press **G**. Its amber fog eats machines, pipes and the cradles that feed the lamps. Each spray kills one stage.
-
-The spray comes up a pipe from the pump in the deep. A burst pours it out in a green cloud that drives mimics off.
-
-A broken cradle shorts, and every lamp dips until somebody cuts it off. If the grid fails, only the red ones are left and hunters get stronger by the minute. [The dead grid](docs/14.7-gas.md)
-
-### Inside the toolbox
-
-A shut case waits in the dark. This one is listening.
-
-| 1 · The bluff | 2 · The scan |
-| :---: | :---: |
-| [![In the purple of its own sonar, the mimic faces two miners and steadies a needle in the green band.](media/bluff.jpg)](media/bluff.jpg) | [![A headlamp picks a red toolbox out of the dark. The miner’s scanner marks it clear.](media/clear.jpg)](media/clear.jpg) |
-| The mimic steers with **A** or **D** and lets go in the green. | Lindqvist holds **right mouse** to scan. The display reads **Clear**. |
-| **3 · The lock** | **4 · The rescue** |
-| [![The lock fills the screen. One leftward pull will slide the bolt open.](media/bolt.jpg)](media/bolt.jpg) | [![By headlamp, a second miner sprays the unfolded mimic and frees Lindqvist.](media/save.jpg)](media/save.jpg) |
-| Hold **E** and slide the bolt with the mouse or arrow keys. Release **E** now to back out. | The last pull traps Lindqvist. A teammate draws spray with **R** and **left-clicks** to free them. |
-
-Searching and mining put your spray away. Drawing it again takes a moment and drops whatever you’re carrying. Keep a partner close.
-
-After the shift, scrub through the replay map to see every hiding place you walked past.
-
-[Match rules](docs/14-match-rules.md) · [Miner controls](docs/14.1-miners.md) · [Mimic tactics](docs/14.2-mimics.md) · [The way out](docs/14.4-lift-and-objectives.md)
-
 ## Edit the mine
 
-[![A Blender study of the ore cart. Orange guides mark each leg, a wireframe shows the shell unfolding, and the finished creature carries the cart on its back.](media/ore-cart.jpg)](media/ore-cart.jpg)
+[![One cart in three poses. Folded, wireframe on four legs, then a living mimic.](media/ore-cart.jpg)](media/ore-cart.jpg)
 
-*One ore cart in Blender. Orange guides mark its leg joints. The walk comes from the game’s animation system.*
-
-- `art/props.blend` · **Overlays → Extras** reveals joints. The cart clothes the body from `art/mimic.blend`. [Joints](docs/22.4.2-assets.md#joints) · [Living shapes](docs/22.4.2-assets.md#living-shapes)
+- `art/props.blend` · **Overlays → Extras** reveals leg joints. The body under the cart lives in `art/mimic.blend`. [Living shapes](docs/22.4.2-assets.md#living-shapes)
 - `art/crew.blend` · Fit tools to the gloves. [Working hands](docs/22.4.6-miners.md)
-- `art/level.blend` · Move the lift and machines. Export both plan and scenery. Check `npm run shots -- above shaft`. [Level plan](docs/22.4.2-assets.md#level) · [Export commands](docs/22.4.2-assets.md#export)
+- `art/level.blend` · Move the lift and machines. Export plan and scenery together. [Export commands](docs/22.4.2-assets.md#export)
 
 ## Work on the game
 
@@ -95,17 +94,16 @@ Rust in `core/` owns the mine, light, rules and bots. Its WebAssembly runs local
 | --- | --- |
 | `npm run dev` | Serve locally and rebuild on edits |
 | `npm run build` | Build the browser files in `web/dist/` |
-| `npm run shots -- bluff clear bolt save` | Build and replay the four views above in Chrome or Edge. Find them in `.shots/` |
-| `npm run shots -- broken mend burst` | See a machine break down, hold the panel that mends it and stand in the mist from a burst pipe |
-| `npm run balance -- 200 4 3 --hive` | Play 200 headless matches and follow ambushes through to rescues or meals |
-| `npm test` | Run every suite, including browser play when Chrome or Edge is installed |
+| `npm run shots -- bluff clear bolt save` | Replay the toolbox sequence in Chrome or Edge |
+| `npm run balance -- 200 4 3 --hive` | Measure ambushes, rescues and meals |
+| `node tools/field-guide.mjs` | Photograph the lessons after a build |
+| `npm run stories -- 20 423000 4 3` | Rank bot games and print story links after a build |
+| `npm test` | Run all suites. Browser play needs Chrome or Edge |
 
-[Next experiment](docs/42.3-experiments.md) · `npm run docs` lists the guides. Update the rules and in-game help together.
+[Art bible](docs/22.4.8-art-direction.md) · [Next experiment](docs/42.3-experiments.md) · `npm run docs` lists the guides. Update the rules and in-game help together.
 
 [Features](docs/13-features.md) · [Code map](docs/22-ownership.md) · [Documentation index](docs/00-index.md) · [Verification](docs/31-verification.md) · [Playtest tools](docs/31.1-tools.md) · [Agent instructions](AGENTS.md)
 
 ## Licence
 
-[MIT](LICENSE). The game ships three.js and parts of Rust’s standard library. Keep [their notices](THIRD-PARTY-NOTICES.txt) with any hosted build. The build copies them into `web/dist/` and Settings links to them.
-
-The earlier Garry’s Mod version lives in `mimic_hunt/` with its own README. Garry’s Mod belongs to its owners. This is an independent project.
+[MIT](LICENSE). Keep [third-party notices](THIRD-PARTY-NOTICES.txt) with any hosted build. The build copies them into `web/dist/` and Settings links to them.

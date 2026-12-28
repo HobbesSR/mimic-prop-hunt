@@ -20,6 +20,23 @@ const REGIONS: [&str; 6] = ["the Shaft", "Processing", "Refinery", "Maintenance"
 
 const SHAPES: [&str; 14] = ["crate", "barrel", "locker", "toolbox", "cart", "cylinders", "generator", "chair", "vendor", "boulder", "stack", "cradle", "desk", "drum"];
 
+fn cargo(a: &Actor) -> String {
+    let mut loads = vec![];
+    if a.cells == 1 { loads.push("a CELL".into()); }
+    if a.cells > 1 { loads.push(format!("{} CELLS", a.cells)); }
+    if a.ore > 0 { loads.push(format!("{} richium", a.ore)); }
+    let mut load = loads.join(" and ");
+    if a.hauling() {
+        load.push_str(if a.harnessed() { " on its hooks" } else { " in its arms" });
+    }
+    if a.parts {
+        if a.hauling() { load.push_str(" and "); }
+        load.push_str("a repair kit in its arms");
+    }
+    if load.is_empty() { return "no load".into(); }
+    load
+}
+
 /// What the last few seconds were about, for whoever is caught next.
 #[derive(Default)]
 struct Memory {
@@ -67,9 +84,7 @@ impl Story {
     fn state(sim: &Sim, i: usize) -> String {
         let a = &sim.actors[i];
         let mut s = format!("{} spray", a.charges);
-        if a.cells > 0 { s += ", carrying a cell"; }
-        if a.parts { s += ", carrying a kit"; }
-        if a.ore > 0 { s += &format!(", carrying {} richium", a.ore); }
+        if a.carrying() { s += &format!(", carrying {}", cargo(a)); }
         if a.kit != Kit::None { s += &format!(", {}{:?}", if a.torn() { "torn " } else { "" }, a.kit); }
         if a.fuel < LAMP_LOW { s += ", lamp failing"; }
         s
@@ -170,7 +185,7 @@ impl Story {
         let mem = &mut self.memory;
         mem.freed.retain(|f| now - f.0 < 30.0);
         mem.caught.retain(|f| now - f.0 < 30.0);
-        mem.scanned.retain(|f| now - f.0 < 60.0);
+        mem.scanned.retain(|f| sim.actors[f.2].hidden());
     }
 
     fn trade(r: Role) -> &'static str {
@@ -251,18 +266,28 @@ impl Story {
             What::CutOff => self.say(sim, format!("   {} cuts off the short in {place}. Grid {:.0}%", self.who(a), sim.grid * 100.0)),
             What::Repaired => { self.memory.broke.remove(&b); self.say(sim, format!("   {} mends the {:?} in {place}", self.who(a), sim.map.stations[b].what)); }
             What::ScanMimic => { self.say(sim, format!("   {} scans {} and finds it out", self.who(a), self.who(b))); self.chain("scan finds a hunter"); }
-            What::Bluffed => { self.memory.scanned.push((now, b, a)); self.say(sim, format!("   {} holds its breath through {}'s scan", self.who(a), self.who(b))); self.chain("bluffed a scan"); }
+            What::Bluffed => {
+                let To::One(hunter) = e.to else { return };
+                self.memory.scanned.push((now, a, hunter));
+                self.say(sim, format!("   {} holds its breath through {}'s scan", self.who(hunter), self.who(a)));
+                self.chain("bluffed a scan");
+            }
             What::Repelled => {}
             What::Misted => self.say(sim, format!("   {} walks into mist", self.who(a))),
             What::Loot => if a != 0 { self.say(sim, format!("   {} opens a lid in {place}", match e.to { To::One(i) => self.who(i), _ => String::new() })) },
             What::Planted => self.say(sim, format!("   a root is planted in {place}")),
-            What::CoreTaken | What::CoreFed => {
-                let lift = sim.map.sockets.iter().any(|&h| sim.map.props[h].pos.dist(e.pos) < 0.1);
-                let who = if e.what == What::CoreTaken { self.who(a) } else { "a cell".into() };
-                self.say(sim, format!("   {who} {} {}. {}/{} in", if e.what == What::CoreTaken { "takes a cell from" } else { "goes into" },
-                    if lift { "a socket by the lift".into() } else { format!("{place} (lamps {})", if sim.dark[sim.map.sector_at(e.pos)] { "out" } else { "lit" }) }, sim.cells_in(), sim.cells_wanted()));
+            What::CoreTaken => {
+                let source = if matches!(sim.actors[a].focus, Focus::Core(_)) { "the floor in " } else { "" };
+                let light = if sim.dark[sim.map.sector_at(e.pos)] { "out" } else { "lit" };
+                self.say(sim, format!("   {} takes a cell from {source}{place} (lamps {light}). {}/{} in", self.who(a), sim.cells_in(), sim.cells_wanted()));
             }
-            What::OreBanked | What::Sealed | What::Collared | What::KitMade | What::KitTaken | What::FlareThrown | What::Relight | What::Rally =>
+            What::CoreDropped => {
+                let action = if b == 1 { "finds a cell with no room to carry it" } else { "drops a cell" };
+                self.say(sim, format!("   {} {action} in {place}", self.who(a)));
+            }
+            What::CoreFed => self.say(sim, format!("   {} seats a cell by the lift. {}/{} in", self.who(a), sim.cells_in(), sim.cells_wanted())),
+            What::Relight => self.say(sim, format!("   {} lights {place} again", self.who(b))),
+            What::OreBanked | What::Sealed | What::Collared | What::KitMade | What::KitReturned | What::KitTaken | What::FlareThrown | What::Rally =>
                 self.say(sim, format!("   {} {:?} in {place}", self.who(a), e.what)),
             What::OreTaken | What::OreDropped => self.say(sim, format!("   {} {} {b} richium in {place}", self.who(a), if e.what == What::OreTaken { "picks up" } else { "drops" })),
             What::KitLost => { self.say(sim, format!("   {}'s {:?} is torn in {place}", self.who(a), [Kit::None, Kit::Wrench, Kit::Harness, Kit::Drill, Kit::Crimper][b])); self.chain("harness torn"); }
@@ -276,6 +301,17 @@ impl Story {
             _ => {}
         }
     }
+}
+
+#[test]
+fn the_hunter_who_beat_the_scan_is_the_recipient_of_the_bluff() {
+    let sim = Sim::new(42, 3, 2);
+    let mut story = Story::new(&sim, 3);
+    let bluff = Event { what: What::Bluffed, to: To::One(4), a: 2.0, b: 0.0, seq: 1, pos: sim.actors[4].pos };
+    story.event(&sim, &bluff, &[]);
+    let trusted = |miner, hunter| story.context(&sim, miner, hunter, true, true).contains(&"had scanned it and trusted it");
+    assert!(trusted(2, 4));
+    assert!(!trusted(0, 4) && !trusted(2, 3));
 }
 
 /// Somebody new to the game: two stretches in five they stop where they are, and a hunter on them makes them freeze.

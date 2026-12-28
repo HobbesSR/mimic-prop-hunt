@@ -403,6 +403,7 @@ struct Finale {
     arrived: bool,
     escaped: usize,
     left: usize,
+    overlaps: usize,
     near: Option<f32>,
     snares: usize,
     grapples: usize,
@@ -526,6 +527,7 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
             }
         }
         for e in sim.events.iter().filter(|e| e.seq > last) {
+            if let Some(sample) = &mut crew_sample { sample.observe(&sim, e); }
             if let Some(sample) = &mut gas_sample { sample.observe(&sim, e, &mut gas_stats); }
             if let Some(sample) = &mut works_sample { sample.observe(&sim, e, &mut works_stats); }
             if let Some(sample) = &mut pace_sample { sample.observe(&sim, e); }
@@ -575,7 +577,11 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
         }
     }
     if let Some(stats) = &mut final_stats {
-        stats.escaped = sim.actors.iter().filter(|a| a.team == Team::Miner && a.escaped).count();
+        let riders: Vec<_> = sim.actors.iter().filter(|a| a.team == Team::Miner && a.escaped).collect();
+        stats.escaped = riders.len();
+        for (i, a) in riders.iter().enumerate() {
+            stats.overlaps += riders[..i].iter().filter(|b| a.pos.dist(b.pos) < 2.0 * WALK_RADIUS).count();
+        }
         stats.left = sim.actors.iter().filter(|a| a.team == Team::Miner && a.alive && !a.escaped).count();
     }
     for pair in pairs {
@@ -898,6 +904,12 @@ fn report_finales(all: &[Match]) {
         sum(&|c| c.escaped),
         sum(&|c| c.left),
         sum(&|c| c.meals)
+    );
+    println!(
+        "departures with multiple riders {}, with overlap {}, overlapping pairs {}",
+        sum(&|c| (c.escaped >= 2) as usize),
+        sum(&|c| (c.overlaps > 0) as usize),
+        sum(&|c| c.overlaps)
     );
     println!(
         "calls without snare or ambush {}, with teammate save {}, with mimic within 10 of lift {} (median first delay {})",

@@ -1,0 +1,148 @@
+﻿"""Render miniature cutouts from the original libraries.
+
+Run from the repository root with Blender 5.3:
+  blender --factory-startup -b --disable-autoexec --python-exit-code 1 --python tools/render_objects.py
+"""
+import json
+from pathlib import Path
+import sys
+
+import bpy
+from mathutils import Matrix, Vector
+
+ROOT = Path(__file__).resolve().parents[1]
+RECIPES = json.loads((ROOT / 'art' / 'miniatures.json').read_text(encoding='utf-8'))['models']
+RECIPES.update({f'open-{name}': {**recipe, 'opened': True}
+                for name, recipe in RECIPES.items() if recipe.get('opens')})
+
+# Give item names after -- to refresh just those cutouts.
+names = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+if set(names) - RECIPES.keys():
+    raise ValueError('Unknown item in ' + ', '.join(names))
+
+# Load scene datablocks without altering the originals on disk.
+libraries = {}
+for library in sorted({r['library'] for r in RECIPES.values()}):
+    with bpy.data.libraries.load(str(ROOT / 'art' / (library + '.blend'))) as (source, target):
+        target.scenes = source.scenes
+    for source_scene in target.scenes:
+        bpy.context.window.scene = source_scene
+        bpy.context.view_layer.update()
+    libraries[library] = {o['asset']: o for s in target.scenes for o in s.objects if 'asset' in o}
+
+scene = bpy.data.scenes.new('Miniature studio')
+bpy.context.window.scene = scene
+scene.render.engine = 'CYCLES'
+scene.cycles.samples = 24
+scene.cycles.use_denoising = True
+scene.render.film_transparent = True
+scene.render.resolution_x = scene.render.resolution_y = 256
+scene.render.resolution_percentage = 100
+scene.render.image_settings.file_format = 'WEBP'
+scene.render.image_settings.color_mode = 'RGBA'
+scene.render.image_settings.quality = 90
+scene.view_settings.view_transform = 'AgX'
+scene.view_settings.look = 'AgX - Medium High Contrast'
+scene.world = bpy.data.worlds.new('Studio fill')
+scene.world.color = (0.28, 0.28, 0.28)
+
+def add_light(name, color):
+    data = bpy.data.lights.new(name, 'AREA')
+    data.shape = 'DISK'
+    data.color = color
+    obj = bpy.data.objects.new(name, data)
+    scene.collection.objects.link(obj)
+    return obj
+
+
+camera = bpy.data.objects.new('Camera', bpy.data.cameras.new('Camera'))
+scene.collection.objects.link(camera)
+scene.camera = camera
+camera.data.type = 'ORTHO'
+lights = [
+    (add_light('Key', (1, .86, .70)), (4, -6, 8), 800),
+    (add_light('Fill', (.70, .82, 1)), (-5, -2, 4), 500),
+    (add_light('Rim', (1, .91, .76)), (1, 5, 6), 900),
+]
+
+
+def opened_mesh(child, root, transform):
+    """Apply the in-game hinge in Blender's Z-up space, omitting loose contents."""
+    owner = child
+    while owner != root and 'hinge' not in owner:
+        owner = owner.parent
+    if 'hinge' not in owner:
+        return transform
+    kind, a, b, travel = owner['hinge']
+    if kind == 4:
+        return None
+    if kind == 3:
+        return Matrix.Translation((0, -travel, 0)) @ transform
+    if kind == 1:
+        pivot, axis = Vector((0, -b, a)), 'X'
+    elif kind == 2:
+        pivot, axis = Vector((a, -b, 0)), 'Z'
+    else:
+        raise ValueError(f'Unsupported hinge type {kind} on {child.name}')
+    rotation = Matrix.Rotation(-travel, 4, axis)
+    return Matrix.Translation(pivot) @ rotation @ Matrix.Translation(-pivot) @ transform
+
+
+for name, recipe in RECIPES.items():
+    if names and name not in names:
+        continue
+    view = Vector(recipe.get('view', (6, -8, 6))).normalized()
+    camera.rotation_euler = (-view).to_track_quat('-Z', 'Y').to_euler()
+    library = libraries[recipe['library']]
+    excluded = recipe.get('omit', [])
+    offsets = recipe.get('offsets', {})
+    objects = []
+    for key in recipe['models']:
+        root = library[key]
+        for child in root.children_recursive:
+            if child.type != 'MESH' or any(part in child.name for part in excluded):
+                continue
+            transform = root.matrix_world.inverted() @ child.matrix_world
+            if recipe.get('opened'):
+                transform = opened_mesh(child, root, transform)
+                if transform is None:
+                    continue
+            obj = child.copy()
+            obj.hide_render = False
+            scene.collection.objects.link(obj)
+            obj.parent = None
+            obj.matrix_world = transform
+            if key in offsets:
+                obj.matrix_world = Matrix.Translation(offsets[key]) @ obj.matrix_world
+            # Suit materials are coloured by the game at runtime.
+            if key == 'head':
+                for slot in obj.material_slots:
+                    if slot.material and slot.material.get('suit'):
+                        material = slot.material.copy()
+                        slot.link = 'OBJECT'
+                        slot.material = material
+                        base = slot.material.node_tree.nodes.get('Principled BSDF')
+                        shade = slot.material.get('suit', 1)
+                        base.inputs['Base Color'].default_value = (0.68 * shade, 0.38 * shade, 0.035 * shade, 1)
+            objects.append(obj)
+    bpy.context.view_layer.update()
+    points = [obj.matrix_world @ Vector(corner) for obj in objects for corner in obj.bound_box]
+    # Project bounding boxes into the camera plane to center the silhouette.
+    inverse = camera.rotation_euler.to_matrix().inverted()
+    projected = [inverse @ point for point in points]
+    lo = Vector(tuple(min(p[i] for p in projected) for i in range(3)))
+    hi = Vector(tuple(max(p[i] for p in projected) for i in range(3)))
+    center = camera.rotation_euler.to_matrix() @ ((lo + hi) / 2)
+    span = max(hi.x - lo.x, hi.y - lo.y)
+    camera.location = center + view * span * 4
+    camera.data.ortho_scale = span / .90
+    # The same softbox rig scales with each object.
+    for light, offset, energy in lights:
+        light.location = center + Vector(offset) * span
+        light.rotation_euler = (center - light.location).to_track_quat('-Z', 'Y').to_euler()
+        light.data.size = span * 4
+        light.data.energy = span * span * energy
+    scene.render.filepath = str(ROOT / 'web' / 'assets' / ('item-' + name + '.webp'))
+    bpy.ops.render.render(write_still=True)
+    for obj in objects:
+        bpy.data.objects.remove(obj, do_unlink=True)

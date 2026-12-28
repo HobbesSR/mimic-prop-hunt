@@ -29,9 +29,11 @@ impl Sim {
         self.actors.iter().filter(|a| a.team == Team::Miner && a.alive).count()
     }
 
-    /// Sprays it would take to fill every can.
-    fn thirst(&self) -> f32 {
-        self.actors.iter().filter(|a| a.free_miner()).map(|a| (self.tune().charges - a.charges).max(0)).sum::<i32>() as f32
+    /// Can we fill the crew's cans and still leave something for the next trip?
+    fn short_of_spray(&self) -> bool {
+        let thirst: i32 = self.actors.iter().filter(|a| a.free_miner())
+            .map(|a| (self.tune().charges - a.charges).max(0)).sum();
+        self.stock() < thirst as f32 + SPRAY_RESERVE
     }
 
     /// Whether a region can give up its cell: nobody has any more to do by its light, it gives none, or time is short.
@@ -76,15 +78,35 @@ impl Sim {
         Goal::Reach(self.map.machine(region).unwrap())
     }
 
-    /// Whether to set a load down for whoever has the harness, and get on with something else. They are twice as fast
-    /// with it or better, so it is worth it unless they are a long way off or home is close.
+    /// Only leave a load on a long walk home with a free pair of hands in the room.
     pub(super) fn leave_it(&self, i: usize, b: &Brain) -> bool {
         let me = &self.actors[i];
-        if !me.burdened() || self.late() { return false; }
-        let home = self.map.walk(me.pos, LIFT);
-        home > LEAVE_FAR && !b.shuns(me.pos, 4.0) && self.actors.iter().enumerate().any(|(j, a)| {
-            j != i && !a.human && a.free_miner() && a.harnessed() && a.loads() < a.hooks() && self.map.walk(a.pos, me.pos) < home * LEAVE_NEAR
-        })
+        if !me.burdened() || self.late() || b.offered.is_some() || b.shuns(me.pos, 4.0) { return false; }
+        self.mates(i).any(|(_, a)| {
+            !a.human && a.free() && a.harnessed() && a.cell_room() && a.job == Job::None
+                && a.pos.dist(me.pos) < HANDOFF && self.map.sees(a.pos, me.pos)
+        }) && self.map.walk(me.pos, LIFT) > LEAVE_FAR
+    }
+
+    /// Loose loads the lift and cart still need, allowing for those already on their way.
+    fn loose_loads(&self, i: usize) -> impl Iterator<Item = V2> + '_ {
+        let short = self.cells_short() > 0;
+        let more = self.to_haul(i) > self.actors[i].ore;
+        let cells = self.cores.iter().copied().filter(move |_| short);
+        let heaps = self.heaps.iter().map(|h| h.0).filter(move |_| more);
+        cells.chain(heaps)
+    }
+
+    /// A load on the floor nearby is worth picking up before the next lid.
+    pub(super) fn collect(&self, i: usize, b: &Brain, me: &Actor) -> Option<V2> {
+        if !me.harnessed() || !me.cell_room() || self.lift != Lift::Waiting
+            || !matches!(b.goal, Goal::Survey(_) | Goal::Search(_) | Goal::Mine(_) | Goal::Follow(_)) {
+            return None;
+        }
+        self.loose_loads(i)
+            .filter(|&p| me.pos.dist(p) < HANDOFF && !b.shuns(p, 1.0) && self.map.sees(me.pos, p))
+            .filter(|&p| !self.mates(i).any(|(_, a)| a.free() && a.human && a.pos.dist(p) < REACH))
+            .min_by(|&p, &q| me.pos.dist(p).total_cmp(&me.pos.dist(q)))
     }
 
     /// Something for the other hook, if there is anything on the way home.
@@ -93,11 +115,9 @@ impl Sim {
         if !me.harnessed() || !me.hauling() || me.loads() >= me.hooks() { return None; }
         let claimed = |g: Goal| self.theirs(i, b, g);
         let home = self.map.walk(me.pos, LIFT);
-        let short = self.cells_short() > 0;
-        let cells = self.cores.iter().filter(|_| short).map(|&c| (c, Goal::Take(c)));
-        let heaps = self.heaps.iter().filter(|_| self.to_haul(i) > me.ore).map(|h| (h.0, Goal::Take(h.0)));
-        let cradles = b.lids.iter().filter(|l| short && l.cradle() && l.wanted(self) && !self.wary(b, l.at)).map(|l| (l.at, Goal::Search(l.at)));
-        cells.chain(heaps).chain(cradles)
+        let loads = self.loose_loads(i).map(|p| (p, Goal::Take(p)));
+        let cradles = b.lids.iter().filter(|l| l.cradle() && l.wanted(self) && !self.wary(b, l.at)).map(|l| (l.at, Goal::Search(l.at)));
+        loads.chain(cradles)
             .filter(|&(p, g)| !b.shuns(p, 2.0) && !claimed(g))
             .map(|(p, g)| (self.map.walk(me.pos, p) + self.map.walk(p, LIFT) - home, g))
             .filter(|&(extra, _)| extra < SECOND_LOAD)
@@ -118,11 +138,10 @@ impl Sim {
             Station::KitBench => 96.0,
             // Nobody misses it until there is something to put on it.
             Station::Bench => if self.shop.broken.is_empty() && !self.harness_down() { 40.0 } else { 88.0 },
-            // Nothing depends on a machine, but the crew that gets the pump going early has spray to spend later. The
-            // still comes next: no burst pipe can cut it off. Then whatever saves a trip.
+            // While the tank covers the crew, prefer the still. A burst pipe cannot cut it off.
             Station::Machine => match at.sector {
-                EXCAVATION => 92.0,
-                REFINERY => if self.stock() < self.thirst() + 4.0 { 84.0 } else { 62.0 },
+                EXCAVATION => if self.short_of_spray() { PUMP_URGENT } else { PUMP_SPARE },
+                REFINERY => if self.short_of_spray() { 84.0 } else { 62.0 },
                 PROCESSING if self.quota - self.ore > 3 => 68.0,
                 // They only matter while something shorts, and then a good deal.
                 QUARTERS if !self.blackout() => 52.0 + SHORT_PANIC * (1.0 - self.grid),
@@ -131,7 +150,7 @@ impl Sim {
                 _ => 0.0,
             },
             // Nothing passes a broken pipe. With a full tank it can wait for something worse.
-            Station::Valve if self.running(EXCAVATION) => if self.stock() < self.thirst() + 4.0 { 86.0 } else { 66.0 },
+            Station::Valve if self.running(EXCAVATION) => if self.short_of_spray() { 86.0 } else { 66.0 },
             Station::Strings if !self.dark[at.sector] => 56.0,
             // The short first, and then the light, for as long as anybody has work to do by it.
             Station::Receptacle if self.shorted[at.sector] => 88.0,
@@ -144,6 +163,11 @@ impl Sim {
 
     /// What the miner with the wrench or the crimper owes everyone else, ahead of any other work.
     pub(super) fn duty(&self, i: usize, b: &Brain, me: &Actor) -> Option<Goal> {
+        // In the last act or a blackout, once one order is full the lift
+        // comes first. Use a kit already in hand. Anyone can still cut a short.
+        if !me.parts && self.late() && (self.ore >= self.quota || self.cells_in() >= self.cells_wanted()) {
+            return None;
+        }
         let taken = |g: Goal| self.theirs(i, b, g);
         let mending = !self.leave_to(i, b, Role::Mender);
         let bench = self.map.station(Station::KitBench);

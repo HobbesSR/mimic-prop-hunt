@@ -1,4 +1,5 @@
 // The test bed: one thing to look at, a question about it, and a few dials. docs/31.1.3-test-bed.md
+import { applyPalette } from '../palette.js';
 import * as THREE from 'three';
 import { Audio } from '../audio.js';
 import { loadCore } from '../core.js';
@@ -10,6 +11,8 @@ import { clamp } from '../session.js';
 import { Hands } from './hands.js';
 import { DIALS, PLACES, SCENES } from './scenes.js';
 import { Eye, Stage } from './stage.js';
+
+applyPalette();
 
 const $ = (s) => document.querySelector(s);
 const VIEWS = { eyes: 'Their own eyes', round: 'Round a point' };

@@ -188,6 +188,7 @@ export class Molt {
   reset() {
     this.target = null;
     this.shedding = false;
+    this.lid = null;
     this.phase = 0;
     this.recoil = 0;
   }
@@ -272,6 +273,9 @@ export class Molt {
       this.phase = Math.max(0, this.phase - unwind);
       if (!this.phase || matched) this.reset();
     }
+    const open = pose.used ? 1 : 0;
+    if (this.lid === null || this.source?.native || pose.kind !== this.source.kind || !dt) this.lid = open;
+    else this.lid += clamp(open - this.lid, -6 * dt, 6 * dt);
     this.source = this.shedding ? { native: true, strain: pose.strain } : pose;
     this.baseForm = formOf(this.source);
     this.form = this.target ? blendForm(this.baseForm, formOf(this.target), this.phase) : this.baseForm;
@@ -308,7 +312,12 @@ export class Molt {
     group.visible = true;
     skin.uniforms.uTintIndex.value = copy.tint ?? 0;
     skin.uniforms.uGlow.value = copy.used ? 0 : ease(age) * (1 - repaint);
-    skin.uniforms.uOpen.value = copy.used ? ease((fold - 0.38) / 0.62) : 0;
+    // A walking lid can flex without swinging clear of the separated plates.
+    // Once folded the shell must sit exactly like the matching object.
+    const open = copy.used ? 1 : 0;
+    const lift = copy === this.source ? ease(this.lid) : open;
+    const ajar = 0.34 * lift * ease(age) * (1 - bite);
+    skin.uniforms.uOpen.value = lerp(ajar, open, ease((fold - 0.38) / 0.62));
     const exposure = 1 - ease((fold - 0.28) / 0.69);
     skin.uniforms.uExposure.value = exposure;
     parts.forEach((part, i) => {

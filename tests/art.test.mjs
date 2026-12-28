@@ -4,6 +4,7 @@ import test from 'node:test';
 import { DoubleSide, Float32BufferAttribute, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import '../tools/load-models.mjs';
 import { GRIP, KINDS, loadCore } from '../web/src/core.js';
+import { disguise, picture, propPicture } from '../web/src/illustrations.js';
 import { Chase } from '../web/src/gfx/chase.js';
 import { wallDistance } from '../web/src/gfx/surfaces.js';
 import { anatomy, model, propGeometry } from '../web/src/gfx/models.js';
@@ -21,6 +22,27 @@ test('a cut through a panel follows the same lattice as its fittings', () => {
   const position = new Float32BufferAttribute([0, 1, 0, -0.5, 0.5, 0.5, 0, 2, -1], 3);
   const delta = sculpt(position, { size: [3, 2, 2], grid, offsets });
   assert.deepEqual([...delta], [1, 2, -3, 0.125, 0.25, -0.375, 1, 2, -3]);
+});
+
+test('every copyable shape and the cell cradle have a distinct picture of their own model', async () => {
+  const subjects = new Set();
+  for (const [kind, { name, opens }] of KINDS.entries()) {
+    const key = propPicture(kind);
+    assert.ok(key && !subjects.has(key), name);
+    subjects.add(key);
+    const shell = disguise(kind);
+    assert.equal(!!shell, name !== 'cell cradle', name);
+    if (shell) {
+      assert.equal(!!shell.open, !!opens, name);
+      assert.ok(picture(shell.folded).includes(`item-${key}.webp`), name);
+      assert.ok(picture(shell.calling).includes(`item-${key}.webp`), name);
+    }
+    for (const image of [key, shell?.walking, shell?.open].filter(Boolean)) {
+      assert.ok(picture(image).includes(`item-${image}.webp`), name);
+      const data = await readFile(new URL(`../web/assets/item-${image}.webp`, import.meta.url));
+      assert.equal(data.toString('ascii', 8, 12), 'WEBP', name);
+    }
+  }
 });
 
 test('the living skins have usable sculpts in the exported libraries', () => {
