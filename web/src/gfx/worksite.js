@@ -164,15 +164,18 @@ export function contacts(job, site, scenery, position, helping) {
       return { yaw: Math.atan2(x, z), control, support: control, crimp: true, span };
     }
     if (!helping && job === JOB.seal && site.what === STATION.valve) {
-      const local = a.set(dx, 0, dz).applyAxisAngle(up, -site.yaw);
-      if (local.z > 0.285) {
-        const centre = new Vector3(0, 1.18, 0.285).applyAxisAngle(up, site.yaw)
-          .add(new Vector3(site.x, 0, site.z));
-        const support = new Vector3(-0.34, 1.16, 0.285).applyAxisAngle(up, site.yaw)
-          .add(new Vector3(site.x, 0, site.z));
-        const radius = new Vector3(0.246, 0, 0).applyAxisAngle(up, site.yaw);
-        const shaft = new Vector3(0, 0, 1).applyAxisAngle(up, site.yaw);
-        return { yaw, support, control: centre.clone(), wheel: { centre, radius, shaft, front: site.yaw, valve: true } };
+      const { wheel, brace } = stationGeometry(site).userData.mounts;
+      const shaft = new Vector3(0, 0, 1).applyQuaternion(wheel.rotation);
+      const local = a.set(dx, wheel.position.y, dz).applyAxisAngle(up, -site.yaw);
+      if (local.sub(wheel.position).dot(shaft) > 0) {
+        const origin = new Vector3(site.x, 0, site.z);
+        const centre = wheel.position.clone().applyAxisAngle(up, site.yaw).add(origin);
+        const support = brace.position.clone().applyAxisAngle(up, site.yaw).add(origin);
+        const radius = model('valve.wheel').userData.handle.clone()
+          .multiply(wheel.scale).applyQuaternion(wheel.rotation).applyAxisAngle(up, site.yaw);
+        shaft.applyAxisAngle(up, site.yaw);
+        const front = Math.atan2(shaft.x, shaft.z);
+        return { yaw, support, control: centre.clone(), wheel: { centre, radius, shaft, front, valve: true } };
       }
     }
     if (!helping && stationGeometry(site).userData.cranks?.length) return regulator(site, position);

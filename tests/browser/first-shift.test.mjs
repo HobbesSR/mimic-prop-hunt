@@ -19,14 +19,15 @@ test('the same introduction leads into either course and remembers a deliberate 
 
   await page.click('#first-shift');
   const chapters = reel.locator('.chapters button');
-  assert.equal(await chapters.count(), 7);
-  for (let i = 0; i < 7; i++) {
+  const count = await chapters.count();
+  assert.equal(count, 8);
+  for (let i = 0; i < count; i++) {
     assert.equal(await chapters.nth(i).getAttribute('aria-current'), 'step');
     const scenes = reel.locator('.scene img');
     assert.equal(await scenes.count(), 2);
     await reel.locator('img').evaluateAll(images => Promise.all(images.map(img => img.decode())));
     assert.equal(await reel.locator('video[src], kbd, .key-face').count(), 0);
-    if (i < 6) await page.keyboard.press('ArrowRight');
+    if (i < count - 1) await page.keyboard.press('ArrowRight');
   }
   await page.keyboard.press('Enter');
   assert.equal(await page.isVisible('#drills'), true);
@@ -34,7 +35,7 @@ test('the same introduction leads into either course and remembers a deliberate 
   await page.click('#drills [data-briefing]');
   await chapters.last().click();
   await page.click('#brief-skip');
-  assert.equal(await reel.locator('output').textContent(), '1 / 7');
+  assert.equal(await reel.locator('output').textContent(), '1 / 8');
   await page.click('#brief-skip');
   assert.equal(await reel.isVisible(), false);
   assert.equal(await page.isVisible('#drills'), true);
@@ -56,17 +57,19 @@ test('the same introduction leads into either course and remembers a deliberate 
 test('playing a picture stays on the spread and turning the page stops the film', async () => {
   const page = await ready('&seed=7');
   await page.click('#first-shift');
-  await page.click('#briefing .chapters button:nth-child(5)');
+  await page.getByRole('button', { name: /Would you trust the scan/ }).click();
+  assert.deepEqual(await page.locator('#briefing figcaption > b').allTextContents(), ['Outside the box', 'Inside the box']);
+  await page.keyboard.press('ArrowRight');
   const play = page.locator('[data-clip=save]');
   await play.click();
   await page.waitForSelector('[data-clip=save][aria-label^=Replay]', { timeout: 12000 });
-  assert.equal(await page.textContent('#briefing output'), '5 / 7');
+  assert.equal(await page.textContent('#briefing output'), '6 / 8');
   await play.click();
   await page.waitForSelector('[data-clip=save][aria-label^=Pause]');
   const film = await page.locator('#briefing video:visible').elementHandle();
   await page.keyboard.press('ArrowLeft');
   assert.equal(await film.evaluate(video => video.paused && !video.hasAttribute('src')), true);
-  assert.equal(await page.textContent('#briefing output'), '4 / 7');
+  assert.equal(await page.textContent('#briefing output'), '5 / 8');
   await page.close();
 });
 

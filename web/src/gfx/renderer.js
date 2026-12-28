@@ -20,7 +20,7 @@ import { model, propGeometry, stationGeometry } from './models.js';
 import { MACHINES, SECTOR_PAINT, banks } from '../regions.js';
 import { BROKEN, paint } from '../glyphs.js';
 import { NEEDS, callAge, fault, peg } from '../workshop.js';
-import { kitGeometry, rackSlot, tornHarness } from './workshop.js';
+import { kitGeometry, tornHarness } from './workshop.js';
 import { stringLights } from './strings.js';
 import { plumb, tankSign } from './spray-line.js';
 import { bayBoard, doorBoard, doorSigns, gatePlates, label, liftBoard, valveBadge } from './boards.js';
@@ -45,6 +45,15 @@ const QUALITY = {
 };
 /** Where the lining starts, the height of one section, and its lamps above the section's foot. */
 const HOISTWAY = { from: 6.2, step: 4, lamp: 2.12 };
+
+/** Hang a moving part or a printed face at the frame drawn in the library. */
+function mount(parent, name, part) {
+  const frame = parent.geometry.userData.mounts[name];
+  part.position.copy(frame.position);
+  part.quaternion.copy(frame.rotation);
+  part.scale.copy(frame.scale);
+  parent.add(part);
+}
 
 export class Renderer {
   constructor(canvas, quality, surfaces) {
@@ -201,18 +210,18 @@ export class Renderer {
     this.stations = scenery.stations.map((s) => ({ ...s, mesh: s.what === STATION.receptacle ? this.#hanger(s) : add(stationGeometry(s), s.x, 0, s.z, s.yaw, objectMaterial({ hinged: true })) }));
     for (const st of this.stations.filter(s => s.what === STATION.valve)) {
       st.wheel = new THREE.Mesh(model('valve.wheel'), plain);
-      st.wheel.position.set(0, 1.18, 0.285);
+      mount(st.mesh, 'wheel', st.wheel);
       st.wheel.layers.enable(1);
       st.collar = new THREE.Mesh(model('valve.collar'), plain);
       st.collar.visible = false;
-      st.mesh.add(st.wheel, st.collar);
+      st.mesh.add(st.collar);
     }
     this.spores = new Spores(add, this.mineResources);
     this.#liftSigns();
     this.#cabinetSign(this.stations.find((s) => s.what === STATION.resupply));
     this.#toolWall(plain);
     this.#servicePlates();
-    this.#sprayLine(add);
+    plumb(this.stations, add);
     this.beacons = [];
     this.purchase = new Purchase();
     this.caught = null;
@@ -273,13 +282,17 @@ export class Renderer {
       rest: ({ snap }) => snap.loose, took: 'coreTaken', dropped: 'coreDropped',
       from: (e) => scenery.props.find((p) => p.kind === CRADLE && p.x === e.x && p.z === e.z),
     });
-    const kitBench = this.stations.find((s) => s.what === STATION.kitBench);
+    const rack = this.bays.find(bay => bay.kits);
     this.kits = new Transfers(Array.from({ length: 24 }, () => add(model('repair.kit'), 0, -9, 0)), {
       took: 'kitTaken', dropped: 'kitDropped',
       // One that is being used up stands open by the miner's knee.
       rest: ({ snap, actors }) => [...snap.kits, ...[...actors.values()].filter((a) => a.parts && a.alive && a.job === JOB.repair).map(({ x, z, yaw }) => ({
         x: x - 0.36 * Math.sin(yaw) - 0.4 * Math.cos(yaw), z: z - 0.36 * Math.cos(yaw) + 0.4 * Math.sin(yaw), yaw }))],
-      from: (e) => kitBench && e.x === kitBench.x && e.z === kitBench.z ? { ...kitBench.mesh.localToWorld(rackSlot(e.b)), yaw: kitBench.yaw } : null,
+      from: (e) => {
+        if (!rack || e.x !== rack.station.x || e.z !== rack.station.z) return null;
+        const slot = rack.kits[e.b];
+        return { ...slot.getWorldPosition(new THREE.Vector3()), yaw: rack.station.yaw };
+      },
     });
     this.heaps = new Transfers(Array.from({ length: 16 }, () => add(sling(1), 0, -9, 0)), {
       rest: ({ snap }) => snap.heaps, took: 'oreTaken', dropped: 'oreDropped', from: () => null, shape: (c) => sling(c.lumps),
@@ -364,17 +377,16 @@ export class Renderer {
     }
   }
 
+  #bothSides(mesh, texture) {
+    for (const side of ['front', 'reverse']) mount(mesh, side, this.#panel(texture, 1, 1));
+  }
+
   /** Over the cabinet, how many sprays the line has put in the tank. */
   #cabinetSign(cabinet) {
     this.shelfArt = this.#canvas(512, 200);
     this.shelfArt.texture.colorSpace = THREE.SRGBColorSpace;
     this.shelfKey = undefined;
-    for (const side of [-1, 1]) {
-      const face = this.#panel(this.shelfArt.texture, 1.54, 0.6);
-      cabinet.mesh.add(face);
-      face.position.set(0, 2.42, side * 0.06);
-      face.rotation.y = side < 0 ? Math.PI : 0;
-    }
+    this.#bothSides(cabinet.mesh, this.shelfArt.texture);
   }
   #drawShelf(s) {
     const stop = stoppage(s, this.scenery), key = `${s.stock} ${stop?.what} ${stop?.sector} ${stop?.leaking}`;
@@ -383,50 +395,28 @@ export class Renderer {
     tankSign(this.shelfArt, s.stock, stop);
   }
 
-  /** The pipe that takes the spray over to the tank. */
-  #sprayLine(add) {
-    // Painted as the risers are, whose own colour it takes.
-    const { color, mat } = model('station.7').attributes, own = Array.from({ length: color.count }, (_, i) => i).find((i) => color.getX(i) > 0.3 && color.getY(i) < 0.2 && color.getZ(i) < 0.1);
-    const pipe = (from, to) => {
-      const [a, b] = [new THREE.Vector3(...from), new THREE.Vector3(...to)], g = new THREE.CylinderGeometry(0.075, 0.075, a.distanceTo(b), 14, 1), n = g.attributes.position.count;
-      const all = (of) => new THREE.Float32BufferAttribute(Array.from({ length: n }, () => Array.from({ length: of.itemSize }, (_, k) => of.getComponent(own, k))).flat(), of.itemSize);
-      g.setAttribute('color', all(color)); g.setAttribute('mat', all(mat));
-      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()));
-      this.mineResources.add(g);
-      add(g, ...a.add(b).multiplyScalar(0.5).toArray());
-    };
-    plumb(this.stations, pipe);
-  }
-
   #toolWall(material) {
-    this.bays = this.stations.filter(({ what }) => peg[what] || what === STATION.bench || what === STATION.kitBench).map(({ mesh, what }) => {
+    const bays = this.stations.filter(({ what }) => peg[what] || what === STATION.bench || what === STATION.kitBench);
+    this.bays = bays.map(station => {
+      const { mesh, what } = station;
       // Drawn as if 448 across, with twice the dots so that the small signs stay sharp.
       const art = this.#canvas(896, 256);
       art.g.scale(2, 2);
       art.texture.colorSpace = THREE.SRGBColorSpace;
-      const panel = this.#panel(art.texture, 0.865, 0.252);
-      panel.position.set(0, 2.165, -0.214);
-      mesh.add(panel);
+      mount(mesh, 'board', this.#panel(art.texture, 1, 1));
       if (what === STATION.kitBench) {
         const kits = Array.from({ length: KIT_RACK }, (_, i) => {
           const item = new THREE.Mesh(model('repair.kit'), material);
-          item.position.copy(rackSlot(i));
+          mount(mesh, `shelf.${i}`, item);
           item.layers.enable(1);
-          mesh.add(item);
           return item;
         });
-        return { art, kits };
+        return { art, kits, station };
       }
       const kit = peg[what];
       const tool = new THREE.Mesh(model(`kit.${kit ?? 1}`), material);
       tool.layers.enable(1);
-      if (kit) tool.position.set(0, 1.35, 0.08);
-      else {
-        tool.position.set(-0.245, 1.36, 0.14);
-        tool.rotation.z = -0.25;
-        tool.scale.setScalar(0.43);
-      }
-      mesh.add(tool);
+      mount(mesh, 'tool', tool);
       return { art, kit, tool };
     });
   }
@@ -443,14 +433,14 @@ export class Renderer {
       const width = number ? size * 1.5 : size;
       const back = new THREE.Mesh(new THREE.BoxGeometry(width + 0.03, size + 0.03, 0.03), new THREE.MeshBasicMaterial({ color: '#050607' }));
       const face = this.#panel(this.#plate(''), width, size);
-      if (machine) back.position.set(-0.7, 1.32, -0.02);
-      else if (number) back.position.set(-0.36, 1.52, 0.2);
-      else back.position.set(0, 1.62, 0);
+      if (what === STATION.receptacle) {
+        back.position.set(0, 1.62, 0);
+        mesh.add(back);
+      } else mount(mesh, 'service', back);
       face.position.z = 0.017;
       this.mineResources.add(back.geometry);
       this.panels.push(back);
       back.add(face);
-      mesh.add(back);
       return { face, back, number, at: { what, sector } };
     });
   }
@@ -583,12 +573,7 @@ export class Renderer {
       return texture;
     };
     const call = this.stations.find((s) => s.what === STATION.lift), art = sign(gatePlates.call);
-    for (const side of [-1, 1]) {
-      const face = this.#panel(art, 0.78, 0.2);
-      call.mesh.add(face);
-      face.position.set(0.14, 1.83, side * 0.012);
-      face.rotation.y = side < 0 ? Math.PI : 0;
-    }
+    this.#bothSides(call.mesh, art);
     const power = sign(gatePlates.bank);
     // Clear of the pipes, which come down beside the far one.
     for (const { x, z } of banks(this.scenery)) this.#panel(power, 1.3, 0.3).position.set(x + 0.42 * Math.sign(LIFT.x - x), 2.05, z - 0.3);
@@ -614,7 +599,7 @@ export class Renderer {
   #cart(add) {
     this.cart = this.stations.find((s) => s.what === STATION.cart);
     const { x, z } = this.cart, gate = LIFT.z + LIFT.half;
-    this.heap = add(model('ore.load'), 0, 0.4, 0);
+    this.heap = add(model('ore.load'), 0, 0, 0);
     this.cart.mesh.add(this.heap);
     add(model('cart.track'), x, 0, gate + 1.1);
     add(model('cart.stop'), x, 0, z + 1.08);
@@ -1120,8 +1105,10 @@ export class Renderer {
     // The heap comes up the tub, and the tub is wider at the top.
     const load = Math.min(1, s.ore / Math.max(1, s.quota));
     this.heap.visible = s.ore > 0;
-    this.heap.position.y = 0.4 + 0.5 * load;
-    this.heap.scale.set(0.74 + 0.26 * load, 1, 0.78 + 0.22 * load);
+    const { empty, full } = this.cart.mesh.geometry.userData.mounts;
+    this.heap.position.lerpVectors(empty.position, full.position, load);
+    this.heap.scale.lerpVectors(empty.scale, full.scale, load);
+    this.heap.quaternion.slerpQuaternions(empty.rotation, full.rotation, load);
   }
 
   /** What is broken lies dark but for a fizz of sparks now and then. Returns its glow. */
@@ -1165,7 +1152,10 @@ export class Renderer {
       const crank = st.mesh.material.uniforms.uOpen;
       const angle = this.wheels.get(this.scenery.stations[i]);
       if (st.wheel) {
-        if (angle != null) st.wheel.rotation.z = angle;
+        if (angle != null) {
+          st.wheel.quaternion.copy(st.mesh.geometry.userData.mounts.wheel.rotation);
+          st.wheel.rotateZ(angle);
+        }
       } else crank.value = angle ?? crank.value * Math.exp(-dt * 14);
       const focus = s.me.focus === FOCUS.station && s.me.focusId === i && (s.me.offer || s.me.job === JOB.sabotage);
       let lit = 0.85;

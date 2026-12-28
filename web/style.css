@@ -189,7 +189,7 @@ button.go:hover { background: #ffc26a; }
   #briefing .route { --size: 2.6rem; }
   #briefing nav { flex-wrap: wrap; gap: .42rem; padding: 0; }
   #briefing .chapters { flex: 1 0 100%; order: -1; justify-content: center; }
-  #briefing .chapters button { width: min(12vw, 2.7rem); }
+  #briefing .chapters button { width: min(10.5vw, 2.7rem); }
   #briefing nav > button { flex: 1; }
 }
 @media (max-width: 490px) {

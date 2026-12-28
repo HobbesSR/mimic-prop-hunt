@@ -102,14 +102,20 @@ for name, recipe in RECIPES.items():
     camera.rotation_euler = (-view).to_track_quat('-Z', 'Y').to_euler()
     library = libraries[recipe['library']]
     excluded = recipe.get('omit', [])
-    offsets = recipe.get('offsets', {})
+    base = library[recipe['models'][0]]
+    mounts = {o['mount']: base.matrix_world.inverted() @ o.matrix_world
+              for o in base.children_recursive if 'mount' in o}
     objects = []
     for key in recipe['models']:
         root = library[key]
+        attach = recipe.get('mounts', {}).get(key)
+        placement = root.matrix_world.inverted()
+        if attach:
+            placement = mounts[attach] @ placement
         for child in root.children_recursive:
             if child.type != 'MESH' or any(part in child.name for part in excluded):
                 continue
-            transform = root.matrix_world.inverted() @ child.matrix_world
+            transform = placement @ child.matrix_world
             if recipe.get('opened'):
                 transform = opened_mesh(child, root, transform)
                 if transform is None:
@@ -119,8 +125,6 @@ for name, recipe in RECIPES.items():
             scene.collection.objects.link(obj)
             obj.parent = None
             obj.matrix_world = transform
-            if key in offsets:
-                obj.matrix_world = Matrix.Translation(offsets[key]) @ obj.matrix_world
             # Suit materials are coloured by the game at runtime.
             if key == 'head':
                 for slot in obj.material_slots:

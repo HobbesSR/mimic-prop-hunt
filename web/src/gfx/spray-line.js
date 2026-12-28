@@ -2,18 +2,23 @@
 import { STATION } from '../core.js';
 import { INK } from '../palette.js';
 import { lettering, valveBadge } from './boards.js';
+import { model } from './models.js';
 import { SPRAY, culprit } from '../card.js';
 import { BROKEN, paint } from '../glyphs.js';
 
 const BACK = '#07130d';
 
-/** Along the wall that the riser and the tank share. `pipe(from, to)` puts one length in the mine. */
-export function plumb(stations, pipe) {
-  const tank = stations.find((s) => s.what === STATION.resupply), riser = stations.find((s) => s.what === STATION.valve && !s.sector);
+/** Only the distance between the two fittings belongs to the generated mine. */
+export function plumb(stations, add) {
+  const tank = stations.find(s => s.what === STATION.resupply);
+  const riser = stations.find(s => s.what === STATION.valve && !s.sector);
   if (!tank || !riser || Math.abs(riser.x - tank.x) > 0.3) return;
-  const away = Math.sign(tank.z - riser.z), x = riser.x - 0.07, to = tank.z - away * 0.5, high = 2.72;
-  pipe([x, high, riser.z], [x, high, to]);
-  pipe([x, high + 0.075, to], [x, 2.36, to]);
+  const port = ({ mesh }) => mesh.localToWorld(mesh.geometry.userData.mounts.pipe.position.clone());
+  const from = port(riser), to = port(tank);
+  const span = add(model('supply.pipe'), 0, 0, 0);
+  span.position.lerpVectors(from, to, 0.5);
+  span.scale.y = from.distanceTo(to);
+  span.quaternion.setFromUnitVectors(span.up, to.sub(from).normalize());
 }
 
 /** What is in the tank, and if no more is coming, the thing that stops it and where it is. */

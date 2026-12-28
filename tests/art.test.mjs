@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { BufferGeometry, DoubleSide, Float32BufferAttribute, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Vector3 } from 'three';
+import { Box3, BufferGeometry, DoubleSide, Float32BufferAttribute, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import '../tools/load-models.mjs';
-import { GRIP, KINDS, loadCore } from '../web/src/core.js';
+import { GRIP, KINDS, KIT_RACK, STATION, loadCore } from '../web/src/core.js';
 import { disguise, picture, propPicture } from '../web/src/illustrations.js';
 import { Chase } from '../web/src/gfx/chase.js';
 import { wallDistance } from '../web/src/gfx/surfaces.js';
-import { anatomy, model, propGeometry } from '../web/src/gfx/models.js';
+import { anatomy, model, propGeometry, stationGeometry } from '../web/src/gfx/models.js';
 import { sculpt, shellParts } from '../web/src/gfx/shells.js';
 import { SITES } from '../web/src/gfx/sockets.js';
+import { plumb } from '../web/src/gfx/spray-line.js';
 
 const props = propGeometry();
 
@@ -72,6 +73,46 @@ test('every copyable shape and the cell cradle have a distinct picture of their 
       const data = await readFile(new URL(`../web/assets/item-${image}.webp`, import.meta.url));
       assert.equal(data.toString('ascii', 8, 12), 'WEBP', name);
     }
+  }
+});
+
+test('each repair kit rests on its own pad and clears the shelf above', () => {
+  const rack = new Mesh(stationGeometry({ what: STATION.kitBench }), new MeshBasicMaterial({ side: DoubleSide }));
+  const kit = new Mesh(model('repair.kit'));
+  for (let i = 0; i < KIT_RACK; i++) {
+    const { position, rotation, scale } = rack.geometry.userData.mounts[`shelf.${i}`];
+    kit.position.copy(position);
+    kit.quaternion.copy(rotation);
+    kit.scale.copy(scale);
+    const box = new Box3().setFromObject(kit, true);
+    const centre = box.getCenter(new Vector3());
+    const surface = y => new Raycaster(centre, new Vector3(0, y, 0)).intersectObject(rack)[0].point.y;
+    assert.ok(Math.abs(box.min.y - surface(-1)) < 0.001, `kit ${i} misses its pad`);
+    assert.ok(box.max.y < surface(1), `kit ${i} pokes through the next shelf`);
+  }
+});
+
+test('the last pipe reaches both fittings in the Shaft', async () => {
+  const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
+  const game = core.newGame(14, 4, 3);
+  try {
+    const fixtures = game.scenery().stations.filter(s => !s.sector && (s.what === STATION.valve || s.what === STATION.resupply));
+    for (const st of fixtures) {
+      st.mesh = new Mesh(stationGeometry(st));
+      st.mesh.position.set(st.x, 0, st.z);
+      st.mesh.rotation.y = st.yaw;
+    }
+    let pipe;
+    plumb(fixtures, geometry => (pipe = new Mesh(geometry)));
+    assert.ok(pipe, 'missing span');
+    const { min, max } = new Box3().setFromBufferAttribute(pipe.geometry.attributes.position);
+    for (const { what, mesh } of fixtures) {
+      const port = mesh.localToWorld(mesh.geometry.userData.mounts.pipe.position.clone());
+      const end = pipe.localToWorld(new Vector3(0, what === STATION.valve ? min.y : max.y, 0));
+      assert.ok(port.distanceTo(end) < 0.001, 'gap at the pipe joint');
+    }
+  } finally {
+    game.free();
   }
 });
 

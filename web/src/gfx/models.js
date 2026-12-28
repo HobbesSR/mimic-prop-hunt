@@ -98,8 +98,17 @@ function collect(root, prop, pose, crew) {
   const fittings = {};
   let count = 0, hinged = false;
   function visit(node, hinge, bends, trim = false) {
-    const { anchor, site, girth, branch, shift, turn } = node.userData;
+    const { anchor, site, girth, branch, shift, turn, mount } = node.userData;
     const local = new THREE.Matrix4().multiplyMatrices(inverse, node.matrixWorld);
+    // A mount carries a whole placement, including the scale of a
+    // miniature on a bench or the dimensions of a printed face.
+    if (mount) {
+      const mounts = fittings.mounts ??= {};
+      if (Object.hasOwn(mounts, mount)) throw new Error(`${root.name}: duplicate mount ${mount}`);
+      const position = new THREE.Vector3(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3();
+      local.decompose(position, rotation, scale);
+      mounts[mount] = { position, rotation, scale };
+    }
     for (const name of ['handle', 'dock', 'tip']) {
       if (node.userData[name]) fittings[name] = new THREE.Vector3().setFromMatrixPosition(local);
     }

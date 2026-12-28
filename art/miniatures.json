@@ -3,13 +3,13 @@
     "cell": {"library": "crew", "models": ["core"]},
     "socket": {"library": "props", "models": ["cell cradle"], "omit": ["Contents"]},
     "charged": {"library": "props", "models": ["cell cradle"], "variant": true},
-    "heap": {"library": "mine", "models": ["ore.load"], "omit": ["Bed"]},
+    "heap": {"library": "mine", "models": ["ore.sling.3"], "view": [5, -9, 7]},
     "cart": {"library": "mine", "models": ["station.11"]},
-    "full-cart": {"library": "mine", "models": ["station.11", "ore.load"], "offsets": {"ore.load": [0, 0, 0.9]}},
+    "full-cart": {"library": "mine", "models": ["station.11", "ore.load"], "mounts": {"ore.load": "full"}},
     "lift": {"library": "mine", "models": ["lift.cage", "lift.platform", "lift.gate"]},
     "box": {"library": "props", "models": ["toolbox"], "opens": true},
     "case": {"library": "props", "models": ["crate"], "opens": true},
-    "call": {"library": "mine", "models": ["station.0"], "omit": ["Conduit", "Post", "Foot", "Bolt"], "view": [4, -10, 3]},
+    "call": {"library": "mine", "models": ["station.0"], "omit": ["Conduit", "Post", "Foot", "Bolt", "Call sign"], "view": [4, -10, 3]},
     "seam": {"library": "mine", "models": ["vein.0"]},
     "scan": {"library": "crew", "models": ["scanner"]},
     "spray": {"library": "crew", "models": ["sprayer"]},
@@ -21,7 +21,7 @@
     "pick": {"library": "crew", "models": ["pick"], "view": [6, 8, 6]},
     "spore": {"library": "mine", "models": ["spore.root", "spore.sac"]},
     "valve": {"library": "mine", "models": ["valve.wheel"], "view": [4, -12, 3]},
-    "refill": {"library": "mine", "models": ["station.1"]},
+    "refill": {"library": "mine", "models": ["station.1"], "omit": ["Header and return bend"]},
     "strings": {"library": "mine", "models": ["station.10"], "omit": ["Riser", "Upright", "Foot", "Cable clip", "U-bolt"], "view": [3, -12, 3]},
     "press": {"library": "mine", "models": ["machine.1"]},
     "still": {"library": "mine", "models": ["machine.2"]},
@@ -35,7 +35,7 @@
     },
     "kitBench": {
       "library": "mine", "models": ["station.9", "repair.kit"], "view": [4, -10, 4],
-      "offsets": {"repair.kit": [0.27, 0, 1.274]},
+      "mounts": {"repair.kit": "shelf.1"},
       "omit": ["Bottom plinth", "Continuous", "Header inset", "Hex fastener", "Locker", "Lower locker", "Structural edge", "Shelf", "Tool catch", "Upper cap", "Task lamp"]
     },
     "flare": {"library": "crew", "models": ["flare"]},
@@ -61,18 +61,21 @@
     "drill": {"column": 1, "tip": [256, 89], "scale": 0.425, "turn": 180, "twoHands": true},
     "crimper": {"column": 2, "tip": [256, 64], "pin": 184}
   },
+  "portraitLights": [
+    {"angle": -0.96, "distance": 1.88, "height": 2.73, "radius": 5, "colour": [4.6, 3.9, 3.2]},
+    {"angle": 2, "distance": 2, "height": 1.53, "radius": 5, "colour": [2.2, 3.9, 4.9]}
+  ],
   "portraits": {
-    "hauler": {"lesson": "lift", "step": -1, "offset": 43, "angle": 2.42, "height": 0.92, "exposure": 1.55},
-    "walker": {"lesson": "lift", "step": 3, "offset": 57, "lead": 19, "angle": 2.05, "height": 0.86, "exposure": 1.8},
-    "grip": {"lesson": "clutch", "step": 1, "offset": 14, "lead": 28, "angle": 2.78, "height": 0.9, "distance": 4.5, "exposure": 10, "paired": true},
-    "mimic": {"lesson": "copy", "step": -1, "offset": 32, "angle": 2.77, "height": 0.92},
+    "hauler": {"lesson": "lift", "step": -1, "offset": 43, "angle": 2.28, "height": 0.92, "cameraHeight": 2.38, "exposure": 1.9},
+    "walker": {"lesson": "lift", "step": 3, "offset": 57, "lead": 19, "angle": 1.75, "height": 0.86, "cameraHeight": 2.57, "exposure": 1.85},
+    "grip": {
+      "lesson": "clutch", "step": 1, "offset": 14, "lead": 28, "angle": 2.54, "height": 0.9,
+      "cameraHeight": 2.75, "distance": 4.5, "exposure": 3.4, "paired": true
+    },
+    "mimic": {"lesson": "copy", "step": -1, "offset": 32, "angle": 3.49, "height": 0.92, "cameraHeight": 2.75, "exposure": 4.15},
     "shell": {
       "lesson": "copy", "step": 2, "offset": 12, "angle": 2.16, "height": 0.63,
-      "cameraHeight": 4.6, "distance": 6.2, "exposure": 2.35,
-      "lights": [
-        {"angle": -0.96, "distance": 1.88, "height": 2.73, "radius": 5, "colour": [4.6, 3.9, 3.2]},
-        {"angle": 2, "distance": 2, "height": 1.53, "radius": 5, "colour": [2.2, 3.9, 4.9]}
-      ]
+      "cameraHeight": 4.6, "distance": 6.2, "exposure": 2.35
     }
   }
 }

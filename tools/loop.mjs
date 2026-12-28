@@ -200,9 +200,15 @@ const shots = {
   ride: { take: call, home, frames: 35, delay: 6, ticks: [160, 288], card: 'twist', rides: true,
     from: { to: { x: LIFT.x, z: LIFT.z - 0.7 }, high: 0.85, dist: 2.75, turn: 0, y: 1.15, fov: 62, side: 0.3 } },
 };
-// The two pressures missing from the short film. A root has eaten the
-// same cradle seen in the light. At the pump we play the repair to the end.
+// Both sides of one scan, a spore eating through a cradle, and the pump
+// coming back to life belong to the picture book.
 if (briefing) {
+  // Let Clear linger. From inside the box stay with the brief sonar echo
+  // that catches both miners before they fade back into the dark.
+  const { pulse, clear: readout } = bluff.marks;
+  shots.scan = { take: bluff, seat: 3, ticks: [pulse - 30, readout + 45], timing: [readout, 0.65] };
+  shots.bluff = { take: bluff, seat: HUNTER, ticks: [pulse + 1, bluff.marks.bluff + 21] };
+
   // Plant a real spore and let it grow until it shorts the cradle.
   const planter = { slot: HUNTER, x: cell.p.x - 2.45, z: cell.p.z + 1.35, yaw: -Math.PI / 2, mimic: true, set: 0.999, kind: 1 };
   const witness = { slot: 0, x: LIFT.x + 3.6, z: LIFT.z + 2, yaw: 0 };
@@ -252,6 +258,8 @@ const stills = {
   socket: { power: 0.09 },
   cell: { light: 0, dark: 0.98 },
   come: { boxes: 0.32 },
+  scan: { scan: 0.73 },
+  bluff: { bluff: 0.5 },
   caught: { catch: 0.93 },
   rescue: { save: 0.34 },
   fog: { spores: 0.86 },
@@ -267,6 +275,8 @@ const reels = {
   richium: { mine: 28, cart: 26 },
   power: { socket: 36 },
   dark: { cell: 40 },
+  scan: { scan: 68 },
+  bluff: { bluff: 52 },
   catch: { come: 22, caught: 41 },
   save: { rescue: 43 },
   spores: { fog: 72 },
@@ -292,7 +302,17 @@ async function prepare({ shot, title, cradle, seed, crew, hive, dt, W, H, open, 
   session.slot = shot.seat ?? 0;
   // The first picture of a mine is a cut, so the lens has no way to go.
   place();
-  document.querySelector('#hud').hidden = true;
+  if (shot.from) document.querySelector('#hud').hidden = true;
+  else {
+    // Through the two players' eyes. Keep the live trace and the needle,
+    // large enough to read in half a page, with the control hints off.
+    document.body.insertAdjacentHTML('beforeend', `<style>
+      #hud > :not(#trace, #breath), #breath :is(kbd, strong, p) { display: none !important; }
+      #trace { scale: 1.48; transform-origin: top; transition: none; }
+      #trace p { font-size: 1.4rem; }
+      #breath { bottom: 22%; scale: 1.48; }
+    </style>`);
+  }
   document.querySelector('#stage').style.display = 'none';
   if (title) {
     document.body.insertAdjacentHTML('beforeend', `<div id="card">
@@ -360,11 +380,17 @@ async function prepare({ shot, title, cradle, seed, crew, hive, dt, W, H, open, 
     if (!home) play(t);
     else if (!session.now.outcome) board();
     t++;
+    if (!shot.from) place();
     if (draw) mh.tick(dt);
     else { session.step(); session.events.length = 0; }
   };
   /** Nothing moves the camera but the lift. A GIF pays for every pixel that changes. */
   function place() {
+    if (!shot.from) {
+      const actor = session.now.actors.find(a => a.slot === session.slot);
+      if (actor) Object.assign(mh.input, { yaw: actor.yaw, pitch: actor.pitch });
+      return;
+    }
     const { to, high, dist, turn, y, fov, side = 0.36, lamp = false } = shot.from;
     const aside = title ? Math.atan(side * Math.tan(fov * Math.PI / 360) * W / H) : 0;
     const up = shot.rides ? game.view?.stage?.lift ?? 0 : 0;

@@ -66,18 +66,33 @@ const spreads = [
     },
   },
   {
+    title: 'Would you trust the scan?', tab: 'scan', join: '↔',
+    left: {
+      shot: 'scan', sign: 'miner', label: 'Outside the box',
+      alt: 'A miner scans the left toolbox. The green trace says Clear.',
+      path: ['walker', 'box', 'trusted'],
+      line: 'A pulse gives a hunter away. The left toolbox reads <strong>Clear</strong>.',
+    },
+    right: {
+      shot: 'bluff', sign: 'mimic', label: 'Inside the box',
+      alt: 'The hunter sees two miners in sonar and keeps its needle in the green.',
+      path: ['hiding-box', 'trusted', 'grip'],
+      line: 'Inside that same box, a mimic <strong>holds its breath</strong> to fool the scanner.',
+    },
+  },
+  {
     title: 'Go in pairs', tab: 'grip', join: '→',
     left: {
       shot: 'catch', sign: 'pinned', label: 'Caught',
       alt: 'A hunter wraps itself around a miner reaching for a toolbox.',
       path: ['back', 'caught', 'lost'],
-      line: 'One works. One watches. A <strong>pinned miner</strong> has seconds to live.',
+      line: 'Working at a lock leaves you exposed. A <strong>pinned miner</strong> has seconds to live.',
     },
     right: {
       shot: 'save', sign: 'spray', label: 'Rescue',
       alt: 'A second miner fires green spray. The hunter lets go.',
       path: ['grip', 'spray', 'freed'],
-      line: 'Hit the hunter with <strong>spray</strong> to drive it off and free your partner.',
+      line: 'Watch your partner’s back. Hit the hunter with <strong>spray</strong> to free them.',
     },
   },
   {
@@ -86,7 +101,7 @@ const spreads = [
       shot: 'spores', sign: 'spore', label: 'Spores · Time lapse',
       alt: 'Amber fog surrounds a purple growth. The cradle beside it spits sparks.',
       path: ['mimic', 'bud', 'grown', 'short'],
-      line: 'Hidden mimics plant <strong>spores</strong>. Amber fog eats machinery and the power grid.',
+      line: 'Hidden mimics plant <strong>spores</strong>. Amber fog can break machines and black out the mine.',
     },
     right: {
       shot: 'pump', sign: 'pump', label: 'Repairs',

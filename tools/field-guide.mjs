@@ -64,7 +64,7 @@ try {
       const shell = disguise(kind);
       if (shell) recipes[shell.walking] = { ...recipes.shell, kind };
     }
-    const poses = await page.evaluate(portraits, { recipes, floatType: FloatType });
+    const poses = await page.evaluate(portraits, { recipes, lights: miniatures.portraitLights, floatType: FloatType });
     for (const [name, data] of Object.entries(poses)) {
       await writeFile(`web/assets/item-${name}.webp`, Buffer.from(data, 'base64'));
     }
@@ -93,7 +93,7 @@ try {
 
 // The game poses suits, growing shells and catches. Photograph the
 // participants together so the point of contact survives in the icon.
-function portraits({ recipes, floatType }) {
+function portraits({ recipes, lights, floatType }) {
   const { gl, post, camera } = mh.renderer;
   const target = post.scene.clone();
   const size = 768;
@@ -107,7 +107,7 @@ function portraits({ recipes, floatType }) {
 
   function pose({
     lesson, step, offset, angle, height, cameraHeight = 2.05, distance = 3.1,
-    exposure = 2.5, paired = false, lead = 0, kind, lights,
+    exposure = 2.5, paired = false, lead = 0, kind,
   }) {
     if (mh.game.session.lesson?.id !== lesson) {
       document.querySelector(`#drills [data-film-for="${lesson}"]`).click();
@@ -147,20 +147,18 @@ function portraits({ recipes, floatType }) {
     const z = partner ? (actor.z + partner.z) / 2 : actor.z;
     cam.position.set(x + Math.sin(yaw) * distance, cameraHeight, z + Math.cos(yaw) * distance);
     cam.lookAt(x, height, z);
-    if (actor.mimic) body.colony.mesh.material.uniforms.uEye.value.copy(cam.position);
-    // Photograph the moving plates in the same key and rim light as the
-    // still objects, with the hunter's night vision off for this render.
-    if (lights) {
-      const u = body.colony.mesh.material.uniforms;
-      u.uNight.value = u.uHarm.value.z = 0;
-      u.uSpots.value = u.uGlows.value = 0;
-      u.uPoints.value = lights.length;
-      lights.forEach(({ angle, distance, height, radius, colour }, i) => {
-        const turn = yaw + angle;
-        u.uPointPos.value[i].set(x + Math.sin(turn) * distance, height, z + Math.cos(turn) * distance, radius);
-        u.uPointColor.value[i].fromArray(colour);
-      });
-    }
+    // Light the crew, hunters and their disguises from the same two angles.
+    // Leave sonar and the hunter's night vision out of cutouts.
+    const u = (actor.mimic ? body.colony.mesh.material : body.material).uniforms;
+    u.uEye.value.copy(cam.position);
+    u.uNight.value = u.uEcho.value = u.uHarm.value.z = 0;
+    u.uSpots.value = u.uGlows.value = 0;
+    u.uPoints.value = lights.length;
+    lights.forEach(({ angle, distance, height, radius, colour }, i) => {
+      const turn = yaw + angle;
+      u.uPointPos.value[i].set(x + Math.sin(turn) * distance, height, z + Math.cos(turn) * distance, radius);
+      u.uPointColor.value[i].fromArray(colour);
+    });
 
     const shell = actor.mimic ? body.grasp.skin.mesh : null;
     const suit = partner && bodies.get(String(partner.slot)).root;

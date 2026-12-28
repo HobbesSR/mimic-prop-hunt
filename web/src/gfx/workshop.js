@@ -9,9 +9,6 @@ const fitted = new Map();
 const frame = new Quaternion(), wrist = new Vector3();
 const up = new Vector3(0, 1, 0);
 
-/** Where a repair kit sits on the bench's rack, from the bottom. */
-export const rackSlot = i => new Vector3(0.27, 0.994 + 0.28 * i, 0);
-
 export function kitGeometry(kind) {
   if (!fitted.has(kind)) {
     const source = model(`kit.${kind}`), geometry = source.clone();
