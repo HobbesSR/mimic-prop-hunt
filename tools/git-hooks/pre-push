@@ -1,0 +1,3 @@
+#!/bin/sh
+# Turned on once per clone with `git config core.hooksPath tools/git-hooks` (docs/34.1).
+exec node "$(dirname "$0")/pre-push.mjs" "$@"

@@ -3,10 +3,12 @@
 //   npm test                      all of them
 //   npm test -- core browser      only the suites named
 //   npm test -- --built core      without building first, to run beside another
+//   npm test -- --no-wait         fail at once if the computer is busy with other test runs
 import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { build } from './build.mjs';
+import { takePlace } from './machine-lock.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const run = (name, command, args, options) => new Promise((done) => {
@@ -43,15 +45,21 @@ const suites = {
   browser,
   licences: [process.execPath, ['tools/notices.mjs', '--check']],
   docs: [process.execPath, ['tools/docs.mjs', '--check']],
+  identity: node('identity'),
   server: node('server'),
 };
-const args = process.argv.slice(2), wanted = args.filter((a) => a !== '--built'), unknown = wanted.filter((name) => !suites[name]);
+const args = process.argv.slice(2), wanted = args.filter((a) => a !== '--built' && a !== '--no-wait'), unknown = wanted.filter((name) => !suites[name]);
 if (unknown.length) {
   console.error(`There is no suite called ${unknown.join(' or ')}. There are: ${Object.keys(suites).join(' ')}`);
   process.exit(1);
 }
 const names = Object.keys(suites).filter((name) => !wanted.length || wanted.includes(name));
-if (!args.includes('--built')) await build();
+// These read the source alone and use next to no CPU, so on their own they neither build nor wait.
+const light = ['licences', 'docs', 'identity'], heavy = names.some((name) => !light.includes(name));
+if (heavy) {
+  try { await takePlace({ wait: !args.includes('--no-wait') }); } catch (e) { console.error(e.message); process.exit(1); }
+}
+if (heavy && !args.includes('--built')) await build();
 const start = (name) => (typeof suites[name] === 'function' ? suites[name](name) : run(name, ...suites[name]));
 const results = await Promise.all(names.filter((name) => name !== 'server').map(start));
 // The socket tests send real-time input packets against a wall clock.

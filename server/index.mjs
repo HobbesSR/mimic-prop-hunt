@@ -1,13 +1,14 @@
 // Serves web/dist and hosts multiplayer rooms.
 //
-//   PORT=8080     where to listen
+//   PORT=8080     where to listen, from the environment or an .env.local beside package.json
 //   --lan         accept other computers, not just this one
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 import { WebSocketServer } from 'ws';
 import { loadCore } from '../web/src/core.js';
 import { Rooms } from './rooms.mjs';
@@ -58,11 +59,16 @@ export async function serve({ port = 8080, lan = false, log = console.log, ride 
   };
 }
 
+const local = fileURLToPath(new URL('../.env.local', import.meta.url));
+/** Each agent's worktree names its own port in the file (docs/34). The environment wins. */
+export const portFrom = (env, file) => Number(env.PORT ?? (existsSync(file) ? parseEnv(readFileSync(file, 'utf8')).PORT : undefined) ?? 8080);
+
 export async function host() {
+  const port = portFrom(process.env, local);
   try {
-    return await serve({ port: Number(process.env.PORT ?? 8080), lan: process.argv.includes('--lan') });
+    return await serve({ port, lan: process.argv.includes('--lan') });
   } catch (error) {
-    console.error(error.code === 'EADDRINUSE' ? `Port ${process.env.PORT ?? 8080} is taken. Set PORT to another one.` : error.message);
+    console.error(error.code === 'EADDRINUSE' ? `Port ${port} is taken. Set PORT to another one.` : error.message);
     process.exit(1);
   }
 }

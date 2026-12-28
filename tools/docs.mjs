@@ -17,6 +17,9 @@ const NAME = /^(\d+(?:\.\d+)*)-[a-z0-9-]+\.md$/;
 /** Characters. A document past this is loading things its reader did not come for. */
 const LIMIT = 8000;
 const ENTRY_LIMIT = 5000;
+/** Names that belong to Forgejo's tools and to Git, which the workflow documents may use and our code never will. */
+const ELSEWHERE = new Set(['list_assigned_issues', 'assign_issue', 'create_pull_request', 'list_pull_requests', 'get_issue_details', 'get_pull_request_diff',
+  'submit_pull_request_review', 'create_comment', 'attach_files', 'APPROVED', 'REQUEST_CHANGES', 'COMMENT', 'gh']);
 
 const read = (file) => readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 const order = (a, b) => {
@@ -135,7 +138,7 @@ function check() {
           if (!/^web\/dist\/?$/.test(span) && !existsSync(path.join(root, span))) say(name, i + 1, `names ${span}, which does not exist`);
         } else if (/^(fn|struct|enum|mod) \w+$/.test(span)) {
           if (!new RegExp(`\\b${span}\\b`).test(code.text)) say(name, i + 1, `names \`${span}\`, which is not in the code`);
-        } else if (/^#?[A-Za-z_]\w*((::|\.)\w+)*(\(\))?$/.test(span) && !existsSync(path.join(root, span))) {
+        } else if (/^#?[A-Za-z_]\w*((::|\.)\w+)*(\(\))?$/.test(span) && !ELSEWHERE.has(span) && !existsSync(path.join(root, span))) {
           const gone = span.match(/[A-Za-z_]\w*/g).find((w) => !code.words.has(w));
           if (gone && !/\.(rs|m?js|md|html|css|txt|json|lock|wasm)$/.test(span)) say(name, i + 1, `names \`${span}\`, but "${gone}" is not in the code`);
         }
