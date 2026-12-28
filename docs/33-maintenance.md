@@ -18,7 +18,7 @@ State each fact once. If another document owns it, link to that.
 | A dependency | [21.1](21.1-licences.md) |
 | A measurement | A child of [42](42-measurements.md), with its workload, machine and limits |
 | A completed experiment, including a rejected idea | [42.3](42.3-experiments.md), with the evidence and decision |
-| Work in progress | Nowhere here. Commit messages and pull requests hold it |
+| Work in progress | Nowhere here. Commit messages, and [issues and pull requests](34-forgejo-workflow.md), hold it |
 
 When a rule changes, change its document in the same commit.
 

@@ -1,8 +1,8 @@
 // Serves web/dist and hosts multiplayer rooms.
 //
-//   PORT=8080     where to listen
+//   PORT=8080     where to listen, from the environment or an .env.local beside package.json
 //   --lan         accept other computers, not just this one
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
@@ -59,6 +59,9 @@ export async function serve({ port = 8080, lan = false, log = console.log, ride 
 }
 
 export async function host() {
+  // Each agent's worktree names its own port there (docs/34). The environment wins.
+  const local = fileURLToPath(new URL('../.env.local', import.meta.url));
+  if (existsSync(local)) process.loadEnvFile(local);
   try {
     return await serve({ port: Number(process.env.PORT ?? 8080), lan: process.argv.includes('--lan') });
   } catch (error) {

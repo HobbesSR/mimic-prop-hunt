@@ -5,3 +5,5 @@ web/dist/
 .shots/
 art/*.blend[0-9]*
 tools/__pycache__/
+.env.local
+.forgejo-cache/

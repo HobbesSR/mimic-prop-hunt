@@ -17,7 +17,7 @@
 | Bundler | `esbuild` | Fast, and nothing to configure |
 | Browser tests | `playwright-core` driving an installed Chrome or Edge | No browser download |
 
-The structure (one Rust core shared by browser and server) is borrowed from a sibling project, astra_test. No code was copied from it except the documentation tool noted in `tools/docs.mjs`.
+The structure (one Rust core shared by browser and server) is borrowed from a sibling project, astra_test. The code copied from it is the documentation tool, the push hook and the wait before a test run. `tools/docs.mjs`, `tools/git-hooks/pre-push.mjs` and `tools/machine-lock.mjs` each say so.
 
 ## Versions
 

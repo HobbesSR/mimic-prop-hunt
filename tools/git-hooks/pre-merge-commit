@@ -1,0 +1,3 @@
+#!/bin/sh
+# Git runs this in place of pre-commit when a merge makes its own commit.
+exec node "$(dirname "$0")/commit-identity.mjs"

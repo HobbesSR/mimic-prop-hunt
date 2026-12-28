@@ -6,7 +6,7 @@
 
 ## Before calling a change done
 
-`npm test` builds everything and runs the heavy suites side by side. The server suite follows so real-time socket input has the CPU to itself. Name suites to run only those, as in `npm test -- core docs`. The browser suite skips only when Chrome and Edge are both missing. A startup failure fails the suite. Set `CHROME` to the path of a compatible executable if necessary.
+`npm test` builds everything and runs the heavy suites side by side. The server suite follows so real-time socket input has the CPU to itself. Name suites to run only those, as in `npm test -- core docs`. The browser suite skips only when Chrome and Edge are both missing. A startup failure fails the suite. Set `CHROME` to the path of a compatible executable if necessary. A run may wait for [other test runs on the same computer](34-forgejo-workflow.md#sharing-the-computer).
 
 ## While working
 
@@ -30,6 +30,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | Server or netcode | [22.5](22.5-server.md) | `node --test tests/server.test.mjs` |
 | A dependency | [21.1](21.1-licences.md) | `npm run notices` |
 | Documents | [33](33-maintenance.md) | `node tools/docs.mjs --check` |
+| Git hooks, or the wait before a test run | [34.1](34.1-worktree-setup.md#the-hooks) | `node --test tests/identity.test.mjs` |
 
 ## What the suites cover
 
@@ -55,5 +56,6 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | browser | Real key presses, two browsers in one match, a whole match on each side, resource counts on replay, console warnings, a settled mimic against its prop, the light as each side reads it, and every scene of the test bed |
 | licences | Every dependency is declared, and the notices are current |
 | docs | Links, numbering and size, and that every name in a document still exists |
+| identity | Commits and pushes in the wrong name are refused, and heavy test runs wait their turn |
 
 No suite can say whether it is fun, frightening or audible. That is [17.3](17.3-playtests.md).
