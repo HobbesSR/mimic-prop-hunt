@@ -170,7 +170,7 @@ const cards = {
   trap: { role: MIMIC, path: ['walker', 'box', 'grip'], line: 'Wait for the click.' },
   save: { role: MINER, path: ['grip', 'spray', 'freed'], line: 'Free your partner.' },
   ore: { role: MINER, path: ['seam', 'heap', 'cart'], line: 'Load the cart.' },
-  power: { role: MINER, path: ['cell', 'hauler', 'fed'], line: 'Fill the sockets.' },
+  power: { role: MINER, path: ['cell', 'cell-hauler', 'fed'], line: 'Fill the sockets.' },
   lift: { role: MINER, path: [['fed', 'loaded'], 'call', 'aboard'], line: 'One rider wins.' },
   twist: { role: 'A reverse prop hunt', line: 'Who brought the toolbox?' },
 };

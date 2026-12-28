@@ -39,7 +39,7 @@ export const plates = {
   cell: still('cell', 0, 0.7, 'The blue cell in this cradle lights the whole region.'),
   carry: still('cell', 3, 0.2, 'The cell is in your hands. The lamps behind it have gone dark.'),
   empty: still('relight', 1, 0.8, 'The red ring is an empty cradle. You can put a cell back here.'),
-  relit: still('relight', 3, 0.95, 'With the cell seated, the blue ring and the room light up.'),
+  relit: still('relight', 3, 0.95, 'Seat the cell. The red ring goes dark and the room lights up.'),
   ore: still('ore', 0, 0.66, 'A seam of richium. The amber crystals stand out in the rock.'),
   pick: still('ore', 1, 0.45, 'Keep the pick on a crystal until it lands.', 'work'),
   heap: still('ore', 3, 0.55, 'Look down for the loose richium at the foot of the seam.'),

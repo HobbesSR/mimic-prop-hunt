@@ -73,6 +73,29 @@ lights = [
 ]
 
 
+def light_materials(obj, helmet, opened):
+    """Use the colours and signed lamp strengths the player sees in the mine."""
+    for slot in obj.material_slots:
+        source = slot.material
+        if not source:
+            continue
+        shade = source.get('suit') if helmet else None
+        glow = source.get('glow', 0)
+        if not shade and not glow:
+            continue
+        material = source.copy()
+        slot.link = 'OBJECT'
+        slot.material = material
+        inputs = material.node_tree.nodes['Principled BSDF'].inputs
+        if shade:
+            inputs['Base Color'].default_value = (0.68 * shade, 0.38 * shade, 0.035 * shade, 1)
+        if glow:
+            # Negative values belong to the red lamps under a missing cell.
+            active = opened if glow < 0 else not opened
+            inputs['Emission Color'].default_value = inputs['Base Color'].default_value
+            inputs['Emission Strength'].default_value = abs(glow) if active else 0
+
+
 def opened_mesh(child, root, transform):
     """Apply the in-game hinge in Blender's Z-up space, omitting loose contents."""
     owner = child
@@ -125,16 +148,7 @@ for name, recipe in RECIPES.items():
             scene.collection.objects.link(obj)
             obj.parent = None
             obj.matrix_world = transform
-            # Suit materials are coloured by the game at runtime.
-            if key == 'head':
-                for slot in obj.material_slots:
-                    if slot.material and slot.material.get('suit'):
-                        material = slot.material.copy()
-                        slot.link = 'OBJECT'
-                        slot.material = material
-                        base = slot.material.node_tree.nodes.get('Principled BSDF')
-                        shade = slot.material.get('suit', 1)
-                        base.inputs['Base Color'].default_value = (0.68 * shade, 0.38 * shade, 0.035 * shade, 1)
+            light_materials(obj, key == 'head', recipe.get('opened', False))
             objects.append(obj)
     bpy.context.view_layer.update()
     # Fit the actual silhouette. A wheel or helmet leaves most of a rotated

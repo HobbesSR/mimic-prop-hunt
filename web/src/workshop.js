@@ -31,16 +31,19 @@ export const NEEDS = {
   hand: { name: 'Free hands', ink: INK.bone },
 };
 
+/** Pair on the repair plate, on the radio and in the lessons. Benches need just the wrench. */
+export const REPAIR_GEAR = Object.freeze(['wrench', 'kit']);
+
 /**
  * What is wrong with a fixture and what it takes to put it right, or null if it is sound. The marks, the
  * prompts, the plates on the machines and the plan all ask here.
  */
 export function fault({ what, sector }, { regions, shop }) {
   const r = regions[sector];
-  if (what === STATION.machine) return r.broken ? { state: 'Broken', needs: ['wrench', 'kit'] } : null;
-  if (what === STATION.valve) return r.leaking ? { state: 'Leaking', needs: ['hand'] } : r.burst ? { state: 'Burst', needs: ['wrench', 'kit'] } : null;
-  if (what === STATION.receptacle) return r.shorting ? { state: 'Shorting', needs: ['hand'] } : r.dead ? { state: 'Burnt out', needs: ['wrench', 'kit'] } : null;
-  if (what === STATION.strings) return r.cut ? { state: 'Cut', needs: ['wrench', 'kit'] } : null;
+  if (what === STATION.machine) return r.broken ? { state: 'Broken', needs: REPAIR_GEAR } : null;
+  if (what === STATION.valve) return r.leaking ? { state: 'Leaking', needs: ['hand'] } : r.burst ? { state: 'Burst', needs: REPAIR_GEAR } : null;
+  if (what === STATION.receptacle) return r.shorting ? { state: 'Shorting', needs: ['hand'] } : r.dead ? { state: 'Burnt out', needs: REPAIR_GEAR } : null;
+  if (what === STATION.strings) return r.cut ? { state: 'Cut', needs: REPAIR_GEAR } : null;
   // A broken bench must never stop the way back, so neither asks for a kit.
   if (what === STATION.bench) return shop.vise.broken ? { state: 'Broken', needs: ['wrench'] } : null;
   if (what === STATION.kitBench) return shop.press.broken ? { state: 'Broken', needs: ['wrench'] } : null;

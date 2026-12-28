@@ -7,6 +7,7 @@ import { valveNumber } from './spray-line.js';
 import { svg } from './glyphs.js';
 import { INK, SIGN_INK } from './palette.js';
 import { gesture } from './gestures.js';
+import { REPAIR_GEAR } from './workshop.js';
 
 const objects = new Set([...Object.keys(miniatures.models), ...Object.keys(miniatures.portraits)]);
 
@@ -45,7 +46,7 @@ export const examples = {
   freed: ['walker', 'clear', INK.mist],
   echo: ['locker', 'sonar', INK.bruise],
   leaking: ['valve', 'leak', INK.mist],
-  shut: ['valve', 'wrench', INK.wrench],
+  shut: ['valve', 'barred', INK.bone],
   collared: ['valve', 'collar', SIGN_INK.collar],
   trusted: ['scan', 'clear', INK.mist],
   lost: ['miner', 'skull', INK.raw],
@@ -110,9 +111,10 @@ export function routeArt(steps) {
 }
 
 export function showPicture(element, subject) {
-  if (element.dataset.subject === (subject ?? '')) return;
+  const key = String(subject ?? '');
+  if (element.dataset.subject === key) return;
   element.hidden = !subject;
-  element.dataset.subject = subject ?? '';
+  element.dataset.subject = key;
   element.innerHTML = subject ? picture(subject) : '';
 }
 
@@ -121,10 +123,10 @@ export function showPicture(element, subject) {
 export const lessonArt = {
   search: { photo: 'search', steps: [['case', 'scan'], ['bolt', 'harness']], why: 'Keep a friend watching your back.' },
   cell: { photo: 'cell', preview: ['cell', 'lampOff'], steps: [['walker', 'cell'], ['cell', 'lampOff'], ['lampOff', 'headlamp']], why: 'Take the cell, then switch on your headlamp.' },
-  relight: { photo: 'empty', preview: ['cell', 'lamp'], steps: [['hauler', 'socket'], ['cell', 'lamp']], why: 'Light the way for a teammate.' },
-  ore: { photo: 'ore', preview: ['heap', 'cart'], steps: [['seam', 'heap'], ['heap', 'hauler'], ['hauler', 'cart'], ['heap', 'cart'], ['miner', 'spray']], why: 'The cart pays for your ride.' },
+  relight: { photo: 'empty', preview: ['cell', 'lamp'], steps: [['cell-hauler', 'socket'], ['cell', 'lamp']], why: 'Light the way for a teammate.' },
+  ore: { photo: 'ore', preview: ['heap', 'cart'], steps: [['seam', 'heap'], ['heap', 'ore-hauler'], ['ore-hauler', 'cart'], ['heap', 'cart'], ['miner', 'spray']], why: 'The cart pays for your ride.' },
   kit: { photo: 'wall', preview: ['crimper', 'kit'], steps: [['hook', 'crimper'], ['crimper', 'kit']], why: 'Make a kit for the wrench.' },
-  repair: { photo: 'repair', preview: ['wrench', 'pump'], steps: [['kitBench', 'kit'], ['wrench', 'pump']], why: 'Get spray flowing to the tank.' },
+  repair: { photo: 'repair', preview: [REPAIR_GEAR, 'pump'], steps: [['kitBench', 'kit-hauler'], [REPAIR_GEAR, 'pump']], why: 'Get spray flowing to the tank.' },
   valve: { photo: 'leak', steps: [['leaking', 'shut']], why: 'Stop the tank draining.' },
   isolate: { photo: 'sparks', steps: [['short', 'isolated']], why: 'One short can darken the mine.' },
   prune: { photo: 'bud', preview: ['spray', 'cleared'], steps: [['smaller', 'bud'], ['bud', 'cleared']], why: 'A surviving bud grows back.' },
@@ -138,7 +140,7 @@ export const lessonArt = {
   short: { photo: 'short', steps: [['kitBench', 'broken']], why: 'Stop the crew making repair kits.' },
   spring: { photo: 'spring', preview: ['back', 'grip'], steps: [['miner', 'back'], ['back', 'grip']], why: 'Face the back of the helmet.' },
   retreat: { photo: 'retreat', preview: ['shell', 'mimic'], steps: [['back', 'grip'], ['spray'], ['mimic', 'shade'], ['shade'], ['shell', 'mimic']], why: 'Darkness helps you recover.' },
-  clutch: { photo: 'clutch', preview: ['hand', 'grip'], steps: [['back', 'grip'], ['hand'], ['hand', 'grip']], why: 'Pull the other way.' },
+  clutch: { photo: 'clutch', preview: ['hand', 'grip'], steps: [['back', 'grip'], ['hand'], ['grip', 'lost']], why: 'Pull the other way.' },
   call: { photo: 'latch', steps: [['scan', 'trusted'], ['bolt', 'grip']], why: 'Make a hunter read clear.' },
 };
 
@@ -157,10 +159,10 @@ export const takeaways = {
   haul: ['hand', 'Mouse', 'freed', 'Follow the swing'],
   lift: ['walker', 'W', 'aboard', 'One rider wins'],
   relight: ['cell', 'E + mouse', 'lift', 'Take it home later'],
-  kit: [['wrench', 'kit'], 'E + mouse', 'pump', 'Mend a machine'],
+  kit: [REPAIR_GEAR, 'E + mouse', 'pump', 'Mend a machine'],
   repair: ['valve', 'E + mouse', 'spray', 'Refill at a full tap'],
-  valve: [['wrench', 'kit'], 'E + mouse', 'valve', 'Mend the pipe'],
-  isolate: [['wrench', 'kit'], 'E + mouse', 'lamp', 'Restore the cradle'],
+  valve: [REPAIR_GEAR, 'E + mouse', 'valve', 'Mend the pipe'],
+  isolate: [REPAIR_GEAR, 'E + mouse', 'lamp', 'Restore the cradle'],
   prune: ['grown', 'Left mouse', 'smaller', 'One shot per stage'],
   drill: ['bud', 'Keep holding E', 'cleared', 'Finish the root'],
   copy: ['hiding', 'Wait', 'grip', 'Catch the opener'],
@@ -174,7 +176,7 @@ export const takeaways = {
 
 export const rows = {
   'lift cart': [
-    ['cell', 'E + mouse', 'socket', 'Fill the sockets'],
+    ['cell', 'E + mouse', 'charged', 'Fill the sockets'],
     ['heap', 'Hold E', 'cart', 'Load the cart'],
     takeaways.ore,
     ['call', 'E + mouse', 'lift', 'Call the lift'],
@@ -211,9 +213,9 @@ export const rows = {
     ['flare', 'G', 'lamp', 'Tank full? Throw a flare'],
   ],
   'cell carry': [
-    ['cell', 'E + mouse', 'hauler', 'Take it. Lights out.'],
+    ['cell', 'E + mouse', 'cell-hauler', 'Take it. Lights out.'],
     takeaways.cell,
-    ['cell', 'E + mouse', 'socket', 'Seat it at the lift'],
+    ['cell', 'E + mouse', 'charged', 'Seat it at the lift'],
   ],
   'empty relit': [
     ['shade', 'Mouse', 'socket', 'Look for a red ring'],
@@ -223,7 +225,7 @@ export const rows = {
   'ore pick': [
     ['pick', 'E + mouse', 'seam', 'Aim at the gold'],
     ['drill', 'Hold E', 'heap', 'Drill the whole seam'],
-    ['heap', 'E', 'miner', 'Look down. Pick up.'],
+    ['heap', 'E', 'ore-hauler', 'Look down. Pick up.'],
   ],
   'heap cart': [
     ['heap', 'Q', 'hand', 'Drop a load'],
@@ -238,8 +240,8 @@ export const rows = {
   ],
   'wire pump': [
     ['crimper', 'E + mouse', 'kit', 'Match the numbers'],
-    ['kitBench', 'E', 'kit', 'Take it off the rack'],
-    [['wrench', 'kit'], 'E + mouse', 'pump', 'Mend the pump'],
+    ['kitBench', 'E', 'kit-hauler', 'Take it off the rack'],
+    [REPAIR_GEAR, 'E + mouse', 'pump', 'Mend the pump'],
   ],
   'leak valve': [
     ['leak', 'Hold Tab', 'leaking', 'Find the leak'],
@@ -311,7 +313,7 @@ export const rows = {
   ],
   'short pump': [
     takeaways.short,
-    ['spore', '', 'socket', 'Start a short'],
+    ['spore', '', 'short', 'Start a short'],
     ['kitBench', 'Hold E', 'broken', 'Wreck the kit bench'],
   ],
   'retreat shade': [

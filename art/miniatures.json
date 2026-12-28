@@ -1,7 +1,7 @@
 {
   "models": {
     "cell": {"library": "crew", "models": ["core"]},
-    "socket": {"library": "props", "models": ["cell cradle"], "omit": ["Contents"]},
+    "socket": {"library": "props", "models": ["cell cradle"], "opened": true},
     "charged": {"library": "props", "models": ["cell cradle"], "variant": true},
     "heap": {"library": "mine", "models": ["ore.sling.3"], "view": [5, -9, 7]},
     "cart": {"library": "mine", "models": ["station.11"]},
@@ -66,8 +66,10 @@
     {"angle": 2, "distance": 2, "height": 1.53, "radius": 5, "colour": [2.2, 3.9, 4.9]}
   ],
   "portraits": {
-    "hauler": {"lesson": "lift", "step": -1, "offset": 43, "angle": 2.28, "height": 0.92, "cameraHeight": 2.38, "exposure": 1.9},
+    "cell-hauler": {"carry": "cells", "lesson": "lift", "step": -1, "offset": 43, "angle": 2.28, "height": 0.92, "cameraHeight": 2.38, "exposure": 1.9},
     "walker": {"lesson": "lift", "step": 3, "offset": 57, "lead": 19, "angle": 1.75, "height": 0.86, "cameraHeight": 2.57, "exposure": 1.85},
+    "ore-hauler": {"carry": "ore", "lesson": "ore", "step": 2, "offset": 77, "lead": 27, "angle": 2.41, "height": 0.92, "cameraHeight": 2.4, "exposure": 1.54},
+    "kit-hauler": {"carry": "parts", "lesson": "repair", "step": 0, "offset": 56, "lead": 15, "angle": 2.6, "height": 0.92, "cameraHeight": 2.48, "exposure": 2.25},
     "grip": {
       "lesson": "clutch", "step": 1, "offset": 14, "lead": 28, "angle": 2.54, "height": 0.9,
       "cameraHeight": 2.75, "distance": 4.5, "exposure": 3.4, "paired": true

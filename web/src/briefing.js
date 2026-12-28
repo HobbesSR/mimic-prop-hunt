@@ -3,6 +3,7 @@
 import { svg } from './glyphs.js';
 import { picture, routeArt } from './illustrations.js';
 import { INK, SIGN_INK } from './palette.js';
+import { REPAIR_GEAR } from './workshop.js';
 
 const spreads = [
   {
@@ -31,7 +32,7 @@ const spreads = [
     right: {
       shot: 'power', sign: 'cell', label: 'Power',
       alt: 'A miner fits a blue cell into the bank behind the lift.',
-      path: ['cell', 'hauler', 'fed'],
+      path: ['cell', 'cell-hauler', 'fed'],
       line: 'The lift’s out of power. Carry blue cells back to <strong>fill the sockets</strong> behind it.',
     },
   },
@@ -41,12 +42,12 @@ const spreads = [
       shot: 'light', clip: null, sign: 'lamp', label: 'Light',
       alt: 'The room is bright as a miner reaches into a glowing cradle.',
       path: ['charged', 'lamp'],
-      line: 'The <strong>same cells</strong> light the mine. Look for blue cradles by the walls.',
+      line: 'The <strong>same cells</strong> light the mine. Look for their blue glow by the walls.',
     },
     right: {
       shot: 'dark', sign: 'shade', label: 'Dark',
       alt: 'Cell in hand, the miner stands in darkness beside an empty red ring.',
-      path: ['hauler', 'lampOff', 'swift'],
+      path: ['cell-hauler', 'lampOff', 'swift'],
       line: 'Pull one out. That area goes dark and <strong>mimics speed up</strong>.',
     },
   },
@@ -105,8 +106,8 @@ const spreads = [
     },
     right: {
       shot: 'pump', sign: 'pump', label: 'Repairs',
-      alt: 'A miner uses a wrench. The gauge on the pump glows green.',
-      path: ['wrench', 'pump', 'spray', 'cleared'],
+      alt: 'A miner repairs the pump with a wrench and kit. Its gauge glows green.',
+      path: [REPAIR_GEAR, 'pump', 'spray', 'cleared'],
       line: 'Fix the broken <strong>pump</strong> and pipes for more spray. Hit spores at the root.',
     },
   },

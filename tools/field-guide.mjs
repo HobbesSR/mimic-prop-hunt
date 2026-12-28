@@ -17,17 +17,6 @@ try {
   page.setDefaultTimeout(30_000);
   await page.waitForFunction(() => globalThis.mh?.game.view);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  if (!names.length || names.includes('signs')) {
-    await page.click('#home [data-open=how]');
-    await page.click('#brief-skip');
-    await page.mouse.move(0, 0);
-    await page.locator('.guide-page img').evaluateAll(images => Promise.all(images.map(img => img.decode())));
-    await page.locator('.guide-page').screenshot({ path: 'media/first-order.png' });
-    await page.click('#guide-index');
-    await page.mouse.move(0, 0);
-    await page.locator('#signs').screenshot({ path: 'media/signs.png' });
-    await page.click('#how [data-open=home]');
-  }
   await page.addStyleTag({ content: `
     #coach, #hud > :not([data-subject]) { display: none !important; }
     #hud [data-subject], #hud [data-subject] * { animation: none !important; transition: none !important; }
@@ -69,6 +58,26 @@ try {
       await writeFile(`web/assets/item-${name}.webp`, Buffer.from(data, 'base64'));
     }
   }
+  if (!names.length || names.includes('signs')) {
+    // The plates just printed are a generation ahead of the packaged game.
+    await page.route(/\/assets\/(?:guide|item)-[\w-]+\.webp$/, route => {
+      const filename = route.request().url().split('/').at(-1);
+      return route.fulfill({ path: `web/assets/${filename}` });
+    });
+    await page.reload();
+    await page.waitForFunction(() => globalThis.mh?.game.view);
+    await page.click('#home [data-open=how]');
+    await page.click('#brief-skip');
+    const print = async (selector, path) => {
+      await page.mouse.move(0, 0);
+      const card = page.locator(selector);
+      await card.locator('img').evaluateAll(images => Promise.all(images.map(img => img.decode())));
+      await card.screenshot({ path });
+    };
+    await print('.guide-page', 'media/first-order.png');
+    await page.click('#guide-index');
+    await print('#signs', 'media/signs.png');
+  }
   await page.close();
   if (!names.length || names.includes('stories')) {
     for (const { seed, cover, before = 0.5 } of features) {
@@ -105,12 +114,15 @@ function portraits({ recipes, lights, floatType }) {
   cam.fov = 50;
   cam.updateProjectionMatrix();
 
+  // Start each set with a fresh film, even if the last plate used this lesson.
+  let currentLesson;
   function pose({
     lesson, step, offset, angle, height, cameraHeight = 2.05, distance = 3.1,
-    exposure = 2.5, paired = false, lead = 0, kind,
+    exposure = 2.5, paired = false, lead = 0, kind, carry,
   }) {
-    if (mh.game.session.lesson?.id !== lesson) {
+    if (currentLesson !== lesson) {
       document.querySelector(`#drills [data-film-for="${lesson}"]`).click();
+      currentLesson = lesson;
     }
     const { film } = mh.coach;
     const start = film.frames.findIndex(f => f.part === step);
@@ -125,6 +137,7 @@ function portraits({ recipes, lights, floatType }) {
     const { scene, bodies } = mh.renderer;
     const { snap } = mh.game.view;
     let actor = snap.actors.find(a => a.slot === snap.slot);
+    if (carry && !actor[carry]) throw Error(`Missing ${carry} in the ${lesson} portrait`);
     if (lesson === 'copy' && (actor.native !== (step < 0) || (!actor.native && (actor.kind !== 0 || actor.set)))) {
       throw Error('Missed the copy pose');
     }

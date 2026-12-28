@@ -18,7 +18,7 @@ import { FOOT, TOP, Waymarks, arrange, hang, toolWork, waymarks } from './waymar
 import { FIND } from './gfx/find.js';
 import { cause, stoppage } from './spray-line.js';
 import { urge } from './struggle.js';
-import { NEEDS, CALL_PERIOD, atCall, bayPrompt, callAge, condition, fault, foundTool, gear, has, haul, oreRoom, peg } from './workshop.js';
+import { NEEDS, REPAIR_GEAR, CALL_PERIOD, atCall, bayPrompt, callAge, condition, fault, foundTool, gear, has, haul, oreRoom, peg } from './workshop.js';
 
 const CRADLE = KINDS.findIndex((k) => k.name === 'cell cradle');
 const $ = (s) => document.querySelector(s);
@@ -590,7 +590,7 @@ export class Hud {
     const st = this.#urgent(s, me, true);
     if (!st) return ['Return the kit', 'Hang it on the rack.', this.press, ['kit', 'kitBench']];
     if (me.kit !== KIT.wrench) return ['Find the wrench', 'Share your kit.', this.actorWith(s, KIT.wrench) ?? this.wall, ['kit', 'wrench']];
-    return [`Mend ${this.#name(st)}`, 'Bring a lookout.', st, [['wrench', 'kit'], fixturePicture(st, this.scenery)]];
+    return [`Mend ${this.#name(st)}`, 'Bring a lookout.', st, [REPAIR_GEAR, fixturePicture(st, this.scenery)]];
   }
   #name(st) { return this.#fixture(this.scenery.stations.indexOf(st)).replace('The ', 'the '); }
   actorWith(s, kit) { return s.actors.find((a) => !a.mimic && a.alive && !a.escaped && a.kit === kit && a.slot !== s.slot); }

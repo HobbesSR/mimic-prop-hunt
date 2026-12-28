@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import miniatures from '../art/miniatures.json' with { type: 'json' };
 import { BTN, OUTCOME, decode, loadCore } from '../web/src/core.js';
 import { lessons } from '../web/src/first-shift/course.js';
 import { demonstrate, Film } from '../web/src/first-shift/film.js';
@@ -17,6 +18,13 @@ const drive = (r, sample, limit = 12000) => {
 };
 const idle = r => ({ ...r.cast[0], buttons: 0, mx: 0, mz: 0 });
 
+function checkLoad(portrait, frame, lesson) {
+  const cargo = miniatures.portraits[portrait]?.carry;
+  if (!cargo) return;
+  const { actors, snap } = frame.view;
+  assert.ok(actors.get(snap.slot)[cargo], `${lesson} step ${frame.part + 1} shows ${portrait} without ${cargo}`);
+}
+
 test('every lesson records a film and can be completed through live inputs', () => {
   for (const item of lessons) {
     const recording = new Practice(core, item);
@@ -27,11 +35,14 @@ test('every lesson records a film and can be completed through live inputs', () 
       const [from, to] = lessonPreview(item.id);
       assert.ok(picture(from) && picture(to), item.id);
       assert.ok(Object.values(rows).some(group => group.includes(takeaways[item.id])), item.id);
-      for (const [before, after] of art.steps) {
+      const film = new Film(recording);
+      for (const [part, [before, after]] of art.steps.entries()) {
         assert.ok(picture(before), item.id);
         if (after) assert.ok(picture(after), item.id);
+        const frames = film.frames.filter(frame => frame.part === part);
+        checkLoad(before, frames[0], item.id);
+        checkLoad(after, frames.at(-1), item.id);
       }
-      const film = new Film(recording);
       assert.ok(film.length > 0, item.id);
       assert.ok(film.cuts.length >= item.steps.length + 2, item.id);
       const transitions = film.cuts.filter(i => film.frames[i].cue.completed);

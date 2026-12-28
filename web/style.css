@@ -756,6 +756,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 .direction h3 { margin: .12rem 0 0; font-size: 1.35rem; line-height: 1.2; }
 .demonstration { --size: 4rem; display: flex; flex: none; align-items: center; gap: .3rem; }
 .demonstration .subject { width: var(--size); height: var(--size); }
+.demonstration .subject:has(> b), .courses .subject:has(> b), #continue .subject:has(> b) { width: calc(1.8 * var(--size)); }
 .demonstration .mini { height: var(--size); }
 #film-start {
   display: grid; place-items: center; pointer-events: auto; width: 2.78rem; height: 2.78rem; padding: 0;
