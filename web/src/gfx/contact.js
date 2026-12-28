@@ -58,31 +58,32 @@ const frame = new THREE.Matrix4();
 
 // One sample at each triangle's centre. Scale by rest area so adding an
 // edge has little effect and a rivet cannot repaint a whole shoulder.
-export function dyeWeights({ position, hinge }) {
-  const weights = new Float32Array(position.count / 3);
-  for (let i = 0; i < position.count; i += 3) {
-    if (hinge?.getX(i) > 0.5) continue;
-    point.fromBufferAttribute(position, i);
-    side.fromBufferAttribute(position, i + 1).sub(point);
-    point.sub(edge.fromBufferAttribute(position, i + 2));
+export function dyeWeights({ attributes: { position, hinge }, index }) {
+  const weights = new Float32Array(index.count / 3);
+  for (let i = 0; i < index.count; i += 3) {
+    if (hinge?.getX(index.getX(i)) > 0.5) continue;
+    point.fromBufferAttribute(position, index.getX(i));
+    side.fromBufferAttribute(position, index.getX(i + 1)).sub(point);
+    point.sub(edge.fromBufferAttribute(position, index.getX(i + 2)));
     weights[i / 3] = point.cross(side).length() * 0.5 * DYE ** 2;
   }
   return weights;
 }
 
-function stain({ mesh, dyes, reach, rest }, inverse) {
+function stain({ mesh, index, dyes, reach, rest }, inverse) {
   const { position, growth } = mesh.geometry.attributes;
   const [r, g, b] = TINTS[mesh.material.uniforms.uTintIndex.value];
   const c = rest.color.array, mat = rest.mat.array, p = position.array;
   const centre = (COLOUR - 1) / 2;
   frame.multiplyMatrices(inverse, mesh.matrixWorld);
   for (let i = 0; i < dyes.length; i++) {
-    const weight = dyes[i] * reach * reach * growth.getX(3 * i);
+    const first = index.getX(3 * i);
+    const weight = dyes[i] * reach * reach * growth.getX(first);
     if (weight <= 0) continue;
-    const j = i * 9;
-    point.set((p[j] + p[j + 3] + p[j + 6]) / 3, (p[j + 1] + p[j + 4] + p[j + 7]) / 3,
-      (p[j + 2] + p[j + 5] + p[j + 8]) / 3).applyMatrix4(frame);
-    const tint = mat[12 * i + 3];
+    const j = 3 * first, k = 3 * index.getX(3 * i + 1), l = 3 * index.getX(3 * i + 2);
+    point.set((p[j] + p[k] + p[l]) / 3, (p[j + 1] + p[k + 1] + p[l + 1]) / 3,
+      (p[j + 2] + p[k + 2] + p[l + 2]) / 3).applyMatrix4(frame);
+    const tint = mat[4 * first + 3];
     scatter(COLOUR, centre + point.x * DYE, centre + point.y * DYE, centre + point.z * DYE,
       c[j] * (1 + (r - 1) * tint), c[j + 1] * (1 + (g - 1) * tint),
       c[j + 2] * (1 + (b - 1) * tint), weight);

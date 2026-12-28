@@ -1,17 +1,47 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { DoubleSide, Float32BufferAttribute, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Vector3 } from 'three';
+import { BufferGeometry, DoubleSide, Float32BufferAttribute, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Vector3 } from 'three';
 import '../tools/load-models.mjs';
 import { GRIP, KINDS, loadCore } from '../web/src/core.js';
 import { disguise, picture, propPicture } from '../web/src/illustrations.js';
 import { Chase } from '../web/src/gfx/chase.js';
 import { wallDistance } from '../web/src/gfx/surfaces.js';
 import { anatomy, model, propGeometry } from '../web/src/gfx/models.js';
-import { sculpt } from '../web/src/gfx/shells.js';
+import { sculpt, shellParts } from '../web/src/gfx/shells.js';
 import { SITES } from '../web/src/gfx/sockets.js';
 
 const props = propGeometry();
+
+test('plates share a corner only when the paint, crease and hinge agree', () => {
+  const prop = new BufferGeometry();
+  prop.userData.split = { plane: [1, 0, 0, 0], below: { band: 1 }, above: { band: 1 } };
+  const panel = [0.1, 0, 0, 0.1, 0.1, 0, 0.1, 0, 0.1];
+  const repeat = (name, values) => prop.setAttribute(name, new Float32BufferAttribute(
+    Array.from({ length: 4 }, () => values).flat(), 3));
+  repeat('position', panel);
+  repeat('normal', [1, 0, 0, 1, 0, 0, 1, 0, 0]);
+  repeat('color', Array(9).fill(1));
+  prop.setAttribute('hinge', new Float32BufferAttribute(Array(12 * 4).fill(0), 4));
+  prop.attributes.normal.setX(3, -1);
+  prop.attributes.color.setY(7, 0.5);
+  for (let i = 9; i < 12; i++) prop.attributes.hinge.setX(i, 1);
+
+  const [{ geometry }] = shellParts(prop);
+  assert.equal(geometry.attributes.position.count, 8);
+  const expanded = geometry.toNonIndexed();
+  for (const [name, attribute] of Object.entries(prop.attributes)) {
+    assert.deepEqual(expanded.attributes[name].array, attribute.array, name);
+  }
+
+  // A painted overlay can share two points without growing a second lip.
+  prop.userData.trim = [0, 0, 1, 0];
+  const [trimmed] = shellParts(prop);
+  assert.equal(trimmed.geometry.userData.panelCount, 9);
+  assert.equal(trimmed.geometry.index.count, 12);
+  const paint = trimmed.geometry.toNonIndexed().attributes.color;
+  assert.equal(paint.getY(10), 0.5);
+});
 
 test('a cut through a panel follows the same lattice as its fittings', () => {
   // The game axes run across U, up W and back along V. A point beyond

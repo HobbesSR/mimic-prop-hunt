@@ -110,7 +110,7 @@ test('the moving back reaches each holdfast on the shell', () => {
     const { joints, form } = body.molt;
     for (const part of joints) {
       for (const pad of part.pads) {
-        assert.ok(!part.rest.hinge?.getX(pad.i), name);
+        assert.ok(!part.rest.hinge?.getX(part.index.getX(pad.i)), name);
         onPlate(point, pad, part, form.seam);
         assert.ok(covered(point), `${name} plate ${pad.plate} triangle ${pad.i / 3}`);
       }

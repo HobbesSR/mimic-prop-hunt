@@ -97,7 +97,7 @@ function collect(root, prop, pose, crew) {
   const sites = new Map(), branches = new Map(), pieces = [];
   const fittings = {};
   let count = 0, hinged = false;
-  function visit(node, hinge, bends) {
+  function visit(node, hinge, bends, trim = false) {
     const { anchor, site, girth, branch, shift, turn } = node.userData;
     const local = new THREE.Matrix4().multiplyMatrices(inverse, node.matrixWorld);
     for (const name of ['handle', 'dock', 'tip']) {
@@ -129,6 +129,7 @@ function collect(root, prop, pose, crew) {
     // Blender exports a separate primitive for every material slot.
     // The parent carries the hinge for all of them.
     hinge = node.userData.hinge ?? hinge;
+    trim ||= Boolean(node.userData.trim);
     // Rubber over a joint gives `flex`: an axis, where the next part holds it and where it is free.
     // A pad on the point of the joint gives `ride`, the share of the bend that it takes.
     bends = node.userData.flex ?? node.userData.ride ?? bends;
@@ -136,11 +137,11 @@ function collect(root, prop, pose, crew) {
       const { geometry, material } = node;
       const key = pose && node.morphTargetDictionary?.[pose];
       if (pose && key == null) throw new Error(`${node.name} needs the ${pose} shape key`);
-      pieces.push({ geometry, material, local, hinge, key, bends });
+      pieces.push({ geometry, material, local, hinge, key, bends, trim });
       count += geometry.index?.count ?? geometry.attributes.position.count;
       if (hinge) hinged = true;
     }
-    for (const child of node.children) visit(child, hinge, bends);
+    for (const child of node.children) visit(child, hinge, bends, trim);
   }
   visit(root, null);
   if (!count) throw new Error(`${root.name} has no mesh`);
@@ -165,10 +166,14 @@ function collect(root, prop, pose, crew) {
   const sources = [];
   const cloth = [];
   let next = 0;
-  for (const { geometry, material, local, hinge, key, bends } of pieces) {
+  for (const { geometry, material, local, hinge, key, bends, trim } of pieces) {
     const { attributes, index } = geometry;
     const { metalness, roughness, color: base, userData } = material;
     const length = index?.count ?? attributes.position.count;
+    if (prop && trim) {
+      fittings.trim ??= new Uint8Array(count / 3);
+      fittings.trim.fill(1, next / 3, (next + length) / 3);
+    }
     const packed = crew ? new Int32Array(attributes.position.count).fill(-1) : null;
     const flipped = local.determinant() < 0;
     transform.getNormalMatrix(local);

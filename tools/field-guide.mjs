@@ -104,7 +104,7 @@ function portraits({ recipes, floatType }) {
 
   function pose({
     lesson, step, offset, angle, height, cameraHeight = 2.05, distance = 3.1,
-    exposure = 2.5, paired = false, lead = 0, kind,
+    exposure = 2.5, paired = false, lead = 0, kind, lights,
   }) {
     if (mh.game.session.lesson?.id !== lesson) {
       document.querySelector(`#drills [data-film-for="${lesson}"]`).click();
@@ -145,6 +145,19 @@ function portraits({ recipes, floatType }) {
     cam.position.set(x + Math.sin(yaw) * distance, cameraHeight, z + Math.cos(yaw) * distance);
     cam.lookAt(x, height, z);
     if (actor.mimic) body.colony.mesh.material.uniforms.uEye.value.copy(cam.position);
+    // Photograph the moving plates in the same key and rim light as the
+    // still objects, with the hunter's night vision off for this render.
+    if (lights) {
+      const u = body.colony.mesh.material.uniforms;
+      u.uNight.value = u.uHarm.value.z = 0;
+      u.uSpots.value = u.uGlows.value = 0;
+      u.uPoints.value = lights.length;
+      lights.forEach(({ angle, distance, height, radius, colour }, i) => {
+        const turn = yaw + angle;
+        u.uPointPos.value[i].set(x + Math.sin(turn) * distance, height, z + Math.cos(turn) * distance, radius);
+        u.uPointColor.value[i].fromArray(colour);
+      });
+    }
 
     const shell = actor.mimic ? body.grasp.skin.mesh : null;
     const suit = partner && bodies.get(String(partner.slot)).root;

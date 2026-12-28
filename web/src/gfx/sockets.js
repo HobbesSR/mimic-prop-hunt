@@ -13,14 +13,14 @@ const tri = new THREE.Triangle(), nearest = new THREE.Vector3(), weights = new T
 function pin(parts, point, onPlate = null) {
   const aim = new THREE.Vector3(...point);
   let best = Infinity, hit;
-  parts.forEach(({ rest }, plate) => {
+  parts.forEach(({ rest, index, panelCount }, plate) => {
     if (onPlate !== null && plate !== onPlate) return;
     const { position, hinge } = rest;
-    for (let i = 0; i < position.count; i += 3) {
-      if (hinge && hinge.getX(i) > 0.5) continue;
-      tri.a.fromBufferAttribute(position, i);
-      tri.b.fromBufferAttribute(position, i + 1);
-      tri.c.fromBufferAttribute(position, i + 2);
+    for (let i = 0; i < panelCount; i += 3) {
+      if (hinge?.getX(index.getX(i)) > 0.5) continue;
+      tri.a.fromBufferAttribute(position, index.getX(i));
+      tri.b.fromBufferAttribute(position, index.getX(i + 1));
+      tri.c.fromBufferAttribute(position, index.getX(i + 2));
       tri.closestPointToPoint(aim, nearest);
       const distance = nearest.distanceToSquared(aim);
       if (distance < best && tri.getBarycoord(nearest, weights)) {
@@ -72,12 +72,12 @@ export function follow(out, pin, parts, seam) {
   return onPlate(out, pin, parts[pin.plate], seam);
 }
 
-export function onPlate(out, { i, weights }, { joint, mesh }, seam) {
+export function onPlate(out, { i, weights }, { joint, mesh, index }, seam) {
   if (!joint.visible) return out.set(0, 0, 0);
   const p = mesh.geometry.attributes.position;
-  out.fromBufferAttribute(p, i).multiplyScalar(weights.x);
-  out.addScaledVector(vertex.fromBufferAttribute(p, i + 1), weights.y);
-  out.addScaledVector(vertex.fromBufferAttribute(p, i + 2), weights.z);
+  out.fromBufferAttribute(p, index.getX(i)).multiplyScalar(weights.x);
+  out.addScaledVector(vertex.fromBufferAttribute(p, index.getX(i + 1)), weights.y);
+  out.addScaledVector(vertex.fromBufferAttribute(p, index.getX(i + 2)), weights.z);
   out.add(mesh.position).applyQuaternion(joint.quaternion).add(joint.position);
   out.y -= seam;
   return out;

@@ -49,13 +49,15 @@ function measure({ geometry, pivot, shift, turn, stride, tilt, pads }, rig) {
   // On a cart the wheels arrive first, then the two sides of the hopper.
   const delay = 0.14 * pivot[1] / height + 0.06 * (pivot[0] + 0.5);
   const seat = clamp(0.22 * bottom / height + 0.04 * (pivot[0] + 0.5), 0, 0.24);
-  const web = webPattern(geometry.attributes);
-  const dyes = dyeWeights(geometry.attributes);
+  const web = webPattern(geometry);
+  const dyes = dyeWeights(geometry);
   // Share the unfurled shape. A plate sliding along a locker needs a
   // clean starting surface on every frame, even when growth is over.
   const opened = rest.array.map((v, i) => v + pull[i]);
   const bounds = new THREE.Box3().setFromArray(opened).union(new THREE.Box3().setFromBufferAttribute(rest));
-  return { pivot, shift, turn, stride, tilt, pads, delay, seat, distance, pull, far, rest: geometry.attributes, web, dyes, opened, bounds };
+  return { pivot, shift, turn, stride, tilt, pads, delay, seat, distance, pull, far,
+    rest: geometry.attributes, index: geometry.index, panelCount: geometry.userData.panelCount,
+    web, dyes, opened, bounds };
 }
 
 const patterns = new WeakMap();
@@ -84,6 +86,7 @@ function bud(part, skin, tissue) {
   const { rest, pivot, far } = part;
   const joint = new THREE.Group();
   const moving = new THREE.BufferGeometry();
+  moving.setIndex(part.index);
   for (const [name, attribute] of Object.entries(rest)) {
     const dynamic = name === 'position' || name === 'normal';
     moving.setAttribute(name, dynamic ? attribute.clone() : attribute);

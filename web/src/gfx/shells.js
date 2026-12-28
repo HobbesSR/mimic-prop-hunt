@@ -71,6 +71,28 @@ function span(a, b) {
   return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
 }
 
+// Cut once, bend every frame. Adjacent triangles can share a moving point
+// within a plate, but never across a crease, paint boundary, hinge or fault.
+function indexPlate(triangles) {
+  const points = [], buckets = new Map();
+  const indices = triangles.map(corner => {
+    // Bucket by position, then compare every attribute before sharing.
+    const key = corner[0] + 17 * corner[1] + 31 * corner[2];
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = [];
+      buckets.set(key, bucket);
+    }
+    for (const index of bucket) {
+      const point = points[index];
+      if (point === corner || point.every((v, i) => Object.is(v, corner[i]))) return index;
+    }
+    bucket.push(points.length);
+    return points.push(corner) - 1;
+  });
+  return { points, indices };
+}
+
 // Split the unindexed triangles once per prop, before any animation. Lighting
 // and the headlamp shadow then see the very same pieces, from either side.
 export function shellParts(geometry) {
@@ -84,10 +106,10 @@ export function shellParts(geometry) {
     return v;
   };
   const pieces = new Map();
-  function cut(node, polygon) {
+  function cut(node, polygon, layer) {
     if (!node.plane) {
-      if (!pieces.has(node)) pieces.set(node, []);
-      const triangles = pieces.get(node);
+      if (!pieces.has(node)) pieces.set(node, { panel: [], trim: [] });
+      const triangles = pieces.get(node)[layer];
       for (let i = 2; i < polygon.length; i++) panel(polygon[0], polygon[i - 1], polygon[i], triangles);
       return;
     }
@@ -100,7 +122,7 @@ export function shellParts(geometry) {
     // with the box it caps, including when its height rounded to a float.
     if (polygon.every((p) => distance(p) === 0)) {
       const [, , , nx, ny, nz] = polygon[0];
-      cut(x * nx + y * ny + z * nz > 0 ? node.below : node.above, polygon);
+      cut(x * nx + y * ny + z * nz > 0 ? node.below : node.above, polygon, layer);
       return;
     }
     const below = [], above = [];
@@ -118,19 +140,25 @@ export function shellParts(geometry) {
       a = b;
       da = db;
     }
-    if (below.length >= 3) cut(node.below, below);
-    if (above.length >= 3) cut(node.above, above);
+    if (below.length >= 3) cut(node.below, below, layer);
+    if (above.length >= 3) cut(node.above, above, layer);
   }
   for (let i = 0; i < geometry.attributes.position.count; i += 3) {
-    cut(shell, [vertex(i), vertex(i + 1), vertex(i + 2)]);
+    const layer = geometry.userData.trim?.[i / 3] ? 'trim' : 'panel';
+    cut(shell, [vertex(i), vertex(i + 1), vertex(i + 2)], layer);
   }
   const parts = [];
-  for (const [joint, triangles] of pieces) {
+  for (const [joint, { panel, trim }] of pieces) {
+    // A latch rides the plate. Only the underlying panels grow a torn
+    // lip and support the legs, even where a cut crosses a fitting.
+    const { points, indices } = indexPlate(panel.concat(trim));
     const g = new THREE.BufferGeometry();
+    g.setIndex(indices);
+    g.userData.panelCount = panel.length;
     let offset = 0;
     for (const [key, { itemSize }] of attributes) {
-      const data = new Float32Array(itemSize * triangles.length);
-      triangles.forEach((v, i) => {
+      const data = new Float32Array(itemSize * points.length);
+      points.forEach((v, i) => {
         for (let k = 0; k < itemSize; k++) data[i * itemSize + k] = v[offset + k];
       });
       g.setAttribute(key, new THREE.BufferAttribute(data, itemSize));
@@ -139,8 +167,8 @@ export function shellParts(geometry) {
     const vertex = new THREE.Vector3();
     // Count in widths of this plate's living edge. A thin spool flange
     // and the walls of a locker need very different distances.
-    const depth = new THREE.BufferAttribute(new Float32Array(triangles.length * 2).fill(10), 2);
-    for (let i = 0; i < triangles.length; i++) {
+    const depth = new THREE.BufferAttribute(new Float32Array(points.length * 2).fill(10), 2);
+    for (let i = 0; i < points.length; i++) {
       vertex.fromBufferAttribute(g.attributes.position, i);
       depth.setX(i, -joint.faces[0].distanceToPoint(vertex) / joint.band);
       if (joint.faces.length > 1) depth.setY(i, -joint.faces[1].distanceToPoint(vertex) / joint.band);

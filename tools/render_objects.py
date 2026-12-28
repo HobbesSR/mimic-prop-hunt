@@ -27,6 +27,13 @@ for library in sorted({r['library'] for r in RECIPES.values()}):
         target.scenes = source.scenes
     for source_scene in target.scenes:
         bpy.context.window.scene = source_scene
+        # Props can be saved halfway through the hunter's reveal. Photograph
+        # the rigid model just as export_lattice does for the game.
+        for obj in source_scene.objects:
+            if obj.type == 'LATTICE' and obj.data.shape_keys:
+                wake = obj.data.shape_keys.key_blocks.get('Wake')
+                if wake:
+                    wake.value = 0
         bpy.context.view_layer.update()
     libraries[library] = {o['asset']: o for s in target.scenes for o in s.objects if 'asset' in o}
 
@@ -126,10 +133,15 @@ for name, recipe in RECIPES.items():
                         base.inputs['Base Color'].default_value = (0.68 * shade, 0.38 * shade, 0.035 * shade, 1)
             objects.append(obj)
     bpy.context.view_layer.update()
-    points = [obj.matrix_world @ Vector(corner) for obj in objects for corner in obj.bound_box]
-    # Project bounding boxes into the camera plane to center the silhouette.
+    # Fit the actual silhouette. A wheel or helmet leaves most of a rotated
+    # bounding box empty, making it look tiny beside a rectangular item.
+    graph = bpy.context.evaluated_depsgraph_get()
     inverse = camera.rotation_euler.to_matrix().inverted()
-    projected = [inverse @ point for point in points]
+    projected = []
+    for obj in objects:
+        model = obj.evaluated_get(graph)
+        transform = inverse.to_4x4() @ model.matrix_world
+        projected.extend(transform @ v.co for v in model.data.vertices)
     lo = Vector(tuple(min(p[i] for p in projected) for i in range(3)))
     hi = Vector(tuple(max(p[i] for p in projected) for i in range(3)))
     center = camera.rotation_euler.to_matrix() @ ((lo + hi) / 2)

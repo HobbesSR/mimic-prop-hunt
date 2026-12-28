@@ -32,7 +32,7 @@ const closeUps = {
 const still = (lesson, cut, fraction, caption, show = '') => ({ lesson, cut, fraction, caption, show, crop: closeUps[show] });
 
 export const plates = {
-  search: still('search', 0, 0.65, 'Who’s watching your back?'),
+  search: still('search', 0, 0.65, 'An amber catch marks a place to search. Who’s watching your back?'),
   scan: still('search', 1, 0.71, 'Keep looking around as you scan.', 'trace'),
   bolt: still('search', 2, 0.88, 'The bolt is one turn from open. This is the moment to check your cover.', 'work'),
   find: still('search', 3, 0.55, 'The harness goes on the suit. The miner also pockets a flare.', 'found'),

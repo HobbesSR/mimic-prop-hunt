@@ -13,7 +13,7 @@ const ROWS = [
   [-0.21, 0.81, 0.012], [-0.32, 0.37, 0.054], [-0.19, 0, 0.19], [0, 0, 0.49], [0, 0, 1],
 ];
 
-function outline({ position, normal, depthToSeam, hinge }) {
+function outline({ attributes: { position, normal, depthToSeam, hinge }, index, userData }) {
   const points = [], links = [], corners = new Map();
   const a = new THREE.Vector3(), b = new THREE.Vector3(), side = new THREE.Vector3();
   const out = new THREE.Vector3(), along = new THREE.Vector3();
@@ -47,13 +47,15 @@ function outline({ position, normal, depthToSeam, hinge }) {
       left = right;
     }
   }
-  for (let i = 0; i < position.count; i += 3) {
-    if (hinge?.getX(i) > 0.5) continue;
+  for (let i = 0; i < userData.panelCount; i += 3) {
+    if (hinge?.getX(index.getX(i)) > 0.5) continue;
     for (let face = 0; face < 2; face++) {
       // Two vertices on a fault and the third off it define a rim.
       // Keep their winding. A whole end cap contributes no internal edges.
       for (let k = 0; k < 3; k++) {
-        const first = i + k, last = i + (k + 1) % 3, other = i + (k + 2) % 3;
+        const first = index.getX(i + k);
+        const last = index.getX(i + (k + 1) % 3);
+        const other = index.getX(i + (k + 2) % 3);
         if (depthToSeam.getComponent(first, face) < 1e-5 &&
             depthToSeam.getComponent(last, face) < 1e-5 &&
             depthToSeam.getComponent(other, face) >= 1e-5) connect(first, last);
@@ -82,15 +84,16 @@ function outline({ position, normal, depthToSeam, hinge }) {
 const point = new THREE.Vector3(), end = new THREE.Vector3();
 const lip = new THREE.Vector3(), spread = new THREE.Vector3();
 
-export function webPattern(rest) {
-  const { points, indices, edges } = outline(rest);
+export function webPattern(geometry) {
+  const { position } = geometry.attributes;
+  const { points, indices, edges } = outline(geometry);
   const count = points.length * ROWS.length;
   const pattern = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
   const color = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
   const mat = new THREE.BufferAttribute(new Float32Array(count * 4), 4);
   for (let i = 0; i < points.length; i++) {
     const { first, last, t } = points[i];
-    point.fromBufferAttribute(rest.position, first).lerp(end.fromBufferAttribute(rest.position, last), t);
+    point.fromBufferAttribute(position, first).lerp(end.fromBufferAttribute(position, last), t);
     const rib = Math.sin(point.x * 28 + point.y * 21 + point.z * 33 + 1.35 * Math.sin(point.z * 14 - point.x * 9));
     const phase = point.dot(VEIN_AXIS);
     points[i].rib = rib;

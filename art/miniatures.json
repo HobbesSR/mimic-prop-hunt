@@ -64,6 +64,13 @@
     "walker": {"lesson": "lift", "step": 3, "offset": 57, "lead": 19, "angle": 2.05, "height": 0.86, "exposure": 1.8},
     "grip": {"lesson": "clutch", "step": 1, "offset": 14, "lead": 28, "angle": 2.78, "height": 0.9, "distance": 4.5, "exposure": 10, "paired": true},
     "mimic": {"lesson": "copy", "step": -1, "offset": 32, "angle": 2.77, "height": 0.92},
-    "shell": {"lesson": "copy", "step": 2, "offset": 12, "angle": 0.66, "height": 0.63, "cameraHeight": 3.55, "distance": 6.2, "exposure": 3.95}
+    "shell": {
+      "lesson": "copy", "step": 2, "offset": 12, "angle": 2.16, "height": 0.63,
+      "cameraHeight": 4.6, "distance": 6.2, "exposure": 2.35,
+      "lights": [
+        {"angle": -0.96, "distance": 1.88, "height": 2.73, "radius": 5, "colour": [4.6, 3.9, 3.2]},
+        {"angle": 2, "distance": 2, "height": 1.53, "radius": 5, "colour": [2.2, 3.9, 4.9]}
+      ]
+    }
   }
 }
