@@ -98,6 +98,107 @@ button.go:hover { background: #ffc26a; }
 .tabs { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-bottom: 1.4rem; }
 .tabs [role="tab"] { font-weight: 600; min-width: 8rem; }
 .tabs [role="tab"][aria-selected="true"] { background: var(--bone); border-color: var(--bone); color: #14120e; }
+/* The shift. Let the reader compare two moments without a running clock. */
+#briefing {
+  width: 100%; height: 100%; max-width: none; max-height: none; border: 0; padding: 0; color: var(--bone);
+  background: radial-gradient(ellipse at 50% 42%, #1a282c 0%, #0a1115 68%, #05090c);
+}
+#briefing::backdrop { background: #070d10; }
+.brief-page {
+  --gap: clamp(.65rem, 2vh, 1.4rem);
+  margin: auto; width: min(92vw, 158vh, 80rem); min-height: 100%; padding-block: 3vh;
+  display: flex; flex-direction: column; justify-content: center; gap: var(--gap);
+}
+#briefing :is(header, header > span, nav, .chapters, figcaption > b, .route) { display: flex; align-items: center; }
+#briefing header { gap: .72rem; }
+#briefing header > span {
+  gap: .65em; color: var(--amber); text-transform: uppercase; letter-spacing: .12em;
+  font-weight: 700; font-size: clamp(.88rem, 2.1vh, 1.15rem); margin-right: auto;
+}
+#briefing output { font-variant-numeric: tabular-nums; padding-left: .75em; border-left: 1px solid #f9dfac50; color: var(--bone); }
+#briefing :is(header, figcaption > b) .glyph { display: block; width: 1.3em; height: 1.3em; }
+#brief-back { display: flex; align-items: center; gap: .46em; }
+#briefing h2 { font-size: clamp(2.1rem, min(4.1vw, 6.2vh), 3.7rem); margin-bottom: var(--gap); }
+#briefing .spread { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; }
+#briefing figure { position: relative; border-top: .25rem solid var(--ink); background: #101a1e; box-shadow: 0 .7rem 2rem #0005; }
+#briefing .scene { position: relative; }
+#briefing .scene :is(img, video) { display: block; width: 100%; height: auto; }
+#briefing .scene video, #briefing .project { position: absolute; inset: 0; }
+#briefing .project {
+  display: flex; align-items: end; justify-content: end; padding: .72rem;
+  width: 100%; height: 100%; background: transparent; border: 0;
+}
+#briefing .project span {
+  display: grid; place-items: center; width: clamp(2rem, 3.15vw, 2.75rem); aspect-ratio: 1;
+  border: 1px solid #f4e9d393; border-radius: 50%; background: #061014cf; box-shadow: 0 2px 6px #0006;
+}
+#briefing .project .glyph { width: 46%; height: 46%; }
+#briefing .project:is(:hover, :focus-visible) span { color: var(--ink); border-color: var(--ink); background: #091115; }
+#briefing figcaption {
+  display: grid; justify-items: center; gap: .55rem; text-align: center;
+  padding: calc(.65 * var(--gap)) 5% var(--gap); font-size: clamp(1.06rem, min(1.63vw, 2.78vh), 1.4rem); line-height: 1.29;
+}
+#briefing figcaption > b {
+  position: absolute; inset: 0 auto auto 0; pointer-events: none; padding: .48em 1.3em .48em .85em; gap: .45em;
+  background: #091115ec; color: var(--ink); font-size: .84em; clip-path: polygon(0 0, 100% 0, calc(100% - .9em) 100%, 0 100%);
+}
+#briefing .link {
+  display: grid; place-items: center; position: absolute; left: 50%; translate: -50% -50%; z-index: 1;
+  top: 28%; width: 1.62em; height: 1.62em; background: #101a1e; border: 2px solid #fbecd57a; border-radius: 50%;
+  font-size: clamp(1.6rem, 2.4vw, 2rem); line-height: 1;
+}
+#briefing .route { --size: clamp(3.1rem, min(6.1vw, 9.4vh), 5.5rem); gap: .35em; color: var(--ink); }
+#briefing .route > b { font-size: 1.38em; }
+#briefing .route > strong { font-size: 1.65em; margin-right: -.42em; }
+#briefing .subject :is(.crewWin, .hiveWin) > span { width: 52%; right: -12%; }
+#briefing .subject:has(> b) { width: calc(2.15 * var(--size)); }
+#briefing figcaption p { max-width: 40ch; text-wrap: balance; }
+#briefing figcaption strong { color: var(--ink); }
+#briefing nav { justify-content: space-between; gap: .7rem; padding-block: .4rem; }
+#briefing nav > button { min-width: 8.7em; font-size: 1.06rem; padding-block: .7em; }
+#brief-prev:disabled { cursor: default; opacity: .42; }
+#briefing .chapters { gap: .45rem; }
+#briefing .chapters button {
+  width: clamp(2.65rem, min(5.4vw, 7.65vh), 4.6rem); aspect-ratio: 1.14; padding: .21rem;
+  background: #ffffff08; border-color: #d7ded722;
+}
+#briefing .chapters button:hover { background: #ffffff20; }
+#briefing .chapters button[aria-current=step] { border-color: var(--amber); background: #ffae3d1c; box-shadow: inset 0 -3px var(--amber); }
+#briefing .chapters img { width: 100%; height: 100%; display: block; }
+@media (max-height: 640px), (max-width: 920px) {
+  .brief-page { padding-block: 1.6vh; width: min(95vw, max(44rem, 153vh)); --gap: .55rem; }
+  #briefing header { gap: .45rem; }
+  #briefing header button, #briefing nav > button { min-width: 0; font-size: .96rem; padding: .42rem .72rem; }
+  #briefing figcaption { padding-inline: 3%; gap: .3rem; font-size: 1rem; }
+  #briefing .route { --size: clamp(2.7rem, 8.7vh, 3.7rem); }
+  #briefing .chapters { gap: .26rem; }
+}
+@media (max-width: 660px), (max-height: 425px) {
+  .brief-page { height: 100%; min-height: 0; padding-block: .5rem; }
+  #briefing .reader { overflow-y: auto; min-height: 0; scrollbar-width: thin; }
+  #briefing :is(header, nav) { flex-shrink: 0; }
+}
+@media (max-width: 660px) {
+  #briefing header { flex-wrap: wrap; }
+  #briefing h2 { font-size: 1.8rem; }
+  #briefing .spread { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+  #briefing .link { display: none; }
+  .brief-page { width: min(95vw, max(22rem, 43vh), 27rem); --gap: .42rem; }
+  #briefing .project { padding: .45rem; }
+  #briefing figcaption { padding: .5rem; }
+  #briefing .route { --size: 2.6rem; }
+  #briefing nav { flex-wrap: wrap; gap: .42rem; padding: 0; }
+  #briefing .chapters { flex: 1 0 100%; order: -1; justify-content: center; }
+  #briefing .chapters button { width: min(12vw, 2.7rem); }
+  #briefing nav > button { flex: 1; }
+}
+@media (max-width: 490px) {
+  #briefing header > span { font-size: .8rem; gap: .4em; }
+  #briefing header { gap: .35rem; }
+  #briefing header button { padding-inline: .5rem; font-size: .88rem; }
+  #brief-back span { display: none; }
+}
+
 /* Field guide. Pair a still with one decision, and print the next frame on its reverse. */
 #how :is([data-mark]:not(article), #guide-read, #folio) .glyph { display: inline-block; width: 1.12em; height: 1.12em; margin-right: 0.45em; vertical-align: -0.17em; flex: none; }
 #menu > #how { width: 100%; max-width: 76rem; justify-self: center; --ink: var(--amber); }

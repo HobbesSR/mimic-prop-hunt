@@ -4,21 +4,30 @@
 // after the call. Stage the riders at the open gate and let them walk in and win the round.
 // ffmpeg makes .shots/loop.gif. --draft takes a few frames of each for a contact sheet.
 // --encode makes the GIF again from frames already there.
+// --plates prints the introduction in web/assets, without titles or a GIF.
+// --clips makes its short, silent replays. Both accept a subset of their shots.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { launch } from './browser.mjs';
+import { saveClip, savePlate } from './plate.mjs';
 import { toolbox } from './last-pull.mjs';
-import { BTN, JOB, KINDS, LIFT, LIFT_STATE, ORE_CAP, OUTCOME, STATION, TICK, decode, loadCore } from '../web/src/core.js';
+import { BTN, JOB, KIT, KINDS, LIFT, LIFT_STATE, ORE_CAP, OUTCOME, STATION, TICK, decode, loadCore } from '../web/src/core.js';
 import { INK, SIGN_INK } from '../web/src/palette.js';
 import { routeArt } from '../web/src/illustrations.js';
 import { hand } from '../web/src/first-shift/hand.js';
 import { sectorAt } from '../web/src/regions.js';
 import { wrap } from '../web/src/session.js';
 
-const { values, positionals } = parseArgs({ options: { draft: { type: 'boolean' }, encode: { type: 'boolean' } }, allowPositionals: true }), { draft } = values;
+const { values: { draft, encode: fromDisk, plates, clips }, positionals } = parseArgs({
+  options: { draft: { type: 'boolean' }, encode: { type: 'boolean' }, plates: { type: 'boolean' }, clips: { type: 'boolean' } },
+  allowPositionals: true,
+});
+if ([plates, clips, draft, fromDisk].filter(Boolean).length > 1) throw new Error('Choose one output at a time.');
+const briefing = plates || clips;
 const W = 924, H = 396, SCALE = 2, OUT = '.shots/loop';
+const width = briefing ? 1280 : W * SCALE, height = briefing ? 720 : H * SCALE;
 /** Frames of the dissolve, how much a pixel has to change to be drawn again, over three channels, how far
  * off it may stay once the picture stands still, how little counts as still, and colours in a shot. */
 const MELT = 4, QUIET = 34, REST = 17, STILL = 6, COLOURS = 128;
@@ -191,9 +200,83 @@ const shots = {
   ride: { take: call, home, frames: 35, delay: 6, ticks: [160, 288], card: 'twist', rides: true,
     from: { to: { x: LIFT.x, z: LIFT.z - 0.7 }, high: 0.85, dist: 2.75, turn: 0, y: 1.15, fov: 62, side: 0.3 } },
 };
+// The two pressures missing from the short film. A root has eaten the
+// same cradle seen in the light. At the pump we play the repair to the end.
+if (briefing) {
+  // Plant a real spore and let it grow until it shorts the cradle.
+  const planter = { slot: HUNTER, x: cell.p.x - 2.45, z: cell.p.z + 1.35, yaw: -Math.PI / 2, mimic: true, set: 0.999, kind: 1 };
+  const witness = { slot: 0, x: LIFT.x + 3.6, z: LIFT.z + 2, yaw: 0 };
+  let root;
+  const fog = rehearse([planter, witness], HUNTER, 4800, (s, t, mark) => {
+    if (s.clouds[0]) {
+      root ??= s.clouds[0];
+      mark('planted');
+    }
+    if (s.clouds[0]?.stage === 2) mark('cluster');
+    if (s.regions.some(r => r.shorting)) mark('short');
+    return { buttons: s.me.site && !root ? BTN.flare : 0, pitch: -0.53 };
+  });
+  if (!root || !fog.marks.cluster || !fog.marks.short) throw new Error('The spore missed the cradle');
+  shots.fog = { take: fog, ticks: [fog.marks.planted + 30, fog.marks.short + 55], lapse: true, timing: [fog.marks.short, 0.8],
+    from: { to: mid(root, cell.p), high: 0.63, dist: 2.07, turn: 1.63, y: 1.12, fov: 45 } };
+
+  // Same planting, but this time a partner gets to the root in time.
+  const start = fog.marks.cluster + 80;
+  const guard = { slot: 3, x: root.x + 1.45, z: root.z + 0.57, pitch: -0.72, lamp: true, fuel: 90 };
+  guard.yaw = facing(guard, root);
+  const script = fog.script.slice(0, start + 390).map((input, t) => {
+    const fire = t === start + 17 || t === start + 76;
+    return [...input, [guard.slot, fire ? BTN.fire : 0, 0, 0, guard.yaw, guard.pitch]];
+  });
+  shots.prune = { take: { actors: [...fog.actors, guard], script }, seat: guard.slot,
+    ticks: [start, start + 387], timing: [start + 103, 0.68],
+    from: { to: mid(guard, root, 0.52), high: 0.85, dist: 2.61, turn: -0.24, y: 1.56, fov: 46, lamp: true } };
+
+  const pump = scenery.stations.find(s => s.what === STATION.machine && s.sector === 5);
+  const worker = { slot: 0, x: pump.x, z: pump.z - 1.36, yaw: Math.PI, lamp: true, fuel: 90 };
+  const repair = rehearse([worker], 0, 540, (s, t, mark) => {
+    if (s.regions[pump.sector].running) mark('running');
+    return { pitch: -0.34, ...(t > 10 ? pull(s.me.work, 0.58) : {}) };
+  }, [['gear', 0, KIT.wrench, { parts: true }]]);
+  shots.repair = { take: repair, ticks: [repair.marks.running - 92, repair.marks.running + 48],
+    from: { to: mid(worker, pump, 0.58), high: 1.06, dist: 3.22, turn: -2.28, y: 1.63, fov: 45, lamp: true } };
+}
 game.free();
-const wanted = positionals.length ? positionals : Object.keys(shots);
-for (const name of wanted) if (!shots[name]) throw new Error(`No shot called ${name}. There are: ${Object.keys(shots).join(' ')}`);
+
+// Fractions of the same actions in the illustrated introduction. Keep
+// exposures for each shot in time order so the game can step through them.
+const stills = {
+  gate: { crew: 0.06 },
+  copy: { hunter: 0.02, change: 0.67 },
+  mine: { richium: 0.26 },
+  socket: { power: 0.09 },
+  cell: { light: 0, dark: 0.98 },
+  come: { boxes: 0.32 },
+  caught: { catch: 0.93 },
+  rescue: { save: 0.34 },
+  fog: { spores: 0.86 },
+  repair: { pump: 0.69 },
+  call: { signal: 0.59 },
+  ride: { riders: 0.82 },
+};
+// Each cut has a length in frames at 20 fps. Join the swing to the
+// delivery, and the open gate to the call that brought it down.
+const reels = {
+  crew: { gate: 43 },
+  change: { copy: 67 },
+  richium: { mine: 28, cart: 26 },
+  power: { socket: 36 },
+  dark: { cell: 40 },
+  catch: { come: 22, caught: 41 },
+  save: { rescue: 43 },
+  spores: { fog: 72 },
+  pump: { repair: 34, prune: 65 },
+  signal: { call: 25, gate: 43 },
+  riders: { ride: 53 },
+};
+const names = Object.keys(clips ? reels : plates ? stills : shots);
+const wanted = positionals.length ? positionals : names;
+for (const name of wanted) if (!names.includes(name)) throw new Error(`No shot called ${name}. There are: ${names.join(' ')}`);
 
 /** Everything below runs in the page. */
 async function prepare({ shot, title, cradle, seed, crew, hive, dt, W, H, open, escaped, centre }) {
@@ -210,30 +293,33 @@ async function prepare({ shot, title, cradle, seed, crew, hive, dt, W, H, open, 
   // The first picture of a mine is a cut, so the lens has no way to go.
   place();
   document.querySelector('#hud').hidden = true;
-  document.body.insertAdjacentHTML('beforeend', `<div id="card">
-    <img src="assets/wordmark.svg"><strong></strong><div class="route"></div><p></p>
-  </div><style>
-    #card { position: fixed; inset: 0; z-index: 99; pointer-events: none; text-align: center;
-      background: linear-gradient(90deg, #04121f 0 29%, #04121fe6 36%, #04121f00 52%);
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      padding-right: 60%; gap: 5vh; }
-    #card > img { width: 81%; }
-    #card strong { font-size: 4.65vh; letter-spacing: .14em; text-transform: uppercase; }
-    #card .route { display: flex; align-items: center; --size: 19.5vh; }
-    #card .route:has(.fed + *) { --size: 16vh; }
-    #card .route:empty { display: none; }
-    #card .route b { color: var(--amber); font-size: 8vh; }
-    #card .subject:has(> b) { width: calc(2.1 * var(--size)); }
-    #card .subject > b { font-size: 6vh; color: var(--bone); }
-    #card p { font-size: 7.85vh; line-height: 1.1; font-weight: 700; color: #fff8e8; margin: 0; max-width: 90%; }
-    #stage { display: none !important; }</style>`);
-  const card = document.querySelector('#card');
-  card.querySelector('strong').textContent = title.role;
-  card.querySelector('strong').style.color = title.colour;
-  card.querySelector('.route').innerHTML = title.path;
-  card.querySelector('p').textContent = title.line;
-  await Promise.all([...card.querySelectorAll('img')].map(image => image.decode()));
-  await document.fonts.ready;
+  document.querySelector('#stage').style.display = 'none';
+  if (title) {
+    document.body.insertAdjacentHTML('beforeend', `<div id="card">
+      <img src="assets/wordmark.svg"><strong></strong><div class="route"></div><p></p>
+    </div><style>
+      #card { position: fixed; inset: 0; z-index: 99; pointer-events: none; text-align: center;
+        background: linear-gradient(90deg, #04121f 0 29%, #04121fe6 36%, #04121f00 52%);
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        padding-right: 60%; gap: 5vh; }
+      #card > img { width: 81%; }
+      #card strong { font-size: 4.65vh; letter-spacing: .14em; text-transform: uppercase; }
+      #card .route { display: flex; align-items: center; --size: 19.5vh; }
+      #card .route:has(.fed + *) { --size: 16vh; }
+      #card .route:empty { display: none; }
+      #card .route b { color: var(--amber); font-size: 8vh; }
+      #card .subject:has(> b) { width: calc(2.1 * var(--size)); }
+      #card .subject > b { font-size: 6vh; color: var(--bone); }
+      #card p { font-size: 7.85vh; line-height: 1.1; font-weight: 700; color: #fff8e8; margin: 0; max-width: 90%; }
+      </style>`);
+    const card = document.querySelector('#card');
+    card.querySelector('strong').textContent = title.role;
+    card.querySelector('strong').style.color = title.colour;
+    card.querySelector('.route').innerHTML = title.path;
+    card.querySelector('p').textContent = title.line;
+    await Promise.all([...card.querySelectorAll('img')].map(image => image.decode()));
+    await document.fonts.ready;
+  }
 
   function play(t) {
     for (const [seat, buttons, mx, mz, yaw, pitch] of take.script[t]) sim.input(seat, { seq: t + 1, buttons, mx, mz, yaw, pitch });
@@ -279,12 +365,13 @@ async function prepare({ shot, title, cradle, seed, crew, hive, dt, W, H, open, 
   };
   /** Nothing moves the camera but the lift. A GIF pays for every pixel that changes. */
   function place() {
-    const { to, high, dist, turn, y, fov, side = 0.36 } = shot.from;
-    const aside = Math.atan(side * Math.tan(fov * Math.PI / 360) * W / H), up = shot.rides ? game.view?.stage?.lift ?? 0 : 0;
-    game.shot = { x: to.x + Math.sin(turn) * dist, y: y + up, z: to.z + Math.cos(turn) * dist, yaw: turn + aside, pitch: Math.atan2(high - y, dist), fov };
+    const { to, high, dist, turn, y, fov, side = 0.36, lamp = false } = shot.from;
+    const aside = title ? Math.atan(side * Math.tan(fov * Math.PI / 360) * W / H) : 0;
+    const up = shot.rides ? game.view?.stage?.lift ?? 0 : 0;
+    game.shot = { x: to.x + Math.sin(turn) * dist, y: y + up, z: to.z + Math.cos(turn) * dist, yaw: turn + aside, pitch: Math.atan2(high - y, dist), fov, lamp };
   }
   globalThis.capture = (tick) => {
-    while (t < tick) step(!!shot.home || t > shot.ticks[0] - 100);
+    while (t < tick) step(shot.lapse ? t > tick - 13 : shot.home || t > shot.ticks[0] - 100);
     if (!shot.home && session.now.tick !== t) throw new Error(`The page is at tick ${session.now.tick} and the rehearsal at ${t}`);
     place();
     mh.tick(0);
@@ -349,32 +436,69 @@ function encode(names) {
   })));
 }
 
-if (values.encode) { encode(Object.keys(shots)); process.exit(); }
-rmSync(OUT, { recursive: true, force: true });
-mkdirSync(OUT, { recursive: true });
-const { open, problems, close } = await launch({ width: W * SCALE, height: H * SCALE });
+if (fromDisk) { encode(Object.keys(shots)); process.exit(); }
+if (!briefing) {
+  rmSync(OUT, { recursive: true, force: true });
+  mkdirSync(OUT, { recursive: true });
+}
+const { open, problems, close } = await launch({ width, height });
+
+// Spend more frames on the short and the spray hits than on waiting
+// for a spore to grow or the mist to clear.
+function exposure(shot, fraction) {
+  const [from, till] = shot.ticks;
+  if (shot.timing) {
+    const [at, cut] = shot.timing;
+    if (fraction < cut) return Math.round(from + (at - from) * fraction / cut);
+    return Math.round(at + (till - at) * (fraction - cut) / (1 - cut));
+  }
+  return Math.round(from + (till - from) * fraction);
+}
+
+async function photograph(name, length, images) {
+  const shot = shots[name], [from, till] = shot.ticks;
+  if (![from, till].every(Number.isInteger) || from < 0 || (!shot.home && till > shot.take.script.length)) throw new Error(`Missing action for ${name}`);
+  const page = await open(`&seed=${seed}`);
+  await page.waitForFunction(() => globalThis.mh?.game.view, null, { timeout: 20000 });
+  // Drain the last scheduled frame before it can advance the rehearsal.
+  await page.evaluate(() => new Promise((done) => {
+    requestAnimationFrame(done);
+    window.requestAnimationFrame = () => 0;
+  }));
+  let title;
+  if (!briefing) {
+    const card = cards[shot.card];
+    const colour = card.role === MINER ? SIGN_INK.miner : card.role === MIMIC ? SIGN_INK.mimic : INK.bone;
+    title = { ...card, colour, path: routeArt(card.path ?? []) };
+  }
+  await page.evaluate(prepare, {
+    shot, title, cradle: bluff.cradle, seed, crew: CREW, hive: HIVE, dt: TICK, W: width, H: height,
+    open: LIFT_STATE.open, escaped: OUTCOME.escaped, centre: LIFT.z,
+  });
+  const frames = plates ? Object.entries(stills[name]) : Array.from({ length }, (_, i) => [i, i / (length - 1)]);
+  for (const [label, u] of frames) {
+    await page.evaluate(tick => globalThis.capture(tick), exposure(shot, u));
+    if (plates) await savePlate(page, 'shift-' + label);
+    else if (clips) images.push(await page.screenshot());
+    else writeFileSync(`${OUT}/${name}-${String(label).padStart(3, '0')}.png`, await page.screenshot());
+  }
+  if (name === 'prune' && await page.evaluate(() => mh.game.view.snap.clouds.some(c => c.stage))) {
+    throw new Error('Spray missed the root');
+  }
+  await page.close();
+}
+
 try {
   const queue = [...wanted];
   await Promise.all(Array.from({ length: 4 }, async () => {
     for (let name; (name = queue.shift());) {
-      const shot = shots[name], page = await open(`&seed=${seed}`), [from, till] = shot.ticks, n = draft ? 4 : shot.frames;
-      await page.waitForFunction(() => globalThis.mh?.game.view, null, { timeout: 20000 });
-      // A frame the page has already asked for would play a few ticks of its own once the scene is set.
-      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => { window.requestAnimationFrame = () => 0; setTimeout(done, 60); })));
-      if (![from, till].every(Number.isInteger) || from < 0 || (!shot.home && till > shot.take.script.length)) throw new Error(`Missing action for ${name}`);
-      const card = cards[shot.card];
-      const colour = card.role === MINER ? SIGN_INK.miner : card.role === MIMIC ? SIGN_INK.mimic : INK.bone;
-      const title = { ...card, colour, path: routeArt(card.path ?? []) };
-      await page.evaluate(prepare, {
-        shot, title, cradle: bluff.cradle, seed, crew: CREW, hive: HIVE, dt: TICK, W: W * SCALE, H: H * SCALE,
-        open: LIFT_STATE.open, escaped: OUTCOME.escaped, centre: LIFT.z,
-      });
-      for (let i = 0; i < n; i++) {
-        const u = i / (n - 1);
-        await page.evaluate((t) => globalThis.capture(t), Math.round(from + (till - from) * u));
-        writeFileSync(`${OUT}/${name}-${String(i).padStart(3, '0')}.png`, await page.screenshot());
+      if (clips) {
+        const images = [];
+        for (const [shot, length] of Object.entries(reels[name])) await photograph(shot, length, images);
+        saveClip('shift-' + name, images);
+      } else {
+        await photograph(name, draft ? 4 : shots[name].frames);
       }
-      await page.close();
     }
   }));
 } finally { await close(); }
@@ -383,5 +507,5 @@ if (draft) {
   const inputs = wanted.flatMap((name) => ['-i', `${OUT}/${name}-%03d.png`]);
   execFileSync('ffmpeg', ['-v', 'error', '-y', ...inputs, '-filter_complex', `${wanted.map((_, i) => `[${i}]scale=462:-1,tile=4x1[r${i}]`).join(';')};${wanted.map((_, i) => `[r${i}]`).join('')}${wanted.length > 1 ? `vstack=${wanted.length}` : 'null'}`, '-frames:v', '1', '.shots/loop.png']);
 }
-if (!draft && !positionals.length) encode(wanted);
+if (!briefing && !draft && !positionals.length) encode(wanted);
 console.log(`Mine ${seed}: ${wanted.join(' ')}`);

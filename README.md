@@ -24,12 +24,14 @@ The miners aren’t completely defenseless. A gas pumped up from the deep happen
 
 [![Seat blue cells and load gold ore. Steady the call box needle in green, then board the lift.](media/first-order.png)](media/first-order.png)
 
+**How to play** and **Tutorials** open with **The shift**. Play a picture or turn the page.
+
 Learn the way home first. Yellow signs lead back to the **Shaft**. Hold **Tab** for the map. Fill both gauges to call the lift. The klaxon brings company. Save a burst for the gate.
 
 | Power cells → sockets | Richium → cart |
 | --- | --- |
 | ![A blue cell lights a cradle on the wall.](web/assets/guide-cell.webp) | ![A seam of gold crystals in the rock.](web/assets/guide-ore.webp) |
-| Hold **E** and slide the cell out. The room goes dark. **F** lights your lamp. Boxes on the gauge mean more cells are hidden under lids. | Hold **E** and guide the pick over each crystal. Look down and tap **E** to take the ore. |
+| Hold **E** and slide the cell out. The room goes dark. **F** lights your lamp. Boxes on the gauge? Search lids with **amber catches** for more cells. | Hold **E** and guide the pick over each crystal. Look down and tap **E** to take the ore. |
 
 **Go in pairs.** One carries. One draws spray with **R**. With both hands full, drawing spray drops your load.
 

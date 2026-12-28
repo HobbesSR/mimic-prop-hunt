@@ -2,8 +2,10 @@
   "models": {
     "cell": {"library": "crew", "models": ["core"]},
     "socket": {"library": "props", "models": ["cell cradle"], "omit": ["Contents"]},
+    "charged": {"library": "props", "models": ["cell cradle"], "variant": true},
     "heap": {"library": "mine", "models": ["ore.load"], "omit": ["Bed"]},
     "cart": {"library": "mine", "models": ["station.11"]},
+    "full-cart": {"library": "mine", "models": ["station.11", "ore.load"], "offsets": {"ore.load": [0, 0, 0.9]}},
     "lift": {"library": "mine", "models": ["lift.cage", "lift.platform", "lift.gate"]},
     "box": {"library": "props", "models": ["toolbox"], "opens": true},
     "case": {"library": "props", "models": ["crate"], "opens": true},

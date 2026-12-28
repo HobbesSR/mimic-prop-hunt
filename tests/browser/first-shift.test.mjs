@@ -1,12 +1,79 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import { browser } from './page.mjs';
 import { plates } from '../../web/src/field-plates.js';
 
 const { test, ready } = await browser();
 
+test('the same introduction leads into either course and remembers a deliberate choice', async () => {
+  const page = await ready('&seed=7');
+  const guide = '#home [data-open=how]';
+  const reel = page.locator('#briefing');
+  await page.click(guide);
+  assert.equal(await reel.isVisible(), true);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'brief-next');
+  assert.deepEqual(await reel.locator('figcaption > b').allTextContents(), ['Miners', 'Mimics']);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Escape');
+  assert.equal(await reel.isVisible(), false);
+  assert.ok(await page.locator(guide).evaluate(b => b === document.activeElement));
+
+  await page.click('#first-shift');
+  const chapters = reel.locator('.chapters button');
+  assert.equal(await chapters.count(), 7);
+  for (let i = 0; i < 7; i++) {
+    assert.equal(await chapters.nth(i).getAttribute('aria-current'), 'step');
+    const scenes = reel.locator('.scene img');
+    assert.equal(await scenes.count(), 2);
+    await reel.locator('img').evaluateAll(images => Promise.all(images.map(img => img.decode())));
+    assert.equal(await reel.locator('video[src], kbd, .key-face').count(), 0);
+    if (i < 6) await page.keyboard.press('ArrowRight');
+  }
+  await page.keyboard.press('Enter');
+  assert.equal(await page.isVisible('#drills'), true);
+  assert.equal(await page.evaluate(() => localStorage.getItem('mimic-first-shift')), null);
+  await page.click('#drills [data-briefing]');
+  await chapters.last().click();
+  await page.click('#brief-skip');
+  assert.equal(await reel.locator('output').textContent(), '1 / 7');
+  await page.click('#brief-skip');
+  assert.equal(await reel.isVisible(), false);
+  assert.equal(await page.isVisible('#drills'), true);
+  await page.reload();
+  await page.waitForFunction(() => globalThis.mh?.game.view);
+  await page.click(guide);
+  assert.equal(await reel.isVisible(), false);
+  await page.click('[data-guide=mimic]');
+  await page.click('#guide-next');
+  const topic = page.locator('#how-mimic article:visible h3');
+  const where = await topic.textContent();
+  await page.click('#how [data-briefing]');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Escape');
+  assert.equal(await topic.textContent(), where);
+  await page.close();
+});
+
+test('playing a picture stays on the spread and turning the page stops the film', async () => {
+  const page = await ready('&seed=7');
+  await page.click('#first-shift');
+  await page.click('#briefing .chapters button:nth-child(5)');
+  const play = page.locator('[data-clip=save]');
+  await play.click();
+  await page.waitForSelector('[data-clip=save][aria-label^=Replay]', { timeout: 12000 });
+  assert.equal(await page.textContent('#briefing output'), '5 / 7');
+  await play.click();
+  await page.waitForSelector('[data-clip=save][aria-label^=Pause]');
+  const film = await page.locator('#briefing video:visible').elementHandle();
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await film.evaluate(video => video.paused && !video.hasAttribute('src')), true);
+  assert.equal(await page.textContent('#briefing output'), '4 / 7');
+  await page.close();
+});
+
 test('the field guide compares both views, then returns from the film to the spore page', async () => {
   const page = await ready('&seed=7');
   await page.click('#home [data-open=how]');
+  await page.click('#brief-skip');
   const cards = page.locator('#how-miner article');
   const index = await cards.evaluateAll(list => list.findIndex(c => c.dataset.film === 'drill'));
   assert.ok(index >= 0);
@@ -31,6 +98,7 @@ test('the field guide compares both views, then returns from the film to the spo
 test('an open crate closes with the same key and pictures on the card and at the stopped cue', async () => {
   const page = await ready('&seed=7');
   await page.click('#home [data-open=how]');
+  await page.click('#brief-skip');
   await page.click('[data-guide=mimic]');
   const diagram = page.locator('#how-mimic article:visible .diagram li').nth(1);
   const cue = page.locator('#instruction .demonstration');
@@ -65,6 +133,7 @@ test('an open crate closes with the same key and pictures on the card and at the
 test('signs open their card and picture instructions survive the film round trip', async () => {
   const page = await ready('&seed=7');
   await page.click('#home [data-open=how]');
+  await page.click('#brief-skip');
   await page.click('#guide-index');
   assert.equal(await page.getAttribute('#guide-index', 'aria-expanded'), 'true');
   const signs = page.locator('#signs button');
@@ -121,6 +190,7 @@ test('signs open their card and picture instructions survive the film round trip
 test('a practice marker follows the crate, disappears off screen and yields to the plan', async () => {
   const page = await ready('&seed=7');
   await page.click('#first-shift');
+  await page.click('#brief-skip');
   await page.click('#drills [data-film-for="search"]');
   await page.click('#try');
   const dot = page.locator('#tutorial-lead circle').first();
@@ -144,6 +214,7 @@ test('a practice marker follows the crate, disappears off screen and yields to t
 test('scrubbing past the rescue releases the tendrils and leaves the checklist alone', async () => {
   const page = await ready('&seed=1');
   await page.click('#home [data-open=how]');
+  await page.click('#brief-skip');
   await page.click('#how [data-drills]');
   await page.click('#drills [data-film-for=retreat]');
   const [grip, shed] = await page.evaluate(() => {
@@ -170,6 +241,7 @@ test('film controls work with a keyboard and announce held cues', async () => {
   const page = await ready('&seed=7');
   assert.equal(await page.locator('#home [data-play] [data-sign=play]').count(), 2);
   await page.getByRole('button', { name: /^Tutorials/ }).click();
+  await page.click('#brief-skip');
   assert.equal(await page.textContent('#drills h2'), 'Tutorials');
   const tracks = await page.locator('.courses ol').evaluateAll(lists =>
     lists.map(list => Array.from(list.querySelectorAll('button'), button => button.dataset.filmFor)));
@@ -210,6 +282,7 @@ test('film controls work with a keyboard and announce held cues', async () => {
 test('a film leads to a practised drill without recording a shift', async () => {
   const page = await ready('&seed=7');
   await page.click('#first-shift');
+  await page.click('#brief-skip');
   await page.click('#drills [data-film-for="short"]');
   await page.waitForFunction(() => document.body.classList.contains('watching') && Number(document.querySelector('#film-time').max) > 0);
 
@@ -265,6 +338,7 @@ test('a film leads to a practised drill without recording a shift', async () => 
 test('the two rescue pictures keep opposite directions when scrubbed backwards', async () => {
   const page = await ready('&seed=7');
   await page.click('#first-shift');
+  await page.click('#brief-skip');
   for (const [plate, arrow] of [[plates.pull, '→'], [plates.clutch, '←']]) {
     await page.click(`#drills [data-film-for="${plate.lesson}"]`);
     const [frame, end] = await page.evaluate(({ cut, fraction }) => {

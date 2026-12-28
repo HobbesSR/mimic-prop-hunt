@@ -8,6 +8,7 @@ test('the rules show one side at a time, and settings reach the camera and last'
   const page = await ready('&seed=7');
   const showing = () => page.evaluate(() => ['miner', 'mimic'].filter((s) => document.querySelector(`#how-${s}`).checkVisibility()));
   await page.click('#home [data-open=how]');
+  await page.click('#brief-skip');
   assert.deepEqual(await showing(), ['miner']);
   await page.click('[data-guide=mimic]');
   assert.deepEqual(await showing(), ['mimic']);

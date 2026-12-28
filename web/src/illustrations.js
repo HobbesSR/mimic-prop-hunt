@@ -11,7 +11,7 @@ import { gesture } from './gestures.js';
 const objects = new Set([...Object.keys(miniatures.models), ...Object.keys(miniatures.portraits)]);
 
 const props = new Map(Object.entries(miniatures.models)
-  .filter(([, recipe]) => recipe.library === 'props')
+  .filter(([, recipe]) => recipe.library === 'props' && !recipe.variant)
   .map(([key, recipe]) => [recipe.models[0], key]));
 
 export const propPicture = kind => props.get(KINDS[kind]?.name);
@@ -32,8 +32,9 @@ export function fixturePicture(st, scenery) {
 export const examples = {
   aboard: ['lift', 'rise', INK.mist],
   stowaway: ['lift', 'mimic', INK.bruise],
-  fed: ['socket', 'clear', INK.mist],
-  loaded: ['cart', 'clear', INK.mist],
+  fed: ['charged', 'clear', INK.mist],
+  loaded: ['full-cart', 'clear', INK.mist],
+  possible: ['cell', 'unknown', INK.lamp],
   isolated: ['socket', 'barred', INK.bone],
   emptyLift: ['lift', 'barred', INK.raw],
   hiding: ['case', 'mimic', INK.bruise],
@@ -50,7 +51,10 @@ export const examples = {
   lost: ['miner', 'skull', INK.raw],
   rider: ['walker', 'rise', INK.mist],
   stranded: ['walker', 'barred', INK.warning],
-  hiveWin: ['mimic', 'clear', INK.mist],
+  caught: ['grip', 'wait', INK.warning],
+  crewWin: ['miner', 'trophy', INK.lamp],
+  hiveWin: ['mimic', 'trophy', INK.lamp],
+  swift: ['mimic', 'run', INK.bruise],
   missed: ['mimic', 'barred', INK.raw],
   hitchhiker: ['mimic', 'rise', INK.bruise],
 };

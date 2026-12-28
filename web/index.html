@@ -168,6 +168,7 @@
   <section id="drills" hidden>
     <header>
       <h2>Tutorials</h2>
+      <button data-briefing><i data-sign="guide"></i> The shift</button>
       <p class="watch-try"><i data-sign="film"></i> Watch <b aria-hidden="true">→</b> <i data-sign="keys"></i><i data-sign="mouse"></i> Try it</p>
       <button data-quit><i data-sign="return"></i> Main menu</button>
     </header>
@@ -232,6 +233,7 @@
   <section id="how" hidden aria-label="How to play">
     <div class="guide-head">
       <h2>Field guide</h2>
+      <button data-briefing data-mark="guide">The shift</button>
       <div role="tablist" aria-label="Side" class="tabs">
         <button role="tab" data-guide="miner" aria-controls="how-miner" data-mark="miner">Miners</button>
         <button role="tab" data-guide="mimic" aria-controls="how-mimic" data-mark="mimic">Mimics</button>
@@ -570,6 +572,25 @@
     </div>
   </section>
 </main>
+
+<dialog id="briefing" aria-labelledby="brief-title">
+  <div class="brief-page">
+    <header>
+      <span><i data-sign="guide"></i>The shift <output></output></span>
+      <button id="brief-skip"></button>
+      <button id="brief-back" aria-label="Main menu"><i data-sign="return"></i><span>Main menu</span></button>
+    </header>
+    <div class="reader" aria-live="polite" aria-atomic="true">
+      <h2 id="brief-title"></h2>
+      <div class="spread"></div>
+    </div>
+    <nav aria-label="The shift">
+      <button id="brief-prev">← Previous</button>
+      <div class="chapters"></div>
+      <button id="brief-next" class="go" autofocus></button>
+    </nav>
+  </div>
+</dialog>
 <aside id="screening" aria-label="Shift story" hidden>
   <header>
     <div><span id="story-source"></span><b id="story-mine"></b></div>

@@ -7,16 +7,19 @@ import { disguise } from '../web/src/illustrations.js';
 import { plates } from '../web/src/field-plates.js';
 import { features } from '../web/src/screening.js';
 import { launch } from './browser.mjs';
+import { savePlate } from './plate.mjs';
 
 const names = process.argv.slice(2);
 for (const name of names) if (!['stories', 'signs', 'portraits'].includes(name) && !Object.hasOwn(plates, name)) throw new Error('Unknown plate ' + name);
 const browser = await launch({ width: 960, height: 540 });
 try {
   const page = await browser.open('&seed=7');
+  page.setDefaultTimeout(30_000);
   await page.waitForFunction(() => globalThis.mh?.game.view);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   if (!names.length || names.includes('signs')) {
     await page.click('#home [data-open=how]');
+    await page.click('#brief-skip');
     await page.mouse.move(0, 0);
     await page.locator('.guide-page img').evaluateAll(images => Promise.all(images.map(img => img.decode())));
     await page.locator('.guide-page').screenshot({ path: 'media/first-order.png' });
@@ -53,7 +56,7 @@ try {
       mh.tick(0);
       mh.tick(0); // The find is placed by the HUD after the mine is drawn.
     }, plate);
-    await save(page, 'guide-' + name, plate.crop);
+    await savePlate(page, 'guide-' + name, plate.crop);
   }
   if (!names.length || names.includes('portraits')) {
     const recipes = { ...miniatures.portraits };
@@ -79,7 +82,7 @@ try {
         film.reel.seek(film.reel.current.time - before);
         mh.tick(0);
       }, { cover, before });
-      await save(story, 'story-' + seed, [0.82, 0.5]);
+      await savePlate(story, 'story-' + seed, [0.82, 0.5]);
       await story.close();
     }
   }
@@ -211,23 +214,4 @@ function portraits({ recipes, floatType }) {
   } finally {
     target.dispose();
   }
-}
-
-async function save(page, name, crop) {
-  const shot = await page.screenshot();
-  const data = await page.evaluate(async ({ png, crop = [1, 0.5] }) => {
-    const frame = new Image();
-    frame.src = 'data:image/png;base64,' + png;
-    await frame.decode();
-    const still = document.createElement('canvas');
-    still.width = 800;
-    still.height = 450;
-    const g = still.getContext('2d');
-    g.imageSmoothingQuality = 'high';
-    const [scale, centre] = crop;
-    const w = frame.width * scale, h = frame.height * scale;
-    g.drawImage(frame, (frame.width - w) / 2, frame.height * centre - h / 2, w, h, 0, 0, still.width, still.height);
-    return still.toDataURL('image/webp', 0.88).split(',')[1];
-  }, { png: shot.toString('base64'), crop });
-  await writeFile(`web/assets/${name}.webp`, Buffer.from(data, 'base64'));
 }

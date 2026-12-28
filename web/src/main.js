@@ -21,6 +21,7 @@ import { svg } from './glyphs.js';
 import { routeArt } from './illustrations.js';
 import { applyPalette, SIGN_INK } from './palette.js';
 import { bindGuide, guide } from './guide.js';
+import { briefing } from './briefing.js';
 import { lessons } from './first-shift/course.js';
 import { Practice } from './first-shift/practice.js';
 import { Film } from './first-shift/film.js';
@@ -30,7 +31,7 @@ applyPalette();
 const $ = (s) => document.querySelector(s);
 const query = new URLSearchParams(location.search);
 
-const settings = { sensitivity: 1, volume: 0.8, music: 0.7, quality: 'medium', crew: 4, hive: 3, name: '', invert: false, fov: 74, ride: true, calm: false, continuous: false };
+const settings = { sensitivity: 1, volume: 0.8, music: 0.7, quality: 'medium', crew: 4, hive: 3, name: '', invert: false, fov: 74, ride: true, calm: false, continuous: false, briefed: false };
 try {
   const saved = JSON.parse(localStorage.getItem('mimic-hunt') ?? '{}');
   // Before the game had a setting for motion, Windows with its animations off skipped the lift scenes for you.
@@ -56,6 +57,7 @@ const game = { mode: 'menu', session: null, view: null, paused: false, team: 'mi
 // ---- Screens ----
 
 const screens = [...document.querySelectorAll('#menu > section')];
+const overview = $('#briefing');
 for (const e of document.querySelectorAll('[data-sign]')) {
   e.innerHTML = svg(e.dataset.sign);
   e.style.color = SIGN_INK[e.dataset.sign] ?? '';
@@ -69,6 +71,7 @@ shelf(setup => {
 });
 let back = 'home';
 function show(id) {
+  if (overview.open) overview.close();
   $('#menu').hidden = !id;
   for (const s of screens) s.hidden = s.id !== id;
   if (id && id !== 'how' && id !== 'settings') back = id;
@@ -362,7 +365,16 @@ document.addEventListener('click', (e) => {
   const { play, open, side } = b.dataset;
   if (b.dataset.guide) guide(b.dataset.guide);
   if (play) solo(play);
-  else if ('drills' in b.dataset) drills();
+  else if ('briefing' in b.dataset) briefing(b.closest('section').id);
+  else if (!settings.briefed && (open === 'how' || 'drills' in b.dataset) && b.closest('#home')) {
+    const destination = open ?? 'drills';
+    briefing(destination, () => {
+      settings.briefed = true;
+      remember();
+      show(destination);
+      $(destination === 'drills' ? '#drills [data-film-for]' : '#chapter').focus({ preventScroll: true });
+    });
+  } else if ('drills' in b.dataset) drills();
   else if ('filmFor' in b.dataset) practise(b.dataset.filmFor, true);
   else if ('practise' in b.dataset) practise(b.dataset.practise, false);
   else if (b.dataset.film) coach.control(b.dataset.film);
@@ -519,10 +531,12 @@ function watchPace(ms) {
 }
 function frame(now) {
   requestAnimationFrame(frame);
-  watchPace(now - last);
-  const dt = clamp((now - last) / 1000, 0, 0.1);
+  const elapsed = now - last;
   last = now;
-  tick(dt);
+  // Spare the GPU the attract match behind a full-screen picture book.
+  if (overview.open && game.mode === 'menu') return;
+  watchPace(elapsed);
+  tick(clamp(elapsed / 1000, 0, 0.1));
   score();
 }
 
