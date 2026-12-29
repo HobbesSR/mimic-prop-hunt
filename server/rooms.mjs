@@ -39,8 +39,10 @@ export class Rooms {
         if (this.rooms.size >= MAX_ROOMS) return say(p, { t: 'refused', why: 'The server is full.' });
         let code;
         do code = Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join(''); while (this.rooms.has(code));
-        this.rooms.set(code, new Room(this, code, m.awake === AWAKE.salvage ? AWAKE.salvage : 0));
-        this.rooms.get(code).enter(p);
+        const room = new Room(this, code);
+        room.awake = m.awake === AWAKE.salvage ? AWAKE.salvage : 0;
+        this.rooms.set(code, room);
+        room.enter(p);
         return;
       }
       const room = this.rooms.get(String(m.code).toUpperCase());
@@ -57,8 +59,8 @@ export class Rooms {
 const say = (p, m) => { if (p.socket.readyState === 1) p.socket.send(JSON.stringify(m)); };
 
 class Room {
-  constructor(rooms, code, awake) {
-    Object.assign(this, { rooms, code, awake, players: [], host: 0, game: null, timer: null, ticks: 0 });
+  constructor(rooms, code) {
+    Object.assign(this, { rooms, code, players: [], host: 0, game: null, timer: null, ticks: 0 });
   }
   enter(p) {
     p.room = this;
