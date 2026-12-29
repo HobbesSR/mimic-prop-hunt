@@ -29,6 +29,7 @@ import { reaches, stoppage, valveNumber } from '../spray-line.js';
 import { Find } from './find.js';
 import { Post } from './post.js';
 import { Outlines } from './outlines.js';
+import { SonarPrints } from './sonar-prints.js';
 import { MAX_BLOBS, MAX_PINGS, MAX_POINTS, MAX_SPOTS, bakeTextures, objectMaterial, shared, worldMaterial } from './shaders.js';
 
 /** One lamp's light is shared among the bulbs of a string, and each of them is small. */
@@ -117,6 +118,7 @@ export class Renderer {
   #retireMine() {
     this.#releaseMaterials();
     this.outlines.clear();
+    this.sonarPrints?.dispose();
     this.bodies?.forEach(body => body.dispose());
     this.echoBodies?.forEach(body => body.dispose());
     for (const resource of this.mineResources) {
@@ -135,6 +137,7 @@ export class Renderer {
     this.time = 0;
     this.pings = [];
     this.echoBodies = [];
+    this.sonarPrints = new SonarPrints();
     this.panels = [];
     this.find.clear();
     this.shakes = new Map();
@@ -694,6 +697,7 @@ export class Renderer {
     gl.compile(this.find.scene, this.find.camera);
     gl.setRenderTarget(null);
     gl.compile(this.find.flat, this.find.camera);
+    gl.compile(new THREE.Group().add(this.sonarPrints.spare), this.camera);
   }
 
   /** Move a recorded view to another instant without carrying a jet,
@@ -787,6 +791,7 @@ export class Renderer {
     const marks = hive || view.stage ? null : this.outlines.collect(view, this.bodies, this.shapes, this.post.scene.depthTexture, this.caught);
     this.#pullInk(hive);
     this.post.render(this.camera, snap.mists, marks);
+    this.sonarPrints.draw(gl, this.camera, view, look, this.size.h);
     this.find.draw(gl, dt, this.calm);
     // Keep shared shader programs alive until the next mine has drawn once.
     if (this.retiringMaterials.length) this.#releaseMaterials();

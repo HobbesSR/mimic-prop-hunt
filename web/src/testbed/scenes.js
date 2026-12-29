@@ -192,12 +192,17 @@ export const SCENES = [
   },
   {
     id: 'sonar', title: 'Sonar',
-    ask: 'Folded, you see by sound. Is the pulse worth waiting for: far enough, quick enough, often enough? Compare it with footsteps alone.',
+    ask: 'Three miners walk. A fourth stands silent in Excavation. Can you pick out all four when the pulse reaches them? Turn to look. Switch off the footsteps and watch the images stay where they were.',
     view: 'eyes', dials: { steps: true, gap: null },
     set(s) {
       // Down the trunk, where a sound has the furthest to go.
       const at = s.beside({ x: LIFT.x, z: LIFT.z + 15 }, 0.3, 0), t = s.longest(at, 40);
       const crew = [[5, 1.0], [11, -1.0], [18, 0.4]].map(([far, side], i) => s.miner({ x: at.x + Math.sin(t) * far + Math.cos(t) * side, z: at.z + Math.cos(t) * far - Math.sin(t) * side }, { lamp: false, walks: { t, from: null, phase: i * 0.6, stride: 0 } }));
+      const silent = s.find(5, ({ x, z }) => {
+        const side = Math.abs((x - at.x) * Math.cos(t) - (z - at.z) * Math.sin(t));
+        return Math.hypot(x - at.x, z - at.z) - Math.abs(side - 12) - 50 * s.game.reach(at.x, at.z, x, z);
+      });
+      crew.push(s.miner(silent, { lamp: false, yaw: s.facing(silent, at) }));
       return { things: [s.mimic(at, { set: 1, yaw: t + Math.PI }), ...crew], pitch: -0.1 };
     },
     play({ stage, values, held }, dt) {

@@ -522,7 +522,7 @@ const hive = [
       { key: 'F', title: 'Shut your lid', hint: 'You copied an open crate. Shut it so a miner has a reason to reach inside.',
         demo: BTN.lamp, passed: r => !r.body.used },
       fold,
-      { key: 'Right mouse', title: 'Pulse the dark', hidden: true, hint: 'Stay folded. Send a pulse to trace the room. A miner can hear it too.',
+      { key: 'Right mouse', title: 'Pulse the dark', hidden: true, hint: 'Stay folded. Turn to see where the pulse found each miner, even through rock. They can hear it too.',
         demo: BTN.alt, passed: event('sonar') },
     ],
     failed(r) {

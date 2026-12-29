@@ -122,7 +122,7 @@ test('a snapshot decodes to exactly its own length, whoever it is for', () => {
     assert.ok(flat.every(Number.isFinite), 'every float is a number');
     assert.ok(s.actors.every((a) => a.x > 0 && a.x < SIZE.width && a.z > 0 && a.z < SIZE.depth));
     const work = s.me.work ? 4 + s.me.work.track.length * 2 : 0;
-    const floats = 159 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.heaps.length * 3 + s.tools.length * 4 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
+    const floats = 160 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.heaps.length * 3 + s.tools.length * 4 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length + s.sonarPrints.length * 5;
     assert.equal(flat.length, floats);
   }
   game.free();
@@ -199,7 +199,7 @@ test('the crew sees the plume, hunters see the repelling floor and old films kee
     air.update({ ...now, tick: now.tick + 1, clouds: [{ kind: GAS.pipe, x, z, level: now.burstBite }] }, true);
     assert.ok(data.every(v => v === 0), 'a harmless leak has no warning line');
 
-    air.update(decode(frame.subarray(0, -4)));
+    air.update(decode(frame.subarray(0, -5)));
     assert.equal(data[pixel + 1], crew[pixel], 'the old spray reached as far as the root');
   } finally {
     game.free();
@@ -738,6 +738,45 @@ test('no test bed scene stands its cast inside a machine or a rack', () => {
       }
     }
     stage.free();
+  }
+});
+
+test('only the sender sees each stationary sonar return, including a distant, silent suit', () => {
+  const game = core.newGame(7, 3, 2);
+  try {
+    const hunter = { slot: 3, mimic: true, x: 12, z: 12, yaw: 0, set: 1, kind: 4 };
+    const other = { ...hunter, slot: 4, x: 14 };
+    const near = { slot: 0, mimic: false, x: 18, z: 12, yaw: 0.25 };
+    const far = { ...near, slot: 1, x: 82, crouch: true };
+    const pose = (tick) => game.pose({ tick, actors: [hunter, other, near, far], power: [] });
+    const prints = (slot) => decode(game.snapshot(slot)).sonarPrints;
+    pose(0);
+    game.sonar(hunter.slot);
+    pose(30);
+    assert.equal(prints(hunter.slot).length, 1);
+    near.x = 24;
+    far.x = 80;
+    pose(120);
+    const heard = prints(hunter.slot);
+    assert.deepEqual(heard.map(p => [p.x, p.z, p.yaw, p.crouch]), [[18, 12, 0.25, false], [80, 12, 0.25, true]]);
+    assert.ok(heard[0].life < heard[1].life);
+    assert.deepEqual(prints(near.slot), []);
+    assert.deepEqual(prints(other.slot), []);
+    far.x = 77;
+    pose(180);
+    assert.equal(prints(hunter.slot)[1].x, 80);
+    pose(320);
+    assert.deepEqual(prints(hunter.slot), []);
+    game.sonar(hunter.slot);
+    pose(380);
+    assert.equal(prints(hunter.slot).length, 1);
+    hunter.set = 0;
+    pose(385);
+    hunter.set = 1;
+    pose(510);
+    assert.deepEqual(prints(hunter.slot), [], 'getting up cancels the wave and its returns');
+  } finally {
+    game.free();
   }
 });
 

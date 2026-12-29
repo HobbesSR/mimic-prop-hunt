@@ -312,6 +312,7 @@ export function decode(f) {
   s.burstBite = f[o++] ?? 0.35;
   s.shop.hidden[KIT.wrench] = f[o++] ?? 0;
   s.shop.hidden[KIT.crimper] = f[o++] ?? 0;
+  s.sonarPrints = take(f[o++] ?? 0, 5, (p) => ({ x: p[0], z: p[1], yaw: p[2], crouch: !!p[3], life: p[4] }));
   return s;
 }
 

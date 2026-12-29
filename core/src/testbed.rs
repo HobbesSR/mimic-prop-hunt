@@ -5,7 +5,7 @@ use crate::light::{CHANNELS, EMERGENCY};
 use crate::map::{BASE, CRADLE, SECTORS, Station};
 use crate::math::*;
 use crate::sim::*;
-use crate::tuning::{ORE_CAP, SEAR, SONAR_RANGE};
+use crate::tuning::{ORE_CAP, SEAR};
 use crate::workshop::{Kit, LeftTool, Works};
 
 #[derive(Clone, Copy, Default)]
@@ -178,12 +178,13 @@ impl Sim {
         (a.light, a.glare) = (light, glare);
         a.exposure = if a.team == Team::Mimic { a.skin_light() * (1.0 - a.set) } else { 0.0 };
         a.seared = a.exposure > SEAR;
+        if a.team == Team::Mimic { self.hear_sonar(slot); }
     }
 
     /// One sonar pulse. Returns how long a hunter waits for the next.
     pub fn testbed_sonar(&mut self, slot: usize) -> f32 {
-        if let Some(a) = self.actors.get(slot) {
-            self.emit(What::Sonar, To::All, slot as f32, SONAR_RANGE, a.pos);
+        if self.actors.get(slot).is_some_and(|a| a.hidden()) {
+            self.pulse(slot);
         }
         self.tune().sonar_cooldown
     }

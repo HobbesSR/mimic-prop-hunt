@@ -184,6 +184,98 @@ test('a hunter sees the dark cold and miners warm, and its pulse finds them wher
   await page.close();
 });
 
+test('sonar leaves a stationary miner through rock across the mine, then fades and clears with its viewer', async () => {
+  const page = await ready('&seed=8');
+  const seen = await page.evaluate(async () => {
+    window.requestAnimationFrame = () => 0;
+    await new Promise((ok) => setTimeout(ok, 60));
+    mh.solo('mimic', 8);
+    const { game, input, renderer } = mh, live = game.session.frame(1 / 60, input);
+    const hunter = { ...live.actors.get(live.snap.slot), x: 48, z: 7, set: 1, vx: 0, vz: 0, alive: true };
+    const print = { x: 48, z: 77, yaw: 0.35, crouch: false, life: 1 };
+    const snap = { ...live.snap, outcome: 0, me: { ...live.snap.me, set: 1, ringing: 0, daze: 0 }, sonarPrints: [] };
+    const view = { snap, actors: new Map([[hunter.slot, hunter]]), events: [] };
+    const look = { yaw: Math.PI, pitch: 0 };
+    // A solid cross-passage screens the return, even in a seed with an open trunk.
+    let back;
+    renderer.scene.traverse((mesh) => {
+      if (mesh.geometry?.type === 'BoxGeometry' && mesh.material?.isMeshBasicMaterial) back = mesh;
+    });
+    const wall = back.clone(false);
+    wall.geometry = new back.geometry.constructor(12, 6, 1);
+    wall.material = back.material.clone();
+    wall.material.color.setHex(0x12101b);
+    wall.rotation.set(0, 0, 0);
+    wall.scale.setScalar(1);
+    wall.position.set(48, 2, 24);
+    renderer.scene.add(wall);
+    const gl = renderer.gl.getContext(), out = {};
+    const read = () => {
+      const at = renderer.project(print.x, 1, print.z);
+      const scale = gl.drawingBufferHeight / innerHeight;
+      const w = Math.ceil(48 * scale), h = Math.ceil(80 * scale), pixels = new Uint8Array(w * h * 4);
+      gl.readPixels(Math.round(at.x * scale - w / 2), Math.round((innerHeight - at.y) * scale - h / 2), w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      return pixels;
+    };
+    const difference = (a, b) => {
+      let total = 0, changed = 0;
+      for (let i = 0; i < a.length; i += 4) {
+        const d = Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+        total += d;
+        if (d > 25) changed++;
+      }
+      return { total, changed };
+    };
+    for (const quality of ['low', 'medium']) {
+      renderer.setQuality(quality);
+      snap.sonarPrints = [];
+      for (let i = 0; i < 60; i++) renderer.draw(1 / 60, view, look);
+      renderer.draw(0, view, look);
+      const empty = read();
+      snap.sonarPrints = [print];
+      renderer.draw(0, view, look);
+      const bright = difference(empty, read());
+      snap.sonarPrints = [{ ...print, life: 0.03 }];
+      renderer.draw(0, view, look);
+      out[quality] = { bright, faded: difference(empty, read()) };
+    }
+    snap.sonarPrints = [print];
+    renderer.draw(0, view, look);
+    const before = renderer.sonarPrints.scene.children[0].position.toArray();
+    // A live miner's new position has no bearing on the captured return.
+    view.actors.set(100, { ...live.actors.get(0), slot: 100, x: 30, z: 40 });
+    renderer.draw(0, view, look);
+    out.frozen = { before, after: renderer.sonarPrints.scene.children[0].position.toArray() };
+    const visible = () => renderer.sonarPrints.scene.children.some((mesh) => mesh.visible);
+    const check = (patch, camera = look) => {
+      renderer.draw(0, { ...view, ...patch }, camera);
+      return visible();
+    };
+    out.roaming = check({ actors: new Map([[hunter.slot, { ...hunter, set: 0 }]]) });
+    out.miner = check({ snap: { ...snap, slot: 100 } });
+    out.dead = check({ actors: new Map([[hunter.slot, { ...hunter, alive: false }]]) });
+    out.outcome = check({ snap: { ...snap, outcome: 1 } });
+    out.outside = check({}, { ...look, free: { x: 48, y: 2, z: 18, yaw: Math.PI, pitch: 0 } });
+    out.expired = check({ snap: { ...snap, sonarPrints: [{ ...print, life: 0 }] } });
+    out.missing = check({ snap: { ...snap, sonarPrints: undefined } });
+    out.seat = check({ snap: { ...snap, slot: 100, sonarPrints: [] } });
+    wall.geometry.dispose();
+    wall.material.dispose();
+    renderer.scene.remove(wall);
+    return out;
+  });
+  for (const quality of ['low', 'medium']) {
+    const { bright, faded } = seen[quality];
+    assert.ok(bright.changed > 20, `a helmet and shoulders survive rock at 70 metres on ${quality}: ${JSON.stringify(bright)}`);
+    assert.ok(faded.total < bright.total * 0.2, `the return fades in place on ${quality}: ${JSON.stringify(seen[quality])}`);
+  }
+  assert.deepEqual(seen.frozen.before, seen.frozen.after);
+  for (const state of ['roaming', 'miner', 'dead', 'outcome', 'outside', 'expired', 'missing', 'seat']) {
+    assert.equal(seen[state], false, `no sonar print in ${state}`);
+  }
+  await page.close();
+});
+
 test('nothing on moving skin or in a miner’s view breaks the picture', async () => {
   const page = await ready('&seed=7');
   const broken = await page.evaluate(async () => {

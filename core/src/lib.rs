@@ -17,6 +17,7 @@ pub mod nav;
 pub mod pull;
 pub mod sim;
 pub mod snapshot;
+mod sonar;
 pub mod testbed;
 pub mod tuning;
 pub mod work;

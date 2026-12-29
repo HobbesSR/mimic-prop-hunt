@@ -350,6 +350,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     // Older recordings end at the veins and use CLOUD_REACH for both gases.
     out.extend_from_slice(&[BURST_REACH, BURST_BITE]);
     out.extend_from_slice(&[sim.hidden_away(Loot::Wrench) as f32, sim.hidden_away(Loot::Crimper) as f32]);
+    sim.write_sonar(slot, out);
 }
 
 fn flag(b: bool) -> f32 {

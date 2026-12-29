@@ -9,6 +9,7 @@ use crate::map::*;
 use crate::math::*;
 use crate::nav::Nav;
 use crate::pull::Tug;
+use crate::sonar::Sonar;
 use crate::tuning::*;
 use crate::work::{BLOWS, Work};
 use crate::workshop::{Kit, LeftTool, Works, Workshop};
@@ -589,6 +590,7 @@ pub struct Sim {
     pub heaps: Vec<(V2, i32)>,
     pub flares: Vec<Flare>,
     pub mists: Vec<Mist>,
+    pub(crate) sonar: Sonar,
     /// What a scanner has read as safe: a prop handle, when that is forgotten, and who scanned it. Nobody else is told.
     pub cleared: Vec<(usize, f32, usize)>,
     pub lift: Lift,
@@ -659,6 +661,7 @@ impl Sim {
             heaps: vec![],
             flares: vec![],
             mists: vec![],
+            sonar: Sonar::default(),
             cleared: vec![],
             lift: Lift::Waiting,
             loaded: (sockets - lit - found) as i32,
@@ -1108,7 +1111,10 @@ impl Sim {
             }
             match self.actors[i].team {
                 Team::Miner => self.step_miner(i),
-                Team::Mimic => self.step_mimic(i),
+                Team::Mimic => {
+                    self.step_mimic(i);
+                    self.hear_sonar(i);
+                }
             }
             self.actors[i].before = self.actors[i].input.buttons;
         }
@@ -2507,7 +2513,7 @@ impl Sim {
         if hit(btn::ALT) && self.actors[i].set >= 1.0 && self.actors[i].sonar <= 0.0 {
             self.actors[i].calling = false;
             self.actors[i].sonar = act.sonar_cooldown;
-            self.emit(What::Sonar, To::All, i as f32, SONAR_RANGE, pos);
+            self.pulse(i);
             self.false_steps(i, 2);
             // The pulse shakes the disguise that sent it.
             self.show_tell(i, 6.0);
