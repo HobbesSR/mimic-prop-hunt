@@ -15,6 +15,38 @@ const frames = (page, n = 3) => page.evaluate((n) => new Promise((done) => { con
 /** Where a thing's middle is on screen. */
 const spot = (page, i) => page.evaluate((i) => { const { stage, renderer } = tb.bench, t = stage.things[i]; return renderer.project(t.x, stage.tall(t) / 2, t.z); }, i);
 
+test('sonar keeps the moving boot, bent glove and load from the contact frame', async () => {
+  const page = await open();
+  const seen = await page.evaluate(() => {
+    tb.start(tb.SCENES.find(s => s.id === 'sonar'), { seed: 7 });
+    const { stage, renderer } = tb.bench, miner = stage.things[1];
+    const prints = renderer.sonarPrints;
+    for (let i = 0; i < 90 && !prints.scene.children.some(s => s.visible); i++) tb.draw(1 / 60);
+    const frozen = prints.scene.children.find(s => s.visible);
+    const body = renderer.bodies.get(String(miner.slot)), load = body.core.geometry;
+    const local = body.root.matrixWorld.clone().invert();
+    const relative = part => local.clone().multiply(part.matrixWorld);
+    const glove = body.arms[0].hand, boot = body.legs[0].boot;
+    const copy = part => frozen.children.find(c => c.matrix.equals(relative(part)));
+    const foot = copy(boot), hand = copy(glove), cell = copy(body.core);
+    const before = foot.matrix.clone(), grip = hand.geometry.attributes.position.array.slice();
+    const matches = () => hand.geometry.attributes.position.array.every((v, i) => v === grip[i]);
+    const contact = body.steps.moving && body.core.visible && cell.geometry === load
+      && hand.geometry !== glove.geometry && glove.geometry.attributes.position.array.every((v, i) => v === grip[i]);
+    miner.core = false;
+    miner.crouch = true;
+    for (let i = 0; i < 16; i++) tb.draw(1 / 60);
+    const moved = !body.core.visible && !before.equals(body.root.matrixWorld.clone().invert().multiply(boot.matrixWorld));
+    const still = frozen.visible && foot.matrix.equals(before) && matches() && cell.parent === frozen;
+    // A cut into an old return has no matching live load to borrow.
+    prints.clear();
+    tb.draw(0);
+    const recovered = frozen.visible && frozen.children.some(c => c.geometry === load);
+    return { contact, moved, still, recovered };
+  });
+  assert.deepEqual(seen, { contact: true, moved: true, still: true, recovered: true });
+});
+
 test('every scene can be set in any mine, on open ground and in plain sight', async () => {
   const page = await open();
   const seen = await page.evaluate(() => {

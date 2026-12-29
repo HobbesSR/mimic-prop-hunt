@@ -9,6 +9,8 @@ use crate::map::*;
 use crate::math::*;
 use crate::nav::Nav;
 use crate::pull::Tug;
+use crate::recovery::Sweep;
+use crate::sonar::Sonar;
 use crate::tuning::*;
 use crate::work::{BLOWS, Work};
 use crate::workshop::{Kit, LeftTool, Works, Workshop};
@@ -30,6 +32,7 @@ pub mod btn {
     /// The axes move a mechanism instead of the player's feet.
     pub const HAND: u32 = 1024;
     pub const DRAW: u32 = 2048;
+    pub const SWEEP: u32 = 4096;
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -345,12 +348,16 @@ pub struct Actor {
     pub fuel: f32,
     pub winded: bool,
     pub charges: i32,
+    pub sweep: Sweep,
+    pub boost: f32,
     pub tool: Tool,
     /// A portable specialist tool worn in addition to the standard kit.
     pub kit: Kit,
     pub wear: f32,
     /// The next job needs a fresh press after a repair, draw or escape.
     pub(crate) wait_release: bool,
+    /// A crimper at a partly stocked rack can still choose to take a kit on release.
+    rack_press: f32,
     pub flares: i32,
     pub fear: f32,
     /// Lumps of richium and power cells, in their arms or on the hooks of a harness: see `hooks`. A repair kit is always in the hands.
@@ -365,6 +372,8 @@ pub struct Actor {
     pub native: bool,
     /// Imitating a field case while set.
     pub calling: bool,
+    pub concentration: f32,
+    pub answered: u32,
     pub incubation: f32,
     pub kind: u8,
     pub tint: u8,
@@ -587,6 +596,7 @@ pub struct Sim {
     pub heaps: Vec<(V2, i32)>,
     pub flares: Vec<Flare>,
     pub mists: Vec<Mist>,
+    pub(crate) sonar: Sonar,
     /// What a scanner has read as safe: a prop handle, when that is forgotten, and who scanned it. Nobody else is told.
     pub cleared: Vec<(usize, f32, usize)>,
     pub lift: Lift,
@@ -634,7 +644,7 @@ impl Sim {
         let mut sim = Sim {
             seed,
             awake,
-            shop: Workshop::deal(&mut map, seed, miners, found + SPARE_CELLS, awake),
+            shop: Workshop::deal(&mut map, &nav, seed, miners, found + SPARE_CELLS, awake),
             gas: Gas::new(&map, miners),
             works: vec![Works::default(); map.stations.len()],
             map,
@@ -657,6 +667,7 @@ impl Sim {
             heaps: vec![],
             flares: vec![],
             mists: vec![],
+            sonar: Sonar::default(),
             cleared: vec![],
             lift: Lift::Waiting,
             loaded: (sockets - lit - found) as i32,
@@ -728,10 +739,13 @@ impl Sim {
             fuel: FUEL_MAX,
             winded: false,
             charges: ACTS[self.act].charges,
+            sweep: Sweep::default(),
+            boost: 0.0,
             tool: if team == Team::Miner { Tool::Spray } else { Tool::Hands },
             kit: Kit::None,
             wear: 0.0,
             wait_release: false,
+            rack_press: 0.0,
             flares: if self.awake.has(Awake::FLARES) { 2 } else { 0 },
             fear: 0.0,
             ore: 0,
@@ -742,6 +756,8 @@ impl Sim {
             beat: 0.0,
             native: team == Team::Mimic,
             calling: false,
+            concentration: 0.0,
+            answered: 0,
             incubation: 0.0,
             kind: CRATE,
             tint: 0,
@@ -1062,7 +1078,8 @@ impl Sim {
         }
         let weight = ORE_WEIGHT * a.ore as f32 + if a.cells > 0 { CORE_WEIGHT } else if a.parts { PARTS_WEIGHT } else { 0.0 };
         let load = if a.harnessed() { 1.0 } else { 1.0 - weight };
-        let k = act.miner_speed * load * if matches!(a.held, Held::Snared(_)) { SNARE_DRAG } else { 1.0 };
+        let servo = if a.boost > 0.0 { 1.0 + SERVO_GAIN } else { 1.0 };
+        let k = act.miner_speed * load * servo * if matches!(a.held, Held::Snared(_)) { SNARE_DRAG } else { 1.0 };
         (WALK * k, if a.winded || a.burdened() { WALK * k } else { SPRINT * k })
     }
 
@@ -1105,7 +1122,10 @@ impl Sim {
             }
             match self.actors[i].team {
                 Team::Miner => self.step_miner(i),
-                Team::Mimic => self.step_mimic(i),
+                Team::Mimic => {
+                    self.step_mimic(i);
+                    self.hear_sonar(i);
+                }
             }
             self.actors[i].before = self.actors[i].input.buttons;
         }
@@ -1522,6 +1542,30 @@ impl Sim {
         (a.job, a.job_t, a.job_len) = (job, 0.0, len);
     }
 
+    /// Keep the leads out of the way of a tap, including when resuming a half-made kit.
+    fn at_rack(&mut self, i: usize, using: bool, pressed: bool) -> bool {
+        let a = &self.actors[i];
+        if a.rack_press == 0.0 && (!pressed || a.kit != Kit::Crimper || self.shop.kits == 0) {
+            return false;
+        }
+        let time = std::mem::take(&mut self.actors[i].rack_press);
+        let a = &self.actors[i];
+        if a.job != Job::None || !a.free() || a.wait_release || a.parts || self.shop.kits == 0
+            || a.input.buttons & (btn::DRAW | btn::FIRE) != 0 {
+            return false;
+        }
+        let Some(Job::Assemble(s) | Job::Kit(s)) = self.offer(i, a.focus) else { return false };
+        // If Maintenance filled the last hook, the original press already passed.
+        if !using || (time > 0.0 && self.shop.kits == KIT_RACK) {
+            self.begin(i, Job::Kit(s));
+        } else if time < KIT_TAP && self.shop.kits < KIT_RACK {
+            self.actors[i].rack_press = time + DT;
+        } else {
+            return false;
+        }
+        true
+    }
+
     fn step_miner(&mut self, i: usize) {
         let act = self.tune();
         let input = self.actors[i].input;
@@ -1533,6 +1577,10 @@ impl Sim {
             a.yaw = input.yaw;
             a.pitch = clamp(input.pitch, -1.5, 1.5);
             a.crouch = down(btn::CROUCH) && a.free();
+            if self.awake.has(Awake::SALVAGE) {
+                a.sweep.charge = (a.sweep.charge + DT / SWEEP_REFILL).min(SWEEP_CHARGES as f32);
+                a.boost = (a.boost - DT).max(0.0);
+            }
             if !down(btn::USE) {
                 a.wait_release = false;
             }
@@ -1548,6 +1596,7 @@ impl Sim {
         }
         self.actors[i].focus = self.aim(i, REACH);
         let held = self.actors[i].held;
+        let rack = self.at_rack(i, down(btn::USE), hit(btn::USE));
 
         // Held fast. Only a teammate gets anyone out of this, with a spray or with both hands.
         if let Held::Grappled(m) = held {
@@ -1593,7 +1642,7 @@ impl Sim {
         }
 
         let job = self.actors[i].job;
-        if job == Job::None && held == Held::No {
+        if job == Job::None && held == Held::No && !rack {
             if hit(btn::USE) {
                 self.pick_up(i);
             }
@@ -1602,6 +1651,8 @@ impl Sim {
                     && (!job.at_once() || hit(btn::USE)) {
                     self.begin(i, job);
                 }
+            } else if hit(btn::SWEEP) && self.awake.has(Awake::SALVAGE) {
+                self.sweep(i);
             } else if down(btn::ALT) && self.actors[i].fuel >= act.scan_fuel
                 && let Some(h) = self.suspect(i)
                 && (hit(btn::ALT) || !self.actors[i].human)
@@ -1679,7 +1730,7 @@ impl Sim {
             Job::Kit(s) => {
                 let at = self.map.stations[s].pos;
                 let a = &mut self.actors[i];
-                a.wait_release = true;
+                a.wait_release = a.input.buttons & btn::USE != 0;
                 a.tool = Tool::Hands;
                 a.parts = !a.parts;
                 let took = a.parts;
@@ -2162,6 +2213,8 @@ impl Sim {
     /// A scan, unlike a bolt, can follow a hunter onto its feet.
     fn uncover(&mut self, m: usize) {
         self.actors[m].calling = false;
+        self.actors[m].concentration = 0.0;
+        self.actors[m].answered = 0;
         self.actors[m].incubation = 0.0;
         let h = DISGUISED + m;
         self.cleared.retain(|c| c.0 != h);
@@ -2480,10 +2533,17 @@ impl Sim {
         if hit(btn::ALT) && self.actors[i].set >= 1.0 && self.actors[i].sonar <= 0.0 {
             self.actors[i].calling = false;
             self.actors[i].sonar = act.sonar_cooldown;
-            self.emit(What::Sonar, To::All, i as f32, SONAR_RANGE, pos);
+            self.pulse(i);
             self.false_steps(i, 2);
             // The pulse shakes the disguise that sent it.
             self.show_tell(i, 6.0);
+        }
+        let a = &mut self.actors[i];
+        if a.calling {
+            a.concentration = (a.concentration + DT).min(CONCENTRATE);
+        } else {
+            a.concentration = 0.0;
+            a.answered = 0;
         }
         self.fidget(i);
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import miniatures from '../art/miniatures.json' with { type: 'json' };
-import { BTN, OUTCOME, decode, loadCore } from '../web/src/core.js';
+import { BTN, KIT, OUTCOME, decode, loadCore } from '../web/src/core.js';
 import { lessons } from '../web/src/first-shift/course.js';
 import { demonstrate, Film } from '../web/src/first-shift/film.js';
 import { hand } from '../web/src/first-shift/hand.js';
@@ -46,7 +46,13 @@ test('every lesson records a film and can be completed through live inputs', () 
       assert.ok(film.length > 0, item.id);
       assert.ok(film.cuts.length >= item.steps.length + 2, item.id);
       const transitions = film.cuts.filter(i => film.frames[i].cue.completed);
-      assert.equal(transitions.length, item.steps.filter(step => step.cut).length, item.id);
+      assert.equal(transitions.length, item.steps.filter(step => step.cut || step.release).length, item.id);
+      if (item.id === 'sweep') {
+        const plan = film.frames.find(frame => frame.cue.map);
+        assert.ok(plan?.view.snap.me.sweep.left > 0);
+        assert.equal(plan.view.snap.me.sweep.bearing, Math.fround(Math.PI / 2));
+        assert.ok(plan.view.snap.actors.every(a => !a.mimic), 'the tag gives away no hunter');
+      }
       if (item.id === 'call') {
         for (const title of ['Steer into green', 'Let go']) {
           assert.ok(film.cuts.some(index => film.frames[index].cue.title === title), title);
@@ -107,9 +113,15 @@ test('every lesson records a film and can be completed through live inputs', () 
       if (item.id === 'ore') assert.ok(solved.now.ore > 0);
       if (item.id === 'haul') assert.ok(!solved.now.me.contest && !solved.now.me.charges && solved.now.actors.every(a => a.alive && !a.held));
       if (item.id === 'relight') assert.ok(solved.now.regions[5].lit && solved.now.regions[5].broken);
-      if (item.id === 'kit') assert.equal(solved.now.shop.kits, 2);
+      if (item.id === 'kit') assert.ok(solved.now.me.parts && solved.now.shop.kits === 1 && solved.body.kit === KIT.crimper);
       if (item.id === 'repair') assert.ok(solved.now.regions[5].running && !solved.now.regions[5].lit && !solved.now.me.parts);
-      if (item.id === 'valve') assert.ok(solved.now.regions[1].burst && !solved.now.regions[1].leaking);
+      if (item.id === 'valve') assert.ok(!solved.now.regions[1].burst && !solved.now.regions[1].leaking && !solved.now.me.parts && solved.body.kit === KIT.crimper);
+      if (item.id === 'copy') {
+        const [echo] = solved.now.sonarPrints;
+        assert.ok(echo.cells && echo.ore && Math.abs(echo.vz) > 1, 'catch a loaded miner in motion');
+      }
+      if (item.id === 'sweep') assert.ok(solved.now.me.sweep.boost > 0 && solved.now.me.sweep.charge === solved.now.me.sweep.capacity);
+      if (item.id === 'lure') assert.ok(solved.now.me.lure.heard > 0 && solved.partner().me.sweep.bearing !== null);
       if (item.id === 'short') assert.ok(solved.now.shop.press.broken && !solved.now.shop.vise.broken);
     } finally { solved.close(); }
   }
@@ -129,6 +141,40 @@ test('holding the last pull keeps the result in view until the player releases E
       assert.equal(r.index, step + 1);
       assert.ok(!r.now.me.work);
     }
+  } finally { r.close(); }
+});
+
+test('a single released tick at the same bench or pipe is enough for the next press', () => {
+  for (const id of ['kit', 'valve']) {
+    const r = new Practice(core, lesson(id));
+    try {
+      for (let i = 0; i < 1500 && !(r.awaitRelease && r.action.release); i++) r.step(demonstrate(r));
+      assert.equal(r.hint().key, 'Release E');
+      r.step(idle(r));
+      r.step({ ...idle(r), buttons: BTN.use });
+      if (id === 'kit') {
+        r.step(idle(r));
+        assert.ok(r.passed && r.now.me.parts);
+      } else {
+        assert.ok(r.now.me.work && r.now.me.parts);
+        drive(r, demonstrate);
+        assert.ok(r.passed && !r.now.regions[1].burst);
+      }
+    } finally { r.close(); }
+  }
+});
+
+test('the tag drill recovers an early E and explains why a pulse cancels the signal', () => {
+  const r = new Practice(core, lesson('lure'));
+  try {
+    r.step({ ...idle(r), buttons: BTN.set });
+    drive(r, () => ({ ...idle(r), buttons: BTN.use }), 90);
+    assert.equal(r.hint().key, 'Release E');
+    r.step(idle(r));
+    r.step({ ...idle(r), buttons: BTN.use });
+    assert.ok(r.now.me.calling);
+    r.step({ ...idle(r), buttons: BTN.alt });
+    assert.match(r.failure, /tag went quiet.*sonar/i);
   } finally { r.close(); }
 });
 

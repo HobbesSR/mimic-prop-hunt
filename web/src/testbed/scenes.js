@@ -2,7 +2,8 @@
 // once the question is settled. Nothing else names them.
 import { KLAXON } from '../audio.js';
 import { SPIN } from '../gfx/spinners.js';
-import { KINDS, KIT, LIFT, LIFT_STATE, ORE_CAP, STATION } from '../core.js';
+import { KINDS, KIT, LIFT, LIFT_STATE, LOOT, ORE_CAP, STATION } from '../core.js';
+import { INK } from '../palette.js';
 import { SECTORS } from '../regions.js';
 import { ease } from '../session.js';
 import { gear } from '../workshop.js';
@@ -35,8 +36,13 @@ export const DIALS = {
   lumpsOn: { label: 'Richium on the harness', max: 2 * ORE_CAP, step: 1, turn: (v, { stage }) => { stage.me.ore = v; } },
   worn: { label: 'The tool on your suit', max: 4, step: 1, show: (v) => gear[v]?.name ?? 'None', turn: (v, { stage }) => { stage.me.kit = v; } },
   torn: { label: 'Harness torn', turn: (v, { stage }) => { stage.me.torn = v; } },
-  loot: { label: 'What was in the box', max: 7, step: 1, show: (v) => ['Nothing', 'Power cell', 'Pipe collar', 'Line wrench', 'Haul harness', 'Rock drill', 'Crimper', 'Can of spray'][v],
-    turn: (v, { renderer }) => { if (v && (renderer.find.was !== v || !renderer.find.on)) renderer.find.show(v, ['', '#6cc4ff', '#7dffb0', gear[1].ink, gear[2].ink, gear[3].ink, gear[4].ink, '#7dffb0'][v]); renderer.find.was = v; } },
+  loot: { label: 'What was in the box', max: LOOT.boost, step: 1, show: (v) => ['Nothing', 'Power cell', 'Pipe collar', 'Line wrench', 'Haul harness', 'Rock drill', 'Crimper', 'Can of spray', 'Servo boost'][v],
+    turn(v, { renderer: { find } }) {
+      if (v && (find.was !== v || !find.on)) {
+        find.show(v, ['', INK.cell, INK.mist, gear[1].ink, gear[2].ink, gear[3].ink, gear[4].ink, INK.mist, INK.mist][v]);
+      }
+      find.was = v;
+    } },
   heap: { label: 'Richium on the floor', max: ORE_CAP, step: 1, turn: (v, { stage }) => { if (stage.pile) stage.game.heap(stage.pile.x, stage.pile.z, v); } },
   works: { label: 'Machine broken', turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.machine, region).station, v); } },
   leak: { label: 'Green mist from the pipe', max: 1, turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.valve, region).station, v > 0, v); } },
@@ -199,12 +205,26 @@ export const SCENES = [
   },
   {
     id: 'sonar', title: 'Sonar',
-    ask: 'Folded, you see by sound. Is the pulse worth waiting for: far enough, quick enough, often enough? Compare it with footsteps alone.',
+    ask: 'Three miners carry a cell, a drill and a loaded harness. Can you see which boot was in the air when the wave hit? Turn to find a fourth, silent miner behind rock. Switch off footsteps to compare.',
     view: 'eyes', dials: { steps: true, gap: null },
     set(s) {
       // Down the trunk, where a sound has the furthest to go.
       const at = s.beside({ x: LIFT.x, z: LIFT.z + 15 }, 0.3, 0), t = s.longest(at, 40);
-      const crew = [[5, 1.0], [11, -1.0], [18, 0.4]].map(([far, side], i) => s.miner({ x: at.x + Math.sin(t) * far + Math.cos(t) * side, z: at.z + Math.cos(t) * far - Math.sin(t) * side }, { lamp: false, walks: { t, from: null, phase: i * 0.6, stride: 0 } }));
+      // Cross the trunk at different depths, mid-stride as the first pulse arrives.
+      const lanes = [
+        [3.4, 0, 1.84, { core: true }],
+        [5.4, 1.5, 0.84, { kit: KIT.drill }],
+        [7, 0.3, 1, { kit: KIT.harness, cells: 1, ore: 4 }],
+      ];
+      const crew = lanes.map(([far, side, phase, load]) => {
+        const spot = s.beside(at, Math.hypot(far, side), t + Math.atan2(side, far));
+        return s.miner(spot, { lamp: false, ...load, walks: { t: t + Math.PI / 2, from: null, phase, stride: 0 } });
+      });
+      const silent = s.find(1, ({ x, z }) => {
+        const side = Math.abs((x - at.x) * Math.cos(t) - (z - at.z) * Math.sin(t));
+        return Math.hypot(x - at.x, z - at.z) - Math.abs(side - 33) - 50 * s.game.reach(at.x, at.z, x, z);
+      });
+      crew.push(s.miner(silent, { lamp: false, yaw: s.facing(silent, at) }));
       return { things: [s.mimic(at, { set: 1, yaw: t + Math.PI }), ...crew], pitch: -0.1 };
     },
     play({ stage, values, held }, dt) {

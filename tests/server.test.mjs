@@ -8,7 +8,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Rooms } from '../server/rooms.mjs';
-import { BTN, SIZE, decode, isReport, loadCore, readReport } from '../web/src/core.js';
+import { AWAKE, BTN, SIZE, decode, isReport, loadCore, readReport } from '../web/src/core.js';
 import { Harm, isHarm } from '../web/src/harm.js';
 
 const server = await serve({ port: 0, log: () => {}, ride: 0 });
@@ -65,6 +65,53 @@ async function match(teams) {
   for (const c of crew) { c.start = await c.told('start'); await c.until(() => c.snaps.length, 'a snapshot'); }
   return crew;
 }
+
+test('hosted salvage rules reach every start and cannot be changed by joiners', async (t) => {
+  const host = client(), joiner = client();
+  t.after(() => { host.socket.close(); joiner.socket.close(); });
+  await Promise.all([host.open, joiner.open]);
+  host.send({ t: 'host', awake: AWAKE.salvage });
+  const code = (await host.told('lobby')).code;
+  joiner.send({ t: 'join', code, awake: 63 });
+  await joiner.told('lobby');
+  host.send({ t: 'begin', awake: 63 });
+  const first = await host.told('start');
+  assert.equal(first.awake, AWAKE.salvage);
+  assert.equal((await joiner.told('start')).awake, first.awake);
+  host.start = first;
+  await host.until(() => host.snaps.length, 'the first miner snapshot');
+  await host.forward(BTN.sweep, 4);
+  const reading = host.snaps.at(-1).me.sweep;
+  assert.ok(reading.tick && reading.charge < reading.capacity);
+  await joiner.until(() => joiner.snaps.at(-1)?.tick >= reading.tick, 'the other miner’s view');
+  assert.equal(joiner.snaps.at(-1).me.sweep.tick, 0);
+
+  const late = client();
+  t.after(() => late.socket.close());
+  await late.open;
+  late.send({ t: 'join', code, awake: 63 });
+  assert.equal((await late.told('start')).awake, first.awake);
+  await late.until(() => late.snaps.length, 'the newly seated hunter’s view');
+  assert.ok(late.snaps[0].me.lure);
+  assert.equal(late.snaps[0].me.sweep, undefined);
+
+  server.rooms.rooms.get(code).stop();
+  host.send({ t: 'begin', awake: 63 });
+  await host.until(() => host.heard.filter((m) => m.t === 'start').length === 2, 'the next start');
+  assert.equal(host.heard.filter((m) => m.t === 'start')[1].awake, first.awake);
+});
+
+test('room creation accepts only the salvage flag', async (t) => {
+  for (const awake of [undefined, 63, 65, '64', -1]) {
+    const host = client();
+    t.after(() => host.socket.close());
+    await host.open;
+    host.send({ t: 'host', awake });
+    await host.told('lobby');
+    host.send({ t: 'begin', awake: AWAKE.salvage });
+    assert.equal((await host.told('start')).awake, 0);
+  }
+});
 
 test('friends share a match, each on the side they chose', async (t) => {
   const [a, b, c] = await match(['miner', 'mimic', 'miner']);

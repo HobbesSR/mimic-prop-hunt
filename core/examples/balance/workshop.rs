@@ -1,8 +1,12 @@
 use super::*;
+use mimic_core::map::Loot;
 use mimic_core::workshop::Kit;
 
 #[derive(Default)]
 pub(super) struct Workshop {
+    salvage_trial: bool,
+    sweeps: [usize; 3], // empty, genuine, mimic readings
+    boosts: usize,
     searches: [usize; 2], // genuine calling cases, calling decoys
     first_engagements: [[usize; 2]; 4], // calling case, calling decoy, ordinary lid, disguised lid; scan or search
     search_cover: [[usize; 2]; 4], // no cover, cover
@@ -62,6 +66,7 @@ impl Sample {
     }
 
     pub(super) fn before(&mut self, sim: &Sim, stats: &mut Workshop) {
+        stats.salvage_trial |= sim.awake.has(Awake::SALVAGE);
         for (i, miner) in sim.actors[..self.miners].iter().enumerate() {
             self.jobs[i] = miner.job;
             // Use the last instant before the jaws close. A rescuer can
@@ -95,15 +100,15 @@ impl Sample {
                 self.engaged.retain(|&(_, target)| target != h);
             }
             self.hidden[j] = hunter.hidden();
-            let calling = self.hidden[j] && hunter.calling;
+            let h = DISGUISED + self.miners + j;
+            let calling = sim.calling(h);
             if calling && !self.calling[j] {
                 stats.hides[1] += 1;
                 if sim.act == 0 { stats.hides[0] += 1; }
             }
             if !calling {
                 for i in 0..self.miners { self.heard[j * self.miners + i] = false; }
-            } else {
-                let h = DISGUISED + self.miners + j;
+            } else if !stats.salvage_trial {
                 for (i, miner) in sim.actors[..self.miners].iter().enumerate() {
                     let heard = &mut self.heard[j * self.miners + i];
                     if !*heard && miner.alive && !miner.escaped && sim.hears_call(miner.pos, h) {
@@ -119,6 +124,22 @@ impl Sample {
 
     pub(super) fn after(&mut self, sim: &Sim, stats: &mut Workshop) {
         for (i, miner) in sim.actors[..self.miners].iter().enumerate() {
+            if stats.salvage_trial && miner.sweep.tick == sim.tick && sim.tick > 0 {
+                let kind = match miner.sweep.source {
+                    None => 0,
+                    Some(h) if h < DISGUISED => 1,
+                    Some(h) => {
+                        if let Some(j) = h.checked_sub(DISGUISED + self.miners)
+                            && j < self.calling.len() && !self.heard[j * self.miners + i] {
+                            self.heard[j * self.miners + i] = true;
+                            stats.heard[1] += 1;
+                            if sim.act == 0 { stats.heard[0] += 1; }
+                        }
+                        2
+                    }
+                };
+                stats.sweeps[kind] += 1;
+            }
             if miner.job == self.jobs[i] { continue; }
             let (h, scan) = match miner.job {
                 Job::Search(h) => (h, false),
@@ -153,6 +174,7 @@ impl Sample {
     pub(super) fn observe(&mut self, sim: &Sim, e: &Event, stats: &mut Workshop) {
         let (a, b) = (e.a as usize, e.b as usize);
         match e.what {
+            What::Loot if stats.salvage_trial && e.a == Loot::Boost as u8 as f32 && matches!(e.to, To::One(i) if i < self.miners) => stats.boosts += 1,
             What::Equipped if b < 5 => {
                 stats.equipped[b] += 1;
                 let old = self.kits[a] as usize;
@@ -193,8 +215,15 @@ impl Sample {
 
 }
 
-pub(super) fn report(all: &[Match], miners: usize, mimics: usize) {
+pub(super) fn report(all: &[Match], miners: usize, mimics: usize, wake: Option<&str>) {
     let sum = |f: fn(&Workshop) -> usize| all.iter().map(|m| f(&m.workshop)).sum::<usize>();
+    if all.iter().any(|m| m.workshop.salvage_trial) {
+        let empty = sum(|s| s.sweeps[0]);
+        let genuine = sum(|s| s.sweeps[1]);
+        let mimic = sum(|s| s.sweeps[2]);
+        println!("salvage sweeps {}: empty {empty}, genuine {genuine}, mimic {mimic}; completed boost payouts {}", empty + genuine + mimic, sum(|s| s.boosts));
+        println!("calling searches below are tag-capable search starts, regardless of whether a sweep was received");
+    }
     println!("calling case search starts {}, calling decoy search starts {}, calling decoy grapples {}", sum(|s| s.searches[0]), sum(|s| s.searches[1]), sum(|s| s.traps));
     for (kind, name) in ["calling case", "calling decoy", "ordinary lid", "disguised lid"].iter().enumerate() {
         let first = |method| all.iter().map(|m| m.workshop.first_engagements[kind][method]).sum::<usize>();
@@ -228,14 +257,18 @@ pub(super) fn report(all: &[Match], miners: usize, mimics: usize) {
         let counts: Vec<_> = (0..5).map(|new| all.iter().map(|m| m.workshop.transitions[old][new]).sum::<usize>()).collect();
         println!("{name} transitions to none/wrench/harness/drill/crimper: {counts:?}");
     }
+    let wake = wake.map(|names| format!(" --wake {names}")).unwrap_or_default();
     if let Some((seed, (tick, miner))) = all.iter().find_map(|m| m.workshop.repeat.map(|r| (m.seed, r))) {
-        println!("unchanged equip: node tools/replay.mjs {seed} {miners} {mimics} {tick} {miner}");
+        println!("unchanged equip: node tools/replay.mjs {seed} {miners} {mimics} {tick} {miner}{wake}");
     }
     if let Some((seed, (tick, miner, hunter))) = all.iter().find_map(|m| m.workshop.replay.map(|r| (m.seed, r))) {
-        println!("heard decoy lid: node tools/replay.mjs {seed} {miners} {mimics} {tick} {miner} {hunter}");
+        println!("heard decoy lid: node tools/replay.mjs {seed} {miners} {mimics} {tick} {miner} {hunter}{wake}");
     }
 }
 
 pub(super) fn match_line(stats: &Workshop) {
+    if stats.salvage_trial {
+        println!("  salvage sweeps {}: empty {}, genuine {}, mimic {}; completed boost payouts {}", stats.sweeps.iter().sum::<usize>(), stats.sweeps[0], stats.sweeps[1], stats.sweeps[2], stats.boosts);
+    }
     println!("  case/decoy searches {}/{}, heard miner-hides {}, heard decoy grapples {}", stats.searches[0], stats.searches[1], stats.heard[1], stats.grapples[1]);
 }

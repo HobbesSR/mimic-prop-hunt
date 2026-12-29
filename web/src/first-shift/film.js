@@ -141,7 +141,9 @@ export class Film {
       const { snap, events } = this.frames[i].view;
       const age = now - snap.time;
       if (age > FIND.seconds) break;
-      for (const event of events) history.push({ event, age });
+      // A cartridge can fill the scanner. Its receipt needs the charge before the pickup.
+      const sweepBefore = this.frames[i - 1]?.view.snap.me.sweep?.charge;
+      for (const event of events) history.push({ event, age, sweepBefore });
     }
     return history.reverse();
   }

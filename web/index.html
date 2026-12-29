@@ -21,18 +21,42 @@
   <ol id="feed" aria-live="polite"></ol>
   <div id="cross"></div>
   <div id="trace" class="scanner"><canvas width="260" height="70"></canvas><p></p></div>
+  <div id="bearing" hidden>
+    <svg viewBox="-25 -25 50 50" aria-hidden="true">
+      <circle r="20" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="1 4.236"/>
+      <circle r="13" fill="none" stroke="currentColor" opacity=".35"/>
+      <path d="M-3 -24H3L0 -20Z" fill="currentColor"/>
+      <g><path d="M0 0L-7.65 -18.48A20 20 0 0 1 7.65 -18.48Z" fill="currentColor" opacity=".32"/>
+        <path d="M-7.65 -18.48A20 20 0 0 1 7.65 -18.48" fill="none" stroke="currentColor" stroke-width="3"/></g>
+      <circle r="2" fill="currentColor"/>
+    </svg>
+    <div><b></b><span></span></div>
+  </div>
   <div id="alarm"><div id="alarm-route" class="route" aria-hidden="true"></div><p id="alarm-main"></p><p id="alarm-note"></p><i></i></div>
   <div id="burn" hidden><span></span><i></i></div>
   <div id="found">
+    <small><i data-sign="servo"></i>Suit bonus</small>
     <b></b><span></span>
     <div><span class="route" aria-hidden="true"></span><em></em></div>
   </div>
   <div id="prompt"><i></i><kbd></kbd><span></span><div></div></div>
   <div id="miner-kit">
+    <div id="servo" hidden>
+      <div class="dial" aria-hidden="true">
+        <svg viewBox="0 0 40 40" fill="none">
+          <circle cx="20" cy="20" r="18" opacity=".2"/>
+          <circle class="remaining" cx="20" cy="20" r="18" pathLength="1" stroke-dasharray="1"/>
+        </svg>
+        <i data-sign="servo"></i>
+      </div>
+      <div><b>Servo boost</b><span></span></div>
+      <strong role="timer"></strong>
+    </div>
     <div id="worn"><div id="plate"></div><div><div id="specialist"></div><div id="tool-use"></div></div></div>
     <div class="row" id="lamp"><label><em data-sign="headlamp"></em><kbd>F</kbd></label><span></span></div>
     <div class="bar" id="fuel"><label><em data-sign="fuel"></em>Fuel</label><i></i></div>
     <div class="row"><label><em data-sign="spray"></em>Spray</label><span id="charges" class="pips"></span><span id="can"></span></div>
+    <div class="row" id="sweep" hidden><label><em data-sign="scan"></em><kbd>V</kbd></label><span></span></div>
     <div class="row"><label><em data-sign="flare"></em>Flares</label><span id="flares"></span></div>
     <div id="fumes"></div>
     <div class="row" id="carry"></div>
@@ -275,6 +299,13 @@
             <p>Face a suspect prop and hold <kbd>Right mouse</kbd> to <strong>scan</strong>. It takes at least a practised search’s worth of time and costs fuel. You keep your eyes up.</p>
             <p>A pulse reveals a mimic. A steady hand on the other side can <strong>bluff</strong> a clear trace. Only you see a clear reading. Everyone sees the outline of an exposed hunter.</p>
             <p>A fresh disguise can shiver. Fear can trick your eyes too. Keep a spray ready even after a clear reading.</p>
+            <p class="salvage-only">To look for gear through rock, tap <kbd>V</kbd>. A sweep can lead you straight to a hunter.</p>
+          </article>
+          <article class="salvage-only" data-film="sweep" data-mark="servo" data-scenes="sweep servo" hidden>
+            <h3>Follow a gear tag</h3>
+            <p>Tap <kbd>V</kbd> to get a bearing on the nearest tagged cell or drill in range. A hunter can fake the signal. Each sweep costs a charge, even if nothing answers. Charges refill over time.</p>
+            <p>Hold <kbd>Tab</kbd> to see the search area. The wedge stays where you swept. Move across the room and try again for another angle.</p>
+            <p>Try quiet lids too. A <i data-sign="servo"></i> <strong>servo cartridge</strong> speeds up the opener and restores one sweep if there’s room. The green dial above your tool shows the speed gain and seconds left. Another cartridge restarts the timer.</p>
           </article>
           <article data-film="rescue" data-mark="spray" data-scenes="rescue spray" hidden>
             <h3>Turn at the crack</h3>
@@ -296,7 +327,8 @@
           </article>
           <article data-film="search" data-mark="flare" data-scenes="search find" hidden>
             <h3>What pays for the risk?</h3>
-            <p><strong>Every real closed lid pays.</strong> Near the trunk, expect pipe collars. Search deeper for cells. Side workings often hold a drill or harness. An open lid is empty.</p>
+            <p><strong>Every real closed lid pays.</strong> Near the trunk, expect pipe collars. Search deeper for cells. Side workings hide drills, harnesses, spare wrenches and crimpers. An open lid is empty.</p>
+            <p class="salvage-only">More lids are shut this shift. Even a quiet one can hold a <i data-sign="servo"></i> <strong>servo boost</strong> for whoever opens it.</p>
             <p>Find a tool or collar and you also get a <strong>fuel tin</strong>. If the full tin won’t fit, you pocket a <i data-sign="flare"></i> <strong>flare</strong> instead. Press <kbd>G</kbd> to throw it.</p>
             <p>A tool you can’t wear stays at your feet. Call a partner over with <kbd>T</kbd>.</p>
           </article>
@@ -326,22 +358,22 @@
           </article>
           <article data-film="kit" data-mark="wrench" data-scenes="wall kit" hidden>
             <h3>Read the tool wall</h3>
-            <p>Tap <kbd>E</kbd> with empty hands to take one tool in the <strong>Shaft</strong>. A <i data-sign="wrench"></i> <strong>wrench</strong> mends machines, pipes and benches. A <i data-sign="crimper"></i> <strong>crimper</strong> makes repair kits.</p>
-            <p>A solid sign means <strong>in stock</strong>. A <i data-sign="box"></i> box on an empty hook means search for the <i data-sign="drill"></i> drill or <i data-sign="harness"></i> harness. Empty your hands and harness to swap with a floor tool. A dead miner’s tool returns to the wall.</p>
+            <p>Tap <kbd>E</kbd> with empty hands to take one tool in the <strong>Shaft</strong>. A <i data-sign="wrench"></i> <strong>wrench</strong> mends every broken fixture. A <i data-sign="crimper"></i> <strong>crimper</strong> makes kits. Its only repair is a sealed pipe.</p>
+            <p>A solid sign means <strong>in stock</strong>. A <i data-sign="box"></i> box on an empty hook means one is still under a lid. If you wear a tool, a new find lands at your feet. Empty your hands and harness to swap. A dead miner’s tool returns to the wall.</p>
             <p>Aim at a machine or look up at its sign. A <i data-sign="broken"></i> <strong>triangle</strong> means broken. An outline shows what you need. A solid sign means you have it. Signs never point out a suspect box.</p>
           </article>
           <article data-film="repair" data-mark="pump" data-scenes="wire pump" hidden>
             <h3>Keep spray in the tank</h3>
             <p>All five machines start broken. Check the cabinet before you send someone deep. The <strong>pump in Excavation</strong> feeds the taps and the tank. The still in Refinery adds spray straight to the tank.</p>
-            <p>At the <i data-sign="kitBench"></i> <strong>kit bench</strong>, hold <kbd>E</kbd> with the crimper. Match each pair of numbers <i data-sign="wait"></i> → <i data-sign="clear"></i>. With the wrench, tap <kbd>E</kbd> to take or return a <i data-sign="kit"></i> kit. Hold <kbd>E</kbd> at the pump.</p>
+            <p>At the <i data-sign="kitBench"></i> <strong>kit bench</strong>, tap <kbd>E</kbd> to take or return a <i data-sign="kit"></i> kit. With the crimper, hold <kbd>E</kbd> to make one. Match each pair of numbers <i data-sign="wait"></i> → <i data-sign="clear"></i>. Take the kit and a wrench to the pump and hold <kbd>E</kbd>.</p>
             <p>A broken kit bench needs only a wrench. Get it working first if the hive beat you there.</p>
           </article>
           <article data-film="valve" data-mark="valve" data-scenes="leak valve" hidden>
             <h3>Follow the spray line</h3>
             <p>Hold <kbd>Tab</kbd>. Follow the arrows from pump to tank. Match the <strong>first red ring</strong> to a door and valve with the same number. The still feeds the tank directly.</p>
             <p>The <i data-sign="valve"></i> <strong>orange wheel</strong> is a tap. Thick green mist drives hunters back near a <i data-sign="leak"></i> leak. The last leak can drain the tank.</p>
-            <p>Put your load down. Hold <kbd>E</kbd> and follow the lit arrows to <strong>shut the leak</strong>. A wrench halves the turns.</p>
-            <p>Restore flow with a wrench and kit. Hold <kbd>E</kbd> at a sound valve to fit a <i data-sign="collar"></i> <strong>pipe collar</strong> from the crew’s store. A collared pipe resists gas.</p>
+            <p>Anyone can <strong>shut the leak</strong>. Keep a kit under one arm. Set down any cell or ore in your hands. Hold <kbd>E</kbd> and follow the arrows. A wrench halves the turns.</p>
+            <p>Release <kbd>E</kbd>, then hold it again to join the leads. Use one kit and <i data-sign="pipeTool"></i> <strong>either a wrench or a crimper</strong>. At a sound valve, hold <kbd>E</kbd> to fit a <i data-sign="collar"></i> <strong>pipe collar</strong> against gas damage.</p>
           </article>
           <article data-film="repair" data-mark="machine" data-scenes="repair kit" hidden>
             <h3>Choose the next repair</h3>
@@ -381,11 +413,18 @@
             <p>Face a prop. Tap <kbd>E</kbd> to copy it. Wait for the click. If the lid is open, shut it with <kbd>F</kbd>. Tap <kbd>Space</kbd> to <strong>fold</strong> into the shell. Tap again to stand. A cell cradle can’t be copied.</p>
             <p>Leave room to unfold. A miner facing you up close stops you setting. Turn or move if the shell won’t fit.</p>
           </article>
-          <article data-film="call" data-mark="sonar" data-scenes="echo latch" hidden>
+          <article data-film="copy" data-mark="sonar" data-scenes="echo sonar" hidden>
             <h3>Listen from inside</h3>
             <p>Folded, you <strong>see by sound</strong>. Footsteps sketch the room. A frightened heart gives away a miner. A distant echo can put them on the wrong side of a doorway.</p>
-            <p>Pulse <kbd>Right mouse</kbd> for <strong>sonar</strong>. Miners glow as the wave crosses them. They hear it too.</p>
+            <p>Click <kbd>Right mouse</kbd> for <strong>sonar</strong>. The wave freezes an image of each miner as it reaches them, even beyond earshot or through rock. Tools and loads show in gold. The image stays put as it fades. Listen for their next step.</p>
+            <p>Miners hear the pulse and your shell shivers. Turn to check for echoes behind you.</p>
             <p>A closed lid gets hands. An open one gets passed over. <kbd>F</kbd> changes yours with an audible click and starts the shiver again.</p>
+          </article>
+          <article class="salvage-only" data-film="lure" data-mark="box" data-scenes="lure reply" hidden>
+            <h3>Fake a gear tag</h3>
+            <p>Outside the Shaft, copy a searchable and shut its lid with <kbd>F</kbd> if it’s open. Tap <kbd>Space</kbd> to fold. Once your legs are tucked away, tap <kbd>E</kbd> and stay folded while the bar fills.</p>
+            <p>The nearest armed tag answers a miner’s sweep automatically. A <strong>private ping</strong> means yours answered. Listen for the turn. Let them open you or spring when their back is turned.</p>
+            <p>Tap <kbd>E</kbd> again to go quiet. Standing up, opening the lid or using sonar also breaks the signal. If they check you up close, you still have to bluff the scan.</p>
           </article>
           <article data-film="call" data-mark="scan" data-scenes="bluff latch" hidden>
             <h3>Let the scan read clear</h3>
@@ -457,6 +496,7 @@
         <dt>Hold C</dt><dd data-picture="quiet">Creep silently</dd>
         <dt>E</dt><dd data-picture="hand">Take, swap or rescue</dd>
         <dt>Hold right mouse</dt><dd data-picture="scan">Scan a prop</dd>
+        <dt class="salvage-only">V</dt><dd class="salvage-only" data-picture="scan">Sweep for gear</dd>
         <dt>E + mouse</dt><dd data-picture="bolt">Work a lock or machine</dd>
         <dt>A or D</dt><dd data-picture="pinned">Pull a friend free</dd>
         <dt>R</dt><dd data-picture="spray">Draw repellent</dd>
@@ -472,12 +512,13 @@
         <dt>Mouse</dt><dd data-picture="target">Look and aim</dd>
         <dt>Hold C</dt><dd data-picture="quiet">Creep silently</dd>
         <dt>E</dt><dd data-picture="shell">Copy a prop</dd>
+        <dt class="salvage-only">E</dt><dd class="salvage-only" data-picture="scan">Fake a tag or go quiet while folded</dd>
         <dt>Space</dt><dd data-picture="case">Fold up or get up</dd>
         <dt>R</dt><dd data-picture="mimic">Shed your shell</dd>
         <dt>F</dt><dd data-picture="box">Open or shut the lid</dd>
         <dt>G</dt><dd data-picture="spore">Plant a ripe spore</dd>
         <dt>Left mouse</dt><dd data-picture="back">Grab from behind or spring</dd>
-        <dt>Right mouse</dt><dd data-picture="sonar">Ping while folded</dd>
+        <dt>Right mouse</dt><dd data-picture="sonar">Echo every miner while folded</dd>
         <dt>A or D</dt><dd data-picture="scan">Steer the needle</dd>
         <dt>A or D</dt><dd data-picture="pinned">Fight the rescue</dd>
         <dt>Hold E</dt><dd data-picture="kitBench">Break the kit bench</dd>

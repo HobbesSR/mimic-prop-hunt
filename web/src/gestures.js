@@ -13,7 +13,7 @@ const faces = new Map([
   ['Aim', `<svg viewBox="2 0 12 16" class="mouse">${markup('mouse')}</svg>`],
   ['Space', '<span class="space-bar">Space</span>'], ['A or D', 'A ↔ D'], ['Wait', `<svg viewBox="0 0 16 16" class="wait">${markup('wait')}</svg>`], ['Tab', 'Tab'],
 ]);
-for (const name of ['A', 'C', 'D', 'S', 'Shift', 'E', 'F', 'G', 'Q', 'R', 'T', 'W', '←', '↑', '→', '↓']) faces.set(name, name);
+for (const name of ['A', 'C', 'D', 'S', 'Shift', 'E', 'F', 'G', 'Q', 'R', 'T', 'V', 'W', '←', '↑', '→', '↓']) faces.set(name, name);
 
 function key(face, mode) {
   return `<b class="key-face ${mode}" aria-hidden="true">${faces.get(face)}</b>`;

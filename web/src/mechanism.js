@@ -768,7 +768,7 @@ export class Mechanism {
         const points = work.track.slice(1).map((p) => [px(p), py(p)]);
         seam(bg, points, work.stop, grain(work.id));
       } else if (patch) {
-        housing(bg, { [JOB.repair]: 'Mend it', [JOB.rebuild]: 'Mend the tool', [JOB.assemble]: 'Make a repair kit' }[job], part, work.id, job === JOB.assemble ? 'crimper' : 'wrench', canDraw);
+        housing(bg, { [JOB.repair]: 'Mend it', [JOB.rebuild]: 'Mend the tool', [JOB.assemble]: 'Make a repair kit' }[job], part, work.id, active === KIT.crimper ? 'crimper' : 'wrench', canDraw);
         patchBay(bg, work);
       } else {
         housing(bg, 'Steady in green', part, work.id, job === JOB.callLift ? 'call' : 'spray', canDraw);
