@@ -2,7 +2,8 @@
 // once the question is settled. Nothing else names them.
 import { KLAXON } from '../audio.js';
 import { SPIN } from '../gfx/spinners.js';
-import { KINDS, KIT, LIFT, LIFT_STATE, ORE_CAP, STATION } from '../core.js';
+import { KINDS, KIT, LIFT, LIFT_STATE, LOOT, ORE_CAP, STATION } from '../core.js';
+import { INK } from '../palette.js';
 import { SECTORS } from '../regions.js';
 import { ease } from '../session.js';
 import { gear } from '../workshop.js';
@@ -34,8 +35,13 @@ export const DIALS = {
   lumpsOn: { label: 'Richium on the harness', max: 2 * ORE_CAP, step: 1, turn: (v, { stage }) => { stage.me.ore = v; } },
   worn: { label: 'The tool on your suit', max: 4, step: 1, show: (v) => gear[v]?.name ?? 'None', turn: (v, { stage }) => { stage.me.kit = v; } },
   torn: { label: 'Harness torn', turn: (v, { stage }) => { stage.me.torn = v; } },
-  loot: { label: 'What was in the box', max: 7, step: 1, show: (v) => ['Nothing', 'Power cell', 'Pipe collar', 'Line wrench', 'Haul harness', 'Rock drill', 'Crimper', 'Can of spray'][v],
-    turn: (v, { renderer }) => { if (v && (renderer.find.was !== v || !renderer.find.on)) renderer.find.show(v, ['', '#6cc4ff', '#7dffb0', gear[1].ink, gear[2].ink, gear[3].ink, gear[4].ink, '#7dffb0'][v]); renderer.find.was = v; } },
+  loot: { label: 'What was in the box', max: LOOT.boost, step: 1, show: (v) => ['Nothing', 'Power cell', 'Pipe collar', 'Line wrench', 'Haul harness', 'Rock drill', 'Crimper', 'Can of spray', 'Servo boost'][v],
+    turn(v, { renderer: { find } }) {
+      if (v && (find.was !== v || !find.on)) {
+        find.show(v, ['', INK.cell, INK.mist, gear[1].ink, gear[2].ink, gear[3].ink, gear[4].ink, INK.mist, INK.mist][v]);
+      }
+      find.was = v;
+    } },
   heap: { label: 'Richium on the floor', max: ORE_CAP, step: 1, turn: (v, { stage }) => { if (stage.pile) stage.game.heap(stage.pile.x, stage.pile.z, v); } },
   works: { label: 'Machine broken', turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.machine, region).station, v); } },
   leak: { label: 'Green mist from the pipe', max: 1, turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.valve, region).station, v > 0, v); } },

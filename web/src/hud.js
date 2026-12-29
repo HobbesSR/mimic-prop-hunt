@@ -38,8 +38,16 @@ const provision = e => e.b
   ? `${svg('fuel')} +${e.b}<span class="spoken"> fuel</span>`
   : `+ ${picture('flare')}${gesture('G')}<span class="spoken">Flare · Press G to light the way</span>`;
 
+function servoSpeed(sweep) {
+  return sweep.boostGain == null ? 'Faster movement' : `+${Math.round(sweep.boostGain * 100)}% speed`;
+}
+
 // The object turns in 3D above the caption. Point to its destination below.
 function receipt(loot, me, m, before, loose) {
+  if (loot === LOOT.boost) {
+    const refill = (before?.sweep ?? m.sweep.charge) < m.sweep.capacity ? '+1 sweep' : 'Scanner full';
+    return ['Servo boost', `${servoSpeed(m.sweep)} · ${refill}`, INK.mist, []];
+  }
   const kit = foundTool[loot], tool = gear[kit];
   if (tool) {
     if (before?.kit === kit) return [tool.name, 'Spare at your feet', tool.ink, [tool.icon, 'drop']];
@@ -130,7 +138,6 @@ export class Hud {
     this.findAge = 0;
     this.found = this.before = undefined;
     this.foundLoose = false;
-    this.boostLid = null;
     this.lampWas = this.litOnce = false;
     this.box = scenery.stations.find((st) => st.what === STATION.lift);
     this.cart = scenery.stations.find((st) => st.what === STATION.cart);
@@ -161,11 +168,16 @@ export class Hud {
     this.provision = '';
     this.found = this.before = undefined;
     this.foundLoose = false;
-    this.boostLid = null;
     this.findAge = 0;
     for (const { event, age } of history) {
       this.#readScan(event, view.snap.slot, age);
-      if (age >= FIND.seconds || event.a !== view.snap.slot) continue;
+      if (age >= FIND.seconds) continue;
+      // Loot belongs to this viewer. Its first field is the find, not a slot.
+      if (event.what === 'loot' && event.a === LOOT.boost) {
+        this.found = LOOT.boost;
+        this.findAge = age;
+      }
+      if (event.a !== view.snap.slot) continue;
       if (event.what === 'salvaged') {
         this.found = event.b;
         this.findAge = age;
@@ -279,10 +291,7 @@ export class Hud {
         this.provision = provision(e);
         break;
       case 'loot':
-        if (e.a === LOOT.boost) {
-          this.boostLid = e.b;
-          this.feed('Your suit servos kick in', 'good', 'Speed boost', 'box', 'run');
-        }
+        if (e.a === LOOT.boost) this.found = LOOT.boost;
         break;
       case 'salvaged': {
         if (you && e.b !== LOOT.empty) this.found = e.b;
@@ -538,6 +547,7 @@ export class Hud {
     // What they had before it, since the box may have filled them up or dressed them.
     if (loot) {
       const [name, note, ink, steps] = receipt(loot, me, m, this.before, this.foundLoose);
+      box.classList.toggle('bonus', loot === LOOT.boost);
       this.#say('#found b', name);
       this.#say('#found > span', note);
       this.#say('#found .route', routeArt(steps), true);
@@ -555,7 +565,7 @@ export class Hud {
     box.classList.toggle('gone', renderer.find.age > FIND.seconds - 0.25);
     this.root.classList.toggle('finding', box.classList.contains('on'));
     this.foundLoose = false;
-    this.before = { kit: me.kit, charges: m.charges };
+    this.before = { kit: me.kit, charges: m.charges, sweep: m.sweep?.charge };
   }
 
   /** Once the pump or a pipe is mended, whether that was the last thing in the way. */
@@ -773,7 +783,6 @@ export class Hud {
         return ['E', label, 0, canScan ? { scan: true } : null];
       }
       if (!KINDS[p.kind].opens) return null;
-      if (used && m.focusId === this.boostLid && m.sweep?.boost) return ['', 'Servos powered · Sweep charged', 0];
       return ['', used ? 'Already empty' : 'Hands full', 0, !used && canScan ? { scan: true } : null];
     }
     if (m.focus === FOCUS.vein) return m.offer ? ['E', me.kit === KIT.drill ? 'Hold to drill' : 'Hold to mine', 0] : m.laden ? ['', 'Your hands are full', 0] : ['', 'Too deep for a pick', 0, { needs: ['drill'] }];
@@ -1110,7 +1119,11 @@ export class Hud {
     const cells = pips(Math.floor(sweep.charge), sweep.capacity);
     const refill = sweep.next ? `<small>+${Math.ceil(sweep.next)}s</small>` : '';
     this.#say('#sweep > span', `${cells}Gear sweep${refill}`, true);
-    if (sweep.boost) this.#say('#servo span', `Servo boost · ${Math.ceil(sweep.boost)}s`);
+    if (sweep.boost) {
+      this.#say('#servo span', servoSpeed(sweep));
+      this.#say('#servo strong', `${Math.ceil(sweep.boost)}s`);
+      $('#servo .remaining').style.strokeDashoffset = sweep.boostDuration ? 1 - sweep.boost / sweep.boostDuration : 0;
+    }
     if (busy || !sweep.left) return;
     this.#class('#bearing', 'quiet', sweep.bearing === null);
     if (sweep.bearing === null) {

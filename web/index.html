@@ -35,17 +35,28 @@
   <div id="alarm"><div id="alarm-route" class="route" aria-hidden="true"></div><p id="alarm-main"></p><p id="alarm-note"></p><i></i></div>
   <div id="burn" hidden><span></span><i></i></div>
   <div id="found">
+    <small><i data-sign="servo"></i>Suit bonus</small>
     <b></b><span></span>
     <div><span class="route" aria-hidden="true"></span><em></em></div>
   </div>
   <div id="prompt"><i></i><kbd></kbd><span></span><div></div></div>
   <div id="miner-kit">
+    <div id="servo" hidden>
+      <div class="dial" aria-hidden="true">
+        <svg viewBox="0 0 40 40" fill="none">
+          <circle cx="20" cy="20" r="18" opacity=".2"/>
+          <circle class="remaining" cx="20" cy="20" r="18" pathLength="1" stroke-dasharray="1"/>
+        </svg>
+        <i data-sign="servo"></i>
+      </div>
+      <div><b>Servo boost</b><span></span></div>
+      <strong role="timer"></strong>
+    </div>
     <div id="worn"><div id="plate"></div><div><div id="specialist"></div><div id="tool-use"></div></div></div>
     <div class="row" id="lamp"><label><em data-sign="headlamp"></em><kbd>F</kbd></label><span></span></div>
     <div class="bar" id="fuel"><label><em data-sign="fuel"></em>Fuel</label><i></i></div>
     <div class="row"><label><em data-sign="spray"></em>Spray</label><span id="charges" class="pips"></span><span id="can"></span></div>
     <div class="row" id="sweep" hidden><label><em data-sign="scan"></em><kbd>V</kbd></label><span></span></div>
-    <div id="servo" hidden><em data-sign="run"></em><span></span></div>
     <div class="row"><label><em data-sign="flare"></em>Flares</label><span id="flares"></span></div>
     <div id="fumes"></div>
     <div class="row" id="carry"></div>
@@ -311,7 +322,7 @@
           <article data-film="search" data-mark="flare" data-scenes="search find" hidden>
             <h3>What pays for the risk?</h3>
             <p><strong>Every real closed lid pays.</strong> Near the trunk, expect pipe collars. Search deeper for cells. Side workings hide drills, harnesses, spare wrenches and crimpers. An open lid is empty.</p>
-            <p class="salvage-only">Try quiet lids too. A box with nothing to carry gives you a burst of speed and tops up one sweep. Charges also come back over time.</p>
+            <p class="salvage-only">Try quiet lids too. A <i data-sign="servo"></i> servo cartridge speeds you up and restores one sweep if there’s room. The green dial above your tool counts down the boost. Sweeps also recharge over time.</p>
             <p>Find a tool or collar and you also get a <strong>fuel tin</strong>. If the full tin won’t fit, you pocket a <i data-sign="flare"></i> <strong>flare</strong> instead. Press <kbd>G</kbd> to throw it.</p>
             <p>A tool you can’t wear stays at your feet. Call a partner over with <kbd>T</kbd>.</p>
           </article>

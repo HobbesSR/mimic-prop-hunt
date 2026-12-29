@@ -1,7 +1,7 @@
 // What each side is shown, checked a frame at a time.
 import assert from 'node:assert/strict';
 import { browser } from './page.mjs';
-import { FOCUS, JOB, KINDS, LIFT_STATE, decode } from '../../web/src/core.js';
+import { FOCUS, JOB, KINDS, LIFT_STATE, LOOT, decode } from '../../web/src/core.js';
 
 const { test, ready } = await browser();
 
@@ -34,6 +34,64 @@ test('a held V spends one sweep and Tab shows the same reading after turning', a
   assert.notEqual(second.compass, first.compass);
   await page.keyboard.up('Tab');
   await page.keyboard.up('v');
+  await page.close();
+});
+
+test('a servo cartridge leaves a timed suit bonus after the find fades', async () => {
+  const page = await ready('&wake=salvage&seed=7');
+  const seen = await page.evaluate(loot => {
+    mh.solo('miner', 7);
+    const { game, input, renderer, hud } = mh;
+    const view = game.session.frame(1 / 60, input);
+    game.session.frame = () => view;
+    const { sweep } = view.snap.me, { boostDuration, boostGain } = sweep;
+    const badge = document.querySelector('#servo'), card = document.querySelector('#found');
+    const read = () => ({
+      visible: badge.checkVisibility(), seconds: badge.querySelector('strong').textContent,
+      spent: parseFloat(badge.querySelector('.remaining').style.strokeDashoffset),
+      pickup: card.classList.contains('on') && renderer.find.on,
+    });
+    const event = { what: 'loot', a: loot.boost, b: 79, x: 0, z: 0 };
+    sweep.charge = sweep.capacity - 1;
+    mh.tick(1 / 60);
+    view.events = [event];
+    sweep.charge = sweep.capacity;
+    sweep.boost = boostDuration;
+    mh.tick(1 / 60);
+    const start = read();
+    const servo = renderer.find.item.geometry;
+    const caption = card.innerText;
+    const icon = !!badge.querySelector('[data-sign="servo"] path');
+    view.events = [];
+    renderer.find.clear();
+    sweep.boost /= 2;
+    mh.tick(1 / 60);
+    const half = read();
+    // A new private receipt with a full scanner restarts the same dial.
+    view.events = [event];
+    sweep.boost = boostDuration;
+    mh.tick(1 / 60);
+    const again = read(), full = card.innerText;
+    // Rewind into that find. Loot uses the kind as its first field, even for seat zero.
+    view.events = [];
+    hud.seek(view, [{ event, age: 0.8 }]);
+    mh.tick(1 / 60);
+    const rewind = read();
+    view.events = [{ what: 'salvaged', a: view.snap.slot, b: loot.drill, x: 0, z: 0 }];
+    mh.tick(1 / 60);
+    const separate = !card.classList.contains('bonus') && renderer.find.item.geometry !== servo && badge.checkVisibility();
+    view.events = [];
+    sweep.boost = 0;
+    mh.tick(1 / 60);
+    return { start, icon, caption, half, again, full, rewind, separate, expired: badge.hidden, boostDuration, boostGain };
+  }, LOOT);
+  assert.ok(seen.icon && seen.start.pickup && seen.start.visible);
+  assert.match(seen.caption, /suit bonus/i);
+  assert.ok(seen.caption.includes(`+${Math.round(seen.boostGain * 100)}% speed · +1 sweep`));
+  assert.deepEqual(seen.half, { visible: true, seconds: `${Math.ceil(seen.boostDuration / 2)}s`, spent: 0.5, pickup: false });
+  assert.deepEqual(seen.again, seen.start);
+  assert.match(seen.full, /Scanner full/);
+  assert.ok(seen.rewind.pickup && seen.separate && seen.expired);
   await page.close();
 });
 
