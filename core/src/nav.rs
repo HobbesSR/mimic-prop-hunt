@@ -158,10 +158,13 @@ impl Nav {
     }
 
     pub fn path(&mut self, from: V2, to: V2, extra: impl Fn(V2) -> f32) -> Option<Vec<V2>> {
-        self.path_around(from, to, &[], extra)
+        self.path_around(from, to, &[], extra).map(|(steps, _)| steps)
     }
 
-    pub(crate) fn path_around(&mut self, from: V2, to: V2, props: &[Obb], extra: impl Fn(V2) -> f32) -> Option<Vec<V2>> {
+    /// Reachable steps and, if a prop cuts the route short, the spot to watch.
+    pub(crate) fn path_around(
+        &mut self, from: V2, to: V2, props: &[Obb], extra: impl Fn(V2) -> f32,
+    ) -> Option<(Vec<V2>, Option<V2>)> {
         let free = |i| self.tile_cost(i, props).is_some();
         // A miner squeezed off the grid must be able to join the route
         // without stepping through the box to get to its first tile.
@@ -171,16 +174,20 @@ impl Nav {
         let goal = Map::tile(self.nearest_where(to, free));
         let plan = self.search(start, goal, &[], &extra)?;
         if props.is_empty() || !plan.iter().any(|&p| props.iter().any(|prop| tightness(prop.push(p).0) > 0.0)) {
-            return Some(plan);
+            return Some((plan, None));
         }
         if let Some(path) = self.search(start, goal, props, &extra) {
-            return Some(path);
+            return Some((path, None));
         }
         // A remembered box may seal the only door. The failed search
         // reached every tile on our side. Go as far along the original
         // route as possible to see whether the doorway is still blocked.
-        let end = plan.iter().rev().map(|&p| Map::tile(p)).find(|&i| self.stamp[i] == self.round)?;
-        Some(self.retrace(end))
+        let edge = plan.windows(2).rev().find(|pair| self.stamp[Map::tile(pair[0])] == self.round)?;
+        let (end, next) = (edge[0], edge[1]);
+        // A diagonal can also be closed by either tile beside it.
+        let crossing = [next, v2(end.x, next.z), v2(next.x, end.z)];
+        let blocker = props.iter().find(|prop| crossing.iter().any(|&p| prop.push(p).0 <= CLEARANCE))?;
+        Some((self.retrace(Map::tile(end)), Some(blocker.c)))
     }
 
     fn retrace(&self, mut at: usize) -> Vec<V2> {
@@ -270,9 +277,26 @@ fn a_box_in_the_doorway_still_leaves_a_route_around_the_box_in_the_room() {
     let from = centre(start);
     let to = centre(start + 20);
     let props = [4, 14].map(|offset| Obb::new(centre(start + offset), 0.5, 0.5, 0.0, 1.0));
-    let path = nav.path_around(from, to, &props, |_| 0.0).unwrap();
+    let (path, blocker) = nav.path_around(from, to, &props, |_| 0.0).unwrap();
+    assert_eq!(blocker, Some(props[1].c));
     assert_eq!(path.last(), Some(&centre(start + 12)));
     assert!(path.iter().all(|&p| props.iter().all(|prop| prop.push(p).0 > CLEARANCE)));
     // A walker who hasn't seen either box still has the original plan.
     assert!(nav.path(from, to, |_| 0.0).unwrap().iter().all(|p| p.z == from.z));
+}
+
+#[test]
+fn a_box_beside_a_diagonal_can_seal_the_last_step() {
+    let (_, mut nav) = Map::with_nav(&mut Rng::new(42), crate::tuning::LIFT_CELLS[0]);
+    nav.free.fill(false);
+    nav.tight.fill(0.0);
+    let start = Map::tile(v2(10.0, 10.0));
+    for i in [start, start + 1, start + TX, start + TX + 1] { nav.free[i] = true; }
+    let from = centre(start);
+    let to = centre(start + TX + 1);
+    let props = [v2(0.75, -0.25), v2(-0.25, 0.75)].map(|d| Obb::new(from + d, 0.3, 0.3, 0.0, 1.0));
+    assert!(props.iter().all(|p| p.push(to).0 > CLEARANCE));
+    let (path, blocker) = nav.path_around(from, to, &props, |_| 0.0).unwrap();
+    assert_eq!(path, [from]);
+    assert!(props.iter().any(|p| Some(p.c) == blocker));
 }

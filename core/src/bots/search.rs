@@ -70,6 +70,11 @@ impl Sim {
             self.actors.iter().any(|a| a.pos == prop.c && a.hidden() && a.disguise().solid() == *prop)
         });
         let kept = b.obstacles.len();
+        // A clear doorway cancels the shot before the next routing decision.
+        if kept != before && b.doorway.is_some_and(|at| !b.obstacles.iter().any(|p| p.c == at)) {
+            b.doorway = None;
+            b.clear_obstruction();
+        }
         for a in self.actors.iter().filter(|a| a.hidden()) {
             if !b.obstacles.iter().any(|p| p.c == a.pos) && self.in_view(me, a.pos) {
                 b.obstacles.push(a.disguise().solid());
