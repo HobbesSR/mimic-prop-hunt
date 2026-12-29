@@ -348,7 +348,7 @@ impl Sim {
         let at = &self.map.stations[s];
         let post = self.nav.nearest(at.pos + V2::facing(at.yaw) * 1.6);
         if let Some(dir) = self.route(i, b, post, 1.2) {
-            input.yaw = turn(me.yaw, dir.yaw(), 6.0);
+            input.yaw = turn(me.yaw, b.travel_yaw(me.pos, dir), 6.0);
             Self::walk(input, dir);
         } else {
             input.yaw = turn(me.yaw, me.yaw + 1.0, 2.4);
