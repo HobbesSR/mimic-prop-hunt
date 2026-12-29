@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { AWAKE, BTN, CRADLES_LEAST, DISGUISED, GAS, GRIP, HELD, JOB, KINDS, KIT_RACK, LIFT, ORE_CAP, PULL_ARC, SEAR, SIZE, STATION, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
+import { AWAKE, BTN, CRADLES_LEAST, DISGUISED, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, ORE_CAP, PULL_ARC, SEAR, SIZE, STATION, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
 import { shared } from '../web/src/gfx/shaders.js';
 import { Harm, isHarm } from '../web/src/harm.js';
 import { LocalSession, NetSession } from '../web/src/session.js';
@@ -111,8 +111,8 @@ test('names and numbers copied from Rust still match it', async () => {
   for (const [name, value] of Object.entries({ CRADLES_LEAST, KIT_RACK, ORE_CAP, PULL_ARC, SEAR })) assert.equal(+tuning.match(new RegExp(`const ${name}: \\w+ = ([\\d.]+);`))[1], value, name);
 });
 
-test('a snapshot decodes to exactly its own length, whoever it is for', () => {
-  const game = core.newGame(11, 4, 3);
+for (const awake of [0, AWAKE.salvage]) test(`a snapshot decodes to exactly its own length, whoever it is for (awake ${awake})`, () => {
+  const game = core.newGame(11, 4, 3, awake);
   for (let i = 0; i < 3000; i++) game.step();
   for (let slot = 0; slot < 7; slot++) {
     const flat = game.snapshot(slot), s = decode(flat);
@@ -122,10 +122,29 @@ test('a snapshot decodes to exactly its own length, whoever it is for', () => {
     assert.ok(flat.every(Number.isFinite), 'every float is a number');
     assert.ok(s.actors.every((a) => a.x > 0 && a.x < SIZE.width && a.z > 0 && a.z < SIZE.depth));
     const work = s.me.work ? 4 + s.me.work.track.length * 2 : 0;
-    const floats = 157 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.heaps.length * 3 + s.tools.length * 4 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
-    assert.equal(flat.length, floats);
+    const floats = 160 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.heaps.length * 3 + s.tools.length * 4 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length + s.sonarPrints.length * 14;
+    assert.equal(!!s.me.sweep, !!awake && slot < 4);
+    assert.equal(!!s.me.lure, !!awake && slot >= 4);
+    assert.equal(flat.length, floats + 1 + (s.me.sweep ? 12 : s.me.lure ? 3 : 0));
   }
   game.free();
+});
+
+test('the suit sounds once per sweep, miss or successful imitation, even across repeated packets', () => {
+  for (const [key, reading, tone] of [
+    ['sweep', { left: 5, bearing: 0 }, 1],
+    ['sweep', { left: 5, bearing: null }, 0],
+    ['lure', { heard: 2 }, 1],
+  ]) {
+    const events = [];
+    const before = { slot: 2, calls: [], time: 1, me: { [key]: { tick: 0 } } };
+    const snap = { ...before, time: 1.1, me: { [key]: { ...reading, tick: 64 } } };
+    fieldCalls({ snap, events }, { ...before, slot: 1 }); // Changed seats.
+    fieldCalls({ snap, events }, before);
+    fieldCalls({ snap, events }, snap);
+    fieldCalls({ snap: { ...snap, time: 1.2 }, events }, snap);
+    assert.deepEqual(events, [{ what: 'recovery', a: 2, b: tone }]);
+  }
 });
 
 test('both clicks reach the hive exactly once even across repeated network frames', () => {
@@ -199,7 +218,7 @@ test('the crew sees the plume, hunters see the repelling floor and old films kee
     air.update({ ...now, tick: now.tick + 1, clouds: [{ kind: GAS.pipe, x, z, level: now.burstBite }] }, true);
     assert.ok(data.every(v => v === 0), 'a harmless leak has no warning line');
 
-    air.update(decode(frame.subarray(0, -2)));
+    air.update(decode(frame.subarray(0, -6)));
     assert.equal(data[pixel + 1], crew[pixel], 'the old spray reached as far as the root');
   } finally {
     game.free();
@@ -738,6 +757,56 @@ test('no test bed scene stands its cast inside a machine or a rack', () => {
       }
     }
     stage.free();
+  }
+});
+
+test('only the sender sees each stationary sonar return, including a distant, silent suit', () => {
+  const game = core.newGame(7, 3, 2);
+  try {
+    const hunter = { slot: 3, mimic: true, x: 12, z: 12, yaw: 0, set: 1, kind: 4 };
+    const other = { ...hunter, slot: 4, x: 14 };
+    const near = { slot: 0, mimic: false, x: 18, z: 12, yaw: 0.25, vx: 2, pitch: -0.5 };
+    const far = { ...near, slot: 1, x: 82, crouch: true };
+    const pose = (tick) => game.pose({ tick, actors: [hunter, other, near, far], power: [] });
+    const prints = (slot) => decode(game.snapshot(slot)).sonarPrints;
+    pose(0);
+    game.gear(near.slot, KIT.harness, { cells: 1, ore: 4 });
+    game.gear(far.slot, KIT.drill);
+    game.sonar(hunter.slot);
+    pose(30);
+    assert.equal(prints(hunter.slot).length, 1);
+    game.gear(near.slot, KIT.none);
+    near.x = 24;
+    near.vx = -1;
+    far.x = 80;
+    pose(120);
+    const heard = prints(hunter.slot);
+    assert.deepEqual(heard.map(p => [p.x, p.z, p.yaw, p.crouch]), [[18, 12, 0.25, false], [80, 12, 0.25, true]]);
+    assert.deepEqual(heard.map(p => [p.hit, p.vx, p.pitch, p.kit, p.cells, p.ore]), [
+      [30, 2, -0.5, KIT.harness, 1, 4], [120, 2, -0.5, KIT.drill, 0, 0],
+    ]);
+    assert.ok(heard.every(p => !('slot' in p || 'name' in p || 'partner' in p)));
+    const old = decode(game.snapshot(hunter.slot).slice(0, -9 * heard.length));
+    assert.equal(old.sonarPrints[1].crouch, true);
+    assert.equal(old.sonarPrints[1].kit, undefined);
+    assert.ok(heard[0].life < heard[1].life);
+    assert.deepEqual(prints(near.slot), []);
+    assert.deepEqual(prints(other.slot), []);
+    far.x = 77;
+    pose(180);
+    assert.equal(prints(hunter.slot)[1].x, 80);
+    pose(320);
+    assert.deepEqual(prints(hunter.slot), []);
+    game.sonar(hunter.slot);
+    pose(380);
+    assert.equal(prints(hunter.slot).length, 1);
+    hunter.set = 0;
+    pose(385);
+    hunter.set = 1;
+    pose(510);
+    assert.deepEqual(prints(hunter.slot), [], 'getting up cancels the wave and its returns');
+  } finally {
+    game.free();
   }
 });
 

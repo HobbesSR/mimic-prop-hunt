@@ -4,6 +4,7 @@
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; background: #000; color: var(--bone, #e9dfc7); font: 16px/1.45 var(--face); overflow: hidden; }
 [hidden] { display: none !important; }
+body:not(.salvage) .salvage-only { display: none !important; }
 #view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
 kbd { font: 600 0.92em var(--face); padding: 0.05em 0.45em; border: 1px solid currentColor; border-radius: 3px; }
 
@@ -686,6 +687,12 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 .courses .number { color: var(--ink); font-variant-numeric: tabular-nums; text-align: center; }
 .courses .number .glyph { display: block; width: 100%; color: var(--mist); }
 .courses strong { line-height: 1.2; font-size: clamp(1rem, 1.28vw, 1.2rem); text-wrap: balance; }
+@media (min-width: 640px) {
+  .courses:has(li:nth-child(8)) button { min-height: clamp(3rem, 8.25vh, 4.8rem); }
+}
+@media (min-width: 640px) and (max-height: 520px) {
+  .courses:has(li:nth-child(8)) h3 { height: 12vh; }
+}
 @media (min-width: 640px) and (max-width: 850px) {
   #menu:has(#drills:not([hidden])) { padding: 2vh 2vw; }
   .courses button { gap: .5vw; padding-inline: .65vw; min-height: clamp(3.05rem, 9vh, 4.4rem); grid-template-columns: 1.2rem auto minmax(0, 1fr); }
@@ -823,7 +830,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 .training.watching #hud #alarm.committed { top: 1.4rem; }
 /* The coach already shows this action in the opposite corner. */
 .training #hud #alarm.committed #alarm-route { display: none; }
-.training.watching #hud :is(#miner-kit, #mimic-kit) { bottom: 6.4rem; }
+.training.watching #hud :is(#miner-kit, #mimic-kit, #pod, #bearing) { bottom: 6.4rem; }
 /* The job has finished. Only letting go can move the drill on. */
 .training.await-release #hud #prompt { display: none; }
 .training #hud #work { padding: 8rem 0 1.5rem; }
@@ -845,7 +852,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
   #gesture { font-size: .95rem; }
   #projector { bottom: 0.6rem; inset-inline: 1rem; padding: 0.46rem; }
   #projector button { padding: 0.4rem 0.6rem; }
-  .training.watching #hud :is(#miner-kit, #mimic-kit) { bottom: 4.9rem; }
+  .training.watching #hud :is(#miner-kit, #mimic-kit, #pod, #bearing) { bottom: 4.9rem; }
   .training.watching #hud #work canvas { width: min(90vw, 98vh); }
 }
 @media (max-width: 1060px) {
@@ -875,7 +882,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
   #projector { flex-wrap: wrap; justify-content: center; }
   #projector [data-film=play] { min-width: 6.8rem; }
   .scrubber { order: -1; flex-basis: 100%; }
-  .training.watching #hud :is(#miner-kit, #mimic-kit) { bottom: 7.5rem; }
+  .training.watching #hud :is(#miner-kit, #mimic-kit, #pod, #bearing) { bottom: 7.5rem; }
 }
 
 @media (max-width: 560px) {
@@ -1051,10 +1058,19 @@ body:not(.calm) #top.shorting .grid { animation: beat 1.3s ease-in-out infinite;
 #found.on { visibility: visible; opacity: 1; animation: found 0.35s 0.08s both cubic-bezier(0.2, 1.3, 0.5, 1); }
 /* The marks keep out from in front of it, and the prompt from under it. */
 #hud.finding #prompt { top: max(68%, calc(51% + 7rem)); }
+#hud.finding #cross:not(.prey) { visibility: hidden; }
 #hud.finding :is(#ways, #marks) { mask-image: radial-gradient(circle at 50% 40%, transparent 16vh, #000 18vh); }
 #found.gone { opacity: 0; transition: opacity 0.2s; animation: none; }
 #found > b { font-size: 2rem; line-height: 1.1; color: var(--ink); text-shadow: 0 0 1.1rem color-mix(in srgb, var(--ink) 45%, transparent), 0 2px 4px #000; }
 #found > span { padding: 0.12rem 0.7rem 0.2rem; border-radius: 4px; background: #0a0c0ecc; color: #efe7d4; font-size: 1.02rem; }
+#found > small, #found.bonus > div { display: none; }
+#found.bonus { top: 44%; gap: .2rem; }
+#found.bonus > small {
+  display: flex; align-items: center; gap: .32rem; padding: .12rem .55rem;
+  background: #0a1c18ed; color: var(--ink); font-size: .8rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+}
+#found.bonus > small .glyph { display: block; width: 1.15rem; height: 1.15rem; }
+#found.bonus > b { font-size: 1.65rem; }
 @keyframes found { from { opacity: 0; transform: translateY(0.9rem) scale(0.8); } }
 #found > div, #found .route { display: flex; align-items: center; gap: .45rem; }
 #found .route { --size: 2.3rem; padding: .15rem .35rem; border-radius: 4px; background: #0a0c0ecc; }
@@ -1090,6 +1106,19 @@ body.calm #found.on { animation: none; }
 #prompt > i { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--amber); transform-origin: left; scale: 0 1; border-radius: 2px; }
 #trace { left: 50%; top: 66%; translate: -50%; text-align: center; opacity: 0; transition: opacity 0.2s; }
 #trace.on { opacity: 1; }
+#bearing {
+  bottom: 8%; left: 50%; translate: -50%; display: flex; align-items: center; gap: .72rem;
+  padding: .36rem 1rem .36rem .52rem; border: 1px solid #b5bba754; border-radius: .38rem;
+  background: #0b1418ee; box-shadow: 0 3px 15px #0007; color: var(--amber);
+}
+#bearing svg { width: 3.2rem; height: 3.2rem; color: var(--bone); }
+#bearing g { color: var(--amber); }
+#bearing b, #bearing span { display: block; }
+#bearing b { font-size: 1.06rem; }
+#bearing span { font-size: .91rem; color: var(--bone); }
+#bearing.quiet { color: var(--dust); }
+#bearing.quiet g { display: none; }
+#hud:has(#map.on) #bearing { visibility: hidden; }
 #story-trace { position: absolute; top: 5.5rem; left: 3vw; text-align: center; text-shadow: 0 1px 3px #000; }
 #story-trace canvas { width: min(20vw, 12rem); }
 .scanner .glyph { width: 1.2em; height: 1.2em; vertical-align: -.23em; margin-right: .4em; }
@@ -1140,6 +1169,22 @@ body.calm #found.on { animation: none; }
 #fuel.burning i { box-shadow: 0 0 9px 1px var(--tone, var(--amber)); }
  #blend { --tone: var(--mist); } #dark { --tone: #3fc7bf; } #sonar { --tone: var(--bruise); }
 #carry { font-weight: 600; color: var(--cell); }
+#sweep .pips { margin-right: .48rem; }
+#sweep .pips i.on { background: var(--amber); }
+#sweep small { margin-left: .42rem; color: var(--dust); }
+#servo {
+  display: grid; grid-template-columns: 2.5rem 1fr auto; align-items: center; gap: .65rem; width: 15rem;
+  padding: .42rem .75rem .42rem .5rem; margin-bottom: .42rem; color: var(--mist);
+  background: linear-gradient(100deg, #10332bef, #081815ef); border: 1px solid #7dffb04d; border-radius: 1.8rem .45rem .45rem 1.8rem;
+  box-shadow: 0 2px 8px #0006; line-height: 1.2;
+}
+#servo .dial { display: grid; place-items: center; }
+#servo .dial > * { grid-area: 1 / 1; }
+#servo .dial > svg { width: 2.5rem; height: 2.5rem; stroke: currentColor; stroke-width: 3; transform: rotate(-90deg); }
+#servo .glyph { display: block; width: 1.55rem; height: 1.55rem; }
+#servo b { font-size: 1.06rem; }
+#servo span { display: block; font-size: .92rem; color: #e2f8ed; }
+#servo strong { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
 /* The tool on your suit: a plate in its own colour, or a bare hook. */
 #worn { --ink: #cfc6b1; display: grid; grid-template-columns: 3.5rem 1fr; gap: 0.8rem; align-items: center; margin-bottom: 0.5rem; white-space: nowrap; }
 #plate { position: relative; width: 3.5rem; height: 3.5rem; display: grid; place-items: center; border-radius: 5px; color: #14110c; background: var(--ink); box-shadow: 0 2px 10px #000a; --back: var(--ink); }

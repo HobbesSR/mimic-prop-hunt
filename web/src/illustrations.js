@@ -7,7 +7,7 @@ import { valveNumber } from './spray-line.js';
 import { svg } from './glyphs.js';
 import { INK, SIGN_INK } from './palette.js';
 import { gesture } from './gestures.js';
-import { REPAIR_GEAR } from './workshop.js';
+import { PIPE_REPAIR_GEAR, REPAIR_GEAR } from './workshop.js';
 
 const objects = new Set([...Object.keys(miniatures.models), ...Object.keys(miniatures.portraits)]);
 
@@ -122,12 +122,13 @@ export function showPicture(element, subject) {
 // with no input (such as an approaching rescue) only needs the subject.
 export const lessonArt = {
   search: { photo: 'search', steps: [['case', 'scan'], ['bolt', 'harness']], why: 'Keep a friend watching your back.' },
+  sweep: { photo: 'sweep', preview: ['scan', 'servo'], steps: [['scan', 'target'], ['case', 'servo']], why: 'Check the bearing. Give quiet lids a chance too.' },
   cell: { photo: 'cell', preview: ['cell', 'lampOff'], steps: [['walker', 'cell'], ['cell', 'lampOff'], ['lampOff', 'headlamp']], why: 'Take the cell, then switch on your headlamp.' },
   relight: { photo: 'empty', preview: ['cell', 'lamp'], steps: [['cell-hauler', 'socket'], ['cell', 'lamp']], why: 'Light the way for a teammate.' },
   ore: { photo: 'ore', preview: ['heap', 'cart'], steps: [['seam', 'heap'], ['heap', 'ore-hauler'], ['ore-hauler', 'cart'], ['heap', 'cart'], ['miner', 'spray']], why: 'The cart pays for your ride.' },
-  kit: { photo: 'wall', preview: ['crimper', 'kit'], steps: [['hook', 'crimper'], ['crimper', 'kit']], why: 'Make a kit for the wrench.' },
+  kit: { photo: 'wall', preview: ['crimper', 'kit'], steps: [['hook', 'crimper'], ['crimper', 'kit'], ['kitBench', 'kit-hauler']], why: 'Hold to make a kit. Tap to take one.' },
   repair: { photo: 'repair', preview: [REPAIR_GEAR, 'pump'], steps: [['kitBench', 'kit-hauler'], [REPAIR_GEAR, 'pump']], why: 'Get spray flowing to the tank.' },
-  valve: { photo: 'leak', steps: [['leaking', 'shut']], why: 'Stop the tank draining.' },
+  valve: { photo: 'leak', preview: ['leaking', 'valve'], steps: [['leaking', 'shut'], [['crimper', 'kit'], 'valve']], why: 'Stop the leak, then splice the pipe.' },
   isolate: { photo: 'sparks', steps: [['short', 'isolated']], why: 'One short can darken the mine.' },
   prune: { photo: 'bud', preview: ['spray', 'cleared'], steps: [['smaller', 'bud'], ['bud', 'cleared']], why: 'A surviving bud grows back.' },
   drill: { photo: 'crown', preview: ['drill', 'cleared'], steps: [['drill', 'smaller'], ['smaller', 'cleared']], why: 'Save spray. Spend time.' },
@@ -136,6 +137,7 @@ export const lessonArt = {
   decoy: { photo: 'locker', preview: ['locker', 'mimic'], steps: [['locker', 'scan'], ['spray', 'mimic']], why: 'A pulse exposes the hunter.' },
   lift: { photo: 'gate', preview: ['call', 'aboard'], steps: [['cell', 'fed'], ['call', 'lift'], ['lift', 'rise'], ['walker', 'aboard']], why: 'The crew needs just one rider.' },
   copy: { photo: 'copy', preview: ['shell', 'hiding'], steps: [['open-case', 'shell'], ['open-case', 'case'], ['shell', 'hiding'], ['hiding', 'sonar']], why: 'Become the box they need.' },
+  lure: { photo: 'lure', preview: ['hiding-locker', 'scan'], steps: [['shell-locker', 'hiding-locker'], ['hiding-locker', 'scan'], ['scan', 'calling-locker'], ['calling-locker', 'walk']], why: 'Let a miner’s scanner lead them to you.' },
   root: { photo: 'root', preview: ['hiding-barrel', 'bud'], steps: [['shell-barrel', 'hiding-barrel'], ['hiding-barrel', 'sonar'], ['hiding-barrel', 'spore'], ['target', 'bud']], why: 'Make their next repair expensive.' },
   short: { photo: 'short', steps: [['kitBench', 'broken']], why: 'Stop the crew making repair kits.' },
   spring: { photo: 'spring', preview: ['back', 'grip'], steps: [['miner', 'back'], ['back', 'grip']], why: 'Face the back of the helmet.' },
@@ -152,6 +154,7 @@ export function lessonPreview(id) {
 // A successful drill leaves one field-guide diagram to use on the next shift.
 export const takeaways = {
   search: ['miner', 'R', 'spray', 'Cover the opener'],
+  sweep: ['servo', '', 'run', 'Your speed boost counts down'],
   decoy: ['trusted', '', 'spray', 'A clear scan can lie'],
   cell: ['lampOff', 'F', 'headlamp', 'Switch on your headlamp'],
   ore: [['fed', 'loaded'], '', 'call', 'Both unlock the call'],
@@ -159,13 +162,14 @@ export const takeaways = {
   haul: ['hand', 'Mouse', 'freed', 'Follow the swing'],
   lift: ['walker', 'W', 'aboard', 'One rider wins'],
   relight: ['cell', 'E + mouse', 'lift', 'Take it home later'],
-  kit: [REPAIR_GEAR, 'E + mouse', 'pump', 'Mend a machine'],
+  kit: ['kitBench', 'E', 'kit-hauler', 'Tap to take a kit'],
   repair: ['valve', 'E + mouse', 'spray', 'Refill at a full tap'],
-  valve: [REPAIR_GEAR, 'E + mouse', 'valve', 'Mend the pipe'],
+  valve: [PIPE_REPAIR_GEAR, 'E + mouse', 'valve', 'Mend the pipe'],
   isolate: [REPAIR_GEAR, 'E + mouse', 'lamp', 'Restore the cradle'],
   prune: ['grown', 'Left mouse', 'smaller', 'One shot per stage'],
   drill: ['bud', 'Keep holding E', 'cleared', 'Finish the root'],
   copy: ['hiding', 'Wait', 'grip', 'Catch the opener'],
+  lure: ['calling-locker', 'Wait', 'walk', 'Listen for a reply'],
   spring: ['bolt', 'Left mouse', 'grip', 'Busy hands are exposed'],
   retreat: ['shell', 'R', 'mimic', 'Run bare in darkness'],
   clutch: ['grip', 'Mouse', 'lost', 'Swing against the pull'],
@@ -192,6 +196,13 @@ export const rows = {
     ['scan', '', 'mimic', 'A pulse exposes it'],
     takeaways.decoy,
   ],
+  'sweep servo': [
+    ['scan', 'V', 'target', 'Spend a sweep'],
+    ['target', 'Hold Tab', 'plan', 'See the search area'],
+    ['walker', 'V', 'plan', 'Move and try again'],
+    ['case', 'E + mouse', 'servo', 'Try a quiet lid too'],
+    takeaways.sweep,
+  ],
   'rescue spray': [
     ['mimic', 'Mouse', 'eye', 'Face the lunge'],
     ['miner', 'R', 'spray', 'Draw before it grabs'],
@@ -210,6 +221,7 @@ export const rows = {
   'search find': [
     [...searchForCell(), 'Find a cell…'],
     ['harness', '', 'fuel', '…or gear and fuel'],
+    ['case', 'E + mouse', 'pipeTool', 'Find a spare wrench or crimper'],
     ['flare', 'G', 'lamp', 'Tank full? Throw a flare'],
   ],
   'cell carry': [
@@ -237,6 +249,7 @@ export const rows = {
     ['hook', 'E', 'crimper', 'Take one tool'],
     ['crimper', 'E + mouse', 'kit', 'Make a kit'],
     takeaways.kit,
+    takeaways.valve,
   ],
   'wire pump': [
     ['crimper', 'E + mouse', 'kit', 'Match the numbers'],
@@ -286,10 +299,18 @@ export const rows = {
     takeaways.copy,
     ['grip', 'Wait', 'lost', 'Eat every miner'],
   ],
-  'echo latch': [
+  'echo sonar': [
     ['hiding-locker', 'Wait', 'walk', 'Listen for steps'],
-    ['echo', 'Right mouse', 'walker', 'Ping. They hear it too.'],
-    ['open-locker', 'F', 'locker', 'Shut an open lid'],
+    ['echo', 'Right mouse', 'walker', 'Freeze every miner’s pose'],
+    ['sonar', '', 'cell-hauler', 'Gold shows tools and loads'],
+    ['sonar', '', 'eye', 'They hear the pulse too'],
+  ],
+  'lure reply': [
+    ['open-locker', 'F', 'locker', 'Shut the door outside the Shaft'],
+    ['shell-locker', 'Space', 'hiding-locker', 'Fold all the way in'],
+    ['hiding-locker', 'E', 'calling-locker', 'Tap, then stay folded'],
+    takeaways.lure,
+    ['calling-locker', 'E', 'hiding-locker', 'Tap again to go quiet'],
   ],
   'bluff latch': [
     ['scan', 'A or D', 'clear', 'Steer into green'],

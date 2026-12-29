@@ -1,7 +1,7 @@
 // The voice on the radio, and the one the hive hears. They only say what both sides are already told.
 import { fixturePicture, searchForCell, tapPicture } from './illustrations.js';
 import { KIT, STATION } from './core.js';
-import { REPAIR_GEAR } from './workshop.js';
+import { PIPE_REPAIR_GEAR } from './workshop.js';
 import { MACHINES, SECTORS, lastLegs, list } from './regions.js';
 const NUMBER = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 const count = (n) => NUMBER[n] ?? String(n);
@@ -39,7 +39,7 @@ const calls = {
 };
 export function radioCue(e, snap, scenery, hive) {
   if (e.what === 'rupture') return ['line', [tapPicture(scenery, e.a), 'hand']];
-  if (e.what === 'sealed') return ['line', [tapPicture(scenery, e.b), REPAIR_GEAR]];
+  if (e.what === 'sealed') return ['line', [tapPicture(scenery, e.b), PIPE_REPAIR_GEAR]];
   if (e.what === 'sabotage') {
     const st = scenery.stations[e.a], subject = fixturePicture(st, scenery);
     return [st.what === STATION.valve ? 'line' : subject, [subject, 'broken']];

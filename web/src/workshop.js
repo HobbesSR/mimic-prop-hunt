@@ -14,14 +14,14 @@ export const gear = {
     uses: [['cell', 'Cells'], ['heap', 'Cut richium']] },
   [KIT.drill]: { name: 'Rock drill', short: 'Drill', perk: 'Cuts whole seams, digs out roots', ink: INK.drill, icon: 'drill',
     uses: [['seam', 'Seams'], ['spore', 'Spore roots']] },
-  [KIT.crimper]: { name: 'Crimper', short: 'Crimper', perk: 'Makes repair kits', ink: INK.crimper, icon: 'crimper',
-    uses: [['kit', 'Repair kits']] },
+  [KIT.crimper]: { name: 'Crimper', short: 'Crimper', perk: 'Makes kits and mends pipes', ink: INK.crimper, icon: 'crimper',
+    uses: [['kit', 'Repair kits'], ['valve', 'Pipes']] },
 };
 
 const mending = new Set([JOB.repair, JOB.rebuild, JOB.seal, JOB.fit]);
 /** The tool a job puts to use, if this miner wears the right one. */
 export function inUse({ job, kit }) {
-  return kit === KIT.wrench && mending.has(job) || kit === KIT.crimper && job === JOB.assemble ? kit : KIT.none;
+  return kit === KIT.wrench && mending.has(job) || kit === KIT.crimper && (job === JOB.assemble || job === JOB.repair) ? kit : KIT.none;
 }
 
 /** Everything a job can ask of a miner, by its sign. A repair kit is the colour of the tool that makes it. */
@@ -29,10 +29,12 @@ export const NEEDS = {
   ...Object.fromEntries(Object.values(gear).map(({ icon, short, ink }) => [icon, { name: short, ink }])),
   kit: { name: 'Repair kit', ink: gear[KIT.crimper].ink },
   hand: { name: 'Free hands', ink: INK.bone },
+  pipeTool: { name: 'Wrench or crimper', ink: INK.bone },
 };
 
 /** Pair on the repair plate, on the radio and in the lessons. Benches need just the wrench. */
 export const REPAIR_GEAR = Object.freeze(['wrench', 'kit']);
+export const PIPE_REPAIR_GEAR = Object.freeze(['pipeTool', 'kit']);
 
 /**
  * What is wrong with a fixture and what it takes to put it right, or null if it is sound. The marks, the
@@ -41,7 +43,7 @@ export const REPAIR_GEAR = Object.freeze(['wrench', 'kit']);
 export function fault({ what, sector }, { regions, shop }) {
   const r = regions[sector];
   if (what === STATION.machine) return r.broken ? { state: 'Broken', needs: REPAIR_GEAR } : null;
-  if (what === STATION.valve) return r.leaking ? { state: 'Leaking', needs: ['hand'] } : r.burst ? { state: 'Burst', needs: REPAIR_GEAR } : null;
+  if (what === STATION.valve) return r.leaking ? { state: 'Leaking', needs: ['hand'] } : r.burst ? { state: 'Burst', needs: PIPE_REPAIR_GEAR } : null;
   if (what === STATION.receptacle) return r.shorting ? { state: 'Shorting', needs: ['hand'] } : r.dead ? { state: 'Burnt out', needs: REPAIR_GEAR } : null;
   if (what === STATION.strings) return r.cut ? { state: 'Cut', needs: REPAIR_GEAR } : null;
   // A broken bench must never stop the way back, so neither asks for a kit.
@@ -50,7 +52,12 @@ export function fault({ what, sector }, { regions, shop }) {
   return null;
 }
 /** Whether this miner has it with them. `m` is their own row of the snapshot. A kit goes under one arm, and leaves a hand for a valve. */
-export const has = (need, kit, m) => (need === 'kit' ? !!m.parts : need === 'hand' ? !m.laden || !!m.parts : gear[kit]?.icon === need);
+export function has(need, kit, m) {
+  if (need === 'kit') return !!m.parts;
+  if (need === 'hand') return !m.laden || !!m.parts;
+  if (need === 'pipeTool') return kit === KIT.wrench || kit === KIT.crimper;
+  return gear[kit]?.icon === need;
+}
 export const peg = { [STATION.wrench]: KIT.wrench, [STATION.harness]: KIT.harness, [STATION.drill]: KIT.drill, [STATION.crimper]: KIT.crimper };
 /** An empty hook can point to a kind of place, never to an individual box. */
 export function emptyHook(kit, shop) {
@@ -87,6 +94,7 @@ export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
     if (shop.vise.broken) return mend('Repair bench');
     if (kit === KIT.harness && ready) return ['E', wear >= 1 ? 'Hold to put your harness back together' : `Hold to tighten your harness · ${condition(wear)}`, 0];
     if (kit === KIT.harness && wear >= 1) return ['', 'Empty your hands to mend your harness', 0];
+    if (shop.bench && kit === KIT.crimper) return ['', 'Swap to a wrench or put the crimper back to mend the tool', 0];
     if (shop.bench) return parts ? ['', 'Put down the repair kit first', 0] : ['E', `Mend the ${gear[shop.bench].name.toLowerCase()} · Returns to wall`, 0];
     return ['', kit === KIT.harness ? 'Repair bench · Your harness is sound' : 'Repair bench · For whoever wears the harness', 0];
   }
@@ -94,7 +102,7 @@ export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
     if (shop.press.broken) return mend('Kit bench');
     const rack = (text, from, to) => ['E', text, 0, { rack: [from, to], kits: shop.kits }];
     if (parts) return shop.kits < KIT_RACK ? rack('Put the kit back', 'kit', 'kitBench') : ['', 'The rack is full', 0];
-    if (kit === KIT.crimper && shop.kits < KIT_RACK) return rack('Make a repair kit', 'crimper', 'kit');
+    if (kit === KIT.crimper && shop.kits < KIT_RACK) return rack(shop.kits ? 'Tap to take · Hold to make' : 'Hold to make a repair kit', 'crimper', 'kit');
     if (shop.kits) return rack('Take a repair kit', 'kitBench', 'kit');
     return ['', 'No repair kits on the rack', 0, { needs: ['crimper'] }];
   }
@@ -124,6 +132,13 @@ export function fieldCalls({ snap, events }, previous) {
   if (!previous || snap.outcome || previous.slot !== snap.slot) return;
   const elapsed = Math.min(0.25, snap.time - previous.time);
   if (elapsed <= 0) return;
+  // The suit plays a private response once per reading, even if the server repeats the frame.
+  // A hunter hears only that their reply reached a scanner.
+  const reader = snap.me?.sweep ?? snap.me?.lure;
+  const last = previous.me?.sweep ?? previous.me?.lure;
+  if (reader?.tick && reader.tick !== last?.tick && (reader.left > 0 || reader.heard > 0)) {
+    events.push({ what: 'recovery', a: snap.slot, b: reader.bearing === null ? 0 : 1 });
+  }
   for (const p of snap.calls) {
     const age = callAge(snap, p);
     if (age < elapsed) events.push({ what: 'fieldCall', a: -1, b: 0, x: p.x, z: p.z });

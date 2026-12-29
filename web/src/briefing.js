@@ -76,7 +76,7 @@ const spreads = [
     },
     right: {
       shot: 'bluff', sign: 'mimic', label: 'Inside the box',
-      alt: 'The hunter sees two miners in sonar and keeps its needle in the green.',
+      alt: 'The hunter hears two miners approaching and keeps its needle in the green.',
       path: ['hiding-box', 'trusted', 'grip'],
       line: 'Inside that same box, a mimic <strong>holds its breath</strong> to fool the scanner.',
     },

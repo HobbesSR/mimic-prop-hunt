@@ -20,7 +20,7 @@ const lumps = (n) => `${n} lump${n === 1 ? '' : 's'}`;
 /** What stops the spray, as something that a dry pipe or the tank is waiting for. */
 export function culprit(stop) {
   if (stop.what === STATION.machine) return { icon: 'pump', name: 'Pump', flag: 'broken', broken: true, ink: BROKEN, place: SECTORS[5] };
-  return { icon: 'valve', number: stop.number, name: 'Pipe', flag: stop.leaking ? 'leak' : 'wrench', broken: true, ink: BROKEN, place: placeName(stop.sector) };
+  return { icon: 'valve', number: stop.number, name: 'Pipe', flag: stop.leaking ? 'leak' : 'pipeTool', broken: true, ink: BROKEN, place: placeName(stop.sector) };
 }
 
 /**

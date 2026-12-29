@@ -2,6 +2,7 @@
 //! could know: a miner bot treats a disguised mimic as the prop it looks like, and a mimic bot
 //! works from what it saw while roaming and what it has heard since.
 
+use crate::dormant::Awake;
 use crate::map::*;
 use crate::math::*;
 use crate::pull::swing_to;
@@ -440,9 +441,13 @@ impl Sim {
             Held::No => b.react = 0.0,
         }
 
+        let reading = me.sweep.tick > 0 && me.sweep.tick + 1 == self.tick;
         if self.lift == Lift::Waiting && matches!(me.job, Job::None | Job::Draw | Job::Scan(_))
-            && self.tick % 12 == i as u32 % 12 {
+            && (reading || self.tick % 12 == i as u32 % 12) {
             self.notice_lids(b, &me);
+            if reading && me.sweep.bearing.is_some() && matches!(b.goal, Goal::Survey(_)) {
+                b.until = 0.0;
+            }
         }
 
         if self.tick % CREW_LOOK == i as u32 % CREW_LOOK { self.watch_crew(i, b, &me); }
@@ -584,6 +589,13 @@ impl Sim {
             self.glance(i, b, &me);
         }
         self.pursue(i, b, &mut input, &me);
+        // Take another fix from a new stretch of tunnel, not on every step.
+        if self.awake.has(Awake::SALVAGE) && matches!(b.goal, Goal::Survey(_) | Goal::Search(_))
+            && me.job == Job::None && !me.carrying() && input.buttons & (btn::USE | btn::ALT) == 0
+            && me.sweep.charge >= 1.0 && me.sweep.left(self.tick) == 0.0 && me.pos.dist(LIFT) >= FIRST_SWEEP
+            && (me.sweep.tick == 0 || me.pos.dist(me.sweep.origin) >= NEXT_SWEEP) {
+            input.buttons |= btn::SWEEP;
+        }
         // Both hands are full, and something was waiting there last time. Say so on the radio.
         if me.parts && b.asked <= now && let Goal::Visit(s) = b.goal {
             let at = self.map.stations[s].pos;
@@ -708,7 +720,7 @@ impl Sim {
                     || a.torn() && self.shop.available(Kit::Harness) > 0 && self.shop.next_wear(Kit::Harness as usize - 1) < 1.0)
                     && !(self.map.stations[s].what == Station::Crimper && self.worn(i, Kit::Crimper)),
                 // Take one to use it, or hang it up because nothing needs it.
-                Some(Job::Kit(_)) => a.kit != Kit::Crimper && (self.duty(i, b, a) == Some(b.goal)),
+                Some(Job::Kit(_)) => self.duty(i, b, a) == Some(b.goal),
                 Some(_) => true,
                 None => false,
             },
@@ -881,7 +893,8 @@ impl Sim {
             let recent = (b.visited[v] + SWEEP_MEMORY - self.time).max(0.0);
             let goal = Goal::Survey(v);
             let base = if cell { 54.0 } else if hunt { 40.0 + self.hope(i, p) } else { 16.0 + early };
-            consider(base - recent - far(p), goal, self.theirs(i, b, goal), &mut rng);
+            let signal = if me.sweep.covers(self.tick, p) { TAG_DETOUR } else { 0.0 };
+            consider(base + signal - recent - far(p), goal, self.theirs(i, b, goal), &mut rng);
         }
         if to_haul > 0 {
             for &(p, lumps) in &self.heaps {
@@ -1067,7 +1080,9 @@ impl Sim {
             Goal::Visit(s) => {
                 // A press during a draw is lost. Tap the rack or peg
                 // with free hands, but keep holding for longer jobs.
-                let tap = self.offer(i, Focus::Station(s)).is_some_and(Job::at_once);
+                let tap = self.offer(i, Focus::Station(s)).is_some_and(|job| {
+                    job.at_once() || matches!(job, Job::Assemble(_)) && self.take_for_pipe(i, b, me)
+                });
                 if !tap || me.job == Job::None && me.before & btn::USE == 0 {
                     input.buttons |= btn::USE;
                 }
@@ -1312,6 +1327,9 @@ impl Sim {
             // Sitting still is the whole job, until it stops paying.
             let near = self.closest_heard(b, me.pos, 9.0);
             let repair = now < b.until && self.at_wreck(me.pos) && self.can_signal(i);
+            if me.answered == self.tick {
+                b.patience = b.patience.max(now + WAIT_FOR_BOOTS);
+            }
             if near.is_some_and(|(_, c)| self.clock > 0.0 || self.gas.spray_at(c.at) <= BURST_BITE) || repair {
                 b.patience = b.patience.max(now + 7.0);
             } else if self.tick.is_multiple_of(30) && self.closest_heard(b, me.pos, 16.0).is_none() && !self.worth_waiting(me.pos) {
@@ -2073,6 +2091,19 @@ mod tests {
         sim.actors[0].human = false;
         sim.glance(1, &mut b, &wearer);
         assert_eq!(b.goal, Goal::Take(at));
+    }
+
+    #[test]
+    fn crimper_with_kit_selects_a_sealed_pipe() {
+        let mut sim = Sim::new(42, 1, 1);
+        let valve = sim.gas.pipes[EXCAVATION].station;
+        sim.testbed_works(sim.map.machine(EXCAVATION).unwrap(), false, 0.0);
+        sim.testbed_works(valve, true, 0.0);
+        sim.gas.pipes[EXCAVATION].leaking = false;
+        sim.actors[0].kit = Kit::Crimper;
+        sim.actors[0].parts = true;
+        let b = Brain::default();
+        assert_eq!(sim.duty(0, &b, &sim.actors[0]), Some(Goal::Visit(valve)));
     }
 
     #[test]

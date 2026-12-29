@@ -3,6 +3,7 @@
 use crate::dormant::Awake;
 use crate::map::{BASE, Loot, MAINTENANCE, Map, PROCESSING, QUARTERS, REFINERY, SECTORS, Station};
 use crate::math::{Rng, V2};
+use crate::nav::Nav;
 use crate::sim::{DISGUISED, DT, Job, Lift, Sim, To, What};
 use crate::tuning::*;
 
@@ -76,9 +77,17 @@ impl Workshop {
     /// Deal the finds out among the shut lids. Every shift deals the same set, so luck decides which box
     /// has what and never whether it exists. How far in a box stands says what to hope for: tools where
     /// somebody was digging, cells in the back rooms, and one cell that was missed near the trunk.
-    pub fn deal(map: &mut Map, seed: u32, crew: usize, cells: usize, awake: Awake) -> Self {
+    pub fn deal(map: &mut Map, nav: &Nav, seed: u32, crew: usize, cells: usize, awake: Awake) -> Self {
         // Keep the lottery out of the match random stream.
         let mut rolls = Rng::new(seed ^ 0x7483_2b0d);
+        // Shut a couple more lids for the wall spares. Even a full crew keeps all its cells,
+        // heavy tools and collars. Favour the rooms where somebody left a job unfinished.
+        let mut spare: Vec<_> = map.spare_lids(nav).collect();
+        rolls.shuffle(&mut spare);
+        spare.sort_by_cached_key(|&h| std::cmp::Reverse(map.rung(map.props[h].front(0.5))));
+        let reserved = spare.len().min(2 * SPARE_PAIRS);
+        let (tool_lids, bonus_lids) = spare.split_at_mut(reserved);
+        for &h in tool_lids.iter() { map.props[h].used = false; }
         let mut lids: Vec<usize> = (0..map.props.len()).filter(|&h| map.props[h].can_be_case()).collect();
         rolls.shuffle(&mut lids);
         let rungs: Vec<usize> = lids.iter().map(|&h| map.rung(map.props[h].front(0.5))).collect();
@@ -93,7 +102,9 @@ impl Workshop {
         for _ in hung..heavy + LEFT_OUT {
             for tool in [Loot::Drill, Loot::Harness] { put(tool, [3, 2, 1]); }
         }
-        if hung > 0 { for tool in [Loot::Wrench, Loot::Crimper] { put(tool, [3, 2, 1]); } }
+        for _ in 0..SPARE_PAIRS {
+            for tool in [Loot::Wrench, Loot::Crimper] { put(tool, [3, 2, 1]); }
+        }
         for k in 0..cells { put(Loot::Core, if k == 0 { [1, 2, 3] } else { [2, 3, 1] }); }
         for k in 0..lids.len() { put(if awake.has(Awake::SPARE_CANS) && k.is_multiple_of(2) { Loot::Can } else { Loot::Collar }, [1, 2, 3]); }
         let mut cases = vec![];
@@ -104,6 +115,18 @@ impl Workshop {
             }
         }
         cases.sort_unstable();
+        // Keep the same tools and cells in the same mine when comparing the trial with a quiet shift.
+        if awake.has(Awake::SALVAGE) {
+            rolls.shuffle(bonus_lids);
+            let mut personal = [0; SECTORS];
+            for &h in bonus_lids.iter() {
+                let sector = map.sector_at(map.props[h].pos);
+                if personal[sector] == BOOSTS_PER_SECTOR { continue; }
+                personal[sector] += 1;
+                map.props[h].used = false;
+                map.props[h].loot = Loot::Boost;
+            }
+        }
         Self { rack: [light, hung, hung, light], returned: Default::default(), broken: vec![], kits: KIT_START, collars: 0, cases }
     }
 
@@ -157,27 +180,32 @@ impl Sim {
     /// A shut container can imitate a field case anywhere one could really be.
     pub fn can_signal(&self, slot: usize) -> bool {
         let a = &self.actors[slot];
-        self.awake.has(Awake::CASE_CALLS) && a.hidden() && a.disguise().can_be_case() && self.map.sector_at(a.pos) != BASE
+        (self.awake.has(Awake::CASE_CALLS) || self.awake.has(Awake::SALVAGE))
+            && a.hidden() && a.disguise().can_be_case() && self.map.sector_at(a.pos) != BASE
     }
 
     pub fn calling(&self, h: usize) -> bool {
         if h >= DISGUISED {
-            self.actors.get(h - DISGUISED).is_some_and(|a| a.hidden() && a.calling)
+            self.actors.get(h - DISGUISED).is_some_and(|a| a.hidden() && a.calling
+                && (!self.awake.has(Awake::SALVAGE) || a.concentration >= CONCENTRATE))
         } else {
-            self.awake.has(Awake::CASE_CALLS) && self.shop.cases.contains(&h) && !self.map.props[h].used
+            (self.awake.has(Awake::CASE_CALLS) || self.awake.has(Awake::SALVAGE))
+                && self.shop.cases.contains(&h) && !self.map.props[h].used
         }
     }
 
     pub fn hears_call(&self, at: V2, h: usize) -> bool {
-        self.calling(h) && self.prop(h).is_some_and(|p| p.pos.dist(at) <= CASE_RANGE)
+        !self.awake.has(Awake::SALVAGE) && self.calling(h) && self.prop(h).is_some_and(|p| p.pos.dist(at) <= CASE_RANGE)
     }
 
-    /// Audible signals for a listener. The two kinds have the same range
-    /// and an identical position on the map, even round a corner.
-    pub fn calls_at(&self, pos: V2) -> impl Iterator<Item = usize> + '_ {
+    pub(crate) fn signals(&self) -> impl Iterator<Item = usize> + '_ {
         self.shop.cases.iter().copied()
             .chain((0..self.actors.len()).map(|i| DISGUISED + i))
-            .filter(move |&h| self.hears_call(pos, h))
+    }
+
+    /// Only the older automatic calls put a point on the map.
+    pub fn calls_at(&self, pos: V2) -> impl Iterator<Item = usize> + '_ {
+        self.signals().filter(move |&h| self.hears_call(pos, h))
     }
 
     // ---- What breaks ----
@@ -272,7 +300,7 @@ impl Sim {
         self.emit(What::Repaired, To::All, i as f32, station as f32, pos);
     }
 
-    /// What a miner could do at a fixture that breaks. Only a wrench mends one, and only the two
+    /// What a miner could do at a fixture that breaks. Only the two
     /// benches can be mended without a kit, or nobody could ever make the next.
     pub(crate) fn offer_works(&self, i: usize, s: usize) -> Option<Job> {
         let (a, at) = (&self.actors[i], &self.map.stations[s]);
@@ -284,12 +312,13 @@ impl Sim {
             if at.what == Station::Receptacle && self.shorted[at.sector] {
                 return (!a.burdened()).then_some(Job::Seal(s));
             }
-            let ready = a.kit == Kit::Wrench && if bench { !a.laden() } else { a.parts };
+            let tool = a.kit == Kit::Wrench || at.what == Station::Valve && a.kit == Kit::Crimper;
+            let ready = tool && if bench { !a.laden() } else { a.parts };
             return ready.then_some(Job::Repair(s));
         }
         match at.what {
             Station::Bench if a.kit == Kit::Harness && a.wear >= HARNESS_SLACK && !a.laden() => Some(Job::Rebuild(s, Kit::Harness)),
-            Station::Bench if !a.laden() => self.shop.broken.first().map(|&kit| Job::Rebuild(s, kit)),
+            Station::Bench if a.kit != Kit::Crimper && !a.laden() => self.shop.broken.first().map(|&kit| Job::Rebuild(s, kit)),
             // Hang a kit back up, make another while there is a hook for it, or take one away.
             Station::KitBench if a.parts => (self.shop.kits < KIT_RACK).then_some(Job::Kit(s)),
             Station::KitBench if a.burdened() => None,
@@ -305,6 +334,13 @@ impl Sim {
     /// Whatever was in a lid. A tool goes on a suit that has none, or on the floor for whoever wants to change.
     pub(crate) fn salvage(&mut self, i: usize, loot: Loot, at: V2) {
         match loot {
+            Loot::Boost => {
+                let a = &mut self.actors[i];
+                a.boost = SERVO_TIME;
+                a.sweep.charge = (a.sweep.charge + 1.0).min(SWEEP_CHARGES as f32);
+                // The private Loot receipt already went to the opener.
+                return;
+            }
             Loot::Empty | Loot::Core => {}
             Loot::Collar => self.shop.collars += 1,
             Loot::Can => {
