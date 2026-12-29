@@ -1,4 +1,7 @@
 //! What the hive does with its time: goals, distances and how set positions pay off.
+#[path = "balance/contact.rs"]
+mod contact;
+
 use mimic_core::sim::*;
 use std::collections::BTreeMap;
 
@@ -14,7 +17,7 @@ struct Hide {
 impl Hide {
     fn sample(&mut self, sim: &Sim, m: usize, miners: usize) {
         self.ticks += 1;
-        self.contact |= sim.scan_progress(m) > 0.0 || sim.prey(m).is_some();
+        self.contact = self.contact || contact::touched(sim, m);
         let hunter = &sim.actors[m];
         if self.contact || !sim.tick.is_multiple_of(6) || sim.cells_in() >= sim.cells_wanted() || !Sim::tempting(&hunter.disguise()) {
             return;
