@@ -73,7 +73,8 @@ impl Meeting {
             None => End::Passed,
         }
     }
-    fn touched(&self) -> bool { !matches!(self.how(), End::Passed | End::Gone | End::Sprung) }
+    /// A scan or a hand on the bolt, finished or not, even if the hunter then sprang.
+    fn touched(&self) -> bool { self.scanning || self.read || self.hand || matches!(self.end, Some((End::LastPull, _))) }
 }
 
 /// What a closed copy had for company while it lasted.
@@ -85,14 +86,17 @@ pub struct Passing {
     done: Vec<Meeting>,
     waits: Vec<Wait>,
     other_hides: usize,
-    /// Springs from a closed copy: at someone who had met it, then at someone who had not. How many began, and how many landed.
-    springs: [[usize; 2]; 2],
+    /// Springs from a closed copy: at someone who had met it, at someone who saw it fold, then at anybody else. How many
+    /// began, and how many landed.
+    springs: [[usize; 2]; 3],
 }
 
 pub struct Sample {
     out: Passing,
     open: Vec<Meeting>,
     seen: BTreeSet<(usize, usize, usize)>,
+    /// Those of them where the miner saw it fold.
+    watched: BTreeSet<(usize, usize, usize)>,
     /// The hide in progress for each actor, and whether it is folded as anything at all.
     hides: Vec<Option<usize>>,
     folded: Vec<bool>,
@@ -129,7 +133,7 @@ fn on_screen(sim: &Sim, a: &Actor, p: &Prop) -> bool {
 impl Sample {
     pub fn new(sim: &Sim, miners: usize) -> Self {
         let n = sim.actors.len();
-        Self { out: Passing::default(), open: vec![], seen: BTreeSet::new(), hides: vec![None; n], folded: vec![false; n], rising: vec![None; n], last: 0, miners }
+        Self { out: Passing::default(), open: vec![], seen: BTreeSet::new(), watched: BTreeSet::new(), hides: vec![None; n], folded: vec![false; n], rising: vec![None; n], last: 0, miners }
     }
 
     fn meeting(&mut self, miner: usize, handle: usize) -> Option<&mut Meeting> {
@@ -189,7 +193,8 @@ impl Sample {
                     self.hides[m] = None;
                     let victim = if let Job::Spring { victim, .. } = a.job { Some(victim) } else { None };
                     if let Some(v) = victim {
-                        let met = !self.seen.contains(&(v, DISGUISED + m, hide)) as usize;
+                        let who = (v, DISGUISED + m, hide);
+                        let met = if self.watched.contains(&who) { 1 } else if self.seen.contains(&who) { 0 } else { 2 };
                         self.out.springs[met][0] += 1;
                         self.rising[m] = Some((v, met));
                     }
@@ -225,8 +230,10 @@ impl Sample {
             if handle >= DISGUISED { self.out.waits[hide].met = true; }
             if self.meeting(i, handle).is_none() {
                 let first = self.seen.insert((i, handle, hide));
+                let watched = handle >= DISGUISED && sim.tick - self.out.waits[hide].since < FRESH;
+                if watched { self.watched.insert((i, handle, hide)); }
                 self.open.push(Meeting {
-                    miner: i, handle, first, watched: handle >= DISGUISED && sim.tick - self.out.waits[hide].since < FRESH, region: sim.map.sector_at(p.pos), start: sim.tick, last: sim.tick, closest: (f32::MAX, 0),
+                    miner: i, handle, first, watched, region: sim.map.sector_at(p.pos), start: sim.tick, last: sim.tick, closest: (f32::MAX, 0),
                     needed: sim.lift == Lift::Waiting && sim.to_find() > 0, errand: errand(a.brain.goal),
                     meant: false, scanning: false, read: false, bluffed: false, hand: false, end: None,
                 });
@@ -271,6 +278,7 @@ pub fn match_line(p: &Passing) {
 }
 
 pub fn report(all: &[Match], miners: usize, mimics: usize) {
+    if all.is_empty() { return; }
     let every = all.iter().flat_map(|m| &m.passing.done);
     let copies = every.clone().filter(|m| m.copy());
     let real = every.clone().filter(|m| !m.copy());
@@ -333,9 +341,9 @@ pub fn report(all: &[Match], miners: usize, mimics: usize) {
         of(&|m| m.how() == End::Sprung), of(&|m| m.how() == End::Gone), of(&|m| !cover(m) && m.meant), of(&|m| !cover(m) && !m.meant && m.errand == LOOKING),
         of(&|m| !cover(m) && !m.meant && m.errand != LOOKING));
 
-    let springs = all.iter().fold([[0; 2]; 2], |mut sum, m| { for i in 0..2 { for j in 0..2 { sum[i][j] += m.passing.springs[i][j]; } } sum });
-    println!("springs from a closed copy: {} at a miner who had met it, {} landed; {} at one who had not, {} landed",
-        springs[0][0], springs[0][1], springs[1][0], springs[1][1]);
+    let springs = all.iter().fold([[0; 2]; 3], |mut sum, m| { for i in 0..3 { for j in 0..2 { sum[i][j] += m.passing.springs[i][j]; } } sum });
+    println!("springs from a closed copy: {} at a miner who had met it, {} landed; {} at one who saw it fold, {} landed; {} at anybody else, {} landed",
+        springs[0][0], springs[0][1], springs[1][0], springs[1][1], springs[2][0], springs[2][1]);
     println!("shifts with at least one, of {}", all.len());
     let shifts = |f: &dyn Fn(&Meeting) -> bool| all.iter().filter(|m| m.passing.done.iter().any(|x| x.copy() && !x.watched && f(x))).count();
     println!("  copy met {}, met with cells to find {}, touched {}, scan read {}, bluffed {}, last pull {}, last pull after a bluff {}, sprung at after a meeting {}",
