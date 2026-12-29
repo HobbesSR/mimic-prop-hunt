@@ -22,7 +22,6 @@ import { routeArt } from './illustrations.js';
 import { applyPalette, SIGN_INK } from './palette.js';
 import { bindGuide, guide } from './guide.js';
 import { briefing } from './briefing.js';
-import { lessons } from './first-shift/course.js';
 import { Practice } from './first-shift/practice.js';
 import { Film } from './first-shift/film.js';
 import { Coach } from './first-shift/coach.js';
@@ -47,7 +46,7 @@ const hud = new Hud();
 let storage;
 try { storage = localStorage; } catch { /* As above. */ }
 const record = new Record(storage);
-const coach = new Coach(storage);
+const coach = new Coach(storage, awake);
 const told = new Report();
 const screening = new Screening(audio, closeStory);
 let core, renderer;
@@ -185,7 +184,7 @@ function drills() {
 }
 
 function practise(id, watch) {
-  const lesson = id ? lessons.find(l => l.id === id) : game.session.lesson;
+  const lesson = id ? coach.lessons.find(l => l.id === id) : game.session.lesson;
   let session, film;
   try {
     session = new Practice(core, lesson);

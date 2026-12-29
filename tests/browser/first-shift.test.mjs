@@ -77,7 +77,10 @@ test('the field guide compares both views, then returns from the film to the spo
   const page = await ready('&seed=7');
   await page.click('#home [data-open=how]');
   await page.click('#brief-skip');
-  const cards = page.locator('#how-miner article');
+  const cards = page.locator('#how-miner article:not(.salvage-only)');
+  assert.equal(await page.textContent('#learned'), '0 / 21');
+  assert.equal(await page.locator('#drills [data-film-for=sweep], #drills [data-film-for=lure]').count(), 0);
+  assert.doesNotMatch(await page.textContent('#chapter'), /Follow a gear tag/);
   const index = await cards.evaluateAll(list => list.findIndex(c => c.dataset.film === 'drill'));
   assert.ok(index >= 0);
   await page.selectOption('#chapter', { index: index + 1 });
@@ -95,6 +98,42 @@ test('the field guide compares both views, then returns from the film to the spo
   await page.keyboard.press('Escape');
   await page.waitForSelector('#how:not([hidden])');
   assert.equal(await cards.nth(index).isVisible(), true);
+  await page.close();
+});
+
+test('the recovery guide links the sweep and the fake, including the charge restored on rewind', async () => {
+  const page = await ready('&wake=salvage&seed=7');
+  assert.equal(await page.textContent('#learned'), '0 / 23');
+  await page.click('#home [data-open=how]');
+  await page.click('#brief-skip');
+  await page.click('#guide-index');
+  await page.getByRole('button', { name: 'Servo boost', exact: true }).click();
+  assert.ok(await page.isVisible('#how-miner article[data-film=sweep]'));
+  await page.click('#watch-topic');
+  await page.waitForFunction(() => mh.coach.film && mh.game.session.lesson.id === 'sweep');
+  const plan = await page.evaluate(() => mh.coach.film.frames.findIndex(frame => frame.cue.map));
+  const finish = async () => page.fill('#film-time', await page.getAttribute('#film-time', 'max'));
+  await finish();
+  await page.waitForSelector('#found.on.bonus');
+  await page.fill('#film-time', String(plan));
+  await page.waitForSelector('#map.on');
+  assert.equal(await page.getAttribute('#subject', 'data-subject'), 'target');
+  assert.equal(await page.getAttribute('#outcome', 'data-subject'), 'plan');
+  assert.ok(await page.isHidden('#servo'));
+  await finish();
+  await page.waitForSelector('#found.on.bonus');
+  assert.match(await page.textContent('#found > span'), /\+1 sweep/);
+  assert.ok(await page.isVisible('#servo'));
+  await page.click('#other-view');
+  await page.waitForFunction(() => mh.coach.film && mh.game.session.lesson.id === 'lure');
+  await finish();
+  await page.waitForFunction(() => mh.game.view.snap.me.lure?.heard > 0);
+  assert.equal(await page.getAttribute('#other-view', 'data-film-for'), 'sweep');
+  assert.equal(await page.textContent('#learned'), '0 / 23');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#drills:not([hidden])');
+  await page.setViewportSize({ width: 960, height: 540 });
+  assert.ok(await page.locator('#menu').evaluate(menu => menu.scrollHeight <= menu.clientHeight));
   await page.close();
 });
 
@@ -139,8 +178,10 @@ test('signs open their card and picture instructions survive the film round trip
   await page.click('#brief-skip');
   await page.click('#guide-index');
   assert.equal(await page.getAttribute('#guide-index', 'aria-expanded'), 'true');
-  const signs = page.locator('#signs button');
-  assert.equal(await signs.count(), 36);
+  const signs = page.locator('#signs button:visible');
+  assert.equal(await signs.count(), 37);
+  assert.ok(await page.getByRole('button', { name: 'Wrench or crimper' }).isVisible());
+  assert.ok(await page.locator('#signs button.salvage-only').isHidden());
   assert.equal(await signs.locator('img.mini').count(), await signs.count());
   await signs.locator('img.mini').evaluateAll(images => Promise.all(images.map(image => image.decode())));
   await page.getByRole('button', { name: 'Power cell', exact: true }).click();

@@ -13,7 +13,8 @@ const names = process.argv.slice(2);
 for (const name of names) if (!['stories', 'signs', 'portraits'].includes(name) && !Object.hasOwn(plates, name)) throw new Error('Unknown plate ' + name);
 const browser = await launch({ width: 960, height: 540 });
 try {
-  const page = await browser.open('&seed=7');
+  // Include the optional lessons in the list. Each film starts its own fixed rules.
+  const page = await browser.open('&seed=7&wake=salvage');
   page.setDefaultTimeout(30_000);
   await page.waitForFunction(() => globalThis.mh?.game.view);
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -24,14 +25,22 @@ try {
     .training.watching #hud #alarm.committed #alarm-route { display: inline-flex; }
     #alarm-main, #alarm-note, #tug p > span:last-child, #tug strong { display: none; }
     #hud #tug #swing { font-size: 2rem; }
-    #hud #pod { bottom: .5rem; }
+    .training.watching #hud #pod { bottom: .5rem; }
     #hud #pod .ring { opacity: 1; }
     #hud #found.on { opacity: 1; }
+    .training.watching #hud #plan[data-subject] { inset: 0; }
     .training.watching #hud #work { padding: 0; }
     .training.watching #hud #work canvas { width: min(95vw, 145vh); }
   ` });
+  const viewport = page.viewportSize();
   for (const [name, plate] of Object.entries(plates)) {
     if (names.length && !names.includes(name)) continue;
+    // Preserve detail on a distant suit. HUD close-ups depend on the original layout.
+    const closeUp = plate.crop && !plate.show;
+    if (closeUp) {
+      const scale = Math.ceil(1 / plate.crop[0]);
+      await page.setViewportSize({ width: viewport.width * scale, height: viewport.height * scale });
+    }
     await page.evaluate(({ lesson, cut, fraction, show }) => {
       if (mh.game.session.lesson?.id !== lesson) {
         document.querySelector(`#drills [data-film-for="${lesson}"]`).click();
@@ -46,6 +55,7 @@ try {
       mh.tick(0); // The find is placed by the HUD after the mine is drawn.
     }, plate);
     await savePlate(page, 'guide-' + name, plate.crop);
+    if (closeUp) await page.setViewportSize(viewport);
   }
   if (!names.length || names.includes('portraits')) {
     const recipes = { ...miniatures.portraits };
@@ -64,7 +74,9 @@ try {
       const filename = route.request().url().split('/').at(-1);
       return route.fulfill({ path: `web/assets/${filename}` });
     });
-    await page.reload();
+    const ordinary = new URL(page.url());
+    ordinary.searchParams.delete('wake');
+    await page.goto(ordinary.href);
     await page.waitForFunction(() => globalThis.mh?.game.view);
     await page.click('#home [data-open=how]');
     await page.click('#brief-skip');

@@ -3,6 +3,8 @@
 export const pointers = {
   lift: ['cell', 70, 65, 1], cart: ['cart', 50, 47, 1],
   search: ['box', 51, 59, 1], bolt: ['bolt', 65, 60, 1],
+  sweep: ['scan', 52, 54, 1], servo: ['servo', 50, 24, 1],
+  lure: ['box', 50, 56, -1], reply: ['scan', 50, 61, -1], sonar: ['sonar', 45, 46, -1],
   scan: ['scan', 48, 69, 1], expose: ['mimic', 51, 75, 1],
   rescue: ['pinned', 61, 53, 1], spray: ['spray', 47, 54, -1],
   retreat: ['target', 46, 59, -1], pull: ['hand', 56, 70, -1],
@@ -28,6 +30,7 @@ const closeUps = {
   // Fraction of the frame to keep and the height of its centre.
   prompt: [0.58, 0.565], trace: [0.63, 0.60], pod: [0.72, 0.64],
   breath: [0.62, 0.46], alarm: [0.77, 0.40], found: [0.70, 0.54],
+  plan: [0.50, 0.35],
 };
 const still = (lesson, cut, fraction, caption, show = '') => ({ lesson, cut, fraction, caption, show, crop: closeUps[show] });
 
@@ -36,6 +39,8 @@ export const plates = {
   scan: still('search', 1, 0.71, 'Keep looking around as you scan.', 'trace'),
   bolt: still('search', 2, 0.88, 'The bolt is one turn from open. This is the moment to check your cover.', 'work'),
   find: still('search', 3, 0.55, 'The harness goes on the suit. The miner also pockets a flare.', 'found'),
+  sweep: still('sweep', 3, 0.5, 'The wedge starts where you swept. Any closed lid in it could be answering.', 'plan'),
+  servo: still('sweep', 5, 0.52, 'Green chevrons mark a boost for your suit. The cartridge fits itself.', 'found'),
   cell: still('cell', 0, 0.7, 'The blue cell in this cradle lights the whole region.'),
   carry: still('cell', 3, 0.2, 'The cell is in your hands. The lamps behind it have gone dark.'),
   empty: still('relight', 1, 0.8, 'The red ring is an empty cradle. You can put a cell back here.'),
@@ -45,7 +50,7 @@ export const plates = {
   heap: still('ore', 3, 0.55, 'Look down for the loose richium at the foot of the seam.'),
   cart: still('ore', 7, 0.62, 'The yellow ore cart takes every lump you bring back.'),
   wall: still('kit', 0, 0.5, 'Look for the tool wall in the Shaft. Each hook bears a tool sign.'),
-  kit: still('kit', 4, 0.75, 'The finished kit hangs on the rack for anyone to take.'),
+  kit: still('kit', 5, 0.5, 'The finished kit hangs on the rack. Tap E to take it, even with the crimper.'),
   wire: still('kit', 3, 0.68, 'Start at a loose wire. Bring its end to the matching number.', 'work'),
   repair: still('repair', 3, 0.75, 'At a broken machine the wrench bridges the last leads.', 'work'),
   pump: still('repair', 4, 0.92, 'The green gauge on the repaired pump means spray is flowing.'),
@@ -75,6 +80,9 @@ export const plates = {
   shade: still('retreat', 4, 0.35, 'Steer around the corner to recover out of the light.'),
   clutch: still('clutch', 4, 0.25, 'A second miner is pulling. Swing away with the violet arrow.', 'tug'),
   echo: still('call', 4, 0.7, 'A footstep lights up a nearby miner in your folded view.'),
+  sonar: { ...still('copy', 7, 0.2, 'The miner has moved on. The echo keeps the pose and the load at the instant the pulse hit.'), crop: [0.28, 0.425] },
+  lure: still('lure', 0, 0.55, 'This locker still has legs. Fold into it before imitating a tag.'),
+  reply: still('lure', 6, 0.6, 'A miner picked up your signal. Stay folded and listen for the approach.', 'prompt'),
   bluff: still('call', 3, 0.48, 'In green? Let go.', 'breath'),
   latch: still('call', 4, 0.8, 'The latch is moving. A few more pulls will put a hand inside.', 'alarm'),
   catch: still('call', 5, 0.57, 'The miner made the last pull. Your arms locked around them.'),

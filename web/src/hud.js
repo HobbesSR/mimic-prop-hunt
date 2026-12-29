@@ -169,12 +169,13 @@ export class Hud {
     this.found = this.before = undefined;
     this.foundLoose = false;
     this.findAge = 0;
-    for (const { event, age } of history) {
+    for (const { event, age, sweepBefore } of history) {
       this.#readScan(event, view.snap.slot, age);
       if (age >= FIND.seconds) continue;
       // Loot belongs to this viewer. Its first field is the find, not a slot.
       if (event.what === 'loot' && event.a === LOOT.boost) {
         this.found = LOOT.boost;
+        this.before = { sweep: sweepBefore };
         this.findAge = age;
       }
       if (event.a !== view.snap.slot) continue;
