@@ -127,7 +127,7 @@ test('the recovery guide links the sweep and the fake, including the charge rest
   await page.click('#other-view');
   await page.waitForFunction(() => mh.coach.film && mh.game.session.lesson.id === 'lure');
   await finish();
-  await page.waitForFunction(() => mh.game.view.snap.me.lure?.heard > 0);
+  await page.waitForFunction(() => mh.game.view?.snap.me.lure?.heard > 0);
   assert.equal(await page.getAttribute('#other-view', 'data-film-for'), 'sweep');
   assert.equal(await page.textContent('#learned'), '0 / 23');
   await page.keyboard.press('Escape');

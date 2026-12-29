@@ -77,9 +77,7 @@ impl Workshop {
     /// Deal the finds out among the shut lids. Every shift deals the same set, so luck decides which box
     /// has what and never whether it exists. How far in a box stands says what to hope for: tools where
     /// somebody was digging, cells in the back rooms, and one cell that was missed near the trunk.
-    pub fn deal(map: &mut Map, nav: &Nav, seed: u32, crew: usize, cells: usize, awake: Awake) -> Self {
-        // Keep the lottery out of the match random stream.
-        let mut rolls = Rng::new(seed ^ 0x7483_2b0d);
+    pub fn deal(map: &mut Map, nav: &Nav, mut rolls: Rng, crew: usize, cells: usize, awake: Awake) -> Self {
         // Shut a couple more lids for the wall spares. Even a full crew keeps all its cells,
         // heavy tools and collars. Favour the rooms where somebody left a job unfinished.
         let mut spare: Vec<_> = map.spare_lids(nav).collect();

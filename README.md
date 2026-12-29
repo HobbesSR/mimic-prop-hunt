@@ -86,7 +86,7 @@ npm start
 
 Open [localhost:8080](http://localhost:8080). Pick a side. Bots fill the other seats.
 
-To host, use `npm run lan` in place of `npm start`. Choose **Host a game**, share the address and code from the lobby, then press **Start**. Set `PORT` to change the port. Play with people you trust. [Network play](docs/22.5-server.md) · [Information limits](docs/15-information-rules.md#known-leak)
+To host, use `npm run lan` in place of `npm start`. Choose **Host a game**, share the address and code from the lobby, then press **Start**. Set `PORT` to change the port. Play with people you trust. [Network play](docs/22.5-server.md) · [Information limits](docs/15.1-private-matches.md)
 
 ## Work on the game
 

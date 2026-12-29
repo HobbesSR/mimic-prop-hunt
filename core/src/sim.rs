@@ -12,6 +12,7 @@ use crate::pull::Tug;
 use crate::recovery::Sweep;
 use crate::sonar::Sonar;
 use crate::tuning::*;
+use crate::veil::Veil;
 use crate::work::{BLOWS, Work};
 use crate::workshop::{Kit, LeftTool, Works, Workshop};
 
@@ -624,6 +625,8 @@ pub struct Sim {
     pub events: Vec<Event>,
     pub event_seq: u32,
     pub chronicle: Chronicle,
+    /// What a match on a server keeps from the browsers of the crew. None in solo play, where the page runs it all.
+    pub veil: Option<Veil>,
 }
 
 impl Sim {
@@ -633,10 +636,35 @@ impl Sim {
 
     /// A shift that also plays by some of the dormant rules, in the same mine.
     pub fn waking(seed: u32, miners: usize, mimics: usize, awake: Awake) -> Sim {
+        let mut rng = Rng::new(seed);
+        let (map, _) = Map::with_nav(&mut rng, Self::sockets_for(miners));
+        // Keep the lottery out of the match random stream.
+        Self::furnished(seed, miners, mimics, awake, map, rng, Rng::new(seed ^ 0x7483_2b0d), None)
+    }
+
+    /// A shift for a server. The seed digs the rock and may be told to anybody. Everything else comes from the
+    /// secret, which may not. `None` if this rock cannot be furnished.
+    pub fn private(seed: u32, secret: [u64; 2], miners: usize, mimics: usize, awake: Awake) -> Option<Sim> {
+        let mut deck = Rng::keyed(secret, 0);
+        let map = Map::private(seed, &mut deck, Self::sockets_for(miners))?;
+        let veil = Veil::new(secret, &map);
+        Some(Self::furnished(seed, miners, mimics, awake, map, deck, Rng::keyed(secret, 1), Some(veil)))
+    }
+
+    /// The same shift as a browser may know it, for its picture and for predicting a walk. Nobody plays it.
+    pub fn outline(seed: u32, plan: &[f32], miners: usize, mimics: usize, awake: Awake) -> Option<Sim> {
+        let map = Map::outline(seed, plan, Self::sockets_for(miners))?;
+        Some(Self::furnished(seed, miners, mimics, awake, map, Rng::new(seed), Rng::new(seed), None))
+    }
+
+    fn sockets_for(miners: usize) -> usize {
+        LIFT_CELLS[miners.min(LIFT_CELLS.len() - 1)]
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn furnished(seed: u32, miners: usize, mimics: usize, awake: Awake, mut map: Map, rng: Rng, lottery: Rng, veil: Option<Veil>) -> Sim {
         let crew = miners.min(LIFT_CELLS.len() - 1);
         let (sockets, lit, found) = (LIFT_CELLS[crew], LIT_BY_CREW[crew], FOUND_BY_CREW[crew]);
-        let mut rng = Rng::new(seed);
-        let (mut map, _) = Map::with_nav(&mut rng, sockets);
         // The mine is dug round every fixture, so waking a rule moves nothing else.
         map.stations.retain(|s| awake.hangs(s.what));
         let nav = Nav::new(&map);
@@ -644,7 +672,7 @@ impl Sim {
         let mut sim = Sim {
             seed,
             awake,
-            shop: Workshop::deal(&mut map, &nav, seed, miners, found + SPARE_CELLS, awake),
+            shop: Workshop::deal(&mut map, &nav, lottery, miners, found + SPARE_CELLS, awake),
             gas: Gas::new(&map, miners),
             works: vec![Works::default(); map.stations.len()],
             map,
@@ -683,6 +711,7 @@ impl Sim {
             events: vec![],
             event_seq: 0,
             chronicle: Chronicle::default(),
+            veil,
         };
         // The last shift had already brought in what this crew is too small to fetch, from the deep end
         // first. The regions it took them from start dark, and nobody has mended a machine in months.
@@ -1756,7 +1785,7 @@ impl Sim {
             Job::Search(h) | Job::Seat(h) => {
                 let Some(prop) = self.prop(h) else { return };
                 self.actors[i].tool = Tool::Hands;
-                let mut bolt = Work::latch(h, prop.pos);
+                let mut bolt = Work::latch(self.shown(h), prop.pos);
                 if matches!(job, Job::Seat(_)) {
                     bolt.track.reverse();
                     bolt.hand = bolt.track[0];
@@ -2182,6 +2211,11 @@ impl Sim {
         self.false_steps(i, 1);
     }
 
+    /// The number a miner knows a prop by. In a private match it says nothing of what the prop is.
+    pub fn shown(&self, h: usize) -> usize {
+        self.veil.as_ref().map_or(h, |veil| veil.shown(h))
+    }
+
     /// Which of the three bodies it hatched in. They take turns from one match to the next, and in a hive of three there
     /// is one of each.
     pub fn strain(&self, i: usize) -> usize {
@@ -2254,13 +2288,15 @@ impl Sim {
             }
             o.stats[2] += 1.0;
             self.emit(What::Bluffed, To::One(m), i as f32, 0.0, at);
-        } else {
-            self.actors[i].fear = (self.actors[i].fear - 18.0).max(0.0);
         }
-        // A bluffed scan reads clear too. `b` lets the scanner's trace shiver, for those who look.
+        // A bluffed scan reads clear too, and calms just as well. `b` lets the scanner's trace shiver, for those who
+        // look. It is a hint and never proof: a bluff can hide it, and shaking hands can shake an honest trace.
+        let fear = self.actors[i].fear;
+        let shivers = self.rng.chance(if h >= DISGUISED { TRACE_BLUFF } else { TRACE_HONEST + TRACE_FEAR * fear / 100.0 });
+        self.actors[i].fear = (fear - SCAN_CALM).max(0.0);
         self.cleared.retain(|c| c.0 != h);
         self.cleared.push((h, self.time + 45.0, i));
-        self.emit(What::ScanClear, To::One(i), h as f32, (h >= DISGUISED) as u8 as f32, at);
+        self.emit(What::ScanClear, To::One(i), h as f32, shivers as u8 as f32, at);
     }
 
     fn spray(&mut self, i: usize) {
@@ -2491,6 +2527,7 @@ impl Sim {
         }
         let pos = a.pos;
         if before < 1.0 && after >= 1.0 {
+            if let Some(veil) = &mut self.veil { veil.renumber(i); }
             self.settle(i);
         } else if before >= 1.0 && after < 1.0 {
             self.uncover(i);

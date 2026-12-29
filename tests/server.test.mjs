@@ -159,11 +159,27 @@ test('hand input stays rooted over the socket and movement resumes on release', 
 
 test('events reach each player once and in order', async () => {
   const [a] = await match(['miner']);
-  await a.until(() => a.snaps.at(-1).time > 3, 'three seconds');
-  const seqs = a.snaps.flatMap((s) => s.events.map((e) => e.seq));
-  assert.ok(seqs.length > 5);
-  assert.deepEqual(seqs, [...new Set(seqs)].sort((x, y) => x - y));
+  const seqs = () => a.snaps.flatMap((s) => s.events.map((e) => e.seq));
+  await a.until(() => a.snaps.at(-1).time > 3 && seqs().length > 5, 'three seconds and six events');
+  // A gap would say that somebody else had been told something.
+  assert.deepEqual(seqs(), seqs().map((_, i) => i + 1));
   a.socket.close();
+});
+
+test('a friend who comes late hears nothing from before they came', async () => {
+  const [a] = await match(['miner']);
+  const code = a.heard.find((m) => m.t === 'lobby').code;
+  await a.until(() => a.snaps.at(-1).time > 3, 'three seconds');
+  const late = client();
+  await late.open;
+  late.send({ t: 'join', code });
+  await late.until(() => late.snaps.length > 3, 'a look at the mine');
+  // Everything a newcomer hears of happened in the few steps since they sat down.
+  const { events } = late.snaps[0], had = a.snaps.flatMap((s) => s.events).length;
+  assert.ok(had > 5, `${had} events so far`);
+  assert.ok(events.length < 3, `${events.length} events at once: ${events.map((e) => e.what)}`);
+  a.socket.close();
+  late.socket.close();
 });
 
 test('leaving hands the body to a bot, and an empty room closes', async () => {
@@ -215,7 +231,9 @@ test('only the built game is served, and only its own page may play', async () =
 async function quickRooms({ seed, ...options }) {
   const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
   // The same rules, a few hundred steps at a time.
-  const quick = { newGame: (any, ...of) => { const game = core.newGame(seed ?? any, ...of), step = game.step.bind(game); game.step = () => { for (let i = 0; i < 400 && !decode(game.snapshot(0)).outcome; i++) step(); }; return game; } };
+  // The seed alone no longer settles a match, so a test that names one has a secret to go with it.
+  const deal = (any, miners, mimics, secret, awake) => (seed === undefined ? core.privateGame(any, miners, mimics, secret, awake) : core.privateGame(seed, miners, mimics, [2, 3, 5, 7], awake));
+  const quick = { privateGame: (...of) => { const game = deal(...of), step = game.step.bind(game); game.step = () => { for (let i = 0; i < 400 && !decode(game.snapshot(0)).outcome; i++) step(); }; return game; } };
   const rooms = new Rooms(quick, options);
   const player = () => {
     const socket = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, terminate() {}, told: [], got: [], order: [] });

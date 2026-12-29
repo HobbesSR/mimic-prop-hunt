@@ -315,6 +315,11 @@ pub enum Station {
 }
 
 impl Station {
+    const ALL: [Self; 13] = [
+        Self::Lift, Self::Resupply, Self::Machine, Self::Wrench, Self::Harness, Self::Drill, Self::Bench, Self::Valve, Self::Crimper,
+        Self::KitBench, Self::Strings, Self::Cart, Self::Receptacle,
+    ];
+
     /// What gas and claws can break.
     pub fn breaks(self) -> bool {
         matches!(self, Self::Machine | Self::Bench | Self::KitBench | Self::Valve | Self::Strings | Self::Receptacle)
@@ -421,23 +426,72 @@ impl Map {
         // A pair of innocent-looking stacks can close the only detour.
         // Repack this floor before baking the light or assigning any seats.
         for _ in 0..8 {
-            let nav = map.stock(rng, sockets);
-            if map.accessible(&nav) && map.place_wall_gear(&nav) {
-                let nav = Nav::new(&map);
-                if map.accessible(&nav) {
-                    map.wire_cradles();
-                    return (map, nav);
-                }
+            if let Some(nav) = map.furnish(rng, sockets) {
+                return (map, nav);
             }
-            map.stations.retain(|s| !matches!(s.what, Station::Valve | Station::Strings));
-            map.props.clear();
-            map.cradles = [usize::MAX; SECTORS];
-            map.sockets.clear();
-            map.veins.clear();
-            map.buckets.iter_mut().for_each(Vec::clear);
         }
         // Bound setup time even if a future layout leaves an impossible gap.
         Self::reserve(sockets)
+    }
+
+    /// The rock that anybody can dig from the seed, furnished from a stream that nobody else has. `None` if
+    /// nothing fits, since everybody knows how the reserve mine is furnished.
+    pub(crate) fn private(seed: u32, deck: &mut Rng, sockets: usize) -> Option<Map> {
+        let mut map = Self::carve(&mut Rng::new(seed));
+        (0..24).any(|_| map.furnish(deck, sockets).is_some()).then_some(map)
+    }
+
+    /// One try at everything that is not rock. A failure leaves the mine bare for the next.
+    fn furnish(&mut self, rng: &mut Rng, sockets: usize) -> Option<Nav> {
+        let nav = self.stock(rng, sockets);
+        if self.accessible(&nav) && self.place_wall_gear(&nav) {
+            let nav = Nav::new(self);
+            if self.accessible(&nav) {
+                self.wire_cradles();
+                return Some(nav);
+            }
+        }
+        self.stations.retain(|s| !matches!(s.what, Station::Valve | Station::Strings));
+        self.props.clear();
+        self.cradles = [usize::MAX; SECTORS];
+        self.sockets.clear();
+        self.veins.clear();
+        self.buckets.iter_mut().for_each(Vec::clear);
+        None
+    }
+
+    /// How many props anybody may know of from the start. Cradles are the first to be placed, and never move or lie.
+    pub fn fixed_props(&self) -> usize {
+        self.props.iter().take_while(|p| p.kind == CRADLE).count()
+    }
+
+    /// Everything a browser needs besides the seed to draw a private mine and walk in it: the fixtures, seams and
+    /// cradles, each list with its length in front. `outline` reads it.
+    pub fn plan(&self) -> Vec<f32> {
+        let mut out = vec![self.stations.len() as f32, self.veins.len() as f32, self.fixed_props() as f32];
+        out.extend(self.stations.iter().flat_map(|s| [s.what as u8 as f32, s.pos.x, s.pos.z, s.yaw, s.sector as f32]));
+        out.extend(self.veins.iter().flat_map(|v| [v.pos.x, v.pos.z, v.yaw]));
+        out.extend(self.props.iter().take(self.fixed_props()).flat_map(|p| [p.tint as f32, p.pos.x, p.pos.z, p.yaw]));
+        out
+    }
+
+    /// A private mine as a browser may know it, with no furniture but the cradles. `None` for a plan that makes no sense.
+    pub(crate) fn outline(seed: u32, plan: &[f32], sockets: usize) -> Option<Map> {
+        let mut map = Self::carve(&mut Rng::new(seed));
+        let ([stations, veins, cradles], rest) = plan.split_first_chunk::<3>()?;
+        let (stations, rest) = rest.split_at_checked(*stations as usize * 5)?;
+        let (veins, cradles_at) = rest.split_at_checked(*veins as usize * 3)?;
+        if cradles_at.len() != *cradles as usize * 4 { return None; }
+        map.stations = stations.chunks(5).map(|s| Some(Fixture {
+            what: *Station::ALL.get(s[0] as usize)?, pos: v2(s[1], s[2]), yaw: s[3], sector: (s[4] as usize).min(SECTORS - 1),
+        })).collect::<Option<_>>()?;
+        map.veins = veins.chunks(3).map(|v| Vein { pos: v2(v[0], v[1]), yaw: v[2], left: ORE_CAP }).collect();
+        for (h, p) in cradles_at.chunks(4).enumerate() {
+            let prop = Prop { kind: CRADLE, tint: p[0] as u8, pos: v2(p[1], p[2]), yaw: p[3], loot: Loot::Core, used: false };
+            if h < sockets { map.sockets.push(h) } else { map.cradles[map.sector_at(prop.pos)] = h }
+            map.add_prop(prop, &mut vec![]);
+        }
+        (map.sockets.len() == sockets && map.cradles[1..].iter().all(|&h| h != usize::MAX)).then_some(map)
     }
 
     fn reserve(sockets: usize) -> (Map, Nav) {
@@ -1166,7 +1220,7 @@ impl Map {
         lanes.iter().all(|&l| l.dist(prop.pos) > 4.0 || me.push(l).0 > 0.62)
     }
 
-    fn add_prop(&mut self, prop: Prop, lanes: &mut Vec<V2>) {
+    pub(crate) fn add_prop(&mut self, prop: Prop, lanes: &mut Vec<V2>) {
         lanes.push(prop.front(0.72));
         let (x, z) = Self::bucket(prop.pos);
         self.buckets[z * BX + x].push(self.props.len() as u16);

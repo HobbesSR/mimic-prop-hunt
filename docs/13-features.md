@@ -50,5 +50,5 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | A mimic working the object it is imitating | Built. It opens and shuts its lid | [14.2](14.2-mimics.md#disguises) |
 | Solo play against bots, either side | Built | [22.7](22.7-bots.md) |
 | Multiplayer with room codes | Built, tested on one computer only | [22.5](22.5-server.md) |
-| Public hosting for strangers | Not built. See the [known leak](15-information-rules.md#known-leak) | |
+| Public hosting for strangers | Not built. Miners are [told nothing they could not see](15.1-private-matches.md), but there are no accounts or encryption | |
 | Gamepad and touch controls | Not built | |

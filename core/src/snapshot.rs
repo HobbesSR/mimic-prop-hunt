@@ -9,6 +9,7 @@ use crate::map::*;
 use crate::math::V2;
 use crate::sim::*;
 use crate::tuning::*;
+use crate::veil::{Row, View};
 use crate::workshop::TOOLS;
 
 /// Header and viewer, up to the optional close-up of a task.
@@ -23,7 +24,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     let me = &sim.actors[slot];
     let hive = me.team == Team::Mimic;
     let work = match me.job.mechanism() {
-        Focus::Prop(id) | Focus::Vein(id) | Focus::Station(id) if !me.just_holding() => Some(id),
+        target @ (Focus::Prop(id) | Focus::Vein(id) | Focus::Station(id)) if !me.just_holding() => Some((target, id)),
         _ => None,
     };
     let over = sim.outcome != Outcome::Playing;
@@ -34,20 +35,33 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     } else {
         sim.actors.iter().filter(|a| a.team == Team::Miner && a.alive).map(|a| a.pos).chain([me.pos]).collect()
     };
-    let near = |p: V2| eyes.iter().any(|e| e.dist(p) < 30.0);
+    // What a private match lets them know. Nothing is private once it is over.
+    let view = sim.veil.as_ref().filter(|_| !over).map(|veil| View::new(sim, veil, slot, &eyes));
+    let name = |h: usize| view.as_ref().map_or(h as f32, |view| view.name(h));
+    let near = |p: V2| eyes.iter().any(|e| e.dist(p) < 30.0) && view.as_ref().is_none_or(|view| view.sees(p));
     let shown: Vec<usize> = (0..sim.actors.len())
         .filter(|&j| {
             let a = &sim.actors[j];
-            hive || over || a.team == Team::Miner || !a.hidden() && a.alive && (near(a.pos) || a.victim().is_some())
+            // An exposed hunter has its outline drawn through rock, on its legs or folded up.
+            hive || over || a.team == Team::Miner || !a.hidden() && a.alive && (near(a.pos) || a.tag > 0.0 || a.victim().is_some())
         })
         .collect();
-    let disguised: Vec<usize> = (0..sim.actors.len()).filter(|&j| sim.actors[j].hidden()).collect();
+    // A browser that builds the mine for itself has the real props already. In a private match it has only the
+    // cradles, and the rest come in one list with the copies.
+    let fixed = if sim.veil.is_some() { sim.map.fixed_props() } else { sim.map.props.len() };
+    let props: Vec<Row> = view.as_ref().map_or_else(|| {
+        let row = |h: usize, p: &Prop, tag: f32| [h as f32, p.kind as f32, p.tint as f32, flag(p.used), p.pos.x, p.pos.z, p.yaw, tag];
+        let copies = sim.actors.iter().enumerate().filter(|(_, a)| a.hidden()).map(|(m, a)| row(DISGUISED + m, &a.disguise(), a.tag));
+        (fixed..sim.map.props.len()).map(|h| row(h, &sim.map.props[h], 0.0)).chain(copies).collect()
+    }, View::props);
     // Both transmitters share the same radius, row and phase. No source
     // handle, actor number or ordering by side travels with a call.
     let mut calls: Vec<_> = sim.calls_at(me.pos).filter_map(|h| sim.prop(h)).collect();
     calls.sort_by(|a, b| a.pos.x.total_cmp(&b.pos.x).then(a.pos.z.total_cmp(&b.pos.z)));
-    let cleared: Vec<_> = sim.cleared.iter().filter(|c| c.2 == slot).collect();
-    let events: Vec<&Event> = sim
+    // A reading fades with its prop out of view, or losing one would say that a hunter had got up.
+    let known = |h: usize| view.is_none() || h < fixed || props.iter().any(|p| p[0] == name(h));
+    let cleared: Vec<_> = sim.cleared.iter().filter(|c| c.2 == slot && known(c.0)).collect();
+    let events: Vec<Event> = sim
         .events
         .iter()
         .filter(|e| e.seq > after)
@@ -56,6 +70,9 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
             To::Mimics => hive,
             To::One(j) => j == slot,
         })
+        .filter_map(|e| view.as_ref().map_or(Some(*e), |view| view.hears(e, &shown, &props)))
+        // A gap in the numbers would say that somebody else had been told something.
+        .map(|e| Event { seq: sim.veil.as_ref().map_or(e.seq, |veil| veil.count(slot, true)), ..e })
         .collect();
     let (lift, lift_t) = match sim.lift {
         Lift::Waiting => (0.0, 0.0),
@@ -85,16 +102,16 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     out.extend_from_slice(&sim.power);
     out.extend_from_slice(&[
         shown.len() as f32,
-        disguised.len() as f32,
+        props.len() as f32,
         sim.cores.len() as f32,
         sim.flares.len() as f32,
         cleared.len() as f32,
         events.len() as f32,
-        sim.map.props.len() as f32,
+        fixed as f32,
         sim.map.veins.len() as f32,
         LIFT_ETA,
         flag(sim.can_call()),
-        sim.event_seq as f32,
+        sim.veil.as_ref().map_or(sim.event_seq, |veil| veil.count(slot, false)) as f32,
         work.map_or(0.0, |_| (me.work.last + 1) as f32),
         sim.mists.len() as f32,
         sim.stock().floor(),
@@ -148,7 +165,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     ]);
     let (focus, id) = match me.focus {
         Focus::None => (0.0, -1.0),
-        Focus::Prop(h) => (1.0, h as f32),
+        Focus::Prop(h) => (1.0, name(h)),
         Focus::Vein(v) => (2.0, v as f32),
         Focus::Station(s) => (3.0, s as f32),
         Focus::Core(c) => (4.0, c as f32),
@@ -160,7 +177,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     };
     let miner = !hive && me.alive;
     let offer = if let Some(v) = sim.can_pull(slot) { Job::Pull(v).code() } else if me.alive { sim.offer(slot, me.focus).map_or(0.0, Job::code) } else { 0.0 };
-    let scan = if miner && me.fuel >= sim.tune().scan_fuel { sim.suspect(slot) } else { None }.map_or(-1.0, |h| h as f32);
+    let scan = if miner && me.fuel >= sim.tune().scan_fuel { sim.suspect(slot) } else { None }.map_or(-1.0, name);
     let (walk, sprint) = sim.speeds(slot);
     let (held, by, squeeze) = held_by(sim, me);
     let (grip, squeeze_own, _) = grip_on(me);
@@ -225,9 +242,10 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     write_contest(sim, slot, out);
     debug_assert_eq!(out.len(), FIXED_FIELDS);
 
-    if let Some(id) = work {
+    if let Some((target, id)) = work {
         let w = &me.work;
-        out.extend_from_slice(&[id as f32, w.stop as f32, w.hand.x, w.hand.z]);
+        let id = if matches!(target, Focus::Prop(_)) { name(id) } else { id as f32 };
+        out.extend_from_slice(&[id, w.stop as f32, w.hand.x, w.hand.z]);
         if me.job.splicing() || matches!(me.job, Job::Mine(_)) {
             out.extend_from_slice(&[PICK_RADIUS, w.bite / PICK_BITE]);
         } else {
@@ -267,6 +285,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
             | ((rescue as u32) << 23);
         let (grip, squeeze, partner) = grip_on(a);
         let (held, by, _) = held_by(sim, a);
+        // A hunter's own tally would tell the crew how many of their clear scans were lies.
+        let stats = if view.is_some() && !hive && a.team == Team::Mimic { [0.0; 4] } else { a.stats };
         out.extend_from_slice(&[
             j as f32,
             flag(a.team == Team::Mimic),
@@ -293,17 +313,14 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
             a.tag,
             held,
             a.ore as f32,
-            a.stats[0],
-            a.stats[1],
-            a.stats[2],
-            a.stats[3],
+            stats[0],
+            stats[1],
+            stats[2],
+            stats[3],
             a.exposure,
         ]);
     }
-    for &j in &disguised {
-        let a = &sim.actors[j];
-        out.extend_from_slice(&[(DISGUISED + j) as f32, a.kind as f32, a.tint as f32, flag(a.used), a.pos.x, a.pos.z, a.body, a.tag]);
-    }
+    out.extend(props.iter().flatten());
     for c in sim.cores.iter().chain(&sim.parts) {
         out.extend_from_slice(&[c.x, c.z]);
     }
@@ -320,7 +337,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         out.extend_from_slice(&[m.pos.x, m.pos.z, m.radius(), m.age / MIST_LIFE]);
     }
     for (h, until, _) in cleared {
-        out.extend_from_slice(&[*h as f32, until - sim.time]);
+        out.extend_from_slice(&[name(*h), until - sim.time]);
     }
     for p in calls {
         out.extend_from_slice(&[p.pos.x, KINDS[p.kind as usize].h, p.pos.z, sim.map.sector_at(p.pos) as f32]);
@@ -342,7 +359,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         out.extend_from_slice(&[e.seq as f32, e.what as u8 as f32, e.a, e.b, e.pos.x, e.pos.z]);
     }
     // Which props are open, 24 to a float: every one of those integers is exact.
-    for chunk in sim.map.props.chunks(24) {
+    for chunk in sim.map.props[..fixed].chunks(24) {
         let bits: u32 = chunk.iter().enumerate().map(|(k, p)| (p.used as u32) << k).sum();
         out.push(bits as f32);
     }

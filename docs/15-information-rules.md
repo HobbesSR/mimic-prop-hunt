@@ -6,8 +6,8 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 
 - A set mimic is never listed among the actors. It appears as one more prop.
 - [Waymarks](14.4-lift-and-objectives.md#waymarks) mark fixtures, seams and drops already on the plan. Props carry neither marks nor [plates](14.4.1-signs.md). Trust the red ring on an [empty cradle](14.4-lift-and-objectives.md#cells). No mimic can copy one.
-- A clear scan is told to the scanner alone, and leaves no mark on the prop. Nor does having been searched, beyond an open lid.
-- A roaming mimic is listed only within about 30 metres, or while it holds someone.
+- A clear scan is told to the scanner alone, leaves no mark on the prop and [never settles it](14.1-miners.md#scanning). Nor does having been searched, beyond an open lid.
+- A roaming mimic is listed only within about 30 metres, holding someone or exposed.
 - A hunter's choice of shell is private until it commits. Anyone in view can watch it grow or retreat. Nearby miners hear the click or tear. Only the hunter hears the contractions.
 - The reminder to face an attacker with idle hands appears only on a visible, unfolded hunter in front and in reach. During a scan the same advice applies to every prop.
 - Turning the graphics down must not show a miner more. Every level draws the haze, so a figure down the passage stands out equally on all of them.
@@ -49,6 +49,6 @@ Bots play by what a person could know. A miner remembers lids by location. Turni
 
 A hunter can see a helmet turning or infer a direction from two footsteps. Letting the miner go quiet and turn a corner leaves the hunter following the last sound. A hunter considers the charge in a can private even after it sees a worker draw. The hive shares catches and coordinates cuts. See [the bots](22.7-bots.md#perception-limits) for approximations.
 
-## Known leak
+## On a server
 
-A miner's client must draw disguises, and is told which props they are: their handles start at `DISGUISED`. A bluffed scan is marked too, to draw its shiver. The game never shows either, but a modified client could. Multiplayer is fine among friends, and not ready for strangers.
+A miner's browser is not told which props are copies, and nor is a modified one. [15.1](15.1-private-matches.md) says how a match on a server is kept private, and what still gets out. Read it before adding to a miner's snapshot.

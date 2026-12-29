@@ -1070,7 +1070,7 @@ fn recovery_tags_wrap_all_eight_bearings_and_send_radians() {
 fn a_workshop_with_no_spare_lids_skips_the_extra_cartridges() {
     let mut sim = stage(3);
     for prop in &mut sim.map.props { prop.used = false; }
-    Workshop::deal(&mut sim.map, &sim.nav, 42, 3, 1, Awake::SALVAGE);
+    Workshop::deal(&mut sim.map, &sim.nav, Rng::new(42), 3, 1, Awake::SALVAGE);
     assert!(!sim.map.props.iter().any(|p| p.loot == Loot::Boost));
 }
 
