@@ -83,6 +83,7 @@ function play() {
   wanted = false;
   // A slider that still had the focus would swallow the keys.
   document.activeElement?.blur();
+  hands.rest();
   bench.trial.begin();
   const { yaw, pitch } = bench.trial.cast[0];
   Object.assign(input, { yaw, pitch, active: true, taps: 0 });
@@ -93,7 +94,9 @@ function play() {
 function halt() {
   wanted = input.active = false;
   input.guide(null);
+  input.release();
   bench.trial?.stop();
+  hands.rest();
   cut();
 }
 /** The eyes jump between a round and the picture before it, and neither should ring with the other's sounds. */
@@ -132,7 +135,8 @@ function card() {
   const { title, text } = trial.card;
   if ($('#card h2').textContent !== title) $('#card h2').textContent = title;
   if ($('#card p').textContent !== text) $('#card p').textContent = text;
-  $('#notes').hidden = !trial.results.length;
+  // Nobody can point at a button while the page has the mouse.
+  $('#notes').hidden = input.locked || !trial.results.length;
 }
 $('#notes').addEventListener('click', async () => {
   const text = `${link()}\n\n${bench.trial.notes(audio.ctx)}`;
@@ -255,6 +259,8 @@ function floor(x, y) {
 const hold = (t, x, y) => { const foot = bench.renderer.project(t.x, 0, t.z); bench.foot = foot ? { x: foot.x - x, y: foot.y - y } : { x: 0, y: 0 }; };
 
 const act = {
+  away: () => !!bench.trial && input.locked,
+  go: () => play(),
   turn: (dx, dy) => bench.eye.turn(dx, dy),
   move: (dx, dy) => bench.eye.move(dx, dy),
   zoom: (amount) => bench.eye.zoom(amount),
@@ -278,7 +284,6 @@ const act = {
   twist(dx) { bench.held.yaw += dx * 0.012; hold(bench.held, hands.x, hands.y); },
   drop() { bench.held = null; },
   key(code) {
-    if (bench.trial?.round) return;
     if (code === 'KeyH') hide();
     if (code === 'KeyR') $('#reset').click();
   },
@@ -303,7 +308,8 @@ function draw(dt) {
   card();
   if (trial?.round) { playOn(dt); return; }
   if (hands.edge) eye.turn(hands.edge * 420 * dt, 0);
-  eye.stroll(hands.walk, dt);
+  // Whoever stands at the lock stays there between rounds.
+  if (!trial) eye.stroll(hands.walk, dt);
   if (!hands.held) $('#view').classList.remove('held');
   for (const key of Object.keys(scene.dials)) if (values[key] !== null) DIALS[key].turn?.(values[key], bench);
   // The mine can run slowly while the camera does not. It never quite stops, or walkers would freeze upright.

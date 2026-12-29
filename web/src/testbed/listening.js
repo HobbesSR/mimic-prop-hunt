@@ -129,13 +129,14 @@ class Round extends LocalSession {
   /** What happened, with every time in seconds after the crack. */
   get result() {
     const after = (tick) => (tick === null || tick === undefined ? null : (tick - this.crack) * TICK);
-    return { side: this.plan.side, working: this.working, way: this.turn?.way ?? null, turned: after(this.turn?.tick), letGo: this.working ? after(this.letGo) : null, landed: after(this.landed), end: this.end };
+    return { side: this.plan.side, working: this.working, way: this.turn?.way ?? null, turned: after(this.turn?.tick), letGo: this.working ? after(this.letGo) : null, landed: after(this.landed), end: this.end ?? 'missed' };
   }
 }
 
 const seconds = (t) => (t === null ? 'never' : `${t.toFixed(2)} s`);
+const landing = (r) => (r.landed === null ? 'It never landed' : `It landed after ${seconds(r.landed)}`);
 /** A line for somebody's notes. */
-const line = (r, i) => `${i + 1}. Sprang from the ${r.side}${r.working ? '' : ', lock idle'}. ${r.way ? `Turned ${r.way} after ${seconds(r.turned)}` : 'Did not turn'}.${r.working ? ` Let go ${r.letGo === null ? 'never' : `after ${seconds(r.letGo)}`}.` : ''} It landed after ${seconds(r.landed)}: ${r.end}.`;
+const line = (r, i) => `${i + 1}. Sprang from the ${r.side}${r.working ? '' : ', lock idle'}. ${r.way ? `Turned ${r.way} after ${seconds(r.turned)}` : 'Did not turn'}.${r.working ? ` Let go ${r.letGo === null ? 'never' : `after ${seconds(r.letGo)}`}.` : ''} ${landing(r)}: ${r.end}.`;
 
 /** Eight rounds, and what came of them. */
 export class Listening {
@@ -174,7 +175,7 @@ export class Listening {
     const { results, plans, idle, said, done } = this, last = results.at(-1);
     const how = idle ? 'Stand at the box and leave the lock alone.' : 'Hold E, and slide the bolt with the mouse or the arrows.';
     const did = said ? `${said} That round does not count.`
-      : last ? `It sprang from the ${last.side}. ${last.way ? `You turned ${last.way} first, after ${seconds(last.turned)}.` : 'You did not turn.'} It landed after ${seconds(last.landed)}${{ caught: ' and caught you', blocked: ', and you faced it down', missed: ', and missed you' }[last.end]}.` : '';
+      : last ? `It sprang from the ${last.side}. ${last.way ? `You turned ${last.way} first, after ${seconds(last.turned)}.` : 'You did not turn.'} ${landing(last)}${{ caught: ' and caught you', blocked: ', and you faced it down', missed: ', and missed you' }[last.end]}.` : '';
     if (done) {
       const right = results.filter((r) => r.way === r.side).length, blocked = results.filter((r) => r.end === 'blocked').length;
       return { title: `${right} of ${plans.length} turns were the right way`, text: `${did} You faced down ${blocked}. Copy what happened, or press Space to go again.` };

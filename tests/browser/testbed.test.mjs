@@ -242,6 +242,53 @@ test('Space begins a round with the game’s own hands, and letting go of the mo
   assert.deepEqual(await page.evaluate(() => [tb.bench.trial.results.length, tb.input.active, document.querySelector('#hud').className]), [0, false, 'miner']);
 });
 
+test('between rounds Space begins the next one wherever the pointer was left, and held keys move nobody', async () => {
+  const page = await open();
+  await start(page, 'spring');
+  /** End the round as if nobody had turned, with whatever keys are down still down. */
+  const finish = () => page.evaluate(() => {
+    const { trial } = tb.bench, { round } = trial, { yaw, pitch } = trial.cast[0];
+    for (let n = 0; !round.over && n < 1500; n++) {
+      const w = round.now.me.work, to = w?.track[w.stop + 1], far = to ? Math.hypot(to.x - w.x, to.z - w.z) || 1 : 1;
+      round.step({ buttons: 4 | 1024, mx: to ? (to.x - w.x) / far : 0, mz: to ? (to.z - w.z) / far : 0, yaw, pitch });
+    }
+  });
+  const played = (n) => page.waitForFunction((n) => !tb.bench.trial.round && tb.bench.trial.results.length === n, n);
+  const at = (n) => page.waitForFunction((n) => tb.bench.trial.round && tb.bench.trial.results.length === n, n);
+  await page.mouse.move(300, 420);
+  await page.keyboard.press('Space');
+  await at(0);
+  await finish();
+  await played(1);
+  // Where the button will be the next time the mouse is free.
+  await page.evaluate(() => document.exitPointerLock());
+  await page.waitForFunction(() => !document.querySelector('#notes').hidden);
+  const box = await page.locator('#notes').boundingBox();
+  await start(page, 'spring');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.keyboard.press('Space');
+  await at(0);
+  await page.keyboard.down('e');
+  await page.keyboard.down('d');
+  await finish();
+  await played(1);
+  const placed = () => page.evaluate(() => { const { stage, eye } = tb.bench; return [stage.me.x, stage.me.z, eye.orbit.x, eye.orbit.y, eye.orbit.z, tb.hands.held, tb.hands.down.size]; });
+  const before = await placed();
+  assert.deepEqual(before.slice(-2), [null, 0], 'the test bed took none of the keys for its own');
+  await frames(page, 20);
+  assert.deepEqual(await placed(), before, 'nobody walks off with the keys still down');
+  assert.ok(await page.evaluate(() => tb.input.locked && document.querySelector('#notes').hidden));
+  await page.keyboard.up('e');
+  await page.keyboard.up('d');
+  await page.keyboard.press('Space');
+  await at(1);
+  await page.evaluate(() => document.exitPointerLock());
+  await page.waitForFunction(() => !tb.bench.trial.round && !document.querySelector('#notes').hidden);
+  // Everything else about the test bed's hands works as before.
+  await page.keyboard.press('r');
+  assert.equal(await page.evaluate(() => tb.bench.trial.results.length), 0, 'R starts the scene again once the mouse is free');
+});
+
 test('the very first sound with a place in the mine already comes from a side', async () => {
   const page = await bed(), left = await page.evaluate(async () => {
     tb.start(tb.SCENES.find((s) => s.id === 'spring'), { seed: 7 });

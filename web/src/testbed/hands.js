@@ -14,18 +14,19 @@ const TAP = 300, STILL = 8;
 
 /**
  * `on` answers: `turn(dx, dy)`, `move(dx, dy)`, `zoom(amount)`, `hover(x, y)`, `grab(x, y)` (true if
- * there was something), `drag(x, y)`, `twist(dx)`, `drop()` and `key(code)`.
+ * there was something), `drag(x, y)`, `twist(dx)`, `drop()` and `key(code)`. While `away()` says that the
+ * game's own hands have the page, these do nothing but `go()`, for Space or a click.
  */
 export class Hands {
   constructor(canvas, on) {
     Object.assign(this, { canvas, on, x: innerWidth / 2, y: innerHeight / 2, shift: false, ctrl: false, held: null, stuck: false, tabbed: false, down: new Set() });
-    addEventListener('pointermove', (e) => { this.tabbed = false; this.#mods(e); this.#moved(e.clientX, e.clientY); });
-    canvas.addEventListener('pointerdown', (e) => { if (e.button === 0) { this.#to(e); this.press(); } });
+    addEventListener('pointermove', (e) => { if (on.away()) return; this.tabbed = false; this.#mods(e); this.#moved(e.clientX, e.clientY); });
+    canvas.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; if (on.away()) { on.go(); return; } this.#to(e); this.press(); });
     addEventListener('pointerup', (e) => { if (e.button === 0 && !this.space) this.release(); });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('keydown', (e) => this.#key(e, true));
     addEventListener('keyup', (e) => this.#key(e, false));
-    addEventListener('blur', () => { this.shift = this.ctrl = this.space = false; this.down.clear(); this.#letGo(); });
+    addEventListener('blur', () => this.rest());
     // Ctrl moves and W walks, and the two together close the tab. Have the browser ask first.
     addEventListener('beforeunload', (e) => { if (this.ctrl) e.preventDefault(); });
     // Ctrl with a scroll, and a pinch, would enlarge the whole page.
@@ -52,7 +53,15 @@ export class Hands {
   #to(e) { this.x = e.clientX; this.y = e.clientY; }
   #mods(e) { this.shift = e.shiftKey; this.ctrl = e.ctrlKey; }
 
+  /** Let go of everything, as if nothing were pressed. */
+  rest() { this.shift = this.ctrl = this.space = false; this.down.clear(); this.#letGo(); }
+
   #key(e, down) {
+    if (this.on.away()) {
+      if (e.code === 'Space') e.preventDefault();
+      if (e.code === 'Space' && down && !e.repeat) this.on.go();
+      return;
+    }
     this.#mods(e);
     if (e.code === 'Tab') this.tabbed = true;
     // Arrows belong to a slider that has the focus.
