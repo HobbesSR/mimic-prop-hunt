@@ -9,15 +9,17 @@ const MAX_PLAYERS = 12;
 const SNAPSHOT_EVERY = 2;
 /** Ticks between maps of the light for each hunter. They take turns. */
 const HARM_EVERY = 6;
+/** Seconds the last scene and the report have before the lobby opens again. */
+const LINGER = 12;
 /** Inputs held against network jitter before the server starts skipping to catch up. */
 const QUEUE = 5;
 
 const clean = (name) => String(name ?? '').replace(/[^\p{L}\p{N} _.'-]/gu, '').trim().slice(0, 14);
 
 export class Rooms {
-  /** `ride` is how long a match waits for its players to come down in the lift. */
-  constructor(core, { urls = [], log = () => {}, ride = RIDE } = {}) {
-    Object.assign(this, { core, urls, log, ride, rooms: new Map(), ids: 0 });
+  /** `ride` is how long a match waits for its players to come down in the lift, and `linger` how long a finished one stays. */
+  constructor(core, { urls = [], log = () => {}, ride = RIDE, linger = LINGER } = {}) {
+    Object.assign(this, { core, urls, log, ride, linger, rooms: new Map(), ids: 0 });
   }
 
   connect(socket) {
@@ -60,7 +62,7 @@ const say = (p, m) => { if (p.socket.readyState === 1) p.socket.send(JSON.string
 
 class Room {
   constructor(rooms, code) {
-    Object.assign(this, { rooms, code, players: [], host: 0, game: null, timer: null, ticks: 0 });
+    Object.assign(this, { rooms, code, players: [], host: 0, game: null, story: null, timer: null, ticks: 0 });
   }
   enter(p) {
     p.room = this;
@@ -70,7 +72,8 @@ class Room {
     if (mimics === 0 && this.players.length > 2) p.team = 'mimic';
     this.rooms.log(`${this.code}: ${this.players.length} here`);
     this.lobby();
-    if (this.game) this.#seat(p);
+    // A finished match has no place for anyone new. They wait here for the next one.
+    if (this.game && !this.story) this.#seat(p);
   }
   leave(p) {
     this.players = this.players.filter((o) => o !== p);
@@ -148,33 +151,35 @@ class Room {
       if (next) this.game.input(p.slot, next);
     }
     this.game.step();
+    // The core has no story to tell until the match is finished.
+    this.story ??= this.game.report();
     if (++this.ticks % SNAPSHOT_EVERY) return;
-    let over = 0;
+    const ending = this.story && !this.ending;
     for (const p of this.players) {
-      if (p.slot < 0 || p.socket.readyState !== 1 || p.socket.bufferedAmount > 256 * 1024) continue;
-      over = this.#show(p);
+      if (p.slot < 0 || p.socket.readyState !== 1) continue;
+      // A connection that has fallen behind misses ordinary snapshots, but never the one with the outcome.
+      if (!ending && p.socket.bufferedAmount > 256 * 1024) continue;
+      this.#show(p);
       // A client keeps what it was told, so a new body has to be told everything.
       const news = (this.ticks + 2 * p.slot) % HARM_EVERY === 0 && this.game.harm(p.slot, p.told !== p.slot);
       if (news) { p.socket.send(news); p.told = p.slot; }
     }
-    if (!over || this.ending) return;
+    if (!ending) return;
     // The match is finished, so there is nobody left to give away.
-    const story = this.game.report();
-    for (const p of this.players) if (p.slot >= 0 && p.socket.readyState === 1) p.socket.send(story);
-    this.ending = setTimeout(() => { this.stop(); this.lobby(); }, 12000);
+    for (const p of this.players) if (p.slot >= 0 && p.socket.readyState === 1) p.socket.send(this.story);
+    this.ending = setTimeout(() => { this.stop(); this.lobby(); }, this.rooms.linger * 1000);
   }
-  /** Send a player their view. Returns the outcome. */
+  /** Send a player their view. */
   #show(p) {
     const f = this.game.snapshot(p.slot, p.seen);
     p.seen = f[34];
     p.socket.send(f);
-    return f[2];
   }
   stop() {
     clearInterval(this.timer);
     clearTimeout(this.ending);
     this.game?.free();
-    Object.assign(this, { game: null, timer: null, ending: null });
+    Object.assign(this, { game: null, story: null, timer: null, ending: null });
     for (const p of this.players) p.slot = -1;
   }
 }

@@ -64,7 +64,7 @@ test('every scene can be set in any mine, on open ground and in plain sight', as
   });
   for (const { id, seed, light, stuck } of seen) {
     // By sound alone there is little to see before the first pulse, and by one lamp only what it points at.
-    assert.ok(light > ({ sonar: 0.001, gleam: 0.001, blackout: 0.06, lamp: 0.06, cradle: 0.06, spinners: 0.06 }[id] ?? 0.15), `${id} in mine ${seed} shows something: ${light}`);
+    assert.ok(light > ({ sonar: 0.001, gleam: 0.001, blackout: 0.06, lamp: 0.06, cradle: 0.06, spinners: 0.06, spring: 0.06 }[id] ?? 0.15), `${id} in mine ${seed} shows something: ${light}`);
     assert.deepEqual(stuck, [], `nothing in ${id} in mine ${seed} is inside the rock`);
   }
 });
@@ -211,6 +211,137 @@ test('the klaxon scene calls the lift, can be heard, and leaves the rest of the 
   assert.equal(await page.evaluate(() => tb.bench.values.calling), false, 'starting again does not call it');
   await start(page, 'props');
   await page.waitForFunction(() => tb.audio.ctx.state === 'suspended');
+});
+
+test('a spring behind a miner at a lock follows the rules, from the side and at the moment its order says', async () => {
+  const page = await open();
+  const seen = await page.evaluate(() => {
+    const scene = tb.SCENES.find((s) => s.id === 'spring'), out = [];
+    /** Play a round by hand: work the bolt, and `react` so many steps after the crack, or never. */
+    const round = (trial, react, look = 0) => {
+      trial.begin();
+      const { round } = trial, { yaw, pitch } = trial.cast[0];
+      for (let n = 0; !round.over && n < 1500; n++) {
+        const w = round.now.me.work, to = w?.track[w.stop + 1], far = to ? Math.hypot(to.x - w.x, to.z - w.z) || 1 : 1;
+        const since = round.crack === null ? -1 : round.tick - round.crack, off = since >= react;
+        const turned = off ? Math.min(2.2, (since - react) * 0.25) * (round.plan.side === 'left' ? 1 : -1) : 0;
+        round.step({ buttons: off ? 0 : 4 | 1024, mx: to && !off ? (to.x - w.x) / far : 0, mz: to && !off ? (to.z - w.z) / far : 0, yaw: yaw + turned + look, pitch });
+      }
+      const kept = { spoilt: round.spoilt, plan: round.plan, crack: round.crack, ...(round.spoilt ? {} : round.result) };
+      trial.settle();
+      return kept;
+    };
+    for (const seed of [7, 21, 303]) for (const idle of [false, true]) {
+      tb.start(scene, { seed, values: { idle } });
+      const { trial } = tb.bench;
+      trial.deal(tb.bench.values);
+      out.push({ seed, idle, quick: round(trial, 10), slow: round(trial, Infinity), again: (trial.results.length = 0, round(trial, 10)) });
+    }
+    const { trial } = tb.bench;
+    trial.results.length = 0;
+    const spoilt = round(trial, 10, 1.5), kept = trial.results.length;
+    const sides = Array.from({ length: 20 }, (_, i) => { trial.deal({ order: i + 1, idle: false, unlit: true }); return trial.plans.map((p) => p.side[0]).join(''); });
+    return { out, spoilt, kept, sides };
+  });
+  for (const { seed, idle, quick, slow, again } of seen.out) {
+    const which = `mine ${seed}, ${idle ? 'idle' : 'at the lock'}: ${JSON.stringify([quick, slow])}`;
+    assert.equal(quick.working, !idle, which);
+    assert.deepEqual([quick.way, quick.end], [quick.plan.side, 'blocked'], which);
+    assert.deepEqual([slow.way, slow.end], [null, 'caught'], which);
+    // A side that was always slower would give itself away.
+    assert.ok(Math.abs(quick.landed - slow.landed) < 0.06, which);
+    assert.deepEqual(again, quick, 'the same hands get the same round again');
+  }
+  assert.match(seen.spoilt.spoilt, /looked round/);
+  assert.equal(seen.kept, 0, 'and it is played again');
+  assert.ok(new Set(seen.sides).size > 15 && seen.sides.every((s) => /^(?=(.*l){3})(?=(.*r){3}).{8}$/.test(s)), seen.sides.join(' '));
+});
+
+test('Space begins a round with the game’s own hands, and letting go of the mouse leaves it unplayed', async () => {
+  const page = await open();
+  await start(page, 'spring');
+  await page.mouse.move(300, 420);
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => tb.bench.trial.round);
+  await page.keyboard.down('e');
+  await page.waitForFunction(() => document.querySelector('#hud').classList.contains('working'));
+  assert.ok(await page.evaluate(() => document.querySelector('#work canvas').getBoundingClientRect().width > 300 && document.querySelector('#card').hidden));
+  await page.keyboard.press('r');
+  assert.ok(await page.evaluate(() => !!tb.bench.trial.round), 'R is the spray here, and does not start the scene again');
+  await page.evaluate(() => document.exitPointerLock());
+  await page.waitForFunction(() => !tb.bench.trial.round && !document.querySelector('#card').hidden);
+  await page.keyboard.up('e');
+  assert.deepEqual(await page.evaluate(() => [tb.bench.trial.results.length, tb.input.active, document.querySelector('#hud').className]), [0, false, 'miner']);
+});
+
+test('between rounds Space begins the next one wherever the pointer was left, and held keys move nobody', async () => {
+  const page = await open();
+  await start(page, 'spring');
+  /** End the round as if nobody had turned, with whatever keys are down still down. */
+  const finish = () => page.evaluate(() => {
+    const { trial } = tb.bench, { round } = trial, { yaw, pitch } = trial.cast[0];
+    for (let n = 0; !round.over && n < 1500; n++) {
+      const w = round.now.me.work, to = w?.track[w.stop + 1], far = to ? Math.hypot(to.x - w.x, to.z - w.z) || 1 : 1;
+      round.step({ buttons: 4 | 1024, mx: to ? (to.x - w.x) / far : 0, mz: to ? (to.z - w.z) / far : 0, yaw, pitch });
+    }
+  });
+  const played = (n) => page.waitForFunction((n) => !tb.bench.trial.round && tb.bench.trial.results.length === n, n);
+  const at = (n) => page.waitForFunction((n) => tb.bench.trial.round && tb.bench.trial.results.length === n, n);
+  await page.mouse.move(300, 420);
+  await page.keyboard.press('Space');
+  await at(0);
+  await finish();
+  await played(1);
+  // Where the button will be the next time the mouse is free.
+  await page.evaluate(() => document.exitPointerLock());
+  await page.waitForFunction(() => !document.querySelector('#notes').hidden);
+  const box = await page.locator('#notes').boundingBox();
+  await start(page, 'spring');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.keyboard.press('Space');
+  await at(0);
+  await page.keyboard.down('e');
+  await page.keyboard.down('d');
+  await finish();
+  await played(1);
+  const placed = () => page.evaluate(() => { const { stage, eye } = tb.bench; return [stage.me.x, stage.me.z, eye.orbit.x, eye.orbit.y, eye.orbit.z, tb.hands.held, tb.hands.down.size]; });
+  const before = await placed();
+  assert.deepEqual(before.slice(-2), [null, 0], 'the test bed took none of the keys for its own');
+  await frames(page, 20);
+  assert.deepEqual(await placed(), before, 'nobody walks off with the keys still down');
+  assert.ok(await page.evaluate(() => tb.input.locked && document.querySelector('#notes').hidden));
+  await page.keyboard.up('e');
+  await page.keyboard.up('d');
+  await page.keyboard.press('Space');
+  await at(1);
+  await page.evaluate(() => document.exitPointerLock());
+  await page.waitForFunction(() => !tb.bench.trial.round && !document.querySelector('#notes').hidden);
+  // Everything else about the test bed's hands works as before.
+  await page.keyboard.press('r');
+  assert.equal(await page.evaluate(() => tb.bench.trial.results.length), 0, 'R starts the scene again once the mouse is free');
+});
+
+test('the very first sound with a place in the mine already comes from a side', async () => {
+  const page = await bed(), left = await page.evaluate(async () => {
+    tb.start(tb.SCENES.find((s) => s.id === 'spring'), { seed: 7 });
+    const { audio, bench } = tb;
+    audio.start();
+    await audio.ctx.resume();
+    const { ctx } = audio, high = ctx.createBiquadFilter(), split = ctx.createChannelSplitter(2);
+    const ears = [0, 1].map((i) => { const a = ctx.createAnalyser(); a.fftSize = 1024; split.connect(a, i); return a; });
+    Object.assign(high, { type: 'highpass' }).frequency.value = 1500;
+    audio.master.connect(high).connect(split);
+    await new Promise((done) => setTimeout(done, 1500));
+    const { x, z } = bench.stage.things[1], sums = [0, 0], from = performance.now();
+    audio.play({ what: 'getUp', a: 8, b: 1, x, z }, 0, false);
+    while (performance.now() - from < 300) {
+      await new Promise(requestAnimationFrame);
+      ears.forEach((a, i) => { const d = new Float32Array(1024); a.getFloatTimeDomainData(d); sums[i] += d.reduce((s, v) => s + v * v, 0); });
+    }
+    return 10 * Math.log10(sums[0] / sums[1]);
+  });
+  await page.close();
+  assert.ok(left > 4, `${left} dB louder in the left ear`);
 });
 
 test('a link brings back the same view, and dials left behind go back to the game’s own', async () => {

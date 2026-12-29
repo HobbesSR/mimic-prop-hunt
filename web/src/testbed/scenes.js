@@ -7,6 +7,7 @@ import { INK } from '../palette.js';
 import { SECTORS } from '../regions.js';
 import { ease } from '../session.js';
 import { gear } from '../workshop.js';
+import { Listening, lidWithRoom } from './listening.js';
 
 /**
  * A scene can use any of these by naming it under `dials`, with where it starts. `max` makes a slider
@@ -84,6 +85,10 @@ export const DIALS = {
       Object.assign(eye.orbit, { x: stage.me.x, z: stage.me.z });
     } },
   prowl: { label: 'A hunter behind you' },
+  // The listening rounds'.
+  idle: { label: 'Leave the lock alone' },
+  unlit: { label: 'Room lamps out', turn: (v, { stage }) => { stage.power[stage.regionOf(stage.me)] = v ? 0 : 0.7; } },
+  order: { label: 'Which order', min: 1, max: 20, step: 1, show: String },
   steps: { label: 'Footsteps' },
   film: { label: 'Slow motion', game: 1, max: 1, turn: () => {} },
   gap: { label: 'Seconds between pulses', max: 6, step: 0.1, show: (v, { stage }) => (v === stage.rule ? 'as in the game' : v.toFixed(1)) },
@@ -123,6 +128,8 @@ function posts(s, region) {
  *   there gives a hunter's sight. `orbit` says where to circle.
  * - `play(bench, dt)`: anything that moves. Optional.
  * - `sound`: true if it is to be heard as well. `stage.events` are what makes a noise.
+ * - `trial`: a class whose rounds are played by the real rules and take over the page while they last.
+ *   See `Listening` in web/src/testbed/listening.js. Optional.
  * - `dash(values, snap)`: what the glass at the top shows. `tell(snap, values)` changes what the
  *   core said, for something that a mine that is never played cannot do. Both optional.
  */
@@ -436,6 +443,16 @@ export const SCENES = [
     // The doors are quicker to close than in a match.
     tell(snap, { calling, ride }) {
       if (calling) Object.assign(snap, ride < snap.eta ? { lift: LIFT_STATE.called, liftT: snap.eta - ride } : { lift: LIFT_STATE.open, liftT: DIALS.ride.max - ride });
+    },
+    dash: (_, snap) => snap,
+  },
+  {
+    id: 'spring', title: 'A spring at the lock', sound: true, trial: Listening,
+    ask: 'Wear headphones. Two shells stand behind you, one at each shoulder, and one of them will spring while you work the lock. Can you tell which from the sound alone, and turn to face it in time? Then leave the lock alone and compare. Press Space over the picture to begin, and Escape to stop.',
+    view: 'eyes', dials: { order: 1, idle: false, unlit: true },
+    set(s) {
+      const { me, shells } = lidWithRoom(s);
+      return { things: [s.miner(me), ...shells.map((at) => s.mimic(at, { name: 'Shell', set: 1 }))], pitch: me.pitch };
     },
     dash: (_, snap) => snap,
   },
