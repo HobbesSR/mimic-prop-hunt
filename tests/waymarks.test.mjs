@@ -335,6 +335,10 @@ test('a tool with nothing to do says so, and lights nothing', () => {
     assert.equal(found.spots.length, 0);
     assert.ok(waymarks({ ...s, ...change }, scenery, { ...me, kit }).every((m) => !m.tool));
   };
+  const toolAtBench = { ...s.shop, bench: KIT.drill, vise: { broken: false } };
+  assert.match(bayPrompt(STATION.bench, toolAtBench, { kit: KIT.crimper })[1], /Swap to a wrench or put the crimper back/);
+  assert.equal(bayPrompt(STATION.bench, toolAtBench, { kit: KIT.crimper })[0], '');
+  for (const kit of [KIT.none, KIT.wrench, KIT.drill]) assert.equal(bayPrompt(STATION.bench, toolAtBench, { kit })[0], 'E');
   assert.match(bayPrompt(STATION.kitBench, { ...s.shop, kits: 1, press: { broken: false } }, { kit: KIT.crimper })[1], /Tap to take.*Hold to make/);
   assert.match(bayPrompt(STATION.kitBench, { ...s.shop, kits: 0, press: { broken: false } }, { kit: KIT.crimper })[1], /Hold to make/);
   assert.match(bayPrompt(STATION.kitBench, { ...s.shop, kits: KIT_RACK, press: { broken: false } }, { kit: KIT.crimper })[1], /Take/);

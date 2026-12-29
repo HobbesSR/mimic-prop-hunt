@@ -94,6 +94,7 @@ export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
     if (shop.vise.broken) return mend('Repair bench');
     if (kit === KIT.harness && ready) return ['E', wear >= 1 ? 'Hold to put your harness back together' : `Hold to tighten your harness · ${condition(wear)}`, 0];
     if (kit === KIT.harness && wear >= 1) return ['', 'Empty your hands to mend your harness', 0];
+    if (shop.bench && kit === KIT.crimper) return ['', 'Swap to a wrench or put the crimper back to mend the tool', 0];
     if (shop.bench) return parts ? ['', 'Put down the repair kit first', 0] : ['E', `Mend the ${gear[shop.bench].name.toLowerCase()} · Returns to wall`, 0];
     return ['', kit === KIT.harness ? 'Repair bench · Your harness is sound' : 'Repair bench · For whoever wears the harness', 0];
   }

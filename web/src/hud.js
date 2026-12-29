@@ -617,9 +617,8 @@ export class Hud {
   /** What this miner's tool owes the rest of the crew. */
   #chore(s, me, nearShaft) {
     const hands = this.#urgent(s, me, false), kits = this.#urgent(s, me, true);
-    if (me.kit === KIT.wrench) {
+    if (me.kit === KIT.wrench && (hands || kits)) {
       if (hands) return [`Mend ${this.#name(hands)}`, 'Just the wrench.', hands, ['wrench', 'E + mouse', fixturePicture(hands, this.scenery)]];
-      if (!kits) return null;
       const near = s.kits.toSorted((a, b) => away(a, me) - away(b, me))[0];
       if (near && (!s.shop.kits || away(near, me) < away(this.press, me))) return ['Pick up the repair kit', `For ${this.#name(kits)}.`, { ...near, kit: true }, ['kit', 'E', 'wrench']];
       if (s.shop.kits) return ['Take a repair kit', `For ${this.#name(kits)}.`, this.press, ['kitBench', 'E', 'kit']];
@@ -628,7 +627,9 @@ export class Hud {
     if (me.kit === KIT.crimper && !s.shop.press.broken && s.shop.kits < KIT_RACK && (nearShaft || kits && !s.shop.kits)) {
       return ['Make a repair kit', `${s.shop.kits} / ${KIT_RACK} on the rack.`, this.press, ['crimper', 'kitBench', 'kit']];
     }
-    if (nearShaft && s.shop.bench && !s.shop.vise.broken) return [`Mend the ${gear[s.shop.bench].name.toLowerCase()}`, 'Match the leads.', this.bench, ['bench', 'E + mouse', gear[s.shop.bench].icon]];
+    if (nearShaft && s.shop.bench && !s.shop.vise.broken && me.kit !== KIT.crimper) {
+      return [`Mend the ${gear[s.shop.bench].name.toLowerCase()}`, 'Match the leads.', this.bench, ['bench', 'E + mouse', gear[s.shop.bench].icon]];
+    }
     const dry = kits?.sector === 5 && s.stock < 6;
     if (nearShaft && (hands || dry) && !this.actorWith(s, KIT.wrench) && s.shop.rack[KIT.wrench - 1]) return [`${cap(this.#name(hands ?? kits))} is broken`, 'Take the wrench.', this.wall, ['hook', 'E', 'wrench']];
     return null;

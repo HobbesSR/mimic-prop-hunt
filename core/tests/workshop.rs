@@ -244,7 +244,7 @@ fn putting_a_worn_tool_back_does_not_clean_it() {
 }
 
 #[test]
-fn gas_eats_every_tool_but_the_wrench_and_any_hands_mend_them() {
+fn gas_eats_every_tool_but_the_wrench_and_bare_hands_mend_them() {
     let mut sim = waking(4, Awake::TOOL_WEAR);
     let tools = [Station::Wrench, Station::Harness, Station::Drill, Station::Crimper];
     sim.shop.rack = [1; 4];
@@ -900,6 +900,42 @@ fn a_bot_releases_the_bench_between_identical_repairs() {
     }
     assert_eq!(sim.shop.available(Kit::Drill), 2);
     assert!(sim.shop.broken.is_empty());
+}
+
+#[test]
+fn crimper_cannot_rebuild_tools_but_other_miners_can() {
+    let mut sim = waking(3, Awake::TOOL_WEAR);
+    let vise = station(&sim, Station::Bench);
+    let target = Focus::Station(vise);
+    sim.shop.snap(Kit::Drill);
+    for kit in [Kit::None, Kit::Wrench, Kit::Harness, Kit::Drill, Kit::Crimper] {
+        sim.actors[0].kit = kit;
+        let expected = if kit == Kit::Crimper { None } else { Some(Job::Rebuild(vise, Kit::Drill)) };
+        assert_eq!(sim.offer(0, target), expected, "tool {kit:?}");
+    }
+    sim.actors[0].kit = Kit::Harness;
+    sim.actors[0].wear = HARNESS_SLACK;
+    assert_eq!(sim.offer(0, target), Some(Job::Rebuild(vise, Kit::Harness)));
+}
+
+#[test]
+fn repair_tools_cover_each_broken_fixture() {
+    let mut sim = waking(3, Awake::ALL);
+    let fixtures: Vec<_> = sim.map.stations.iter().enumerate()
+        .filter(|(_, at)| at.what.breaks()).map(|(s, at)| (s, at.what)).collect();
+    for (s, what) in fixtures {
+        sim.testbed_works(s, true, 0.0);
+        let bench = matches!(what, Station::Bench | Station::KitBench);
+        for kit in [Kit::Wrench, Kit::Crimper] {
+            for parts in [false, true] {
+                (sim.actors[0].kit, sim.actors[0].parts) = (kit, parts);
+                let allowed = (kit == Kit::Wrench || what == Station::Valve) && (parts != bench);
+                assert_eq!(sim.offer(0, Focus::Station(s)) == Some(Job::Repair(s)), allowed,
+                    "fixture {what:?}, tool {kit:?}, parts {parts}");
+            }
+        }
+        sim.testbed_works(s, false, 0.0);
+    }
 }
 
 #[test]

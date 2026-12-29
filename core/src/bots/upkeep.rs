@@ -289,7 +289,7 @@ impl Sim {
             return (left && !self.works[vise].broken && !b.shuns(at, 2.0) && self.map.walk(me.pos, at) < MEND_WALK * me.wear * me.wear).then_some(goal);
         }
         let busy = self.theirs(i, b, goal);
-        (!self.works[vise].broken && !self.shop.broken.is_empty() && !busy && !b.shuns(at, 2.0) && self.map.walk(me.pos, at) < 10.0).then_some(goal)
+        (matches!(self.offer_works(i, vise), Some(Job::Rebuild(_, _))) && !busy && !b.shuns(at, 2.0) && self.map.walk(me.pos, at) < 10.0).then_some(goal)
     }
 
     /// Take a tool on the way out: somebody to mend, somebody to make the kits, then whatever
