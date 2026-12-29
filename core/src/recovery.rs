@@ -76,7 +76,7 @@ impl Sim {
             let next = if s.charge >= SWEEP_CHARGES as f32 { 0.0 } else { (1.0 - s.charge.fract()) * SWEEP_REFILL };
             out.extend_from_slice(&[
                 1.0, s.charge, SWEEP_CHARGES as f32, next, s.tick as f32, s.left(self.tick),
-                s.bearing.unwrap_or(-1.0), s.origin.x, s.origin.z, TAG_RANGE, a.boost,
+                s.bearing.unwrap_or(-1.0), s.origin.x, s.origin.z, TAG_RANGE, a.boost, SERVO_TIME, SERVO_GAIN,
             ]);
         } else {
             out.extend_from_slice(&[

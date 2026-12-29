@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 46;
+export const VERSION = 47;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
@@ -218,6 +218,15 @@ const readFate = (f) => (f[0] < 0 ? null : {
 export const snapshotTime = f => f[1];
 export const eventSequence = f => f[34];
 
+// A miner's clothing and loads use the same bits in a live suit and a sonar impression.
+function equipment(bits) {
+  const kit = (bits >> 13) & 7, torn = !!(bits & (1 << 17));
+  return {
+    kit, torn, harnessed: kit === KIT.harness && !torn, parts: !!(bits & (1 << 16)),
+    cells: (bits >> 3 & 1) + (bits >> 18 & 1),
+  };
+}
+
 export function decode(f) {
   const s = {
     tick: f[0], time: snapshotTime(f), outcome: f[2], act: f[3], clock: f[4], ambient: f[5],
@@ -281,9 +290,7 @@ export function decode(f) {
     repelled: !!(a[11] & 32), reeling: !!(a[11] & 64), setting: !!(a[11] & 128), escaped: !!(a[11] & 256), seared: !!(a[11] & 512),
     tool: (a[11] >> 10) & 3, native: !!(a[11] & 4096), job: a[12], jobT: a[13],
     // What a miner has on and carries shares these bits with a hunter's body and new skin.
-    strain: a[1] ? (a[11] >> 13) & 3 : 0, kit: a[1] ? KIT.none : (a[11] >> 13) & 7, parts: !a[1] && !!(a[11] & (1 << 16)),
-    torn: !a[1] && !!(a[11] & (1 << 17)), harnessed: !a[1] && ((a[11] >> 13) & 7) === KIT.harness && !(a[11] & (1 << 17)),
-    cells: a[1] ? 0 : (a[11] >> 3 & 1) + (a[11] >> 18 & 1),
+    strain: a[1] ? (a[11] >> 13) & 3 : 0, ...equipment(a[1] ? 0 : a[11]),
     sprayRescue: !!(a[11] & (1 << 23)),
     morph: a[1] && (a[11] >> 15) & 31 ? {
       kind: ((a[11] >> 15) & 31) - 1, tint: (a[11] >> 20) & 3, used: !!(a[11] & (1 << 22)),
@@ -319,11 +326,19 @@ export function decode(f) {
   s.sonarPrints = take(f[o++] ?? 0, 5, (p) => ({ x: p[0], z: p[1], yaw: p[2], crouch: !!p[3], life: p[4] }));
   const recovery = f[o++];
   if (recovery === 1) {
-    const [charge, capacity, next, tick, left, angle, x, z, range, boost] = f.subarray(o, o + 10);
-    s.me.sweep = { charge, capacity, next, tick, left, bearing: angle < 0 ? null : angle, x, z, range, boost };
+    const [charge, capacity, next, tick, left, angle, x, z, range, boost, boostDuration, boostGain] = f.subarray(o, o += 12);
+    s.me.sweep = { charge, capacity, next, tick, left, bearing: angle < 0 ? null : angle, x, z, range, boost, boostDuration, boostGain };
   } else if (recovery === 2) {
-    const [focus, tick, heard] = f.subarray(o, o + 3);
+    const [focus, tick, heard] = f.subarray(o, o += 3);
     s.me.lure = { focus, tick, heard };
+  }
+  // Version 46 films end here and have only standing and crouching silhouettes.
+  if (o < f.length) for (const print of s.sonarPrints) {
+    const [hit, vx, vz, pitch, bits, job, jobT, held, ore] = f.subarray(o, o += 9);
+    Object.assign(print, {
+      hit, vx, vz, pitch, job, jobT, held, ore, ...equipment(bits),
+      sprint: !!(bits & 2), core: !!(bits & 8), tool: (bits >> 10) & 3,
+    });
   }
   return s;
 }

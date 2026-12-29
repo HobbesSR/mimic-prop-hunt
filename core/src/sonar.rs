@@ -11,13 +11,14 @@ struct Wave {
     pending: Vec<usize>,
 }
 
-struct Print {
+pub(crate) struct Print {
     owner: usize,
     miner: usize,
-    hit: u32,
-    pos: V2,
-    yaw: f32,
-    crouch: bool,
+    pub hit: u32,
+    pub pos: V2,
+    pub yaw: f32,
+    pub crouch: bool,
+    pub pose: [f32; 8],
 }
 
 #[derive(Default)]
@@ -40,6 +41,7 @@ impl Sim {
     pub(crate) fn hear_sonar(&mut self, owner: usize) {
         let here = self.actors[owner].hidden();
         let Sonar { waves, prints } = &mut self.sonar;
+        let mut hits = Vec::new();
         prints.retain(|p| p.owner != owner || here && self.tick >= p.hit && (self.tick - p.hit) as f32 * DT < SONAR_LINGER);
         waves.retain_mut(|wave| {
             if wave.owner != owner { return true; }
@@ -49,24 +51,27 @@ impl Sim {
                 let a = &self.actors[miner];
                 if !a.alive || a.escaped { return false; }
                 if a.pos.dist(wave.origin) > radius { return true; }
-                // A second wave replaces an older image on contact, never between pulses.
-                prints.retain(|p| p.owner != owner || p.miner != miner);
-                prints.push(Print { owner, miner, hit: self.tick, pos: a.pos, yaw: a.yaw, crouch: a.crouch });
+                hits.push(miner);
                 false
             });
             !wave.pending.is_empty()
         });
+        // Freeze what the suit was doing here, before anybody drops a load or changes tools.
+        // A second wave replaces the older image only when it reaches the same suit.
+        for miner in hits {
+            let a = &self.actors[miner];
+            let pose = crate::snapshot::sonar_pose(self, a);
+            self.sonar.prints.retain(|p| p.owner != owner || p.miner != miner);
+            self.sonar.prints.push(Print { owner, miner, hit: self.tick, pos: a.pos, yaw: a.yaw, crouch: a.crouch, pose });
+        }
     }
 
-    pub(crate) fn write_sonar(&self, owner: usize, out: &mut Vec<f32>) {
-        let count = out.len();
-        out.push(0.0);
-        if !self.actors[owner].hidden() { return; }
-        for p in self.sonar.prints.iter().filter(|p| p.owner == owner) {
+    pub(crate) fn sonar_prints(&self, owner: usize) -> impl Iterator<Item = (&Print, f32)> + Clone {
+        let here = self.actors[owner].hidden();
+        self.sonar.prints.iter().filter_map(move |p| {
+            if !here || p.owner != owner { return None; }
             let life = 1.0 - self.tick.saturating_sub(p.hit) as f32 * DT / SONAR_LINGER;
-            if life <= 0.0 { continue; }
-            out[count] += 1.0;
-            out.extend_from_slice(&[p.pos.x, p.pos.z, p.yaw, u8::from(p.crouch) as f32, life]);
-        }
+            (life > 0.0).then_some((p, life))
+        })
     }
 }

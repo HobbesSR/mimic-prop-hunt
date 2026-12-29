@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { AWAKE, BTN, CRADLES_LEAST, DISGUISED, GAS, GRIP, HELD, JOB, KINDS, KIT_RACK, LIFT, ORE_CAP, PULL_ARC, SEAR, SIZE, STATION, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
+import { AWAKE, BTN, CRADLES_LEAST, DISGUISED, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, ORE_CAP, PULL_ARC, SEAR, SIZE, STATION, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
 import { shared } from '../web/src/gfx/shaders.js';
 import { Harm, isHarm } from '../web/src/harm.js';
 import { LocalSession, NetSession } from '../web/src/session.js';
@@ -122,10 +122,10 @@ for (const awake of [0, AWAKE.salvage]) test(`a snapshot decodes to exactly its 
     assert.ok(flat.every(Number.isFinite), 'every float is a number');
     assert.ok(s.actors.every((a) => a.x > 0 && a.x < SIZE.width && a.z > 0 && a.z < SIZE.depth));
     const work = s.me.work ? 4 + s.me.work.track.length * 2 : 0;
-    const floats = 160 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.heaps.length * 3 + s.tools.length * 4 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length + s.sonarPrints.length * 5;
+    const floats = 160 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.heaps.length * 3 + s.tools.length * 4 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length + s.sonarPrints.length * 14;
     assert.equal(!!s.me.sweep, !!awake && slot < 4);
     assert.equal(!!s.me.lure, !!awake && slot >= 4);
-    assert.equal(flat.length, floats + 1 + (s.me.sweep ? 10 : s.me.lure ? 3 : 0));
+    assert.equal(flat.length, floats + 1 + (s.me.sweep ? 12 : s.me.lure ? 3 : 0));
   }
   game.free();
 });
@@ -765,19 +765,30 @@ test('only the sender sees each stationary sonar return, including a distant, si
   try {
     const hunter = { slot: 3, mimic: true, x: 12, z: 12, yaw: 0, set: 1, kind: 4 };
     const other = { ...hunter, slot: 4, x: 14 };
-    const near = { slot: 0, mimic: false, x: 18, z: 12, yaw: 0.25 };
+    const near = { slot: 0, mimic: false, x: 18, z: 12, yaw: 0.25, vx: 2, pitch: -0.5 };
     const far = { ...near, slot: 1, x: 82, crouch: true };
     const pose = (tick) => game.pose({ tick, actors: [hunter, other, near, far], power: [] });
     const prints = (slot) => decode(game.snapshot(slot)).sonarPrints;
     pose(0);
+    game.gear(near.slot, KIT.harness, { cells: 1, ore: 4 });
+    game.gear(far.slot, KIT.drill);
     game.sonar(hunter.slot);
     pose(30);
     assert.equal(prints(hunter.slot).length, 1);
+    game.gear(near.slot, KIT.none);
     near.x = 24;
+    near.vx = -1;
     far.x = 80;
     pose(120);
     const heard = prints(hunter.slot);
     assert.deepEqual(heard.map(p => [p.x, p.z, p.yaw, p.crouch]), [[18, 12, 0.25, false], [80, 12, 0.25, true]]);
+    assert.deepEqual(heard.map(p => [p.hit, p.vx, p.pitch, p.kit, p.cells, p.ore]), [
+      [30, 2, -0.5, KIT.harness, 1, 4], [120, 2, -0.5, KIT.drill, 0, 0],
+    ]);
+    assert.ok(heard.every(p => !('slot' in p || 'name' in p || 'partner' in p)));
+    const old = decode(game.snapshot(hunter.slot).slice(0, -9 * heard.length));
+    assert.equal(old.sonarPrints[1].crouch, true);
+    assert.equal(old.sonarPrints[1].kit, undefined);
     assert.ok(heard[0].life < heard[1].life);
     assert.deepEqual(prints(near.slot), []);
     assert.deepEqual(prints(other.slot), []);

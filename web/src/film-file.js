@@ -31,7 +31,7 @@ export function readFilm(buffer, game) {
 
   const header = JSON.parse(new TextDecoder().decode(row()));
   // 44 added an event. Later versions append fields with defaults for older shots.
-  const compatible = header.version === VERSION || VERSION === 46 && [43, 44, 45].includes(header.version);
+  const compatible = header.version === VERSION || VERSION === 47 && [43, 44, 45, 46].includes(header.version);
   if (header.format !== 1 || !compatible || header.seed !== game.seed
     || header.miners !== game.miners || header.mimics !== game.mimics || header.awake !== game.awake) {
     throw new Error(mismatch);
