@@ -122,7 +122,7 @@ test('a snapshot decodes to exactly its own length, whoever it is for', () => {
     assert.ok(flat.every(Number.isFinite), 'every float is a number');
     assert.ok(s.actors.every((a) => a.x > 0 && a.x < SIZE.width && a.z > 0 && a.z < SIZE.depth));
     const work = s.me.work ? 4 + s.me.work.track.length * 2 : 0;
-    const floats = 157 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.heaps.length * 3 + s.tools.length * 4 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
+    const floats = 159 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.heaps.length * 3 + s.tools.length * 4 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length;
     assert.equal(flat.length, floats);
   }
   game.free();
@@ -199,7 +199,7 @@ test('the crew sees the plume, hunters see the repelling floor and old films kee
     air.update({ ...now, tick: now.tick + 1, clouds: [{ kind: GAS.pipe, x, z, level: now.burstBite }] }, true);
     assert.ok(data.every(v => v === 0), 'a harmless leak has no warning line');
 
-    air.update(decode(frame.subarray(0, -2)));
+    air.update(decode(frame.subarray(0, -4)));
     assert.equal(data[pixel + 1], crew[pixel], 'the old spray reached as far as the root');
   } finally {
     game.free();

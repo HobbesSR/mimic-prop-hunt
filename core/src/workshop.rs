@@ -3,6 +3,7 @@
 use crate::dormant::Awake;
 use crate::map::{BASE, Loot, MAINTENANCE, Map, PROCESSING, QUARTERS, REFINERY, SECTORS, Station};
 use crate::math::{Rng, V2};
+use crate::nav::Nav;
 use crate::sim::{DISGUISED, DT, Job, Lift, Sim, To, What};
 use crate::tuning::*;
 
@@ -76,9 +77,15 @@ impl Workshop {
     /// Deal the finds out among the shut lids. Every shift deals the same set, so luck decides which box
     /// has what and never whether it exists. How far in a box stands says what to hope for: tools where
     /// somebody was digging, cells in the back rooms, and one cell that was missed near the trunk.
-    pub fn deal(map: &mut Map, seed: u32, crew: usize, cells: usize, awake: Awake) -> Self {
+    pub fn deal(map: &mut Map, nav: &Nav, seed: u32, crew: usize, cells: usize, awake: Awake) -> Self {
         // Keep the lottery out of the match random stream.
         let mut rolls = Rng::new(seed ^ 0x7483_2b0d);
+        // Shut a couple more lids for the wall spares. Even a full crew keeps all its cells,
+        // heavy tools and collars. Favour the rooms where somebody left a job unfinished.
+        let mut spare: Vec<_> = map.spare_lids(nav).collect();
+        rolls.shuffle(&mut spare);
+        spare.sort_by_cached_key(|&h| std::cmp::Reverse(map.rung(map.props[h].front(0.5))));
+        for &h in spare.iter().take(2 * SPARE_PAIRS) { map.props[h].used = false; }
         let mut lids: Vec<usize> = (0..map.props.len()).filter(|&h| map.props[h].can_be_case()).collect();
         rolls.shuffle(&mut lids);
         let rungs: Vec<usize> = lids.iter().map(|&h| map.rung(map.props[h].front(0.5))).collect();
@@ -93,7 +100,9 @@ impl Workshop {
         for _ in hung..heavy + LEFT_OUT {
             for tool in [Loot::Drill, Loot::Harness] { put(tool, [3, 2, 1]); }
         }
-        if hung > 0 { for tool in [Loot::Wrench, Loot::Crimper] { put(tool, [3, 2, 1]); } }
+        for _ in 0..SPARE_PAIRS {
+            for tool in [Loot::Wrench, Loot::Crimper] { put(tool, [3, 2, 1]); }
+        }
         for k in 0..cells { put(Loot::Core, if k == 0 { [1, 2, 3] } else { [2, 3, 1] }); }
         for k in 0..lids.len() { put(if awake.has(Awake::SPARE_CANS) && k.is_multiple_of(2) { Loot::Can } else { Loot::Collar }, [1, 2, 3]); }
         let mut cases = vec![];

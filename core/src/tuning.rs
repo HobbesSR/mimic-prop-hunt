@@ -121,6 +121,8 @@ pub const CREW_PER_SET: usize = 3;
 pub const CREW_PER_HEAVY: usize = 4;
 /// And how many more of each the mine hides than such a crew would be issued. The wall has none.
 pub const LEFT_OUT: u8 = 1;
+/// Extra wrench and crimper pairs stowed away in the mine, beyond the issued tools.
+pub const SPARE_PAIRS: usize = 1;
 /// Seconds the drill takes over a lump. There is nothing to aim.
 pub const DRILL: f32 = 0.6;
 /// Seat the bit once per hold, then cut through one growth stage at a time.

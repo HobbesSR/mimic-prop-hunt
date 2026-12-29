@@ -127,6 +127,7 @@ fn stock_scales_and_equipment_can_be_swapped_and_returned() {
         let heavy = crew.div_ceil(CREW_PER_HEAVY) as u8;
         assert_eq!(sim.shop.rack, [copies, 0, 0, copies], "the last shift never hung up the rest");
         for tool in [Loot::Drill, Loot::Harness] { assert_eq!(sim.hidden_away(tool), (heavy + LEFT_OUT) as usize); }
+        for tool in [Loot::Wrench, Loot::Crimper] { assert_eq!(sim.hidden_away(tool), SPARE_PAIRS); }
         assert_eq!(sim.shop.kits, KIT_START);
         let full = waking(crew, Awake::FULL_WALL);
         assert_eq!(full.shop.rack, [copies, heavy, heavy, copies]);
@@ -174,7 +175,7 @@ fn every_shift_deals_the_same_finds_and_no_lid_is_empty() {
         for seed in 0..12 {
             let sim = Sim::new(seed, crew, 1);
             let lids: Vec<_> = sim.map.props.iter().enumerate().filter(|(_, p)| p.can_be_case()).collect();
-            assert_eq!(lids.len(), LIDS * (SECTORS - 1));
+            assert_eq!(lids.len(), LIDS * (SECTORS - 1) + 2 * SPARE_PAIRS);
             let mut finds: Vec<_> = lids.iter().map(|(_, p)| p.loot as u8).collect();
             finds.sort_unstable();
             assert!(!finds.contains(&(Loot::Empty as u8)));
@@ -602,6 +603,29 @@ fn a_lift_called_in_the_dark_takes_as_long_as_any_other() {
     assert!(matches!(sim.lift, Lift::Called(t) if t > LIFT_ETA - 1.0));
     for _ in 0..(LIFT_ETA / DT) as usize + 5 { sim.step(); }
     assert!(matches!(sim.lift, Lift::Open(_)));
+}
+
+#[test]
+fn spare_workshop_tools_have_their_own_lids_and_leave_the_wall_stock_intact() {
+    for (find, worn) in [(Loot::Wrench, Kit::None), (Loot::Crimper, Kit::Drill)] {
+        let mut sim = stage(3);
+        let rack = sim.shop.rack;
+        let lid = sim.map.props.iter().position(|p| p.can_be_case() && p.loot == find).unwrap();
+        sim.actors[0].kit = worn;
+        work_at(&mut sim, 0, Focus::Prop(lid));
+        assert_eq!(sim.shop.rack, rack);
+        assert_eq!(sim.hidden_away(find), SPARE_PAIRS - 1);
+        assert_eq!(sim.offer(0, Focus::Prop(lid)), None);
+        if worn == Kit::None {
+            assert_eq!(sim.actors[0].kit, find.kit());
+            assert!(sim.tools.is_empty());
+        } else {
+            assert_eq!(sim.actors[0].kit, worn);
+            assert_eq!(sim.tools[0].kit, find.kit());
+            tap(&mut sim, 1, Focus::Tool(0));
+            assert_eq!(sim.actors[1].kit, find.kit());
+        }
+    }
 }
 
 #[test]

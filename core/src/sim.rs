@@ -636,7 +636,7 @@ impl Sim {
         let mut sim = Sim {
             seed,
             awake,
-            shop: Workshop::deal(&mut map, seed, miners, found + SPARE_CELLS, awake),
+            shop: Workshop::deal(&mut map, &nav, seed, miners, found + SPARE_CELLS, awake),
             gas: Gas::new(&map, miners),
             works: vec![Works::default(); map.stations.len()],
             map,
