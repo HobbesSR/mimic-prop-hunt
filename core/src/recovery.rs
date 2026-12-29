@@ -4,7 +4,7 @@ use crate::dormant::Awake;
 use crate::math::V2;
 use crate::sim::{DISGUISED, DT, Sim, Team};
 use crate::tuning::*;
-use std::f32::consts::{FRAC_PI_4, TAU};
+use std::f32::consts::FRAC_PI_4;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Sweep {
@@ -12,7 +12,8 @@ pub struct Sweep {
     pub charge: f32,
     pub tick: u32,
     pub origin: V2,
-    pub bearing: Option<f32>,
+    /// One of eight sectors. Only the snapshot needs the angle in radians.
+    pub bearing: Option<u8>,
     /// For the balance report only. Neither the bots nor the wire use a source handle.
     pub source: Option<usize>,
 }
@@ -29,8 +30,8 @@ fn remaining(tick: u32, start: u32, duration: f32) -> f32 {
 }
 
 impl Sweep {
-    fn direction(offset: V2) -> f32 {
-        ((offset.yaw() / FRAC_PI_4).round() * FRAC_PI_4).rem_euclid(TAU)
+    fn direction(offset: V2) -> u8 {
+        ((offset.yaw() / FRAC_PI_4).round() as i32).rem_euclid(8) as u8
     }
 
     pub(crate) fn left(&self, tick: u32) -> f32 {
@@ -76,7 +77,8 @@ impl Sim {
             let next = if s.charge >= SWEEP_CHARGES as f32 { 0.0 } else { (1.0 - s.charge.fract()) * SWEEP_REFILL };
             out.extend_from_slice(&[
                 1.0, s.charge, SWEEP_CHARGES as f32, next, s.tick as f32, s.left(self.tick),
-                s.bearing.unwrap_or(-1.0), s.origin.x, s.origin.z, TAG_RANGE, a.boost, SERVO_TIME, SERVO_GAIN,
+                s.bearing.map_or(-1.0, |octant| f32::from(octant) * FRAC_PI_4),
+                s.origin.x, s.origin.z, TAG_RANGE, a.boost, SERVO_TIME, SERVO_GAIN,
             ]);
         } else {
             out.extend_from_slice(&[

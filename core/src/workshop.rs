@@ -85,7 +85,9 @@ impl Workshop {
         let mut spare: Vec<_> = map.spare_lids(nav).collect();
         rolls.shuffle(&mut spare);
         spare.sort_by_cached_key(|&h| std::cmp::Reverse(map.rung(map.props[h].front(0.5))));
-        for &h in spare.iter().take(2 * SPARE_PAIRS) { map.props[h].used = false; }
+        let reserved = spare.len().min(2 * SPARE_PAIRS);
+        let (tool_lids, bonus_lids) = spare.split_at_mut(reserved);
+        for &h in tool_lids.iter() { map.props[h].used = false; }
         let mut lids: Vec<usize> = (0..map.props.len()).filter(|&h| map.props[h].can_be_case()).collect();
         rolls.shuffle(&mut lids);
         let rungs: Vec<usize> = lids.iter().map(|&h| map.rung(map.props[h].front(0.5))).collect();
@@ -115,10 +117,9 @@ impl Workshop {
         cases.sort_unstable();
         // Keep the same tools and cells in the same mine when comparing the trial with a quiet shift.
         if awake.has(Awake::SALVAGE) {
-            let rest = &mut spare[2 * SPARE_PAIRS..];
-            rolls.shuffle(rest);
+            rolls.shuffle(bonus_lids);
             let mut personal = [0; SECTORS];
-            for &h in rest.iter() {
+            for &h in bonus_lids.iter() {
                 let sector = map.sector_at(map.props[h].pos);
                 if personal[sector] == BOOSTS_PER_SECTOR { continue; }
                 personal[sector] += 1;

@@ -3,7 +3,7 @@ use mimic_core::map::*;
 use mimic_core::math::*;
 use mimic_core::sim::*;
 use mimic_core::tuning::*;
-use mimic_core::workshop::Kit;
+use mimic_core::workshop::{Kit, Workshop};
 
 fn stage(crew: usize) -> Sim {
     waking(crew, Awake::PLAYED)
@@ -1025,7 +1025,7 @@ fn a_sweep_is_a_single_paid_reading_from_the_place_the_key_was_pressed() {
     sim.steer(0, Input { buttons: btn::SWEEP, ..Input::default() });
     sim.step();
     let first = sim.actors[0].sweep;
-    assert_eq!(first.bearing, Some(0.0));
+    assert_eq!(first.bearing, Some(0));
     assert_eq!(first.charge, (SWEEP_CHARGES - 1) as f32);
     sim.actors[0].pos = at + v2(3.0, 0.0);
     for _ in 0..5 { sim.step(); }
@@ -1036,7 +1036,7 @@ fn a_sweep_is_a_single_paid_reading_from_the_place_the_key_was_pressed() {
     sim.actors[0].pos = at + v2(3.0, 0.0);
     button(&mut sim, 0, btn::SWEEP);
     let second = sim.actors[0].sweep;
-    assert_eq!(second.bearing, Some(std::f32::consts::FRAC_PI_2));
+    assert_eq!(second.bearing, Some(2));
     assert!(second.charge < 1.0);
     button(&mut sim, 0, btn::SWEEP);
     assert_eq!(sim.actors[0].sweep.tick, second.tick);
@@ -1045,6 +1045,33 @@ fn a_sweep_is_a_single_paid_reading_from_the_place_the_key_was_pressed() {
     button(&mut sim, 0, btn::SWEEP);
     assert!(sim.actors[0].sweep.tick > second.tick);
     assert!(sim.actors[0].sweep.bearing.is_none() && sim.actors[0].sweep.charge < 1.0);
+}
+
+#[test]
+fn recovery_tags_wrap_all_eight_bearings_and_send_radians() {
+    use std::f32::consts::FRAC_PI_4;
+    let mut sim = waking(3, Awake::SALVAGE);
+    sim.shop.cases.truncate(1);
+    let tag = sim.map.props[sim.shop.cases[0]].pos;
+    for sector in 0..8 {
+        let angle = f32::from(sector) * FRAC_PI_4;
+        sim.actors[0].pos = tag - V2::facing(angle) * 2.0;
+        sim.actors[0].sweep.charge = 1.0;
+        button(&mut sim, 0, btn::SWEEP);
+        assert_eq!(sim.actors[0].sweep.bearing, Some(sector));
+        let mut snapshot = vec![];
+        mimic_core::snapshot::write(&sim, 0, 0, &mut snapshot);
+        // A miner's private sweep ends with the bearing, origin, range and three servo fields.
+        assert_eq!(snapshot[snapshot.len() - 7], angle);
+    }
+}
+
+#[test]
+fn a_workshop_with_no_spare_lids_skips_the_extra_cartridges() {
+    let mut sim = stage(3);
+    for prop in &mut sim.map.props { prop.used = false; }
+    Workshop::deal(&mut sim.map, &sim.nav, 42, 3, 1, Awake::SALVAGE);
+    assert!(!sim.map.props.iter().any(|p| p.loot == Loot::Boost));
 }
 
 #[test]
