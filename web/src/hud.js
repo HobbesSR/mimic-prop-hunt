@@ -410,6 +410,10 @@ export class Hud {
       }
       if (s.lift !== LIFT_STATE.waiting) return ['Stop every rider', s.grid ? 'Catch a straggler.' : 'Strike in the dark.', null, ['grip', 'emptyLift']];
       if (!s.grid) return ['Hunt in darkness', 'Avoid their lamps.', null, ['shade', 'grip']];
+      if (s.sonarPrints?.length && !s.me.calling) {
+        const count = s.sonarPrints.length;
+        return [count === 1 ? '1 sonar echo' : `${count} sonar echoes`, 'Turn to see where they were.', null, ['sonar', 'eye']];
+      }
       if (s.me.site && !s.clouds.some(c => c.own && c.stage)) return ['Plant a spore', 'Aim low near a machine.', null, ['target', 'G', 'spore']];
       const shell = disguise(me.kind);
       if (s.me.lure && s.me.canSignal) {
