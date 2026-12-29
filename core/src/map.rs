@@ -215,7 +215,7 @@ impl Prop {
 }
 
 /// An upright box standing on the floor.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Obb {
     pub c: V2,
     pub hx: f32,
@@ -266,6 +266,22 @@ impl Obb {
             (q.z, self.world(v2(0.0, l.z.signum())))
         }
     }
+    /// Whether the box stops a walking circle. Allow a step away from
+    /// contact. Rounding a corner takes less room than a square pad.
+    pub(crate) fn blocks_walk(&self, from: V2, to: V2, radius: f32) -> bool {
+        let step = to - from;
+        if self.push(from).1.dot(step) >= 0.0 { return false; }
+        let (gap, normal) = self.push(to);
+        if normal.dot(step) <= 0.0 { return gap < radius; }
+
+        // The closest point lies between the ends. Project the box on
+        // the perpendicular to the walk and leave room for the radius.
+        let across = step.norm().perp();
+        let axis = self.local(across);
+        let extent = self.hx * axis.x.abs() + self.hz * axis.z.abs();
+        (self.c - from).dot(across).abs() < extent + radius
+    }
+
     /// Where a 3D ray meets the box, grown by `pad`.
     pub fn ray(&self, o: V2, oy: f32, d: V2, dy: f32, pad: f32) -> Option<f32> {
         let (lo, ld) = (self.local(o - self.c), self.local(d));
@@ -745,13 +761,18 @@ impl Map {
 
     /// Whether two points at eye level can see each other past rock and tall props.
     pub fn sees(&self, a: V2, b: V2) -> bool {
+        self.sees_past(a, b, std::iter::empty())
+    }
+
+    pub(crate) fn sees_past(&self, a: V2, b: V2, mut extra: impl Iterator<Item = Prop>) -> bool {
         let d = b - a;
         let len = d.len();
         if len < 0.05 {
             return true;
         }
         let dir = d * (1.0 / len);
-        self.cast(a, dir, len) >= len && !self.screened(a, dir, len - 0.5)
+        let range = len - 0.5;
+        self.cast(a, dir, len) >= len && !self.screened(a, dir, range) && !extra.any(|p| p.screens(a, dir, range))
     }
 
     /// A bud sits on the floor. Even a low box can hide its roots.
