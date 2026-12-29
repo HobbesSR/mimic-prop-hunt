@@ -83,6 +83,8 @@ export class Renderer {
     this.retiringMaterials = [];
     this.shapes = propGeometry();
     prepareShells(this.shapes);
+    // Every mine uses the same two poses. Keep the warmed shader across changes of scene.
+    this.sonarPrints = new SonarPrints();
     this.casting = new Casting(this.gl, this.shapes, this.depthOnly);
     bakeTextures(this.gl, surfaces);
     LAMP_LIGHT.forEach((c, i) => shared.uLampColor.value[i].setRGB(...c, THREE.LinearSRGBColorSpace));
@@ -118,7 +120,6 @@ export class Renderer {
   #retireMine() {
     this.#releaseMaterials();
     this.outlines.clear();
-    this.sonarPrints?.dispose();
     this.bodies?.forEach(body => body.dispose());
     this.echoBodies?.forEach(body => body.dispose());
     for (const resource of this.mineResources) {
@@ -137,7 +138,6 @@ export class Renderer {
     this.time = 0;
     this.pings = [];
     this.echoBodies = [];
-    this.sonarPrints = new SonarPrints();
     this.panels = [];
     this.find.clear();
     this.shakes = new Map();
@@ -697,7 +697,7 @@ export class Renderer {
     gl.compile(this.find.scene, this.find.camera);
     gl.setRenderTarget(null);
     gl.compile(this.find.flat, this.find.camera);
-    gl.compile(new THREE.Group().add(this.sonarPrints.spare), this.camera);
+    gl.compile(this.sonarPrints.spare, this.camera);
   }
 
   /** Move a recorded view to another instant without carrying a jet,

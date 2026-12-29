@@ -111,11 +111,4 @@ export class SonarPrints {
     gl.render(this.scene, camera);
     gl.autoClear = autoClear;
   }
-
-  dispose() {
-    for (const mesh of this.scene.children) mesh.material.dispose();
-    for (const geometry of this.poses) geometry.dispose();
-    this.material.dispose();
-    this.scene.clear();
-  }
 }
