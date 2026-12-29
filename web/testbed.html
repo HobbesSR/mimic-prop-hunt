@@ -30,10 +30,19 @@
   #switches:not(:empty) { margin-top: 0.8rem; }
   #help, #facts, #tag { position: fixed; pointer-events: none; text-shadow: 0 0 4px #000, 0 0 2px #000; }
   #help { left: 1.2rem; bottom: 1rem; max-width: calc(100vw - 21rem); color: #cfc6b1; display: flex; flex-wrap: wrap; gap: 0.2rem 1.4rem; }
+  #help[hidden] { display: none; }
   #help b { color: var(--bone); }
   #facts { left: 1.2rem; top: 1rem; font-size: 1.05rem; white-space: pre-line; }
   #hud { right: 19rem; }
   .bare #hud { right: 0; }
+  #work canvas { width: min(calc(95vw - 19rem), 157vh); }
+  .bare #work canvas { width: min(95vw, 157vh); }
+  /* Space goes through it to the picture, except on its button. */
+  #card { position: fixed; left: calc(50vw - 9.5rem); top: 50%; translate: -50% -50%; width: min(30rem, calc(100vw - 22rem)); padding: 1rem 1.3rem 1.2rem; background: rgb(4 5 6 / 0.86); border-radius: 4px; pointer-events: none; }
+  .bare #card { left: 50vw; }
+  #card h2 { font-size: 1.35rem; margin: 0 0 0.5rem; }
+  #card p { margin: 0; text-wrap: pretty; }
+  #card button { margin-top: 0.9rem; pointer-events: auto; }
   #tag { transform: translate(-50%, -140%); background: rgb(4 5 6 / 0.8); padding: 0.15rem 0.55rem; border-radius: 3px; white-space: nowrap; }
   #boot { position: fixed; inset: 0; display: grid; place-items: center; background: #000; }
   .bare :is(#panel, #help, #facts, #tag) { display: none; }
@@ -41,7 +50,8 @@
 </head>
 <body>
 <canvas id="view" aria-label="The scene"></canvas>
-<div id="hud" class="miner" hidden><div id="top"></div></div>
+<div id="hud" class="miner" hidden><div id="top"></div><div id="work"><canvas aria-label="Hold E and work with the mouse or arrow keys"></canvas></div></div>
+<div id="card" aria-live="polite" hidden><h2></h2><p></p><button id="notes">Copy what happened</button></div>
 <p id="facts"></p>
 <p id="tag" hidden></p>
 <p id="help">
