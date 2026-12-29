@@ -83,7 +83,7 @@ export class Renderer {
     this.retiringMaterials = [];
     this.shapes = propGeometry();
     prepareShells(this.shapes);
-    // Every mine uses the same two poses. Keep the warmed shader across changes of scene.
+    // Keep the warmed sonar shader across changes of scene. Each contact gets its own pose.
     this.sonarPrints = new SonarPrints();
     this.casting = new Casting(this.gl, this.shapes, this.depthOnly);
     bakeTextures(this.gl, surfaces);

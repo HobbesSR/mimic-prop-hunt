@@ -246,6 +246,12 @@ test('sonar leaves a stationary miner through rock across the mine, then fades a
     view.actors.set(100, { ...live.actors.get(0), slot: 100, x: 30, z: 40 });
     renderer.draw(0, view, look);
     out.frozen = { before, after: renderer.sonarPrints.scene.children[0].position.toArray() };
+    // A seek can replace a whole wave without an empty frame in between.
+    const pool = renderer.sonarPrints.scene.children;
+    const first = pool[0];
+    snap.sonarPrints = [{ ...print, hit: 12, z: 60 }];
+    renderer.draw(0, view, look);
+    out.reused = pool.length === 1 && first.visible && first.position.z === 60;
     const visible = () => renderer.sonarPrints.scene.children.some((mesh) => mesh.visible);
     const check = (patch, camera = look) => {
       renderer.draw(0, { ...view, ...patch }, camera);
@@ -270,6 +276,7 @@ test('sonar leaves a stationary miner through rock across the mine, then fades a
     assert.ok(faded.total < bright.total * 0.2, `the return fades in place on ${quality}: ${JSON.stringify(seen[quality])}`);
   }
   assert.deepEqual(seen.frozen.before, seen.frozen.after);
+  assert.ok(seen.reused, 'reuse an expired impression on the frame its replacement arrives');
   for (const state of ['roaming', 'miner', 'dead', 'outcome', 'outside', 'expired', 'missing', 'seat']) {
     assert.equal(seen[state], false, `no sonar print in ${state}`);
   }

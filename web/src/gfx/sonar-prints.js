@@ -44,6 +44,14 @@ class Impression extends THREE.Group {
     });
   }
 
+  show(life, height) {
+    this.visible = true;
+    for (const { uniforms } of [this.fabric, this.gear]) {
+      uniforms.uLife.value = life;
+      uniforms.uHeight.value = height;
+    }
+  }
+
   release() {
     this.visible = false;
     this.key = undefined;
@@ -170,33 +178,31 @@ export class SonarPrints {
     if (!on || !snap.sonarPrints?.length) return this.clear();
     const pool = this.scene.children;
     for (const suit of pool) suit.visible = false;
-    const taken = new Set();
-    let count = 0;
+    // Reserve each surviving pose once, even when two contacts overlap.
+    const fresh = [];
     for (const print of snap.sonarPrints) {
       if (!(print.life > 0)) continue;
-      // Earlier contacts expire first. A surviving suit keeps its own frozen vertices.
       const key = [snap.slot, print.hit, print.x, print.z, print.yaw, print.crouch].join('/');
-      let suit = pool.find(s => !s.visible && s.key === key);
-      if (!suit) {
-        suit = pool.find(s => s.key === undefined);
-        if (!suit) {
-          suit = new Impression();
-          this.scene.add(suit);
-        }
-        const body = liveSuit(print, view, bodies, taken);
-        const source = body ?? fromRecord(print, snap, scenery);
-        suit.capture(source, print, key);
-        if (!body) source.dispose();
-      }
-      count++;
-      suit.visible = true;
-      for (const { uniforms } of [suit.fabric, suit.gear]) {
-        uniforms.uLife.value = print.life;
-        uniforms.uHeight.value = height;
-      }
+      const suit = pool.find(s => !s.visible && s.key === key);
+      if (suit) suit.show(print.life, height);
+      else fresh.push({ print, key });
     }
+    // A cut can replace a whole wave in one frame. Reuse its suits immediately.
     for (const suit of pool) if (!suit.visible && suit.key !== undefined) suit.release();
-    if (!count) return;
+    const taken = new Set();
+    for (const { print, key } of fresh) {
+      let suit = pool.find(s => !s.visible);
+      if (!suit) {
+        suit = new Impression();
+        this.scene.add(suit);
+      }
+      const body = liveSuit(print, view, bodies, taken);
+      const source = body ?? fromRecord(print, snap, scenery);
+      suit.capture(source, print, key);
+      if (!body) source.dispose();
+      suit.show(print.life, height);
+    }
+    if (!pool.some(suit => suit.visible)) return;
     // A separate depth buffer lets the suits occlude themselves through solid rock.
     // Draw after the lens so the ordinary distance blur cannot erase their helmets.
     gl.setRenderTarget(null);
