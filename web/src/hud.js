@@ -18,7 +18,7 @@ import { FOOT, TOP, Waymarks, arrange, hang, toolWork, waymarks } from './waymar
 import { FIND } from './gfx/find.js';
 import { cause, stoppage } from './spray-line.js';
 import { urge } from './struggle.js';
-import { NEEDS, PIPE_REPAIR_GEAR, REPAIR_GEAR, CALL_PERIOD, atCall, bayPrompt, callAge, condition, fault, foundTool, gear, has, haul, oreRoom, peg } from './workshop.js';
+import { NEEDS, PIPE_REPAIR_GEAR, REPAIR_GEAR, bayPrompt, condition, fault, foundTool, gear, has, haul, oreRoom, peg } from './workshop.js';
 
 const CRADLE = KINDS.findIndex((k) => k.name === 'cell cradle');
 const $ = (s) => document.querySelector(s);
@@ -432,8 +432,6 @@ export class Hud {
         if (s.me.lure.heard > 0) return ['A miner picked it up', 'Listen for footsteps.', null, ['scan', 'walk', 'grip']];
         return ['Gear tag armed', 'Wait for a sweep.', null, [shell.calling, 'Wait', 'scan']];
       }
-      if (s.me.calling) return ['Imitating a case', 'Wait for the last pull.', null, [shell.calling, 'Wait', 'grip']];
-      if (s.me.canSignal) return ['Lure a miner', 'Imitate a field case.', null, [shell.folded, 'E', shell.calling]];
       if (s.me.job === JOB.sabotage || s.me.offer === JOB.sabotage) {
         return this.scenery.stations[s.me.focusId]?.what === STATION.strings
           ? ['Cut the lights', 'Darken the diggings.', null, ['strings', 'Hold E', 'lampOff']]
@@ -695,20 +693,10 @@ export class Hud {
         return ['Left mouse', m.set >= 1 ? 'Spring at their back' : 'Grab', 0];
       }
       if (m.breakaway > 0) return ['', 'Wait to grab', m.breakaway];
-      if (m.canSignal && !m.scanned) {
-        if (m.lure) {
-          if (!m.calling) return ['E', 'Fake a gear tag', 0];
-          if (m.lure.focus < 1) return ['E', 'Cancel · Concentrating', m.lure.focus];
-          return ['E', m.lure.heard > 0 ? 'Go quiet · A miner heard you' : 'Go quiet · Tag armed', 0];
-        }
-        if (!m.calling) return ['E', 'Imitate an amber case', 0];
-        const own = s.actors.find((a) => a.slot === s.slot);
-        const source = atCall(s, own);
-        if (source) {
-          const age = callAge(s, source);
-          const next = age < 0.8 ? 'Calling' : `Call in ${Math.ceil(CALL_PERIOD - age)} s`;
-          return ['E', `Silence · ${next}`, age / CALL_PERIOD];
-        }
+      if (m.canSignal && m.lure && !m.scanned) {
+        if (!m.calling) return ['E', 'Fake a gear tag', 0];
+        if (m.lure.focus < 1) return ['E', 'Cancel · Concentrating', m.lure.focus];
+        return ['E', m.lure.heard > 0 ? 'Go quiet · A miner heard you' : 'Go quiet · Tag armed', 0];
       }
       if (m.set >= 1) return null;
       if (m.set > 0 && m.set < 1) return m.setting ? ['', `Folding away${slowed}`, m.set] : ['', `Unfolding${slowed}`, 1 - m.set];
@@ -787,8 +775,7 @@ export class Hud {
           : m.laden ? 'Your hands are full' : 'Both hooks are full', 0];
       }
       if (m.offer) {
-        const label = atCall(s, p) ? 'Search amber case' : `Search the ${KINDS[p.kind].says}`;
-        return ['E', label, 0, canScan ? { scan: true } : null];
+        return ['E', `Search the ${KINDS[p.kind].says}`, 0, canScan ? { scan: true } : null];
       }
       if (!KINDS[p.kind].opens) return null;
       return ['', used ? 'Already empty' : 'Hands full', 0, !used && canScan ? { scan: true } : null];
@@ -1182,18 +1169,6 @@ export class Hud {
     }
     const goal = this.#goal(target, s, me, renderer);
     if (goal) want.push(goal);
-    if (!me.mimic && me.alive && !s.me.held && !s.me.laden && s.lift === LIFT_STATE.waiting && !s.me.work && !s.me.guarding) {
-      // Let the listener turn towards one double-click even when the
-      // transmitter is round a bend. The other calls stay on the map.
-      const pulse = s.calls.find((p) => callAge(s, p) < 1.45 && Math.hypot(me.x - p.x, me.z - p.z) > 3);
-      if (pulse) {
-        const bearing = this.#goal(pulse, s, me, renderer);
-        if (bearing) {
-          if (goal && Math.abs(bearing.x - goal.x) < 135 && Math.abs(bearing.y - goal.y) < 44) bearing.y += 46;
-          want.push(bearing);
-        }
-      }
-    }
     const box = $('#marks');
     while (this.marks.length < want.length) { const e = document.createElement('span'); e.append(document.createElementNS('http://www.w3.org/2000/svg', 'svg'), new Text()); e.firstChild.setAttribute('viewBox', '0 0 16 16'); box.append(e); this.marks.push(e); }
     this.marks.forEach((e, i) => {

@@ -1,7 +1,7 @@
 import { BTN, JOB, TICK } from '../core.js';
 import { clamp } from '../session.js';
 import { FIND } from '../gfx/find.js';
-import { fieldCalls } from '../workshop.js';
+import { recoveryCues } from '../workshop.js';
 
 const INTRO = 144;
 const OUTRO = 108;
@@ -72,7 +72,7 @@ export class Film {
       const speed = r.passed ? r.lesson.endingSpeed ?? 1 : r.action.speed?.(r) ?? 1;
       const before = r.now;
       const view = r.frame(speed / FPS, pilot);
-      fieldCalls(view, before);
+      recoveryCues(view, before);
       light = lightReading(view.harm, light, speed / FPS);
       view.harm = light;
       const { yaw, pitch } = r.body;

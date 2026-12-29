@@ -9,7 +9,7 @@ import { LocalSession, NetSession } from '../web/src/session.js';
 import { DIALS, SCENES } from '../web/src/testbed/scenes.js';
 import { Stage } from '../web/src/testbed/stage.js';
 import { Air } from '../web/src/gfx/gas.js';
-import { CALL_PERIOD, fieldCalls } from '../web/src/workshop.js';
+import { recoveryCues } from '../web/src/workshop.js';
 
 const read = (p) => readFile(new URL(`../${p}`, import.meta.url));
 const core = await loadCore(await read('web/dist/mimic.wasm'));
@@ -124,7 +124,7 @@ for (const awake of [0, AWAKE.salvage]) test(`a snapshot decodes to exactly its 
     assert.ok(flat.every(Number.isFinite), 'every float is a number');
     assert.ok(s.actors.every((a) => a.x > 0 && a.x < SIZE.width && a.z > 0 && a.z < SIZE.depth));
     const work = s.me.work ? 4 + s.me.work.track.length * 2 : 0;
-    const floats = 160 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.heaps.length * 3 + s.tools.length * 4 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length + s.sonarPrints.length * 14;
+    const floats = 160 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.heaps.length * 3 + s.tools.length * 4 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length + s.sonarPrints.length * 14;
     assert.equal(!!s.me.sweep, !!awake && slot < 4);
     assert.equal(!!s.me.lure, !!awake && slot >= 4);
     assert.equal(flat.length, floats + 1 + (s.me.sweep ? 12 : s.me.lure ? 3 : 0));
@@ -139,28 +139,14 @@ test('the suit sounds once per sweep, miss or successful imitation, even across 
     ['lure', { heard: 2 }, 1],
   ]) {
     const events = [];
-    const before = { slot: 2, calls: [], time: 1, me: { [key]: { tick: 0 } } };
+    const before = { slot: 2, time: 1, me: { [key]: { tick: 0 } } };
     const snap = { ...before, time: 1.1, me: { [key]: { ...reading, tick: 64 } } };
-    fieldCalls({ snap, events }, { ...before, slot: 1 }); // Changed seats.
-    fieldCalls({ snap, events }, before);
-    fieldCalls({ snap, events }, snap);
-    fieldCalls({ snap: { ...snap, time: 1.2 }, events }, snap);
+    recoveryCues({ snap, events }, { ...before, slot: 1 }); // Changed seats.
+    recoveryCues({ snap, events }, before);
+    recoveryCues({ snap, events }, snap);
+    recoveryCues({ snap: { ...snap, time: 1.2 }, events }, snap);
     assert.deepEqual(events, [{ what: 'recovery', a: 2, b: tone }]);
   }
-});
-
-test('both clicks reach the hive exactly once even across repeated network frames', () => {
-  const source = { x: 0, y: 1, z: 0, sector: 2 };
-  const snap = { slot: 4, calls: [source] };
-  const period = CALL_PERIOD;
-  const events = [];
-  let previous = { ...snap, time: period - 0.02 };
-  for (const t of [0.01, 0.01, 0.16, 0.29, 0.33, 0.33, 0.4]) {
-    const next = { ...snap, time: period + t };
-    fieldCalls({ snap: next, events }, previous);
-    previous = next;
-  }
-  assert.deepEqual(events.map(e => [e.what, e.b]), [['fieldCall', 0], ['fieldCall', 1]]);
 });
 
 test('the plume stays put and grows in both views after its owner moves away', () => {

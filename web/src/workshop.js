@@ -119,31 +119,13 @@ export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
   return ['', `${item.name} · ${from.hint}`, 0, { uses: id, from: from.picture }];
 }
 
-/** Seconds between the double clicks of a field case. */
-export const CALL_PERIOD = 6.4;
-
-export function callAge(s, p) {
-  return (s.time + 0.71 * p.x + 0.39 * p.z) % CALL_PERIOD;
-}
-
-// Cross each beat once, even when several frames use the same packet.
-// Both clicks are on the recording. Each sends its own short echo.
-export function fieldCalls({ snap, events }, previous) {
-  if (!previous || snap.outcome || previous.slot !== snap.slot) return;
-  const elapsed = Math.min(0.25, snap.time - previous.time);
-  if (elapsed <= 0) return;
-  // The suit plays a private response once per reading, even if the server repeats the frame.
+// The suit plays a private response once per reading, even if the server repeats the frame.
+export function recoveryCues({ snap, events }, previous) {
+  if (!previous || snap.outcome || previous.slot !== snap.slot || snap.time <= previous.time) return;
   // A hunter hears only that their reply reached a scanner.
   const reader = snap.me?.sweep ?? snap.me?.lure;
   const last = previous.me?.sweep ?? previous.me?.lure;
   if (reader?.tick && reader.tick !== last?.tick && (reader.left > 0 || reader.heard > 0)) {
     events.push({ what: 'recovery', a: snap.slot, b: reader.bearing === null ? 0 : 1 });
   }
-  for (const p of snap.calls) {
-    const age = callAge(snap, p);
-    if (age < elapsed) events.push({ what: 'fieldCall', a: -1, b: 0, x: p.x, z: p.z });
-    if (age >= 0.3 && age < 0.3 + elapsed) events.push({ what: 'fieldCall', a: -1, b: 1, x: p.x, z: p.z });
-  }
 }
-
-export const atCall = (s, p) => s.calls.find((c) => c.x === p.x && c.z === p.z);

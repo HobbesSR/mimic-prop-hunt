@@ -425,7 +425,7 @@ const [width, height] = values.size.split('x').map(Number);
 const { open, problems, close } = await launch({ width, height });
 async function capture(name) {
   if (!Object.hasOwn(SCENES, name)) throw new Error('Unknown scene');
-  const wake = values.wake ?? { lightboard: 'light-board', cut: 'light-board', flare: 'flares', broadcast: 'case-calls', lure: 'case-calls' }[name];
+  const wake = values.wake ?? { lightboard: 'light-board', cut: 'light-board', flare: 'flares' }[name];
   const page = await open(`&seed=${seed}${wake ? `&wake=${wake}` : ''}`);
   try {
     await page.waitForFunction(() => globalThis.mh?.game.view, null, { timeout: 20000 });

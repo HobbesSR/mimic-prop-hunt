@@ -19,7 +19,7 @@ import { Air, Spores } from './gas.js';
 import { model, propGeometry, stationGeometry } from './models.js';
 import { MACHINES, SECTOR_PAINT, banks } from '../regions.js';
 import { BROKEN, paint } from '../glyphs.js';
-import { NEEDS, callAge, fault, peg } from '../workshop.js';
+import { NEEDS, fault, peg } from '../workshop.js';
 import { kitGeometry, tornHarness } from './workshop.js';
 import { stringLights } from './strings.js';
 import { plumb, tankSign } from './spray-line.js';
@@ -228,12 +228,8 @@ export class Renderer {
     this.#toolWall(plain);
     this.#servicePlates();
     plumb(this.stations, add);
-    this.beacons = [];
     this.purchase = new Purchase();
     this.caught = null;
-    this.beaconArt = this.#callSign();
-    // The first is made with the mine, so that its shader is too.
-    this.#addBeacon();
     this.veins = scenery.veins.map((v, i) => ({ ...v, mesh: add(model(`vein.${i}`), v.x, 0, v.z, v.yaw, objectMaterial()) }));
     for (const d of scenery.doors) { add(model(`portal.${d.half}`), d.x, 0, d.z, d.alongX ? Math.PI / 2 : 0); this.#signs(d); }
 
@@ -529,47 +525,6 @@ export class Renderer {
     }
   }
 
-  #callSign() {
-    const { g, texture } = this.#canvas(128, 128);
-    const glow = g.createRadialGradient(64, 64, 4, 64, 64, 64);
-    glow.addColorStop(0, '#ffb332'); glow.addColorStop(1, '#ff850000');
-    g.fillStyle = glow; g.fillRect(0, 0, 128, 128);
-    g.strokeStyle = '#ffe09b'; g.lineWidth = 8; g.lineCap = 'round';
-    g.fillStyle = '#fff6c9';
-    g.beginPath(); g.arc(64, 64, 11, 0, Math.PI * 2); g.fill();
-    for (const a of [0, Math.PI]) {
-      for (const r of [29, 47]) {
-        g.beginPath(); g.arc(64, 64, r, a - 0.7, a + 0.7); g.stroke();
-      }
-    }
-    this.mineResources.add(texture);
-    return texture;
-  }
-
-  #addBeacon() {
-    const material = new THREE.SpriteMaterial({ map: this.beaconArt, depthWrite: false, blending: THREE.AdditiveBlending });
-    this.mineResources.add(material);
-    const sprite = new THREE.Sprite(material);
-    sprite.visible = false;
-    this.beacons.push(sprite);
-    this.scene.add(sprite);
-  }
-
-  #fieldCalls(s, me) {
-    while (this.beacons.length < s.calls.length) this.#addBeacon();
-    this.beacons.forEach((sprite, i) => {
-      const call = s.calls[i];
-      sprite.visible = !!call && (!me.mimic || me.set < 0.5);
-      if (!sprite.visible) return;
-      const age = callAge(s, call);
-      const blink = Math.exp(-5 * (age < 0.3 ? age : age - 0.3));
-      const d = Math.hypot(me.x - call.x, me.z - call.z);
-      sprite.material.opacity = 0.4 + 0.6 * blink;
-      sprite.position.set(call.x, call.y + 0.19, call.z);
-      sprite.scale.setScalar(0.24 + 0.027 * d + 0.08 * blink);
-    });
-  }
-
   /** What to look for: the call box by the gate, and the two banks of sockets behind the cage. */
   #liftSigns() {
     const sign = (plate) => {
@@ -635,9 +590,6 @@ export class Renderer {
         break;
       case 'made': case 'sabotage':
         ring({ range: 9, speed: 10, color: [0.97, 0.53, 0.14], strength: 0.7 });
-        break;
-      case 'fieldCall':
-        ring({ range: 8, speed: 12, color: [1, 0.64, 0.19], strength: e.b ? 0.65 : 1, tail: 0.87 });
         break;
       case 'footstep': ring({ range: 4 + 6 * e.b, color: [0.22, 0.75, 1.0], strength: 0.5 + 0.6 * e.b }); break;
       case 'falseStep': {
@@ -932,7 +884,6 @@ export class Renderer {
 
   #dressProps(dt, view, me) {
     const { snap } = view;
-    this.#fieldCalls(snap, me);
     for (const [h, v] of this.shakes) { const n = v - dt * 2.6; if (n <= 0) this.shakes.delete(h); else this.shakes.set(h, n); }
     const mark = snap.me.focus === FOCUS.prop && snap.me.offer ? snap.me.focusId : -1;
     const shiver = (h) => { const v = this.shakes.get(h) ?? 0; return v > 0 ? Math.sin(v * Math.PI) : 0; };

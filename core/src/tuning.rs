@@ -132,7 +132,6 @@ pub const UPROOT_STAGE: f32 = 0.9;
 pub const ROOT_SIGHT: f32 = 7.0;
 /// Lumps that stand out of a seam far enough for a pick. The drill cuts all `ORE_CAP`.
 pub const LOOSE: i32 = 2;
-pub const CASE_RANGE: f32 = 18.0;
 /// Recovery tags answer only a charged sweep. Moving before the next reading gives a new bearing.
 pub const SWEEP_CHARGES: u8 = 2;
 pub const SWEEP_REFILL: f32 = 18.0;
@@ -308,8 +307,9 @@ pub const BLOCK_REACH: f32 = 1.6;
 /// If there is no room to run, stick with the job for a sprint instead.
 pub const FLEE_MIN: f32 = 2.0;
 pub const FLEE_FOR: f32 = 3.0;
-/// Maximum extra walking cost to investigate a field call along a route.
-pub const CALL_DETOUR: f32 = 9.0;
+/// How close a lid that a sweep points at has to be before a bot turns aside for it, and the most extra walking it will do.
+pub const LEAD_RANGE: f32 = 18.0;
+pub const LEAD_DETOUR: f32 = 9.0;
 /// Bot miners spend their first charge away from the lift and their second after moving.
 pub const FIRST_SWEEP: f32 = 12.0;
 pub const NEXT_SWEEP: f32 = 7.0;

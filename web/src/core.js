@@ -15,7 +15,7 @@ export const CART_ROLL = -4.65;
 
 /** Input bits: `btn` in core/src/sim.rs. */
 /** Rules that are built but asleep: `Awake` in core/src/dormant.rs. */
-export const AWAKE = { toolWear: 1, lightBoard: 2, flares: 4, spareCans: 8, caseCalls: 16, fullWall: 32, salvage: 64 };
+export const AWAKE = { toolWear: 1, lightBoard: 2, flares: 4, spareCans: 8, fullWall: 32, salvage: 64 };
 /** The bits for a list such as "flares,light-board", or "all". */
 export function waking(list) {
   const names = (list ?? '').split(',');
@@ -326,7 +326,6 @@ export function decode(f) {
   s.flares = take(flares, 5, (p) => ({ x: p[0], y: p[1], z: p[2], left: p[3], strength: p[4] }));
   s.mists = take(f[36], 4, (p) => ({ x: p[0], z: p[1], radius: p[2], age: p[3] }));
   s.cleared = take(cleared, 2, (p) => ({ handle: p[0], left: p[1] }));
-  s.calls = take(f[83], 4, (p) => ({ x: p[0], y: p[1], z: p[2], sector: p[3] }));
   s.clouds = take(f[87], 6, (p) => {
     const cloud = { kind: p[0], x: p[1], z: p[2], level: p[3] };
     if (p[0] === GAS.pipe) Object.assign(cloud, { station: p[4], leaking: !!p[5] });

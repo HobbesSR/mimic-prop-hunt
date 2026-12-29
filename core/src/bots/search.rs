@@ -5,9 +5,10 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Lid {
     pub at: V2,
-    // Sound can place the box through rock. Only sight puts a face on it.
-    face: Option<(u8, V2)>,
-    pub ringing: bool,
+    kind: u8,
+    front: V2,
+    /// In the wedge of the miner's own last sweep.
+    pub swept: bool,
     /// Nothing left in it. Only an empty cradle is still worth remembering.
     open: bool,
 }
@@ -15,11 +16,11 @@ pub(super) struct Lid {
 impl Lid {
     /// Something everybody knows the place of.
     pub fn known(p: &Prop) -> Self {
-        Lid { at: p.pos, face: Some((p.kind, p.front(0.6))), ringing: false, open: p.used }
+        Lid { at: p.pos, kind: p.kind, front: p.front(0.6), swept: false, open: p.used }
     }
 
     pub fn cradle(self) -> bool {
-        self.face.is_some_and(|(kind, _)| kind == CRADLE)
+        self.kind == CRADLE
     }
 
     /// Somewhere to put a cell.
@@ -28,10 +29,7 @@ impl Lid {
     }
 
     pub fn approach(self) -> (V2, f32, f32) {
-        match self.face {
-            Some((kind, front)) => (front, KINDS[kind as usize].h * 0.6, 0.45),
-            None => (self.at, 0.75, 1.45),
-        }
+        (self.front, KINDS[self.kind as usize].h * 0.6, 0.45)
     }
 
     pub fn wanted(self, sim: &Sim) -> bool {
@@ -88,16 +86,8 @@ impl Sim {
     pub(super) fn notice_lids(&self, b: &mut Brain, me: &Actor) {
         // Replace observations in sight. Keep a remembered target round a
         // bend until the miner returns, even if it got up and walked away.
-        let known: Vec<V2> = b.lids.iter().filter(|l| l.face.is_some() && self.in_view(me, l.at)).map(|l| l.at).collect();
-        b.lids.retain_mut(|lid| {
-            if self.in_view(me, lid.at) {
-                return false;
-            }
-            if me.pos.dist(lid.at) <= CASE_RANGE {
-                lid.ringing = false;
-            }
-            lid.ringing || lid.face.is_some()
-        });
+        let known: Vec<V2> = b.lids.iter().filter(|l| self.in_view(me, l.at)).map(|l| l.at).collect();
+        b.lids.retain(|lid| !self.in_view(me, lid.at));
         let mut see = |p: &Prop| {
             if (p.tempting() || p.kind == CRADLE) && self.in_view(me, p.pos) {
                 b.lids.push(Lid::known(p));
@@ -107,18 +97,10 @@ impl Sim {
         for a in self.actors.iter().filter(|a| a.hidden() && a.tag <= 0.0) {
             see(&a.disguise());
         }
-        for h in self.calls_at(me.pos) {
-            let Some(p) = self.prop(h) else { continue };
-            if let Some(lid) = b.lids.iter_mut().find(|l| l.at == p.pos) {
-                lid.ringing = true;
-            } else {
-                b.lids.push(Lid { at: p.pos, face: None, ringing: true, open: false });
-            }
-        }
         // A sweep may make a familiar lid tempting. It never supplies one through a wall.
         if self.awake.has(Awake::SALVAGE) {
             for lid in &mut b.lids {
-                lid.ringing = !lid.cradle() && me.sweep.covers(self.tick, lid.at);
+                lid.swept = !lid.cradle() && me.sweep.covers(self.tick, lid.at);
             }
         }
         // An exposed hunter is outlined through walls. A real box and a
@@ -134,19 +116,19 @@ impl Sim {
         b.lids.sort_unstable_by(|a, b| a.at.x.total_cmp(&b.at.x).then(a.at.z.total_cmp(&b.at.z)));
     }
 
-    /// The same gamble for a real lid and a disguise. A second transmitter
-    /// in the room, or a hunter seen here moments ago, makes it worth fuel.
+    /// The same gamble for a real lid and a disguise. A second lid
+    /// in the wedge, or a hunter seen here moments ago, makes it worth fuel.
     fn scan_chance(&self, i: usize, b: &Brain, lid: Lid) -> f32 {
         let me = &self.actors[i];
         let sector = self.map.sector_at(lid.at);
         let crowded = b.lids.iter().any(|p| p.at != lid.at && self.map.sector_at(p.at) == sector
-            && lid.ringing && p.ringing);
+            && lid.swept && p.swept);
         let odds = b.odds(lid.at, self.time, self.hive()) - SIGN_USUAL * self.hive() as f32;
         let cover = self.actors.iter().enumerate().any(|(j, a)| {
             j != i && a.free_miner() && a.pos.dist(lid.at) < SPRAY_RANGE && self.map.sees(a.pos, lid.at)
         });
         let mut chance = 0.10 + 0.56 * b.caution + me.fear * 0.002;
-        if lid.ringing { chance += 0.10; }
+        if lid.swept { chance += 0.10; }
         if crowded { chance += 0.22; }
         chance += SCAN_HUNCH * odds;
         if me.light < 0.4 { chance += 0.12; }
@@ -265,16 +247,22 @@ mod tests {
 
     #[test]
     fn a_case_and_a_copy_leave_the_same_memory() {
-        let mut sim = Sim::waking(14, 4, 1, crate::dormant::Awake::CASE_CALLS);
+        let mut sim = Sim::waking(14, 4, 1, Awake::SALVAGE);
+        sim.tick = 1;
+        sim.shop.cases.truncate(1);
         let h = sim.shop.cases[0];
         let p = sim.map.props[h].clone();
         let mut me = sim.actors[0].clone();
         me.pos = p.front(1.1);
         me.yaw = (p.pos - me.pos).yaw();
+        sim.actors[0].pos = me.pos;
+        sim.sweep(0);
+        me.sweep = sim.actors[0].sweep;
+        assert_eq!(me.sweep.source, Some(h));
         let mut real = Brain::default();
         sim.notice_lids(&mut real, &me);
         let target = real.lid(p.pos).unwrap();
-        assert!(target.ringing && target.face.is_some());
+        assert!(target.swept);
 
         sim.map.props[h].used = true;
         let hunter = &mut sim.actors[4];
@@ -284,19 +272,23 @@ mod tests {
         hunter.native = false;
         hunter.set = 1.0;
         hunter.calling = true;
+        hunter.concentration = CONCENTRATE;
+        sim.sweep(0);
+        me.sweep = sim.actors[0].sweep;
+        assert_eq!(me.sweep.source, Some(DISGUISED + 4));
         let mut copy = Brain::default();
         sim.notice_lids(&mut copy, &me);
         assert_eq!(real.lids, copy.lids);
         assert_eq!(sim.scan_chance(0, &real, target), sim.scan_chance(0, &copy, copy.lid(p.pos).unwrap()));
 
-        // The call stops. A miner facing away must go back to discover
+        // The reading fades. A miner facing away must go back to discover
         // that the lid itself is gone too.
         me.pos = p.front(1.6);
         me.yaw = (me.pos - p.pos).yaw();
         sim.actors[4].set = 0.0;
-        sim.actors[4].calling = false;
+        sim.tick += (READING_TIME / DT).ceil() as u32 + 1;
         sim.notice_lids(&mut copy, &me);
-        assert!(!copy.lid(p.pos).unwrap().ringing);
+        assert!(!copy.lid(p.pos).unwrap().swept);
         me.pos = p.front(1.1);
         me.yaw = (p.pos - me.pos).yaw();
         sim.notice_lids(&mut copy, &me);

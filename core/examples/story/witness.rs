@@ -74,7 +74,7 @@ impl Witness {
                 (slot @ None, true) => {
                     *slot = Some((now, d));
                     let what = SHAPES[q.kind as usize];
-                    if i < self.miners { say(format!("      (H{} is that {what}, {d:.0} m off{})", h + 1 - self.miners, if q.calling { ", clicking" } else { "" })); }
+                    if i < self.miners { say(format!("      (H{} is that {what}, {d:.0} m off{})", h + 1 - self.miners, if q.calling { ", faking a tag" } else { "" })); }
                     else {
                         let load = if p.carrying() { format!(", carrying {}", cargo(p)) }
                             else if p.job != Job::None { ", busy".into() } else { String::new() };

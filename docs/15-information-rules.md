@@ -12,7 +12,6 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - The reminder to face an attacker with idle hands appears only on a visible, unfolded hunter in front and in reach. During a scan the same advice applies to every prop.
 - Turning the graphics down must not show a miner more. Every level draws the haze, so a figure down the passage stands out equally on all of them.
 - They hear skittering, setting down, the crack of a spring and sonar, placed in space and muffled by rock.
-- Both teams get the same nearby [case calls](14.9-dormant.md#case-calls), sorted by position. Position and time alone drive the sound, rings, map and prompt.
 - A [gear sweep](14.9-dormant.md#recovery-tags) gives its user a sector or a miss. Real and false tags share every cue. Only the answering hunter gets a reply. Neither learns the other's identity or position. Boost receipts and timers are private.
 - An exposed mimic has an amber outline through walls until its tag fades. The outline follows the shell even if the hunter changes shape or sets during the tag.
 - A grappled teammate is outlined in red and named at any distance, because rescue is the point. A miner can see both outlines when the two overlap. A free miner aiming a jet at a hunter in a snare or grapple sees the friend they could free. The cone updates as both move.
@@ -45,7 +44,7 @@ The report shows every hiding place and everyone's path through the mine. The co
 
 ## Bots
 
-Bots play by what a person could know. A miner remembers lids by location and steers around the footprints of nearby props it has seen, including those without lids. A tall prop can hide another from view. Turning away while a hunter gets up leaves a stale lead until the miner looks back. A case call gives a location through rock. Only looking gives the shape. A miner is not told where another is going, or [what they look after](22.7.4-roles.md). What a miner thinks about [where the hunters are](22.7.1-hunches.md) comes from its own eyes and ears and the crew's feed, and an imagined noise worries it as much as a real one.
+Bots play by what a person could know. A miner remembers lids by location and steers around the footprints of nearby props it has seen, including those without lids. A tall prop can hide another from view. Turning away while a hunter gets up leaves a stale lead until the miner looks back. A miner is not told where another is going, or [what they look after](22.7.4-roles.md). What a miner thinks about [where the hunters are](22.7.1-hunches.md) comes from its own eyes and ears and the crew's feed, and an imagined noise worries it as much as a real one.
 
 A hunter can see a helmet turning or infer a direction from two footsteps. Letting the miner go quiet and turn a corner leaves the hunter following the last sound. A hunter considers the charge in a can private even after it sees a worker draw. The hive shares catches and coordinates cuts. See [the bots](22.7-bots.md#perception-limits) for approximations.
 

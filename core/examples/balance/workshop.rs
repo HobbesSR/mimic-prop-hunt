@@ -108,15 +108,6 @@ impl Sample {
             }
             if !calling {
                 for i in 0..self.miners { self.heard[j * self.miners + i] = false; }
-            } else if !stats.salvage_trial {
-                for (i, miner) in sim.actors[..self.miners].iter().enumerate() {
-                    let heard = &mut self.heard[j * self.miners + i];
-                    if !*heard && miner.alive && !miner.escaped && sim.hears_call(miner.pos, h) {
-                        *heard = true;
-                        stats.heard[1] += 1;
-                        if sim.act == 0 { stats.heard[0] += 1; }
-                    }
-                }
             }
             self.calling[j] = calling;
         }
