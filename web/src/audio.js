@@ -23,6 +23,9 @@ export class Audio {
     limit.threshold.value = -14; limit.ratio.value = 7;
     this.master.connect(limit).connect(ctx.destination);
     this.setVolume(this.volume);
+    // A browser fetches what it needs to place a sound only once something asks, and until it is here every
+    // sound comes from nowhere. Ask now, before anything springs.
+    ctx.createPanner().panningModel = 'HRTF';
 
     const seconds = 3, n = ctx.sampleRate * seconds;
     this.white = ctx.createBuffer(1, n, ctx.sampleRate);

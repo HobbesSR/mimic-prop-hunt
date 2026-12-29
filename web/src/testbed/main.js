@@ -2,11 +2,13 @@
 import { applyPalette } from '../palette.js';
 import * as THREE from 'three';
 import { Audio } from '../audio.js';
-import { loadCore } from '../core.js';
+import { JOB, KINDS, TOOL, loadCore } from '../core.js';
 import { Dashboard } from '../dashboard.js';
 import { loadModels } from '../gfx/models.js';
 import { Renderer } from '../gfx/renderer.js';
 import { loadSurfaces, shared } from '../gfx/shaders.js';
+import { Input } from '../input.js';
+import { Mechanism } from '../mechanism.js';
 import { clamp } from '../session.js';
 import { Hands } from './hands.js';
 import { DIALS, PLACES, SCENES } from './scenes.js';
@@ -19,8 +21,10 @@ const VIEWS = { eyes: 'Their own eyes', round: 'Round a point' };
 const LEVELS = ['low', 'laptop', 'medium', 'high'];
 const STEP = 0.01;
 const dash = new Dashboard($('#top')), audio = new Audio();
+/** The game's own hands, close-up and prompt, for a scene that is played. */
+const input = new Input($('#view')), mechanism = new Mechanism($('#work canvas'));
 
-const bench = { scene: SCENES[0], region: 0, values: {}, level: 'medium', stage: null, renderer: null, shared, eye: null, held: null, foot: null };
+const bench = { scene: SCENES[0], region: 0, values: {}, level: 'medium', stage: null, renderer: null, shared, eye: null, held: null, foot: null, trial: null };
 let core;
 
 // ---- Scenes ----
@@ -42,6 +46,7 @@ function start(scene, { region = scene.region ?? 0, seed = bench.stage?.seed ?? 
     old?.free();
   }
   const { stage } = bench;
+  halt();
   stage.clear();
   Object.assign(bench, { scene, region, held: null, values: { ...scene.dials, ...values } });
   // Dials a scene leaves out go back to how the game has them.
@@ -51,6 +56,7 @@ function start(scene, { region = scene.region ?? 0, seed = bench.stage?.seed ?? 
   stage.pose();
   const set = scene.set(stage, region, bench.values);
   stage.things = set.things;
+  bench.trial = scene.trial ? new scene.trial(core, stage, set.things) : null;
   things?.forEach((t, i) => { if (stage.things[i]) [stage.things[i].x, stage.things[i].z, stage.things[i].yaw] = t; });
   stage.pose();
   bench.eye = new Eye(stage, { ...set, view: view ?? scene.view, yaw: yaw ?? stage.me.yaw, pitch: pitch ?? set.pitch, orbit: orbit ?? set.orbit });
@@ -67,6 +73,76 @@ function listen() {
 }
 for (const when of ['pointerdown', 'keydown', 'visibilitychange']) document.addEventListener(when, listen);
 
+// ---- A scene that is played ----
+
+let wanted = false;
+/** Start a round. The page needs hold of the mouse first, because turning is what is being judged. */
+function play() {
+  if (bench.trial.round) return;
+  if (!input.locked) { wanted = true; input.lock(); return; }
+  wanted = false;
+  // A slider that still had the focus would swallow the keys.
+  document.activeElement?.blur();
+  hands.rest();
+  bench.trial.begin();
+  const { yaw, pitch } = bench.trial.cast[0];
+  Object.assign(input, { yaw, pitch, active: true, taps: 0 });
+  input.guide(null);
+  cut();
+}
+/** Give the page back, and leave any round unfinished. */
+function halt() {
+  wanted = input.active = false;
+  input.guide(null);
+  input.release();
+  bench.trial?.stop();
+  hands.rest();
+  cut();
+}
+/** The eyes jump between a round and the picture before it, and neither should ring with the other's sounds. */
+function cut() { bench.renderer.lastSlot = null; bench.renderer.pings.length = 0; mechanism.key = null; }
+input.onLock = (locked) => {
+  if (!bench.trial) return;
+  if (locked && wanted) play();
+  else if (!locked && bench.trial.round) halt();
+};
+
+/** One frame of a round, just as the game draws one. */
+function playOn(dt) {
+  const { trial, stage, renderer } = bench, view = bench.view = trial.frame(dt, input), look = { yaw: input.yaw, pitch: input.pitch };
+  const { snap } = view, { me } = snap, body = view.actors.get(snap.slot);
+  renderer.draw(dt, view, look);
+  input.guide(me.work);
+  $('#hud').hidden = false;
+  $('#hud').className = me.work ? 'miner working' : 'miner';
+  if (me.work?.job === JOB.search) mechanism.draw(me.work, KINDS[stage.scenery.props[me.work.id].kind].says, me.charges > 0 && body.tool !== TOOL.spray && !me.laden, me.kit);
+  dash.draw(snap, stage.scenery, false);
+  if (audio.ctx) {
+    audio.update(dt, view, look, trial.round.game);
+    for (const e of view.events) audio.play(e, snap.slot, false);
+  }
+  if (!trial.settle()) return;
+  input.active = false;
+  input.guide(null);
+  cut();
+  if (trial.done) input.release();
+}
+/** What stands on the picture between rounds. */
+function card() {
+  const { trial } = bench, shown = trial && !trial.round;
+  $('#card').hidden = !shown;
+  if (!shown) return;
+  const { title, text } = trial.card;
+  if ($('#card h2').textContent !== title) $('#card h2').textContent = title;
+  if ($('#card p').textContent !== text) $('#card p').textContent = text;
+  // Nobody can point at a button while the page has the mouse.
+  $('#notes').hidden = input.locked || !trial.results.length;
+}
+$('#notes').addEventListener('click', async () => {
+  const text = `${link()}\n\n${bench.trial.notes(audio.ctx)}`;
+  try { await navigator.clipboard.writeText(text); say('Copied. Paste it with what you heard, and what you listened on.'); } catch { say(text); }
+});
+
 // ---- The panel ----
 
 const pick = (box, list, now, choose) => $(box).replaceChildren(...list.map(([id, text]) => button(text, id === now, () => choose(id))));
@@ -82,6 +158,8 @@ function panel() {
     eye.view = view;
     panel();
   });
+  // A scene that is played says for itself what the hands do.
+  $('#help').hidden = !!scene.trial;
   $('#moves').textContent = eye.view === 'eyes' ? 'walk' : 'slide the floor';
   $('#lift').hidden = eye.view === 'eyes';
   $('#where').hidden = scene.region === undefined;
@@ -181,6 +259,8 @@ function floor(x, y) {
 const hold = (t, x, y) => { const foot = bench.renderer.project(t.x, 0, t.z); bench.foot = foot ? { x: foot.x - x, y: foot.y - y } : { x: 0, y: 0 }; };
 
 const act = {
+  away: () => !!bench.trial && input.locked,
+  go: () => play(),
   turn: (dx, dy) => bench.eye.turn(dx, dy),
   move: (dx, dy) => bench.eye.move(dx, dy),
   zoom: (amount) => bench.eye.zoom(amount),
@@ -191,6 +271,7 @@ const act = {
     if (over) { $('#tag').textContent = over.name; $('#tag').style.left = `${x}px`; $('#tag').style.top = `${y}px`; }
   },
   grab(x, y) {
+    if (bench.trial) { play(); return false; }
     const { t } = under(x, y) ?? {};
     $('#tag').hidden = true;
     $('#view').classList.add('held');
@@ -222,9 +303,13 @@ $('#time').addEventListener('click', time);
 // ---- Frames ----
 
 function draw(dt) {
-  const { stage, renderer, scene, eye, values } = bench;
+  const { stage, renderer, scene, eye, values, trial } = bench;
+  trial?.deal(values);
+  card();
+  if (trial?.round) { playOn(dt); return; }
   if (hands.edge) eye.turn(hands.edge * 420 * dt, 0);
-  eye.stroll(hands.walk, dt);
+  // Whoever stands at the lock stays there between rounds.
+  if (!trial) eye.stroll(hands.walk, dt);
   if (!hands.held) $('#view').classList.remove('held');
   for (const key of Object.keys(scene.dials)) if (values[key] !== null) DIALS[key].turn?.(values[key], bench);
   // The mine can run slowly while the camera does not. It never quite stops, or walkers would freeze upright.
@@ -236,6 +321,7 @@ function draw(dt) {
   scene.tell?.(bench.view.snap, values);
   renderer.draw(film, bench.view, look);
   $('#hud').hidden = !scene.dash;
+  $('#hud').className = 'miner';
   if (scene.dash) dash.draw(scene.dash(values, bench.view.snap), stage.scenery, !!values.hive);
   if (!scene.sound || !audio.ctx) return;
   audio.update(film, bench.view, look, stage.game);
@@ -271,4 +357,4 @@ try {
 }
 
 // A handle for the browser test and for scripts.
-if (new URLSearchParams(location.search).has('debug')) Object.assign(globalThis, { tb: { bench, audio, hands, start, draw, link, SCENES } });
+if (new URLSearchParams(location.search).has('debug')) Object.assign(globalThis, { tb: { bench, audio, hands, input, start, draw, link, SCENES } });

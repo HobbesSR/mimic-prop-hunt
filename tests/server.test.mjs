@@ -164,18 +164,38 @@ test('only the built game is served, and only its own page may play', async () =
   await assert.rejects(client({ origin: 'http://elsewhere.example' }).open);
 });
 
-test('the match waits for the lift, and everyone gets one report once it is over', async () => {
+/** Rooms without a network, where a whole match takes a second or so. `seed` settles which match it is. */
+async function quickRooms({ seed, ...options }) {
   const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
   // The same rules, a few hundred steps at a time.
-  const quick = { privateGame: (...of) => { const game = core.privateGame(...of), step = game.step.bind(game); game.step = () => { for (let i = 0; i < 400 && !decode(game.snapshot(0)).outcome; i++) step(); }; return game; } };
-  const rooms = new Rooms(quick, { ride: 0.4 });
+  // The seed alone no longer settles a match, so a test that names one has a secret to go with it.
+  const deal = (any, miners, mimics, secret) => (seed === undefined ? core.privateGame(any, miners, mimics, secret) : core.privateGame(seed, miners, mimics, [2, 3, 5, 7]));
+  const quick = { privateGame: (...of) => { const game = deal(...of), step = game.step.bind(game); game.step = () => { for (let i = 0; i < 400 && !decode(game.snapshot(0)).outcome; i++) step(); }; return game; } };
+  const rooms = new Rooms(quick, options);
   const player = () => {
-    const socket = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, terminate() {}, told: [], got: [] });
-    socket.send = (m) => (typeof m === 'string' ? socket.told.push(JSON.parse(m)) : socket.got.push({ at: performance.now(), f: Float32Array.from(m) }));
+    const socket = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, terminate() {}, told: [], got: [], order: [] });
+    socket.send = (m) => {
+      if (typeof m === 'string') { const said = JSON.parse(m); socket.told.push(said); socket.order.push(said.t); return; }
+      // The light map is bytes. Everything else is floats.
+      const f = Float32Array.from(m);
+      socket.got.push({ at: performance.now(), f });
+      if (!(m instanceof Uint8Array)) socket.order.push(isReport(f) ? 'report' : decode(f).outcome ? 'outcome' : 'playing');
+      socket.onsent?.();
+    };
     rooms.connect(socket);
     socket.say = (m) => socket.emit('message', JSON.stringify(m), false);
+    socket.count = (what) => socket.order.filter((o) => o === what).length;
     return socket;
   };
+  return { rooms, player };
+}
+async function eventually(test, what) {
+  for (let i = 0; i < 400; i++) { if (test()) return; await new Promise((done) => setTimeout(done, 25)); }
+  assert.fail(`waited too long for ${what}`);
+}
+
+test('the match waits for the lift, and everyone gets one report once it is over', async () => {
+  const { rooms, player } = await quickRooms({ ride: 0.4 });
   try {
     const [a, b] = [player(), player()];
     a.say({ t: 'host' });
@@ -193,6 +213,85 @@ test('the match waits for the lift, and everyone gets one report once it is over
       const before = p.got.slice(0, p.got.indexOf(stories[0]));
       assert.ok(decode(before.at(-1).f).outcome > 0, 'and it comes after the outcome');
     }
+  } finally {
+    rooms.close();
+  }
+});
+
+test('a player who has fallen behind still sees the outcome before the report', async () => {
+  const { rooms, player } = await quickRooms({ seed: 33, ride: 0, linger: 0.4 });
+  try {
+    const [a, b, c] = [player(), player(), player()];
+    a.say({ t: 'host' });
+    const { code } = a.told[0];
+    for (const p of [b, c]) p.say({ t: 'join', code });
+    // One queue fills partway through the match and drains some snapshots after the end. The other never drains.
+    let after = 0;
+    a.onsent = () => {
+      if (a.count('playing') === 3) b.bufferedAmount = c.bufferedAmount = 300000;
+      if (a.count('outcome') && ++after === 5) b.bufferedAmount = 0;
+    };
+    a.say({ t: 'begin' });
+    await eventually(() => a.order.at(-1) === 'lobby' && a.count('report'), 'the lobby to open again');
+    assert.ok(b.count('playing') < a.count('playing'), 'the slow player missed ordinary snapshots');
+    for (const p of [a, b, c]) {
+      assert.equal(p.count('report'), 1);
+      const at = p.order.indexOf('outcome');
+      assert.ok(at >= 0 && at < p.order.indexOf('report'), p.order.join(' '));
+      assert.equal(p.order.at(-1), 'lobby');
+    }
+    assert.equal(c.count('outcome'), 1, 'a full queue is given only the one it must have');
+  } finally {
+    rooms.close();
+  }
+});
+
+test('a friend who arrives after the result waits for the next shift', async () => {
+  const { rooms, player } = await quickRooms({ seed: 33, ride: 0, linger: 0.4 });
+  try {
+    const [a, b, late, later] = [player(), player(), player(), player()];
+    a.say({ t: 'host' });
+    const { code } = a.told[0], host = a.told[0].you;
+    b.say({ t: 'join', code });
+    a.say({ t: 'begin' });
+    await eventually(() => a.count('report') && b.count('report'), 'both reports');
+    late.say({ t: 'join', code });
+    assert.equal(late.told.at(-1).playing, true, 'told that a match is still ending');
+    await eventually(() => late.told.at(-1).playing === false, 'the lobby to open again');
+    assert.equal(late.count('start'), 0);
+    assert.equal(late.got.length, 0, 'nothing of a match they were not in');
+    for (const p of [a, b, late]) {
+      const { code: same, host: still, players } = p.told.at(-1);
+      assert.deepEqual([same, still, players.length], [code, host, 3]);
+    }
+
+    a.say({ t: 'begin' });
+    await eventually(() => [a, b, late].every((p) => p.order.at(-1) === 'playing'), 'the next shift');
+    assert.deepEqual([a, b, late].map((p) => p.count('start')), [2, 2, 1]);
+    // A match that is still running has a bot to spare.
+    later.say({ t: 'join', code });
+    assert.equal(later.count('start'), 1);
+    await eventually(() => later.count('playing'), 'the late arrival to see the mine');
+  } finally {
+    rooms.close();
+  }
+});
+
+test('the room opens again when everyone who played has gone', async () => {
+  const { rooms, player } = await quickRooms({ seed: 33, ride: 0, linger: 0.4 });
+  try {
+    const [a, late] = [player(), player()];
+    a.say({ t: 'host' });
+    const { code } = a.told[0];
+    a.say({ t: 'begin' });
+    await eventually(() => a.count('report'), 'the report');
+    late.say({ t: 'join', code });
+    a.emit('close');
+    await eventually(() => late.told.at(-1).playing === false, 'the lobby to open again');
+    const { host, you } = late.told.at(-1);
+    assert.equal(host, you, 'and whoever is left can start');
+    late.say({ t: 'begin' });
+    await eventually(() => late.count('playing'), 'a new shift');
   } finally {
     rooms.close();
   }
