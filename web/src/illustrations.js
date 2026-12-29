@@ -7,7 +7,7 @@ import { valveNumber } from './spray-line.js';
 import { svg } from './glyphs.js';
 import { INK, SIGN_INK } from './palette.js';
 import { gesture } from './gestures.js';
-import { REPAIR_GEAR } from './workshop.js';
+import { PIPE_REPAIR_GEAR, REPAIR_GEAR } from './workshop.js';
 
 const objects = new Set([...Object.keys(miniatures.models), ...Object.keys(miniatures.portraits)]);
 
@@ -125,7 +125,7 @@ export const lessonArt = {
   cell: { photo: 'cell', preview: ['cell', 'lampOff'], steps: [['walker', 'cell'], ['cell', 'lampOff'], ['lampOff', 'headlamp']], why: 'Take the cell, then switch on your headlamp.' },
   relight: { photo: 'empty', preview: ['cell', 'lamp'], steps: [['cell-hauler', 'socket'], ['cell', 'lamp']], why: 'Light the way for a teammate.' },
   ore: { photo: 'ore', preview: ['heap', 'cart'], steps: [['seam', 'heap'], ['heap', 'ore-hauler'], ['ore-hauler', 'cart'], ['heap', 'cart'], ['miner', 'spray']], why: 'The cart pays for your ride.' },
-  kit: { photo: 'wall', preview: ['crimper', 'kit'], steps: [['hook', 'crimper'], ['crimper', 'kit']], why: 'Make a kit for the wrench.' },
+  kit: { photo: 'wall', preview: ['crimper', 'kit'], steps: [['hook', 'crimper'], ['crimper', 'kit']], why: 'Make a kit for repairs.' },
   repair: { photo: 'repair', preview: [REPAIR_GEAR, 'pump'], steps: [['kitBench', 'kit-hauler'], [REPAIR_GEAR, 'pump']], why: 'Get spray flowing to the tank.' },
   valve: { photo: 'leak', steps: [['leaking', 'shut']], why: 'Stop the tank draining.' },
   isolate: { photo: 'sparks', steps: [['short', 'isolated']], why: 'One short can darken the mine.' },
@@ -161,7 +161,7 @@ export const takeaways = {
   relight: ['cell', 'E + mouse', 'lift', 'Take it home later'],
   kit: [REPAIR_GEAR, 'E + mouse', 'pump', 'Mend a machine'],
   repair: ['valve', 'E + mouse', 'spray', 'Refill at a full tap'],
-  valve: [REPAIR_GEAR, 'E + mouse', 'valve', 'Mend the pipe'],
+  valve: [PIPE_REPAIR_GEAR, 'E + mouse', 'valve', 'Mend the pipe'],
   isolate: [REPAIR_GEAR, 'E + mouse', 'lamp', 'Restore the cradle'],
   prune: ['grown', 'Left mouse', 'smaller', 'One shot per stage'],
   drill: ['bud', 'Keep holding E', 'cleared', 'Finish the root'],

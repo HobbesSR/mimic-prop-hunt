@@ -708,7 +708,7 @@ impl Sim {
                     || a.torn() && self.shop.available(Kit::Harness) > 0 && self.shop.next_wear(Kit::Harness as usize - 1) < 1.0)
                     && !(self.map.stations[s].what == Station::Crimper && self.worn(i, Kit::Crimper)),
                 // Take one to use it, or hang it up because nothing needs it.
-                Some(Job::Kit(_)) => a.kit != Kit::Crimper && (self.duty(i, b, a) == Some(b.goal)),
+                Some(Job::Kit(_)) => self.duty(i, b, a) == Some(b.goal),
                 Some(_) => true,
                 None => false,
             },
@@ -1067,7 +1067,9 @@ impl Sim {
             Goal::Visit(s) => {
                 // A press during a draw is lost. Tap the rack or peg
                 // with free hands, but keep holding for longer jobs.
-                let tap = self.offer(i, Focus::Station(s)).is_some_and(Job::at_once);
+                let tap = self.offer(i, Focus::Station(s)).is_some_and(|job| {
+                    job.at_once() || matches!(job, Job::Assemble(_)) && self.take_for_pipe(i, b, me)
+                });
                 if !tap || me.job == Job::None && me.before & btn::USE == 0 {
                     input.buttons |= btn::USE;
                 }
@@ -2073,6 +2075,19 @@ mod tests {
         sim.actors[0].human = false;
         sim.glance(1, &mut b, &wearer);
         assert_eq!(b.goal, Goal::Take(at));
+    }
+
+    #[test]
+    fn crimper_with_kit_selects_a_sealed_pipe() {
+        let mut sim = Sim::new(42, 1, 1);
+        let valve = sim.gas.pipes[EXCAVATION].station;
+        sim.testbed_works(sim.map.machine(EXCAVATION).unwrap(), false, 0.0);
+        sim.testbed_works(valve, true, 0.0);
+        sim.gas.pipes[EXCAVATION].leaking = false;
+        sim.actors[0].kit = Kit::Crimper;
+        sim.actors[0].parts = true;
+        let b = Brain::default();
+        assert_eq!(sim.duty(0, &b, &sim.actors[0]), Some(Goal::Visit(valve)));
     }
 
     #[test]

@@ -161,6 +161,24 @@ impl Sim {
         }
     }
 
+    fn repairs<'a>(&'a self, i: usize, b: &'a Brain, me: &'a Actor) -> impl Iterator<Item = (f32, usize)> + Clone + 'a {
+        (0..self.map.stations.len())
+            .filter(move |&s| self.missed(s) > 0.0 && !b.shuns(self.map.stations[s].pos, 2.0) && !self.theirs(i, b, Goal::Visit(s)))
+            .map(move |s| (self.missed(s) - 0.35 * self.map.walk(me.pos, self.map.stations[s].pos) - self.dread(i, b, self.map.stations[s].pos), s))
+            // Wait for the place to cool down unless the kit is already in hand.
+            .filter(move |(worth, _)| me.parts || *worth > ERRAND_LEAST)
+    }
+
+    fn sealed(&self, s: usize) -> bool {
+        let at = &self.map.stations[s];
+        at.what == Station::Valve && !self.gas.pipes[at.sector].leaking
+    }
+
+    /// At a partly stocked bench the bot has to decide between a tap and a hold.
+    pub(super) fn take_for_pipe(&self, i: usize, b: &Brain, me: &Actor) -> bool {
+        self.shop.kits > 0 && !self.worn(i, Kit::Wrench) && self.repairs(i, b, me).any(|(_, s)| self.sealed(s))
+    }
+
     /// What the miner with the wrench or the crimper owes everyone else, ahead of any other work.
     pub(super) fn duty(&self, i: usize, b: &Brain, me: &Actor) -> Option<Goal> {
         // In the last act or a blackout, once one order is full the lift
@@ -172,11 +190,7 @@ impl Sim {
         let mending = !self.leave_to(i, b, Role::Mender);
         let bench = self.map.station(Station::KitBench);
         let works = !self.works[bench].broken;
-        let worst = (0..self.map.stations.len())
-            .filter(|&s| self.missed(s) > 0.0 && !b.shuns(self.map.stations[s].pos, 2.0) && !taken(Goal::Visit(s)))
-            .map(|s| (self.missed(s) - 0.35 * self.map.walk(me.pos, self.map.stations[s].pos) - self.dread(i, b, self.map.stations[s].pos), s))
-            // It can wait until the place cools down, or somebody comes along. With the kit already in hand it can't.
-            .filter(|(worth, _)| me.parts || *worth > ERRAND_LEAST);
+        let worst = self.repairs(i, b, me);
         let bare = |s: usize| matches!(self.map.stations[s].what, Station::Bench | Station::KitBench);
         // A short wants cutting off before it wants a kit, and hands will do for that.
         let shorting = |s: usize| self.map.stations[s].what == Station::Receptacle && self.shorted[self.map.stations[s].sector];
@@ -188,7 +202,12 @@ impl Sim {
         };
 
         if me.parts {
-            let Some((_, s)) = pick(true).filter(|_| me.kit == Kit::Wrench) else {
+            let target = match me.kit {
+                Kit::Wrench => pick(true),
+                Kit::Crimper => worst.clone().filter(|&(_, s)| self.sealed(s)).max_by(|a, b| a.0.total_cmp(&b.0)),
+                _ => None,
+            };
+            let Some((_, s)) = target else {
                 // Somebody else got there first.
                 return Some(if works && self.shop.kits < KIT_RACK && self.map.walk(me.pos, self.map.stations[bench].pos) < 20.0 { Goal::Visit(bench) } else { Goal::Drop });
             };
@@ -213,6 +232,9 @@ impl Sim {
                 }
             }
             Kit::Crimper => {
+                if works && !taken(Goal::Visit(bench)) && self.take_for_pipe(i, b, me) {
+                    return Some(Goal::Visit(bench));
+                }
                 let far = self.map.walk(me.pos, self.map.stations[bench].pos);
                 // One from the machine will do, unless the rack is bare.
                 let enough = if self.running(MAINTENANCE) { 1 } else { KIT_RACK };

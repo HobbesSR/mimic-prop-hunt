@@ -137,6 +137,8 @@ pub const KIT_RACK: u8 = 3;
 pub const KIT_START: u8 = 1;
 /// Time a practised bot budgets to make one.
 pub const ASSEMBLE: f32 = 5.6;
+/// Maximum press duration for taking a ready kit with the crimper.
+pub const KIT_TAP: f32 = 0.25;
 
 // The mine: a trunk from the lift to the diggings, and rooms hung off either side of it.
 /// The most rough cuts between rooms that happen to lie close. A mine has any number up to this, or none.

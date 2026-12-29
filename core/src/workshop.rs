@@ -272,7 +272,7 @@ impl Sim {
         self.emit(What::Repaired, To::All, i as f32, station as f32, pos);
     }
 
-    /// What a miner could do at a fixture that breaks. Only a wrench mends one, and only the two
+    /// What a miner could do at a fixture that breaks. Only the two
     /// benches can be mended without a kit, or nobody could ever make the next.
     pub(crate) fn offer_works(&self, i: usize, s: usize) -> Option<Job> {
         let (a, at) = (&self.actors[i], &self.map.stations[s]);
@@ -284,7 +284,8 @@ impl Sim {
             if at.what == Station::Receptacle && self.shorted[at.sector] {
                 return (!a.burdened()).then_some(Job::Seal(s));
             }
-            let ready = a.kit == Kit::Wrench && if bench { !a.laden() } else { a.parts };
+            let tool = a.kit == Kit::Wrench || at.what == Station::Valve && a.kit == Kit::Crimper;
+            let ready = tool && if bench { !a.laden() } else { a.parts };
             return ready.then_some(Job::Repair(s));
         }
         match at.what {

@@ -505,7 +505,7 @@ fn a_tap_along_the_line_fills_a_can() {
 }
 
 #[test]
-fn only_the_crimper_makes_a_kit_and_only_the_wrench_uses_one() {
+fn only_the_crimper_makes_a_kit_and_only_the_wrench_mends_a_machine() {
     let mut sim = stage(3);
     let bench = station(&sim, Station::KitBench);
     let at = Focus::Station(bench);
@@ -1079,4 +1079,68 @@ fn waking_a_rule_changes_nothing_else_about_the_mine() {
     }
     assert_eq!(Awake::named("flares,light-board"), Ok(Awake(Awake::FLARES.0 | Awake::LIGHT_BOARD.0)));
     assert!(Awake::named("flare").is_err());
+}
+
+#[test]
+fn crimper_taps_for_a_kit_and_mends_a_sealed_pipe() {
+    let mut sim = stage(3);
+    let bench = station(&sim, Station::KitBench);
+    let valve = sim.gas.pipes[EXCAVATION].station;
+    let target = Focus::Station(valve);
+    sim.actors[0].kit = Kit::Crimper;
+    sim.shop.kits = 1;
+    tap(&mut sim, 0, Focus::Station(bench));
+    assert!(sim.actors[0].parts);
+    assert_eq!(sim.shop.kits, 0);
+    sim.testbed_works(valve, true, 0.0);
+    sim.gas.pipes[EXCAVATION].leaking = false;
+    assert_eq!(sim.offer(0, target), Some(Job::Repair(valve)));
+    work_at(&mut sim, 0, target);
+    assert!(!sim.works[valve].broken && !sim.actors[0].parts);
+}
+
+#[test]
+fn crimper_can_take_a_kit_after_setting_aside_a_partial_assembly() {
+    let mut sim = stage(3);
+    let bench = station(&sim, Station::KitBench);
+    let target = Focus::Station(bench);
+    sim.actors[0].kit = Kit::Crimper;
+    let aim = aim_at(&mut sim, 0, target);
+    sim.steer(0, Input { buttons: btn::USE, ..aim });
+    sim.step();
+    assert_eq!(sim.actors[0].job, Job::None, "a tap leaves the panel closed");
+    for _ in 0..(KIT_TAP / DT) as usize + 3 { sim.step(); }
+    assert_eq!(sim.actors[0].job, Job::Assemble(bench));
+    sim.steer(0, aim);
+    sim.step();
+    assert!(!sim.actors[0].parts);
+    tap(&mut sim, 0, target);
+    assert!(sim.actors[0].parts);
+    assert_eq!(sim.shop.kits, KIT_START - 1);
+}
+
+#[test]
+fn crimper_pipe_repair_cancel_and_competing_completion_preserve_kits() {
+    let mut sim = stage(3);
+    let valve = sim.gas.pipes[EXCAVATION].station;
+    let target = Focus::Station(valve);
+    sim.testbed_works(valve, true, 0.0);
+    sim.gas.pipes[EXCAVATION].leaking = false;
+    sim.actors[0].kit = Kit::Crimper;
+    assert_eq!(sim.offer(0, target), None);
+    sim.actors[0].parts = true;
+    let machine = sim.map.machine(REFINERY).unwrap();
+    sim.testbed_works(machine, true, 0.0);
+    assert_eq!(sim.offer(0, Focus::Station(machine)), None);
+    let aim = aim_at(&mut sim, 0, target);
+    sim.steer(0, Input { buttons: btn::USE, ..aim });
+    sim.step();
+    sim.steer(0, aim);
+    sim.step();
+    assert!(sim.actors[0].parts && sim.works[valve].broken);
+    sim.steer(0, Input { buttons: btn::USE, ..aim });
+    sim.step();
+    sim.testbed_works(valve, false, 0.0);
+    sim.step();
+    assert!(sim.actors[0].parts);
 }

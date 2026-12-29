@@ -68,6 +68,8 @@ test('a tool lights up a place exactly when the rules let it work there', () => 
   game.works(pipe, true, 0);
   for (const id of [press, vise]) { agree(id, KIT.wrench, {}, true); agree(id, KIT.crimper, {}, false); agree(id, KIT.harness, {}, false); }
   for (const id of [machine, pipe]) agree(id, KIT.wrench, { parts: true }, true);
+  agree(pipe, KIT.crimper, { parts: true }, true);
+  agree(machine, KIT.crimper, { parts: true }, false);
   // Without a kit it is still the wrench's job. The mark stays and says what is missing.
   const bare = at(scenery.stations[machine], KIT.wrench);
   assert.notEqual(bare.me.offer, JOB.repair);
@@ -333,6 +335,9 @@ test('a tool with nothing to do says so, and lights nothing', () => {
     assert.equal(found.spots.length, 0);
     assert.ok(waymarks({ ...s, ...change }, scenery, { ...me, kit }).every((m) => !m.tool));
   };
+  assert.match(bayPrompt(STATION.kitBench, { ...s.shop, kits: 1, press: { broken: false } }, { kit: KIT.crimper })[1], /Tap to take.*Hold to make/);
+  assert.match(bayPrompt(STATION.kitBench, { ...s.shop, kits: 0, press: { broken: false } }, { kit: KIT.crimper })[1], /Hold to make/);
+  assert.match(bayPrompt(STATION.kitBench, { ...s.shop, kits: KIT_RACK, press: { broken: false } }, { kit: KIT.crimper })[1], /Take/);
   idle(KIT.crimper, { shop: { ...s.shop, kits: KIT_RACK } }, 'The rack is full of kits');
   idle(KIT.crimper, { shop: { ...s.shop, press: { broken: true } } }, 'The kit bench is broken');
   idle(KIT.drill, { ore: s.quota }, 'Dig out the roots in the fog');

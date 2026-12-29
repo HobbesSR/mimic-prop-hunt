@@ -351,6 +351,8 @@ pub struct Actor {
     pub wear: f32,
     /// The next job needs a fresh press after a repair, draw or escape.
     pub(crate) wait_release: bool,
+    /// A crimper at a partly stocked rack can still choose to take a kit on release.
+    rack_press: f32,
     pub flares: i32,
     pub fear: f32,
     /// Lumps of richium and power cells, in their arms or on the hooks of a harness: see `hooks`. A repair kit is always in the hands.
@@ -732,6 +734,7 @@ impl Sim {
             kit: Kit::None,
             wear: 0.0,
             wait_release: false,
+            rack_press: 0.0,
             flares: if self.awake.has(Awake::FLARES) { 2 } else { 0 },
             fear: 0.0,
             ore: 0,
@@ -1522,6 +1525,29 @@ impl Sim {
         (a.job, a.job_t, a.job_len) = (job, 0.0, len);
     }
 
+    /// Keep the leads out of the way of a tap, including when resuming a half-made kit.
+    fn at_rack(&mut self, i: usize, using: bool, pressed: bool) -> bool {
+        let a = &self.actors[i];
+        if a.rack_press == 0.0 && (!pressed || a.kit != Kit::Crimper || self.shop.kits == 0) {
+            return false;
+        }
+        let time = std::mem::take(&mut self.actors[i].rack_press);
+        let a = &self.actors[i];
+        if a.job != Job::None || !a.free() || a.wait_release || a.parts || self.shop.kits == 0
+            || a.input.buttons & (btn::DRAW | btn::FIRE) != 0 {
+            return false;
+        }
+        let Some(Job::Assemble(s) | Job::Kit(s)) = self.offer(i, a.focus) else { return false };
+        if !using {
+            self.begin(i, Job::Kit(s));
+        } else if time < KIT_TAP && self.shop.kits < KIT_RACK {
+            self.actors[i].rack_press = time + DT;
+        } else {
+            return false;
+        }
+        true
+    }
+
     fn step_miner(&mut self, i: usize) {
         let act = self.tune();
         let input = self.actors[i].input;
@@ -1548,6 +1574,7 @@ impl Sim {
         }
         self.actors[i].focus = self.aim(i, REACH);
         let held = self.actors[i].held;
+        let rack = self.at_rack(i, down(btn::USE), hit(btn::USE));
 
         // Held fast. Only a teammate gets anyone out of this, with a spray or with both hands.
         if let Held::Grappled(m) = held {
@@ -1593,7 +1620,7 @@ impl Sim {
         }
 
         let job = self.actors[i].job;
-        if job == Job::None && held == Held::No {
+        if job == Job::None && held == Held::No && !rack {
             if hit(btn::USE) {
                 self.pick_up(i);
             }
@@ -1679,7 +1706,7 @@ impl Sim {
             Job::Kit(s) => {
                 let at = self.map.stations[s].pos;
                 let a = &mut self.actors[i];
-                a.wait_release = true;
+                a.wait_release = a.input.buttons & btn::USE != 0;
                 a.tool = Tool::Hands;
                 a.parts = !a.parts;
                 let took = a.parts;
