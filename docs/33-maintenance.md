@@ -2,6 +2,10 @@
 
 The aim: a session with no memory of this project loads an index and one or two small documents, then does its task well. Every rule here serves that. The approach comes from astra_test, scaled down.
 
+| Child | Open it for |
+| --- | --- |
+| [33.1](33.1-foundation-pass.md) | Running a foundation pass, or taking one of its issues |
+
 ## Where a fact belongs
 
 State each fact once. If another document owns it, link to that.
@@ -33,8 +37,6 @@ When a rule changes, change its document in the same commit.
 ## Entry points
 
 The root README serves players, hosts and contributors. Show the current game, how to start a shift, how to invite friends and where to find the next design question. Give contributors the architecture, build and verification paths. Link to the detailed guides. Keep captures outside the playable build and replace them when the game they show changes substantially.
-
-For a [foundation pass](42.4-foundation.md), name the stable revision, freeze the rules, and use one ledger for scope, decisions, evidence and open findings. Cover code health, ownership, documentation and provenance, performance, entry points and verification. Record the cost of a proposed change and what evidence would justify it. Take gameplay experiments back to [32](32-autonomous-playtesting.md).
 
 ## Splitting
 
