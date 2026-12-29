@@ -1555,7 +1555,8 @@ impl Sim {
             return false;
         }
         let Some(Job::Assemble(s) | Job::Kit(s)) = self.offer(i, a.focus) else { return false };
-        if !using {
+        // If Maintenance filled the last hook, the original press already passed.
+        if !using || (time > 0.0 && self.shop.kits == KIT_RACK) {
             self.begin(i, Job::Kit(s));
         } else if time < KIT_TAP && self.shop.kits < KIT_RACK {
             self.actors[i].rack_press = time + DT;

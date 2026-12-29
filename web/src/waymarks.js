@@ -54,8 +54,8 @@ export function toolWork(s, scenery, me) {
     }
   } else if (me.kit === KIT.crimper) {
     const press = scenery.stations.find((st) => st.what === STATION.kitBench);
-    idle = s.shop.press.broken ? 'The kit bench is broken' : 'The rack is full of kits';
-    if (!s.shop.press.broken && s.shop.kits < KIT_RACK) add(0, press, 'Make a repair kit');
+    idle = s.me.parts ? 'Share the kit or mend a pipe' : s.shop.press.broken ? 'The kit bench is broken' : 'The rack is full of kits';
+    if (!s.me.parts && !s.shop.press.broken && s.shop.kits < KIT_RACK) add(s.shop.kits ? 2 : 0, press, 'Make a repair kit');
     for (const st of scenery.stations) {
       const r = s.regions[st.sector];
       if (st.what === STATION.valve && r.burst && !r.leaking) add(1, st, `Mend the pipe${s.me.parts ? '' : ' · Needs a kit'}`);

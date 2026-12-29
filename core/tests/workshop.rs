@@ -1320,6 +1320,28 @@ fn crimper_taps_for_a_kit_and_mends_a_sealed_pipe() {
 }
 
 #[test]
+fn crimper_tap_survives_a_rack_filled_during_the_press() {
+    let mut sim = stage(3);
+    mended(&mut sim, MAINTENANCE);
+    sim.made[MAINTENANCE] = 1.0 - 1.5 * DT / LATHE_EVERY;
+    let bench = station(&sim, Station::KitBench);
+    let aim = aim_at(&mut sim, 0, Focus::Station(bench));
+    sim.actors[0].kit = Kit::Crimper;
+    sim.shop.kits = KIT_RACK - 1;
+    sim.steer(0, Input { buttons: btn::USE, ..aim });
+    sim.step();
+    assert!(!sim.actors[0].parts);
+    assert_eq!(sim.shop.kits, KIT_RACK - 1);
+    sim.step();
+    assert!(sim.actors[0].parts, "take the kit as Maintenance fills the last hook");
+    sim.step();
+    sim.steer(0, aim);
+    sim.step();
+    assert!(sim.actors[0].parts, "holding and releasing must not put it back");
+    assert_eq!(sim.shop.kits, KIT_RACK - 1);
+}
+
+#[test]
 fn crimper_can_take_a_kit_after_setting_aside_a_partial_assembly() {
     let mut sim = stage(3);
     let bench = station(&sim, Station::KitBench);

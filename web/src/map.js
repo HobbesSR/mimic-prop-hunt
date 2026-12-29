@@ -129,7 +129,7 @@ function drawLine(panel, s, scenery, stop) {
 
   const fault = svg('broken');
   const source = (machine, on) => `<span class="source${on ? '' : ' cut'}">${picture(machine)}${on ? '' : fault}</span>`;
-  const signs = { leak: svg('leak'), shut: svg('wrench'), collar: picture('collar'), sound: svg('valve') };
+  const signs = { leak: svg('leak'), shut: svg('pipeTool'), collar: picture('collar'), sound: svg('valve') };
   const links = [`<div class="head${pump ? ' live' : ' cut first'}">
     <i>${svg('pump')}</i><span>Pump</span>${source('pump', pump)}</div>`];
   const spoken = [pump ? 'Pump running' : 'Pump broken'];
@@ -141,7 +141,7 @@ function drawLine(panel, s, scenery, stop) {
     const supplied = reaches(s, scenery, sector);
     links.push(`<div class="tap ${state}${supplied ? ' live' : ''}${cut ? ' cut' : ''}${first ? ' first' : ''}" data-sector="${sector}">
       <i><span>${i + 1}</span></i><span>${label}</span><b>${signs[state]}${cut ? fault : ''}</b></div>`);
-    const status = cut ? (state === 'leak' ? 'leaking' : 'shut for repair') : (supplied ? 'connected' : 'cut off');
+    const status = cut ? (state === 'leak' ? 'leaking' : 'shut, needs a kit and either a wrench or a crimper') : (supplied ? 'connected' : 'cut off');
     spoken.push(`${i + 1} ${label}, ${status}`);
   });
   links.push(`<div class="inlet${still ? ' live' : ''}">

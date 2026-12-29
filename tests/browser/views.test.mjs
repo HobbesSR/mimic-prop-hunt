@@ -1,7 +1,7 @@
 // What each side is shown, checked a frame at a time.
 import assert from 'node:assert/strict';
 import { browser } from './page.mjs';
-import { FOCUS, JOB, KINDS, LIFT_STATE, LOOT, decode } from '../../web/src/core.js';
+import { FOCUS, JOB, KINDS, KIT, LIFT_STATE, LOOT, decode } from '../../web/src/core.js';
 
 const { test, ready } = await browser();
 
@@ -92,6 +92,56 @@ test('a servo cartridge leaves a timed suit bonus after the find fades', async (
   assert.deepEqual(seen.again, seen.start);
   assert.match(seen.full, /Scanner full/);
   assert.ok(seen.rewind.pickup && seen.separate && seen.expired);
+  await page.close();
+});
+
+test('the repair route shows both pipe tools and helps a lone crimper carrier get a kit', async () => {
+  const page = await ready('&seed=7');
+  const routes = await page.evaluate(kit => {
+    mh.solo('miner', 7);
+    const view = mh.game.session.frame(1 / 60, mh.input);
+    mh.game.session.frame = () => view;
+    const { snap } = view;
+    const miner = view.actors.get(snap.slot);
+    miner.kit = kit.crimper;
+    for (const region of snap.regions) Object.assign(region, { broken: false, running: true, tap: 0 });
+    Object.assign(snap.regions[1], { burst: true, leaking: false });
+    snap.shop.kits = 1;
+    snap.stock = 0;
+    snap.me.charges = 0;
+    const read = () => {
+      mh.tick(1 / 60);
+      return {
+        task: document.querySelector('#task-main').textContent,
+        note: document.querySelector('#task-note').textContent,
+        route: document.querySelector('#task-route').dataset.steps,
+        tool: document.querySelector('#tool-use').textContent,
+      };
+    };
+    const dry = read();
+    snap.me.charges = 1;
+    const rack = read();
+    snap.kits.push({ x: miner.x + 0.2, z: miner.z });
+    const loose = read();
+    snap.kits = [];
+    snap.me.parts = true;
+    const supplied = read();
+    snap.regions[0].burst = snap.regions[0].leaking = true;
+    const leaking = read();
+    return { dry, rack, loose, supplied, leaking };
+  }, KIT);
+  assert.equal(routes.dry.task, 'No spray left');
+  assert.match(routes.dry.route, /^dry\/pipeTool,kit\/valve-/);
+  assert.equal(routes.rack.task, 'Take a repair kit');
+  assert.match(routes.rack.note, /Tap E.*line/i);
+  assert.match(routes.rack.tool, /Mend the pipe · Needs a kit/);
+  assert.equal(routes.loose.task, 'Pick up the repair kit');
+  assert.equal(routes.loose.route, 'kit/E/crimper');
+  assert.match(routes.supplied.route, /^pipeTool,kit\/valve-/);
+  assert.match(routes.supplied.tool, /Mend the pipe/);
+  assert.doesNotMatch(routes.supplied.tool, /Needs a kit/);
+  assert.equal(routes.leaking.task, 'Shut the valve');
+  assert.match(routes.leaking.note, /Keep the kit/);
   await page.close();
 });
 

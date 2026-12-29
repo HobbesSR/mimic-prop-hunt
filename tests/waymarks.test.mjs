@@ -201,7 +201,7 @@ test('each leak appears once, including one in the pump room, and a shut leak st
   assert.deepEqual(leaks(true), [1, 4]);
   assert.equal(read(false).tank.stop.flag, 'leak');
   game.works(valve, true, 0);
-  assert.equal(read(false).tank.stop.flag, 'wrench');
+  assert.equal(read(false).tank.stop.flag, 'pipeTool');
   game.works(valve, false);
   assert.equal(read(false).tank.stop.number, 4);
   assert.deepEqual(leaks(false), []);

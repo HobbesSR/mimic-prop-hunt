@@ -481,13 +481,13 @@ export class Hud {
     if (s.lift === LIFT_STATE.called) return ['Hold the gate', !s.grid ? 'Keep a lamp on them.' : 'Keep spray ready.', this.gate, [s.grid ? 'spray' : 'lamp', 'lift']];
     if (s.canCall) return ['Call the lift', s.grid ? 'Refill first. Cover the gate.' : 'Steady the needle on green.', this.box, ['call', 'E + mouse', 'lift']];
     if (m.core) return this.#deliver(s, me);
-    if (m.parts) return this.#fit(s, me);
+    const leak = this.valves.find((st) => s.regions[st.sector].leaking && away(st, me) < 14);
+    if (m.parts && !leak) return this.#fit(s, me);
     const nearShaft = Math.hypot(me.x - LIFT.x, me.z - LIFT.z) < 13;
     if (m.ore) return ['Load the ore cart', m.harnessed ? 'Running wears the straps.' : 'Drawing spray drops the load.', this.cart, ['heap', 'Hold E', 'cart']];
     if (!this.litOnce && m.light < 0.2 && m.fuel > 0) return ['Headlamp', 'Switch off in light to save fuel.', null, ['F', 'lamp']];
     if (me.torn && !s.shop.vise.broken) return ['Mend your harness', 'Use the repair bench.', this.bench, ['harness', 'bench']];
-    const leak = this.valves.find((st) => s.regions[st.sector].leaking && away(st, me) < 14);
-    if (leak) return ['Shut the valve', 'Save the spray.', leak, [fixturePicture(leak, this.scenery), 'E + mouse', 'clear']];
+    if (leak) return ['Shut the valve', m.parts ? 'Keep the kit for the repair.' : 'Save the spray.', leak, [fixturePicture(leak, this.scenery), 'E + mouse', 'clear']];
     // Close by it is yours to deal with. Once the grid is badly shaken it is everybody's.
     const short = this.receptacles.filter((st) => s.regions[st.sector].shorting && (away(st, me) < 26 || s.grid < 0.65)).sort((a, b) => away(a, me) - away(b, me))[0];
     if (short) return [`Cut off the short in ${SECTORS[short.sector]}`, 'Save the lamps. Anyone can do it.', short, ['power', 'E + mouse', 'clear']];
@@ -497,7 +497,7 @@ export class Hud {
       if (s.stock) return ['You’re out of spray', `Cabinet · ${sprays(s.stock)}.`, this.refill, ['refill', 'E + mouse', 'spray']];
       const stop = stoppage(s, this.scenery), at = stop && this.scenery.stations.find((st) => st.what === stop.what && st.sector === stop.sector);
       return ['No spray left', stop ? cause(stop) : 'The line is filling.', at,
-        stop ? ['dry', stop.leaking ? 'hand' : 'wrench', fixturePicture(stop, this.scenery)] : ['pump', 'Wait', 'spray']];
+        stop ? ['dry', fault(stop, s).needs, fixturePicture(stop, this.scenery)] : ['pump', 'Wait', 'spray']];
     }
     if (m.lowFuel) return m.lamp
       ? ['Low fuel', 'Switch off or refill.', this.refill, ['F', 'lampOff']]
@@ -613,9 +613,13 @@ export class Hud {
     return this.#down(s).filter((st) => bench(st) !== kits && !(st.what === STATION.valve && s.regions[st.sector].leaking) && !(st.what === STATION.receptacle && s.regions[st.sector].shorting)).sort((a, b) => worth(a) - worth(b))[0];
   }
 
-  /** What to do with a repair kit in both hands. */
+  #sealedPipe(s) {
+    return this.valves.find(({ sector }) => s.regions[sector].burst && !s.regions[sector].leaking);
+  }
+
+  /** What to do with a repair kit under one arm. */
   #fit(s, me) {
-    const pipe = me.kit === KIT.crimper && this.#down(s).find((st) => st.what === STATION.valve && !s.regions[st.sector].leaking);
+    const pipe = me.kit === KIT.crimper && this.#sealedPipe(s);
     const st = pipe || this.#urgent(s, me, true);
     if (!st) return ['Return the kit', 'Hang it on the rack.', this.press, ['kit', 'kitBench']];
     if (me.kit !== KIT.wrench && !pipe) return ['Find the wrench', 'Share your kit.', this.actorWith(s, KIT.wrench) ?? this.wall, ['kit', 'wrench']];
@@ -627,12 +631,15 @@ export class Hud {
   /** What this miner's tool owes the rest of the crew. */
   #chore(s, me, nearShaft) {
     const hands = this.#urgent(s, me, false), kits = this.#urgent(s, me, true);
-    if (me.kit === KIT.wrench && (hands || kits)) {
-      if (hands) return [`Mend ${this.#name(hands)}`, 'Just the wrench.', hands, ['wrench', 'E + mouse', fixturePicture(hands, this.scenery)]];
+    if (me.kit === KIT.wrench && hands) return [`Mend ${this.#name(hands)}`, 'Just the wrench.', hands, ['wrench', 'E + mouse', fixturePicture(hands, this.scenery)]];
+    const pipe = me.kit === KIT.crimper && !this.actorWith(s, KIT.wrench) && this.#sealedPipe(s);
+    const target = me.kit === KIT.wrench ? kits : pipe;
+    if (target) {
       const near = s.kits.toSorted((a, b) => away(a, me) - away(b, me))[0];
-      if (near && (!s.shop.kits || away(near, me) < away(this.press, me))) return ['Pick up the repair kit', `For ${this.#name(kits)}.`, { ...near, kit: true }, ['kit', 'E', 'wrench']];
-      if (s.shop.kits) return ['Take a repair kit', `For ${this.#name(kits)}.`, this.press, ['kitBench', 'E', 'kit']];
-      return ['No repair kits', this.actorWith(s, KIT.crimper) ? 'Find the crimper carrier.' : 'Take the crimper.', this.press, ['crimper', 'kitBench', 'kit']];
+      const rack = !s.shop.press.broken && s.shop.kits;
+      if (near && (!rack || away(near, me) < away(this.press, me))) return ['Pick up the repair kit', `For ${this.#name(target)}.`, { ...near, kit: true }, ['kit', 'E', gear[me.kit].icon]];
+      if (rack) return ['Take a repair kit', `Tap E at the rack for ${this.#name(target)}.`, this.press, ['kitBench', 'E', 'kit']];
+      if (me.kit === KIT.wrench) return ['No repair kits', this.actorWith(s, KIT.crimper) ? 'Find the crimper carrier.' : 'Take the crimper.', this.press, ['crimper', 'kitBench', 'kit']];
     }
     if (me.kit === KIT.crimper && !s.shop.press.broken && s.shop.kits < KIT_RACK && (nearShaft || kits && !s.shop.kits)) {
       return ['Make a repair kit', `${s.shop.kits} / ${KIT_RACK} on the rack.`, this.press, ['crimper', 'kitBench', 'kit']];
