@@ -89,6 +89,12 @@ impl Sim {
                 b.lids.push(Lid { at: p.pos, face: None, ringing: true, open: false });
             }
         }
+        // A sweep may make a familiar lid tempting. It never supplies one through a wall.
+        if self.awake.has(Awake::SALVAGE) {
+            for lid in &mut b.lids {
+                lid.ringing = !lid.cradle() && me.sweep.covers(self.tick, lid.at);
+            }
+        }
         // An exposed hunter is outlined through walls. A real box and a
         // copy have identical priority, even under a tie and a seeded roll.
         for hunter in self.actors.iter().filter(|a| a.tag > 0.0) {

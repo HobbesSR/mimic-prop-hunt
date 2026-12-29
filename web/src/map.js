@@ -188,6 +188,28 @@ export function drawMap(canvas, panel, scenery, s, me, actors, name, gas, goal) 
     }
   };
 
+  // A sweep gives the whole sector, drawn from where the charge was spent.
+  const sweep = s.me.sweep;
+  if (sweep?.left > 0 && sweep.bearing !== null) {
+    const [x, y] = at(sweep.x, sweep.z);
+    const heading = Math.PI / 2 - sweep.bearing;
+    g.save();
+    g.beginPath();
+    g.rect(0, 0, canvas.width, SIZE.depth * k);
+    g.clip();
+    g.beginPath();
+    g.moveTo(x, y);
+    g.arc(x, y, sweep.range * k, heading - Math.PI / 8, heading + Math.PI / 8);
+    g.closePath();
+    g.fillStyle = 'rgba(255, 173, 70, .24)';
+    g.fill();
+    g.setLineDash([8, 5]);
+    g.lineWidth = 3;
+    g.strokeStyle = '#ffbb5e';
+    g.stroke();
+    g.restore();
+  }
+
   // The cage is open at the top, where its gate is.
   const [left, top] = at(LIFT.x + LIFT.half, LIFT.z + LIFT.half), side = LIFT.half * 2 * k;
   g.strokeStyle = '#ffd55a'; g.lineWidth = 3;
@@ -363,7 +385,7 @@ export function drawMap(canvas, panel, scenery, s, me, actors, name, gas, goal) 
   legend('heap', 170, 'Richium', INK.amber);
   legend('cell', 315, 'Loose cell', INK.cell);
   legend('machine', 487, 'Machine', '#d8d3c4');
-  if (scenery.awake & AWAKE.caseCalls) {
+  if ((scenery.awake & AWAKE.caseCalls) && !(scenery.awake & AWAKE.salvage)) {
     beacon(...onPlan(67, 83.6), 0);
     g.fillStyle = INK.bone; g.fillText('Case call', 669, 842);
   } else legend('valve', 630, 'Spray pipe', INK.mist);

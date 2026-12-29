@@ -28,9 +28,10 @@ export class MinerKit extends Group {
     this.visible = state.held !== HELD.grappled && state.job !== JOB.pull;
     this.position.copy(camera.position);
     this.quaternion.copy(camera.quaternion);
-    const { job, jobT, work } = state;
+    const { job, jobT, work, sweep } = state;
     const load = burden(state), core = !!load;
     const scanning = job === JOB.scan;
+    const reading = sweep?.left > 0 && !core && !work && !scanning;
     const spraying = job === JOB.spray;
     const drill = me.kit === KIT.drill;
     const mining = job === JOB.mine || job === JOB.uproot;
@@ -51,7 +52,7 @@ export class MinerKit extends Group {
     p.pick = lerp(p.pick, pick ? 1 : 0, follow);
     p.wrench = lerp(p.wrench, patch || own && idle ? 1 : 0, follow);
     p.use = lerp(p.use, patch ? 1 : 0, follow);
-    p.scan = lerp(p.scan, scanning ? 1 : work || core ? -1 : 0, ease(13, dt));
+    p.scan = lerp(p.scan, scanning ? 1 : work || core ? -1 : reading ? 0.25 : 0, ease(13, dt));
 
     // The wrist trails the eye. Keep a sharp turn or a change of seat
     // from whipping the tools across the picture.
@@ -118,7 +119,13 @@ export class MinerKit extends Group {
     this.scan.rotation.set(-0.25 + read * 0.14 - 0.34 * stow + tilt * 0.21,
       0.35 - read * 0.12, 0.12 - 0.07 * read + 0.35 * raise + 0.07 * swing * (1 - read));
     const dial = this.scan.material.uniforms;
-    p.needle = scanning ? jobT : p.needle * Math.exp(-9 * dt);
+    if (scanning) p.needle = jobT;
+    else if (reading && sweep.bearing !== null) {
+      // The scan scale runs clockwise through 234 degrees. A bearing can use the full face.
+      const arc = 1.3 * Math.PI;
+      const angle = wrap(me.yaw - sweep.bearing + this.scan.rotation.z);
+      p.needle = (angle + arc / 2 + 2 * Math.PI) % (2 * Math.PI) / arc;
+    } else p.needle *= Math.exp(-9 * dt);
     dial.uOpen.value = p.needle;
     dial.uGlow.value = 0.42 + read * 0.8;
 

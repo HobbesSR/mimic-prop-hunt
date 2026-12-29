@@ -13,10 +13,14 @@ export const CART_ROLL = -4.65;
 
 /** Input bits: `btn` in core/src/sim.rs. */
 /** Rules that are built but asleep: `Awake` in core/src/dormant.rs. */
-export const AWAKE = { toolWear: 1, lightBoard: 2, flares: 4, spareCans: 8, caseCalls: 16, fullWall: 32 };
+export const AWAKE = { toolWear: 1, lightBoard: 2, flares: 4, spareCans: 8, caseCalls: 16, fullWall: 32, salvage: 64 };
 /** The bits for a list such as "flares,light-board", or "all". */
-export const waking = (list) => (list === 'all' ? 63 : (list ?? '').split(',').reduce((sum, name) => sum | (AWAKE[name.replace(/-(.)/g, (_, c) => c.toUpperCase())] ?? 0), 0));
-export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, lamp: 64, drop: 128, set: 256, rally: 512, hand: 1024, draw: 2048 };
+export function waking(list) {
+  const names = (list ?? '').split(',');
+  if (names.includes('all')) return Object.values(AWAKE).reduce((sum, flag) => sum | flag, 0);
+  return names.reduce((sum, name) => sum | (AWAKE[name.replace(/-(.)/g, (_, c) => c.toUpperCase())] ?? 0), 0);
+}
+export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, lamp: 64, drop: 128, set: 256, rally: 512, hand: 1024, draw: 2048, sweep: 4096 };
 /** Events: `What` in core/src/sim.rs, in order. */
 export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanStart', 'scanClear', 'scanMimic', 'spray', 'repelled',
   'snare', 'grapple', 'eaten', 'freed', 'rummage', 'loot', 'pick', 'ore', 'coreTaken', 'coreFed', 'oreBanked', 'blackout', 'relight',
@@ -33,7 +37,7 @@ export const STATION = { lift: 0, resupply: 1, machine: 2, wrench: 3, harness: 4
 export const GAS = { pipe: 0, spore: 1 };
 export const KIT = { none: 0, wrench: 1, harness: 2, drill: 3, crimper: 4 };
 /** What a miner found under a lid: `Loot` in core/src/map.rs. */
-export const LOOT = { empty: 0, core: 1, collar: 2, wrench: 3, harness: 4, drill: 5, crimper: 6, can: 7 };
+export const LOOT = { empty: 0, core: 1, collar: 2, wrench: 3, harness: 4, drill: 5, crimper: 6, can: 7, boost: 8 };
 export const GRIP = { open: 0, snare: 1, grapple: 2, digest: 3 };
 export const HELD = { no: 0, snared: 1, grappled: 2 };
 /** Numbers from core/src/tuning.rs that the HUD has to speak of: a full armful, light that sears, hooks for repair kits, lumps loose enough for a pick. */
@@ -313,6 +317,14 @@ export function decode(f) {
   s.shop.hidden[KIT.wrench] = f[o++] ?? 0;
   s.shop.hidden[KIT.crimper] = f[o++] ?? 0;
   s.sonarPrints = take(f[o++] ?? 0, 5, (p) => ({ x: p[0], z: p[1], yaw: p[2], crouch: !!p[3], life: p[4] }));
+  const recovery = f[o++];
+  if (recovery === 1) {
+    const [charge, capacity, next, tick, left, angle, x, z, range, boost] = f.subarray(o, o + 10);
+    s.me.sweep = { charge, capacity, next, tick, left, bearing: angle < 0 ? null : angle, x, z, range, boost };
+  } else if (recovery === 2) {
+    const [focus, tick, heard] = f.subarray(o, o + 3);
+    s.me.lure = { focus, tick, heard };
+  }
   return s;
 }
 

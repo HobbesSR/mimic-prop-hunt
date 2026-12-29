@@ -945,6 +945,166 @@ fn shut_lid(sim: &mut Sim, hunter: usize, h: usize) {
     a.set = 1.0;
 }
 
+fn button(sim: &mut Sim, slot: usize, buttons: u32) {
+    sim.steer(slot, Input { buttons, ..Input::default() });
+    sim.step();
+    sim.steer(slot, Input::default());
+    sim.step();
+}
+
+#[test]
+fn a_real_return_and_an_imitation_give_the_miner_identical_snapshots() {
+    let reading = |copy| {
+        let mut sim = waking(3, Awake::SALVAGE);
+        let h = sim.shop.cases[0];
+        shut_lid(&mut sim, 3, h);
+        sim.actors[0].pos = sim.map.props[h].front(1.4);
+        sim.shop.cases.truncate(1);
+        if copy {
+            sim.shop.cases.clear();
+            sim.actors[3].calling = true;
+            sim.actors[3].concentration = CONCENTRATE;
+        }
+        button(&mut sim, 0, btn::SWEEP);
+        let sweep = sim.actors[0].sweep;
+        assert!(sweep.bearing.is_some());
+        assert_eq!(sweep.source, Some(if copy { DISGUISED + 3 } else { h }));
+        assert_eq!(sim.actors[3].answered > 0, copy);
+        assert_eq!(sim.actors[0].fuel, FUEL_MAX);
+        let mut snapshot = vec![];
+        mimic_core::snapshot::write(&sim, 0, 0, &mut snapshot);
+        assert_eq!(snapshot[83], 0.0, "an active sweep must never send the exact case-call dots");
+        snapshot
+    };
+    assert_eq!(reading(false), reading(true));
+}
+
+#[test]
+fn a_sweep_is_a_single_paid_reading_from_the_place_the_key_was_pressed() {
+    let mut sim = waking(3, Awake::SALVAGE);
+    let h = sim.shop.cases[0];
+    sim.shop.cases.truncate(1);
+    let at = sim.map.props[h].pos;
+    sim.actors[0].pos = at + v2(0.0, 3.0);
+    sim.steer(0, Input { buttons: btn::SWEEP, ..Input::default() });
+    sim.step();
+    let first = sim.actors[0].sweep;
+    assert_eq!(first.bearing, Some(0.0));
+    assert_eq!(first.charge, (SWEEP_CHARGES - 1) as f32);
+    sim.actors[0].pos = at + v2(3.0, 0.0);
+    for _ in 0..5 { sim.step(); }
+    assert_eq!(sim.actors[0].sweep.tick, first.tick);
+    assert_eq!(sim.actors[0].sweep.bearing, first.bearing, "no tracking as the miner moves");
+    sim.steer(0, Input::default());
+    sim.step();
+    sim.actors[0].pos = at + v2(3.0, 0.0);
+    button(&mut sim, 0, btn::SWEEP);
+    let second = sim.actors[0].sweep;
+    assert_eq!(second.bearing, Some(std::f32::consts::FRAC_PI_2));
+    assert!(second.charge < 1.0);
+    button(&mut sim, 0, btn::SWEEP);
+    assert_eq!(sim.actors[0].sweep.tick, second.tick);
+    for _ in 0..(SWEEP_REFILL / DT).ceil() as usize { sim.step(); }
+    sim.actors[0].pos = at + v2(TAG_RANGE + 1.0, 0.0);
+    button(&mut sim, 0, btn::SWEEP);
+    assert!(sim.actors[0].sweep.tick > second.tick);
+    assert!(sim.actors[0].sweep.bearing.is_none() && sim.actors[0].sweep.charge < 1.0);
+}
+
+#[test]
+fn a_lure_needs_concentration_and_only_the_tag_that_answered_gets_a_reply() {
+    let mut sim = waking(3, Awake(Awake::SALVAGE.0 | Awake::CASE_CALLS.0));
+    let h = sim.shop.cases[0];
+    shut_lid(&mut sim, 3, h);
+    sim.actors[0].pos = sim.map.props[h].front(1.5);
+    sim.shop.cases.clear();
+    button(&mut sim, 3, btn::USE);
+    assert!(sim.actors[3].calling && !sim.calling(DISGUISED + 3));
+    button(&mut sim, 0, btn::SWEEP);
+    assert!(sim.actors[0].sweep.bearing.is_none());
+    assert_eq!(sim.actors[3].answered, 0);
+    for _ in 0..(CONCENTRATE / DT).ceil() as usize { sim.step(); }
+    assert!(sim.calling(DISGUISED + 3));
+    assert_eq!(sim.calls_at(sim.actors[0].pos).count(), 0);
+    button(&mut sim, 0, btn::SWEEP);
+    assert_eq!(sim.actors[3].answered, sim.actors[0].sweep.tick);
+    assert_eq!(sim.actors[0].sweep.source, Some(DISGUISED + 3));
+    button(&mut sim, 3, btn::ALT);
+    assert_eq!(sim.actors[3].concentration, 0.0);
+    assert!(!sim.actors[3].calling);
+    button(&mut sim, 3, btn::USE);
+    assert!(!sim.calling(DISGUISED + 3));
+    button(&mut sim, 3, btn::SET);
+    assert_eq!(sim.actors[3].concentration, 0.0);
+}
+
+#[test]
+fn extra_lids_are_reachable_and_keep_every_crew_find_in_place() {
+    for crew in [1, 4, 8] {
+        for seed in 0..12 {
+            let ordinary = Sim::new(seed, crew, 1);
+            let trial = Sim::waking(seed, crew, 1, Awake::SALVAGE);
+            assert_eq!(ordinary.shop.cases, trial.shop.cases);
+            assert_eq!(ordinary.map.props.len(), trial.map.props.len());
+            let mut personal = [0; SECTORS];
+            for (old, new) in ordinary.map.props.iter().zip(&trial.map.props) {
+                assert_eq!((old.kind, old.pos), (new.kind, new.pos));
+                if old.used == new.used {
+                    assert_eq!(old.loot, new.loot);
+                    continue;
+                }
+                assert!(old.used && new.can_be_case() && new.loot == Loot::Boost);
+                assert_ne!(trial.map.sector_at(new.pos), BASE);
+                let front = new.front(0.6);
+                let stand = trial.nav.nearest(front);
+                assert!(trial.nav.is_free(stand) && stand.dist(front) < 0.8 && trial.map.sees(stand, new.pos));
+                personal[trial.map.sector_at(new.pos)] += 1;
+            }
+            assert!(personal.iter().all(|&n| n <= BOOSTS_PER_SECTOR));
+            let added = personal.iter().sum::<usize>();
+            assert!(added > 0);
+            assert_eq!(trial.hidden_away(Loot::Boost), added);
+        }
+    }
+}
+
+#[test]
+fn a_personal_cache_pays_only_the_first_to_finish_and_expires() {
+    let mut sim = waking(3, Awake::SALVAGE);
+    let lid = sim.map.props.iter().position(|p| p.loot == Loot::Boost).unwrap();
+    let target = Focus::Prop(lid);
+    let walk = sim.speeds(0).0;
+    let aims = [aim_at(&mut sim, 0, target), aim_at(&mut sim, 1, target)];
+    for (i, aim) in aims.iter().enumerate() {
+        sim.actors[i].sweep.charge = 0.0;
+        sim.steer(i, Input { buttons: btn::USE, ..*aim });
+    }
+    sim.step();
+    assert!(sim.actors[..2].iter().all(|a| a.job == Job::Search(lid)));
+    for _ in 0..600 {
+        for (i, aim) in aims.iter().enumerate() {
+            let work = sim.actors[i].work;
+            let motion = (work.track[work.stop + 1] - work.hand).norm();
+            sim.steer(i, Input { buttons: btn::USE | btn::HAND, mx: motion.x, mz: motion.z, ..*aim });
+        }
+        sim.step();
+        if sim.map.props[lid].used { break; }
+    }
+    let a = &sim.actors[0];
+    assert!(a.boost > 0.0 && a.fuel == FUEL_MAX && !a.carrying() && sim.speeds(0).0 > walk);
+    assert!(a.sweep.charge >= 1.0 && sim.actors[1].sweep.charge < 1.0);
+    assert_eq!(sim.actors[1].boost, 0.0);
+    assert_eq!(sim.speeds(1).0, walk);
+    let receipts: Vec<_> = sim.events.iter().filter(|e| e.what == What::Loot).map(|e| e.to).collect();
+    assert_eq!(receipts, [To::One(0)]);
+    assert!(!sim.events.iter().any(|e| e.what == What::Salvaged));
+    assert_eq!(sim.offer(0, target), None);
+    for i in 0..2 { sim.steer(i, Input::default()); }
+    for _ in 0..(SERVO_TIME / DT).ceil() as usize + 1 { sim.step(); }
+    assert_eq!(sim.actors[0].boost, 0.0);
+    assert_eq!(sim.speeds(0).0, walk);
+}
+
 #[test]
 fn exchanging_transmitters_cannot_change_a_miners_snapshot() {
     let mut sim = waking(3, Awake::CASE_CALLS);

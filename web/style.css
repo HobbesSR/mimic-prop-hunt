@@ -4,6 +4,7 @@
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; background: #000; color: var(--bone, #e9dfc7); font: 16px/1.45 var(--face); overflow: hidden; }
 [hidden] { display: none !important; }
+body:not(.salvage) .salvage-only { display: none; }
 #view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
 kbd { font: 600 0.92em var(--face); padding: 0.05em 0.45em; border: 1px solid currentColor; border-radius: 3px; }
 
@@ -1090,6 +1091,19 @@ body.calm #found.on { animation: none; }
 #prompt > i { position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: var(--amber); transform-origin: left; scale: 0 1; border-radius: 2px; }
 #trace { left: 50%; top: 66%; translate: -50%; text-align: center; opacity: 0; transition: opacity 0.2s; }
 #trace.on { opacity: 1; }
+#bearing {
+  bottom: 8%; left: 50%; translate: -50%; display: flex; align-items: center; gap: .72rem;
+  padding: .36rem 1rem .36rem .52rem; border: 1px solid #b5bba754; border-radius: .38rem;
+  background: #0b1418ee; box-shadow: 0 3px 15px #0007; color: var(--amber);
+}
+#bearing svg { width: 3.2rem; height: 3.2rem; color: var(--bone); }
+#bearing g { color: var(--amber); }
+#bearing b, #bearing span { display: block; }
+#bearing b { font-size: 1.06rem; }
+#bearing span { font-size: .91rem; color: var(--bone); }
+#bearing.quiet { color: var(--dust); }
+#bearing.quiet g { display: none; }
+#hud:has(#map.on) #bearing { visibility: hidden; }
 #story-trace { position: absolute; top: 5.5rem; left: 3vw; text-align: center; text-shadow: 0 1px 3px #000; }
 #story-trace canvas { width: min(20vw, 12rem); }
 .scanner .glyph { width: 1.2em; height: 1.2em; vertical-align: -.23em; margin-right: .4em; }
@@ -1140,6 +1154,11 @@ body.calm #found.on { animation: none; }
 #fuel.burning i { box-shadow: 0 0 9px 1px var(--tone, var(--amber)); }
  #blend { --tone: var(--mist); } #dark { --tone: #3fc7bf; } #sonar { --tone: var(--bruise); }
 #carry { font-weight: 600; color: var(--cell); }
+#sweep .pips { margin-right: .48rem; }
+#sweep .pips i.on { background: var(--amber); }
+#sweep small { margin-left: .42rem; color: var(--dust); }
+#servo { display: flex; align-items: center; gap: .4rem; color: var(--mist); font-weight: 600; }
+#servo .glyph { width: 1.22rem; height: 1.22rem; }
 /* The tool on your suit: a plate in its own colour, or a bare hook. */
 #worn { --ink: #cfc6b1; display: grid; grid-template-columns: 3.5rem 1fr; gap: 0.8rem; align-items: center; margin-bottom: 0.5rem; white-space: nowrap; }
 #plate { position: relative; width: 3.5rem; height: 3.5rem; display: grid; place-items: center; border-radius: 5px; color: #14110c; background: var(--ink); box-shadow: 0 2px 10px #000a; --back: var(--ink); }

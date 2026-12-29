@@ -21,6 +21,17 @@
   <ol id="feed" aria-live="polite"></ol>
   <div id="cross"></div>
   <div id="trace" class="scanner"><canvas width="260" height="70"></canvas><p></p></div>
+  <div id="bearing" hidden>
+    <svg viewBox="-25 -25 50 50" aria-hidden="true">
+      <circle r="20" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="1 4.236"/>
+      <circle r="13" fill="none" stroke="currentColor" opacity=".35"/>
+      <path d="M-3 -24H3L0 -20Z" fill="currentColor"/>
+      <g><path d="M0 0L-7.65 -18.48A20 20 0 0 1 7.65 -18.48Z" fill="currentColor" opacity=".32"/>
+        <path d="M-7.65 -18.48A20 20 0 0 1 7.65 -18.48" fill="none" stroke="currentColor" stroke-width="3"/></g>
+      <circle r="2" fill="currentColor"/>
+    </svg>
+    <div><b></b><span></span></div>
+  </div>
   <div id="alarm"><div id="alarm-route" class="route" aria-hidden="true"></div><p id="alarm-main"></p><p id="alarm-note"></p><i></i></div>
   <div id="burn" hidden><span></span><i></i></div>
   <div id="found">
@@ -33,6 +44,8 @@
     <div class="row" id="lamp"><label><em data-sign="headlamp"></em><kbd>F</kbd></label><span></span></div>
     <div class="bar" id="fuel"><label><em data-sign="fuel"></em>Fuel</label><i></i></div>
     <div class="row"><label><em data-sign="spray"></em>Spray</label><span id="charges" class="pips"></span><span id="can"></span></div>
+    <div class="row" id="sweep" hidden><label><em data-sign="scan"></em><kbd>V</kbd></label><span></span></div>
+    <div id="servo" hidden><em data-sign="run"></em><span></span></div>
     <div class="row"><label><em data-sign="flare"></em>Flares</label><span id="flares"></span></div>
     <div id="fumes"></div>
     <div class="row" id="carry"></div>
@@ -275,6 +288,7 @@
             <p>Face a suspect prop and hold <kbd>Right mouse</kbd> to <strong>scan</strong>. It takes at least a practised search’s worth of time and costs fuel. You keep your eyes up.</p>
             <p>A pulse reveals a mimic. A steady hand on the other side can <strong>bluff</strong> a clear trace. Only you see a clear reading. Everyone sees the outline of an exposed hunter.</p>
             <p>A fresh disguise can shiver. Fear can trick your eyes too. Keep a spray ready even after a clear reading.</p>
+            <p class="salvage-only"><kbd>V</kbd> spends a charge to sweep for the last crew’s cells and drills. Hold <kbd>Tab</kbd> for the bearing. Move and try again. A hunter can fake the signal.</p>
           </article>
           <article data-film="rescue" data-mark="spray" data-scenes="rescue spray" hidden>
             <h3>Turn at the crack</h3>
@@ -297,6 +311,7 @@
           <article data-film="search" data-mark="flare" data-scenes="search find" hidden>
             <h3>What pays for the risk?</h3>
             <p><strong>Every real closed lid pays.</strong> Near the trunk, expect pipe collars. Search deeper for cells. Side workings hide drills, harnesses, spare wrenches and crimpers. An open lid is empty.</p>
+            <p class="salvage-only">Try quiet lids too. A box with nothing to carry gives you a burst of speed and tops up one sweep. Charges also come back over time.</p>
             <p>Find a tool or collar and you also get a <strong>fuel tin</strong>. If the full tin won’t fit, you pocket a <i data-sign="flare"></i> <strong>flare</strong> instead. Press <kbd>G</kbd> to throw it.</p>
             <p>A tool you can’t wear stays at your feet. Call a partner over with <kbd>T</kbd>.</p>
           </article>
@@ -386,6 +401,7 @@
             <p>Folded, you <strong>see by sound</strong>. Footsteps sketch the room. A frightened heart gives away a miner. A distant echo can put them on the wrong side of a doorway.</p>
             <p>Pulse <kbd>Right mouse</kbd> for <strong>sonar</strong>. Turn and look through the rock. Every miner leaves a fading silhouette where the wave met them. Listen for where they go next. They can hear the pulse too.</p>
             <p>A closed lid gets hands. An open one gets passed over. <kbd>F</kbd> changes yours with an audible click and starts the shiver again.</p>
+            <p class="salvage-only">Fold into a closed box outside the Shaft. Tap <kbd>E</kbd> and concentrate until your fake gear tag is ready. A ping means a miner picked it up. Tap again or use sonar to go quiet.</p>
           </article>
           <article data-film="call" data-mark="scan" data-scenes="bluff latch" hidden>
             <h3>Let the scan read clear</h3>
@@ -457,6 +473,7 @@
         <dt>Hold C</dt><dd data-picture="quiet">Creep silently</dd>
         <dt>E</dt><dd data-picture="hand">Take, swap or rescue</dd>
         <dt>Hold right mouse</dt><dd data-picture="scan">Scan a prop</dd>
+        <dt class="salvage-only">V</dt><dd class="salvage-only" data-picture="scan">Sweep for gear</dd>
         <dt>E + mouse</dt><dd data-picture="bolt">Work a lock or machine</dd>
         <dt>A or D</dt><dd data-picture="pinned">Pull a friend free</dd>
         <dt>R</dt><dd data-picture="spray">Draw repellent</dd>
@@ -472,6 +489,7 @@
         <dt>Mouse</dt><dd data-picture="target">Look and aim</dd>
         <dt>Hold C</dt><dd data-picture="quiet">Creep silently</dd>
         <dt>E</dt><dd data-picture="shell">Copy a prop</dd>
+        <dt class="salvage-only">E</dt><dd class="salvage-only" data-picture="scan">Fake a tag or go quiet</dd>
         <dt>Space</dt><dd data-picture="case">Fold up or get up</dd>
         <dt>R</dt><dd data-picture="mimic">Shed your shell</dd>
         <dt>F</dt><dd data-picture="box">Open or shut the lid</dd>

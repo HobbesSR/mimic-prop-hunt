@@ -15,6 +15,7 @@ pub mod math;
 pub mod mesh;
 pub mod nav;
 pub mod pull;
+pub mod recovery;
 pub mod sim;
 pub mod snapshot;
 mod sonar;

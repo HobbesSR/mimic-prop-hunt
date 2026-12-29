@@ -131,6 +131,13 @@ export function fieldCalls({ snap, events }, previous) {
   if (!previous || snap.outcome || previous.slot !== snap.slot) return;
   const elapsed = Math.min(0.25, snap.time - previous.time);
   if (elapsed <= 0) return;
+  // The suit plays a private response once per reading, even if the server repeats the frame.
+  // A hunter hears only that their reply reached a scanner.
+  const reader = snap.me?.sweep ?? snap.me?.lure;
+  const last = previous.me?.sweep ?? previous.me?.lure;
+  if (reader?.tick && reader.tick !== last?.tick && (reader.left > 0 || reader.heard > 0)) {
+    events.push({ what: 'recovery', a: snap.slot, b: reader.bearing === null ? 0 : 1 });
+  }
   for (const p of snap.calls) {
     const age = callAge(snap, p);
     if (age < elapsed) events.push({ what: 'fieldCall', a: -1, b: 0, x: p.x, z: p.z });

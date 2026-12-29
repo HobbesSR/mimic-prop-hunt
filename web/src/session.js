@@ -92,7 +92,7 @@ export class LocalSession {
 /** A match on a server. Others are shown a moment in the past; you are predicted, then corrected. */
 export class NetSession {
   constructor(core, socket, start) {
-    this.game = core.newGame(start.seed, start.miners, start.mimics);
+    this.game = core.newGame(start.seed, start.miners, start.mimics, start.awake);
     this.socket = socket;
     this.slot = start.slot;
     this.seq = 0;

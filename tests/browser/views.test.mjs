@@ -5,6 +5,38 @@ import { FOCUS, JOB, KINDS, LIFT_STATE, decode } from '../../web/src/core.js';
 
 const { test, ready } = await browser();
 
+test('a held V spends one sweep and Tab shows the same reading after turning', async () => {
+  const page = await ready('&wake=salvage&seed=7');
+  await page.evaluate(() => {
+    Object.assign(mh.settings, { ride: false, crew: 4, hive: 3 });
+    mh.solo('miner', 7);
+  });
+  await page.waitForFunction(() => mh.game.view?.snap.tick > 2);
+  await page.keyboard.down('v');
+  await page.waitForFunction(() => !document.querySelector('#bearing').hidden);
+  const read = () => page.evaluate(() => {
+    const { tick, bearing, x, z, capacity } = mh.game.view.snap.me.sweep;
+    return {
+      fix: [tick, bearing, x, z], capacity, points: mh.game.view.snap.calls.length,
+      charges: document.querySelectorAll('#sweep .pips .on').length,
+      compass: document.querySelector('#bearing g').getAttribute('transform'),
+    };
+  });
+  const first = await read();
+  assert.ok(first.fix[0] > 0 && first.fix[1] !== null);
+  assert.equal(first.points, 0);
+  assert.equal(first.charges, first.capacity - 1);
+  await page.evaluate(() => { mh.input.yaw += Math.PI / 2; });
+  await page.keyboard.down('Tab');
+  await page.waitForFunction((tick) => mh.game.view.snap.tick > tick + 6 && document.querySelector('#map.on'), first.fix[0]);
+  const second = await read();
+  assert.deepEqual(second.fix, first.fix);
+  assert.notEqual(second.compass, first.compass);
+  await page.keyboard.up('Tab');
+  await page.keyboard.up('v');
+  await page.close();
+});
+
 test('the copy hint follows the actual object, including a cradle that cannot be worn', async () => {
   const page = await ready('&seed=7');
   const hints = await page.evaluate(({ props, focus, offer }) => {

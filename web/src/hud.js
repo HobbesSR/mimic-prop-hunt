@@ -130,6 +130,7 @@ export class Hud {
     this.findAge = 0;
     this.found = this.before = undefined;
     this.foundLoose = false;
+    this.boostLid = null;
     this.lampWas = this.litOnce = false;
     this.box = scenery.stations.find((st) => st.what === STATION.lift);
     this.cart = scenery.stations.find((st) => st.what === STATION.cart);
@@ -160,6 +161,7 @@ export class Hud {
     this.provision = '';
     this.found = this.before = undefined;
     this.foundLoose = false;
+    this.boostLid = null;
     this.findAge = 0;
     for (const { event, age } of history) {
       this.#readScan(event, view.snap.slot, age);
@@ -275,6 +277,12 @@ export class Hud {
         break;
       case 'provisioned':
         this.provision = provision(e);
+        break;
+      case 'loot':
+        if (e.a === LOOT.boost) {
+          this.boostLid = e.b;
+          this.feed('Your suit servos kick in', 'good', 'Speed boost', 'box', 'run');
+        }
         break;
       case 'salvaged': {
         if (you && e.b !== LOOT.empty) this.found = e.b;
@@ -404,6 +412,12 @@ export class Hud {
       if (!s.grid) return ['Hunt in darkness', 'Avoid their lamps.', null, ['shade', 'grip']];
       if (s.me.site && !s.clouds.some(c => c.own && c.stage)) return ['Plant a spore', 'Aim low near a machine.', null, ['target', 'G', 'spore']];
       const shell = disguise(me.kind);
+      if (s.me.lure && s.me.canSignal) {
+        if (!s.me.calling) return ['Lure a miner', 'Imitate a lost gear tag.', null, [shell.folded, 'E', 'scan']];
+        if (s.me.lure.focus < 1) return ['Concentrating', 'Stay folded. Sonar breaks the signal.', null, [shell.folded, 'Wait', 'scan']];
+        if (s.me.lure.heard > 0) return ['A miner picked it up', 'Listen for footsteps.', null, ['scan', 'walk', 'grip']];
+        return ['Gear tag armed', 'Wait for a sweep.', null, [shell.calling, 'Wait', 'scan']];
+      }
       if (s.me.calling) return ['Imitating a case', 'Wait for the last pull.', null, [shell.calling, 'Wait', 'grip']];
       if (s.me.canSignal) return ['Lure a miner', 'Imitate a field case.', null, [shell.folded, 'E', shell.calling]];
       if (s.me.job === JOB.sabotage || s.me.offer === JOB.sabotage) {
@@ -659,6 +673,11 @@ export class Hud {
       }
       if (m.breakaway > 0) return ['', 'Wait to grab', m.breakaway];
       if (m.canSignal && !m.scanned) {
+        if (m.lure) {
+          if (!m.calling) return ['E', 'Fake a gear tag', 0];
+          if (m.lure.focus < 1) return ['E', 'Cancel · Concentrating', m.lure.focus];
+          return ['E', m.lure.heard > 0 ? 'Go quiet · A miner heard you' : 'Go quiet · Tag armed', 0];
+        }
         if (!m.calling) return ['E', 'Imitate an amber case', 0];
         const own = s.actors.find((a) => a.slot === s.slot);
         const source = atCall(s, own);
@@ -749,6 +768,7 @@ export class Hud {
         return ['E', label, 0, canScan ? { scan: true } : null];
       }
       if (!KINDS[p.kind].opens) return null;
+      if (used && m.focusId === this.boostLid && m.sweep?.boost) return ['', 'Servos powered · Sweep charged', 0];
       return ['', used ? 'Already empty' : 'Hands full', 0, !used && canScan ? { scan: true } : null];
     }
     if (m.focus === FOCUS.vein) return m.offer ? ['E', me.kit === KIT.drill ? 'Hold to drill' : 'Hold to mine', 0] : m.laden ? ['', 'Your hands are full', 0] : ['', 'Too deep for a pick', 0, { needs: ['drill'] }];
@@ -1072,8 +1092,34 @@ export class Hud {
     t.t += dt;
     const on = !me.mimic && me.alive && (busy || (t.result && t.t < 2.2));
     this.#class('#trace', 'on', on);
+    this.#recovery(s.me.sweep, me.yaw, on || !me.alive || s.outcome || s.me.held || s.me.work);
     if (!on) return;
     drawTrace($('#trace'), s, t);
+  }
+
+  #recovery(sweep, yaw, busy) {
+    $('#sweep').hidden = !sweep;
+    $('#servo').hidden = !sweep?.boost;
+    $('#bearing').hidden = !!busy || !sweep?.left;
+    if (!sweep) return;
+    const cells = pips(Math.floor(sweep.charge), sweep.capacity);
+    const refill = sweep.next ? `<small>+${Math.ceil(sweep.next)}s</small>` : '';
+    this.#say('#sweep > span', `${cells}Gear sweep${refill}`, true);
+    if (sweep.boost) this.#say('#servo span', `Servo boost · ${Math.ceil(sweep.boost)}s`);
+    if (busy || !sweep.left) return;
+    this.#class('#bearing', 'quiet', sweep.bearing === null);
+    if (sweep.bearing === null) {
+      this.#say('#bearing b', 'No gear tag in range');
+      this.#say('#bearing span', 'Move and sweep again');
+      return;
+    }
+    // Only the compass turns. Keep the heading sampled at the original position.
+    const angle = yaw - sweep.bearing;
+    const points = ['Ahead', 'Ahead right', 'Right', 'Back right', 'Behind', 'Back left', 'Left', 'Ahead left'];
+    const index = Math.round(angle * 4 / Math.PI);
+    $('#bearing g').setAttribute('transform', `rotate(${angle * 180 / Math.PI})`);
+    this.#say('#bearing b', `Gear tag · ${points[(index % 8 + 8) % 8]}`);
+    this.#say('#bearing span', 'Hold Tab for the search area');
   }
 
   #labels(s, me, actors, renderer, target) {

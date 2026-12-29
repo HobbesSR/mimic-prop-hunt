@@ -113,6 +113,19 @@ impl Workshop {
             }
         }
         cases.sort_unstable();
+        // Keep the same tools and cells in the same mine when comparing the trial with a quiet shift.
+        if awake.has(Awake::SALVAGE) {
+            let rest = &mut spare[2 * SPARE_PAIRS..];
+            rolls.shuffle(rest);
+            let mut personal = [0; SECTORS];
+            for &h in rest.iter() {
+                let sector = map.sector_at(map.props[h].pos);
+                if personal[sector] == BOOSTS_PER_SECTOR { continue; }
+                personal[sector] += 1;
+                map.props[h].used = false;
+                map.props[h].loot = Loot::Boost;
+            }
+        }
         Self { rack: [light, hung, hung, light], returned: Default::default(), broken: vec![], kits: KIT_START, collars: 0, cases }
     }
 
@@ -166,27 +179,32 @@ impl Sim {
     /// A shut container can imitate a field case anywhere one could really be.
     pub fn can_signal(&self, slot: usize) -> bool {
         let a = &self.actors[slot];
-        self.awake.has(Awake::CASE_CALLS) && a.hidden() && a.disguise().can_be_case() && self.map.sector_at(a.pos) != BASE
+        (self.awake.has(Awake::CASE_CALLS) || self.awake.has(Awake::SALVAGE))
+            && a.hidden() && a.disguise().can_be_case() && self.map.sector_at(a.pos) != BASE
     }
 
     pub fn calling(&self, h: usize) -> bool {
         if h >= DISGUISED {
-            self.actors.get(h - DISGUISED).is_some_and(|a| a.hidden() && a.calling)
+            self.actors.get(h - DISGUISED).is_some_and(|a| a.hidden() && a.calling
+                && (!self.awake.has(Awake::SALVAGE) || a.concentration >= CONCENTRATE))
         } else {
-            self.awake.has(Awake::CASE_CALLS) && self.shop.cases.contains(&h) && !self.map.props[h].used
+            (self.awake.has(Awake::CASE_CALLS) || self.awake.has(Awake::SALVAGE))
+                && self.shop.cases.contains(&h) && !self.map.props[h].used
         }
     }
 
     pub fn hears_call(&self, at: V2, h: usize) -> bool {
-        self.calling(h) && self.prop(h).is_some_and(|p| p.pos.dist(at) <= CASE_RANGE)
+        !self.awake.has(Awake::SALVAGE) && self.calling(h) && self.prop(h).is_some_and(|p| p.pos.dist(at) <= CASE_RANGE)
     }
 
-    /// Audible signals for a listener. The two kinds have the same range
-    /// and an identical position on the map, even round a corner.
-    pub fn calls_at(&self, pos: V2) -> impl Iterator<Item = usize> + '_ {
+    pub(crate) fn signals(&self) -> impl Iterator<Item = usize> + '_ {
         self.shop.cases.iter().copied()
             .chain((0..self.actors.len()).map(|i| DISGUISED + i))
-            .filter(move |&h| self.hears_call(pos, h))
+    }
+
+    /// Only the older automatic calls put a point on the map.
+    pub fn calls_at(&self, pos: V2) -> impl Iterator<Item = usize> + '_ {
+        self.signals().filter(move |&h| self.hears_call(pos, h))
     }
 
     // ---- What breaks ----
@@ -315,6 +333,13 @@ impl Sim {
     /// Whatever was in a lid. A tool goes on a suit that has none, or on the floor for whoever wants to change.
     pub(crate) fn salvage(&mut self, i: usize, loot: Loot, at: V2) {
         match loot {
+            Loot::Boost => {
+                let a = &mut self.actors[i];
+                a.boost = SERVO_TIME;
+                a.sweep.charge = (a.sweep.charge + 1.0).min(SWEEP_CHARGES as f32);
+                // The private Loot receipt already went to the opener.
+                return;
+            }
             Loot::Empty | Loot::Core => {}
             Loot::Collar => self.shop.collars += 1,
             Loot::Can => {

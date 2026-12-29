@@ -619,15 +619,20 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
 fn main() {
     let mut reports = Reports::default();
     let mut verbose = false;
+    let mut wake = None;
     let mut values = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-v" => verbose = true,
-            "--wake" => reports.awake = Awake::named(&args.next().unwrap_or_default()).unwrap_or_else(|e| {
-                eprintln!("{e}");
-                std::process::exit(2)
-            }),
+            "--wake" => {
+                let names = args.next().unwrap_or_default();
+                reports.awake = Awake::named(&names).unwrap_or_else(|e| {
+                    eprintln!("{e}");
+                    std::process::exit(2)
+                });
+                wake = Some(names);
+            },
             "--pressure" => reports.pressure = true,
             "--exposure" => reports.exposure = true,
             "--finale" => reports.finale = true,
@@ -739,7 +744,7 @@ fn main() {
         hive::report(&all, miners, mimics);
     }
     if workshop {
-        workshop::report(&all, miners, mimics);
+        workshop::report(&all, miners, mimics, wake.as_deref());
     }
     if gas {
         gas::report(&all);

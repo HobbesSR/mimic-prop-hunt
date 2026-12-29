@@ -171,6 +171,8 @@ pub enum Loot {
     Crimper,
     /// A full spray can.
     Can,
+    /// A quick charge for the finder's suit and scanner.
+    Boost,
 }
 
 /// Anything standing on the floor. For a cradle, `used` means its core has been taken.
@@ -560,7 +562,7 @@ impl Map {
         self.veins.len() == VEINS
             && self.cross.iter().all(linked)
             && (1..SECTORS).all(|s| self.cradles[s] != usize::MAX && self.lids_in(s) == LIDS)
-            && self.spare_lids(nav).count() >= 2 * SPARE_PAIRS
+            && self.spare_lids(nav).count() > 2 * SPARE_PAIRS
             && self.stations.iter().all(|s| self.in_reach(nav, s.pos, s.pos, 1.3))
             && self.veins.iter().all(|v| self.in_reach(nav, v.pos, v.pos, 1.3))
             && self.props.iter().filter(|p| p.tempting()).all(|p| self.in_reach(nav, p.front(0.6), p.pos, 0.8))

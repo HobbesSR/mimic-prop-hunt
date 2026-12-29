@@ -133,6 +133,16 @@ pub const ROOT_SIGHT: f32 = 7.0;
 /// Lumps that stand out of a seam far enough for a pick. The drill cuts all `ORE_CAP`.
 pub const LOOSE: i32 = 2;
 pub const CASE_RANGE: f32 = 18.0;
+/// Recovery tags answer only a charged sweep. Moving before the next reading gives a new bearing.
+pub const SWEEP_CHARGES: u8 = 2;
+pub const SWEEP_REFILL: f32 = 18.0;
+pub const TAG_RANGE: f32 = 26.0;
+pub const READING_TIME: f32 = 5.0;
+pub const CONCENTRATE: f32 = 4.0;
+pub const TAG_REPLY: f32 = 2.5;
+/// A personal cache runs the suit servos harder and recharges one sweep.
+pub const SERVO_TIME: f32 = 12.0;
+pub const SERVO_GAIN: f32 = 0.15;
 pub const SPLICE: f32 = 5.0;
 /// Repair kits the rack holds, and how many the last shift left on it.
 pub const KIT_RACK: u8 = 3;
@@ -175,6 +185,8 @@ pub const FOUND_BY_CREW: [usize; 9] = [2, 2, 2, 2, 3, 3, 3, 3, 3];
 /// Containers still shut in each region outside the Shaft, each with something in it, and the ones left open.
 pub const LIDS: usize = 3;
 pub const OPEN_LIDS: usize = 2;
+/// Limit personal finds per region so a whole branch can't be spent collecting boosts.
+pub const BOOSTS_PER_SECTOR: usize = 1;
 /// How much further a bot will walk to look for a cell where they usually are, in metres.
 pub const DEEPER: f32 = 6.0;
 /// How many more cells than the crew has to find are down there, so that bad luck costs time and never the shift.
@@ -298,6 +310,12 @@ pub const FLEE_MIN: f32 = 2.0;
 pub const FLEE_FOR: f32 = 3.0;
 /// Maximum extra walking cost to investigate a field call along a route.
 pub const CALL_DETOUR: f32 = 9.0;
+/// Bot miners spend their first charge away from the lift and their second after moving.
+pub const FIRST_SWEEP: f32 = 12.0;
+pub const NEXT_SWEEP: f32 = 7.0;
+pub const TAG_DETOUR: f32 = 14.0;
+/// Give a miner who picked up a fake tag time to reach the shell.
+pub const WAIT_FOR_BOOTS: f32 = 10.0;
 /// The crew looks into a room before deciding which lid to open.
 pub const LOOK_RANGE: f32 = 21.0;
 pub const SWEEP_GAP: f32 = 5.8;

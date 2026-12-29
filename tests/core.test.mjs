@@ -111,8 +111,8 @@ test('names and numbers copied from Rust still match it', async () => {
   for (const [name, value] of Object.entries({ CRADLES_LEAST, KIT_RACK, ORE_CAP, PULL_ARC, SEAR })) assert.equal(+tuning.match(new RegExp(`const ${name}: \\w+ = ([\\d.]+);`))[1], value, name);
 });
 
-test('a snapshot decodes to exactly its own length, whoever it is for', () => {
-  const game = core.newGame(11, 4, 3);
+for (const awake of [0, AWAKE.salvage]) test(`a snapshot decodes to exactly its own length, whoever it is for (awake ${awake})`, () => {
+  const game = core.newGame(11, 4, 3, awake);
   for (let i = 0; i < 3000; i++) game.step();
   for (let slot = 0; slot < 7; slot++) {
     const flat = game.snapshot(slot), s = decode(flat);
@@ -123,9 +123,28 @@ test('a snapshot decodes to exactly its own length, whoever it is for', () => {
     assert.ok(s.actors.every((a) => a.x > 0 && a.x < SIZE.width && a.z > 0 && a.z < SIZE.depth));
     const work = s.me.work ? 4 + s.me.work.track.length * 2 : 0;
     const floats = 160 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.heaps.length * 3 + s.tools.length * 4 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.calls.length * 4 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length + s.sonarPrints.length * 5;
-    assert.equal(flat.length, floats);
+    assert.equal(!!s.me.sweep, !!awake && slot < 4);
+    assert.equal(!!s.me.lure, !!awake && slot >= 4);
+    assert.equal(flat.length, floats + 1 + (s.me.sweep ? 10 : s.me.lure ? 3 : 0));
   }
   game.free();
+});
+
+test('the suit sounds once per sweep, miss or successful imitation, even across repeated packets', () => {
+  for (const [key, reading, tone] of [
+    ['sweep', { left: 5, bearing: 0 }, 1],
+    ['sweep', { left: 5, bearing: null }, 0],
+    ['lure', { heard: 2 }, 1],
+  ]) {
+    const events = [];
+    const before = { slot: 2, calls: [], time: 1, me: { [key]: { tick: 0 } } };
+    const snap = { ...before, time: 1.1, me: { [key]: { ...reading, tick: 64 } } };
+    fieldCalls({ snap, events }, { ...before, slot: 1 }); // Changed seats.
+    fieldCalls({ snap, events }, before);
+    fieldCalls({ snap, events }, snap);
+    fieldCalls({ snap: { ...snap, time: 1.2 }, events }, snap);
+    assert.deepEqual(events, [{ what: 'recovery', a: 2, b: tone }]);
+  }
 });
 
 test('both clicks reach the hive exactly once even across repeated network frames', () => {
@@ -199,7 +218,7 @@ test('the crew sees the plume, hunters see the repelling floor and old films kee
     air.update({ ...now, tick: now.tick + 1, clouds: [{ kind: GAS.pipe, x, z, level: now.burstBite }] }, true);
     assert.ok(data.every(v => v === 0), 'a harmless leak has no warning line');
 
-    air.update(decode(frame.subarray(0, -5)));
+    air.update(decode(frame.subarray(0, -6)));
     assert.equal(data[pixel + 1], crew[pixel], 'the old spray reached as far as the root');
   } finally {
     game.free();
