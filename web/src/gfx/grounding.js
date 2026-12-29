@@ -12,6 +12,8 @@ const SPAN = 2 * REACH * GRAIN + 1;
 /** Tiles across the square of floor kept for each lamp, which holds every shadow it can throw. */
 const NEAR = 68;
 const EYE = new Float64Array(10);
+/** The most props to stamp in a frame as they come into view. They are listed a little before they can be seen. */
+const ARRIVALS = 2;
 /** Light that has bounced fills a shadow in. True to life, that is too faint to seat a crate on its floor. */
 export const DEEPEN = 1.8;
 const deepen = (share) => 255 * (1 - (1 - Math.min(1, share)) ** DEEPEN);
@@ -48,28 +50,36 @@ export class Grounding {
     for (let z = 0, i = 3; z < GROUND.depth; z++) for (let x = 0; x < GROUND.width; x++, i += 4) this.still[i] = this.region[Math.floor(z / GRAIN * 2) * tx + Math.floor(x / GRAIN * 2)];
     for (const p of props) this.#stamp(this.still, p);
     this.data = this.still.slice();
-    /** Where each set mimic was stamped, as [left, top, right, bottom] in dots. */
+    /** Where each listed prop was stamped, as [left, top, right, bottom] in dots, and where it stands. */
     this.set = new Map();
   }
 
   /**
    * Put the set mimics among the props. Returns the patches of floor that changed, or false.
    * Only those are painted again: a long frame as a mimic settles would tell on it.
+   *
+   * `from` is whoever is looking, in a match whose list holds every prop in view and not only the mimics. One that has
+   * merely gone out of sight keeps its shadow, and new ones take turns, the nearest first.
    */
-  show(disguised) {
-    const now = new Map(disguised.map((p) => [[p.kind, p.x.toFixed(2), p.z.toFixed(2), p.yaw.toFixed(2)].join(), p]));
-    const left = [...this.set].filter(([key]) => !now.has(key)).map(([key, box]) => { this.set.delete(key); return box; });
+  show(disguised, from = null) {
+    const far = (p) => (p.x - from.x) ** 2 + (p.z - from.z) ** 2, list = from ? disguised.toSorted((a, b) => far(a) - far(b)) : disguised;
+    const now = new Map(list.map((p) => [[p.kind, p.x.toFixed(2), p.z.toFixed(2), p.yaw.toFixed(2)].join(), p]));
+    const gone = ([key, { p }]) => !now.has(key) && (!from || far(p) < 9 || this.reach(from.x, from.z, p.x, p.z) > 0.9);
+    const left = [...this.set].filter(gone).map(([key, { box }]) => { this.set.delete(key); return box; });
+    let turns = from && this.set.size ? ARRIVALS : Infinity;
     for (const [x0, z0, x1, z1] of left) for (let z = z0; z <= z1; z++) {
       const at = 4 * (z * GROUND.width + x0);
       this.data.set(this.still.subarray(at, at + 4 * (x1 - x0 + 1)), at);
     }
     const patches = [...left];
-    for (const [key, p] of now) {
-      const was = this.set.get(key);
+    // Those out of sight have to be painted back as well, if they shared a patch with one that left.
+    for (const [key, p] of new Map([...now, ...[...this.set].filter(([key]) => !now.has(key)).map(([key, { p }]) => [key, p])])) {
+      const was = this.set.get(key)?.box;
       // One that stayed lost whatever it shared with one that left.
       if (was && !left.some((b) => b[0] <= was[2] && b[2] >= was[0] && b[1] <= was[3] && b[3] >= was[1])) continue;
+      if (!was && turns-- <= 0) continue;
       const box = this.#stamp(this.data, p);
-      this.set.set(key, box);
+      this.set.set(key, { box, p });
       if (!was) patches.push(box);
     }
     return patches.length > 0 && patches;

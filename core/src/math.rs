@@ -90,19 +90,31 @@ pub fn wrap_angle(mut a: f32) -> f32 {
     a
 }
 
-/// SplitMix32. Every random choice in a match comes from one of these, so a seed replays exactly.
+/// Every random choice in a match comes from one of these, so a seed replays exactly. SplitMix32, or a keyed
+/// hash of a count for a match with a secret: seeing some of its numbers must not give away the rest.
 #[derive(Clone, Debug)]
-pub struct Rng(u32);
+pub struct Rng {
+    state: u32,
+    secret: Option<([u64; 3], u64)>,
+}
 
 impl Rng {
     pub fn new(seed: u32) -> Self {
-        Rng(seed ^ 0x9e37_79b9)
+        Rng { state: seed ^ 0x9e37_79b9, secret: None }
+    }
+    /// One of many streams from the same key. None of them says anything about another.
+    pub fn keyed([a, b]: [u64; 2], stream: u64) -> Self {
+        Rng { state: 0, secret: Some(([a, b, stream], 0)) }
     }
     /// Not an iterator: there is always another.
     #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> u32 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9);
-        let mut z = self.0;
+        if let Some((key, count)) = &mut self.secret {
+            *count += 1;
+            return keyed_hash(&(*key, *count)) as u32;
+        }
+        self.state = self.state.wrapping_add(0x9e37_79b9);
+        let mut z = self.state;
         z = (z ^ (z >> 16)).wrapping_mul(0x21f0_aaad);
         z = (z ^ (z >> 15)).wrapping_mul(0x735a_2d97);
         z ^ (z >> 15)
@@ -124,6 +136,14 @@ impl Rng {
             items.swap(i, self.below(i + 1));
         }
     }
+}
+
+/// SipHash, whose output does not lead back to a key at the start of what it was given.
+pub fn keyed_hash(of: &impl std::hash::Hash) -> u64 {
+    use std::hash::Hasher;
+    let mut sip = std::hash::DefaultHasher::new();
+    of.hash(&mut sip);
+    sip.finish()
 }
 
 fn hash(x: i32, y: i32, z: i32) -> f32 {

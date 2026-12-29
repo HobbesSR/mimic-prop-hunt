@@ -14,6 +14,8 @@ import { CALL_PERIOD, fieldCalls } from '../web/src/workshop.js';
 const read = (p) => readFile(new URL(`../${p}`, import.meta.url));
 const core = await loadCore(await read('web/dist/mimic.wasm'));
 const rust = async (p) => (await read(`core/src/${p}`)).toString();
+/** What furnishes a private match here, where nobody minds who knows it. */
+const SECRET = [2, 3, 5, 7];
 const still = { sample: () => ({ buttons: 0, mx: 0, mz: 0, yaw: 0, pitch: 0 }) };
 
 test('fresh mimic snapshots identify the native form', () => {
@@ -383,9 +385,9 @@ test('predicted hunters and rescuers have to go around each other until the next
 
 test('prediction plants a moving hunter on copy and shed, even before the tap is acknowledged', () => {
   const seed = 7;
-  const game = core.newGame(seed, 4, 3);
+  const game = core.privateGame(seed, 4, 3, SECRET);
   const slot = game.join(1);
-  const net = new NetSession(core, { readyState: 0 }, { seed, miners: 4, mimics: 3, slot });
+  const net = new NetSession(core, { readyState: 0 }, { seed, miners: 4, mimics: 3, plan: game.plan(), slot });
   try {
     net.receive(game.snapshot(slot));
     const yaw = net.now.actors.find(a => a.slot === slot).yaw;
@@ -418,9 +420,9 @@ test('prediction plants a moving hunter on copy and shed, even before the tap is
 
 test('remote miners show cell ownership from the newest snapshot on take and release', () => {
   const seed = 1;
-  const game = core.newGame(seed, 4, 3);
+  const game = core.privateGame(seed, 4, 3, SECRET);
   const slot = game.join(0);
-  const net = new NetSession(core, { readyState: 0 }, { seed, miners: 4, mimics: 3, slot });
+  const net = new NetSession(core, { readyState: 0 }, { seed, miners: 4, mimics: 3, plan: game.plan(), slot });
   try {
     const taken = new Set();
     let released = false;
@@ -449,10 +451,10 @@ test('remote miners show cell ownership from the newest snapshot on take and rel
 
 test('a fold brakes on Space and prediction stops with the shell if packets stall', () => {
   // Here it has to shift over to find room for its shell.
-  const seed = 30;
-  const game = core.newGame(seed, 4, 3);
+  const seed = 7;
+  const game = core.privateGame(seed, 4, 3, SECRET);
   const slot = game.join(1);
-  const net = new NetSession(core, { readyState: 0 }, { seed, miners: 4, mimics: 3, slot });
+  const net = new NetSession(core, { readyState: 0 }, { seed, miners: 4, mimics: 3, plan: game.plan(), slot });
   try {
     net.receive(game.snapshot(slot));
     const hunter = snap => snap.actors.find(a => a.slot === slot);
@@ -664,9 +666,9 @@ test('memory does not grow without end as matches come and go', () => {
 });
 
 test('local and buffered views draw a disguise exactly once through setting and rising', () => {
-  const setup = { seed: 195, miners: 4, mimics: 3 };
+  const setup = { seed: 195, miners: 4, mimics: 3 }, served = { newGame: (...of) => core.privateGame(...of.slice(0, 3), SECRET) };
   for (const hive of [false, true]) {
-    const local = new LocalSession(core, { ...setup, team: 'spectate' });
+    const local = new LocalSession(served, { ...setup, team: 'spectate' });
     // A miner in the Shaft watches a hunter fold down and get up again.
     const miner = local.game.join(0), hunter = local.game.join(1), yaw = 0;
     local.game.pose({ power: Array(8).fill(1), actors: [
@@ -674,7 +676,7 @@ test('local and buffered views draw a disguise exactly once through setting and 
       { slot: hunter + 1, mimic: true, kind: 1, x: 31.5, z: 63, yaw },
     ] });
     local.slot = hive ? hunter + 1 : miner;
-    const net = new NetSession(core, { readyState: 0 }, { ...setup, slot: local.slot });
+    const net = new NetSession(core, { readyState: 0 }, { ...setup, plan: local.game.plan(), slot: local.slot });
     let settled = false, revealed = false;
     try {
       for (let tick = 0; tick < 270; tick++) {
@@ -686,7 +688,9 @@ test('local and buffered views draw a disguise exactly once through setting and 
         if (tick % 2 === 0) net.receive(local.game.snapshot(local.slot));
         net.offset = performance.now() / 1000 - net.buffer.at(-1).time;
         for (const view of [local.frame(0, still), net.frame(0, still)]) {
-          const prop = view.snap.disguised.some(p => p.handle === DISGUISED + hunter);
+          // A miner is not told which barrel is the hunter, only that there is one here now.
+          const prop = view.snap.disguised.some(p => p.kind === 1 && Math.hypot(p.x - 48, p.z - 19) < 1);
+          assert.equal(view.snap.disguised.some(p => p.handle === DISGUISED + hunter), hive && prop);
           const actor = view.actors.get(hunter);
           assert.equal(view.actors.has(hunter), hive || !prop, `roster at tick ${tick}`);
           assert.equal(!!actor && actor.set < 1, !prop, `draw at tick ${tick}`);

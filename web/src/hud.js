@@ -1,7 +1,7 @@
 // What the player reads: needs, prompts, warnings, the scanner's trace and the map.
 import { drawBreath, drawTrace } from './trace.js';
 import { INK } from './palette.js';
-import { AWAKE, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LIFT_STATE, LOOT, ORE_CAP, SEAR, STATION, STRAINS, TOOL, changingShape, yields } from './core.js';
+import { AWAKE, FOCUS, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LIFT_STATE, LOOT, ORE_CAP, SEAR, STATION, STRAINS, TOOL, changingShape, propAt, yields } from './core.js';
 import { actorName } from './cast.js';
 import { gesture, showGesture } from './gestures.js';
 import { disguise, fixturePicture, picture, pips, propPicture, routeArt, searchForCell, tapPicture } from './illustrations.js';
@@ -411,10 +411,10 @@ export class Hud {
           ? ['Cut the lights', 'Darken the diggings.', null, ['strings', 'Hold E', 'lampOff']]
           : ['Tear it open', 'Ambush the repair.', null, [fixturePicture(this.scenery.stations[s.me.focusId], this.scenery), 'Hold E', 'broken']];
       }
-      const prop = this.scenery.props[s.me.focusId];
+      const prop = this.#prop(s, s.me.focusId);
       if (s.me.offer === JOB.morph && !sameFinish(me, prop)) {
         const next = disguise(prop.kind);
-        const model = s.used[s.me.focusId] ? next.open : next.prop;
+        const model = prop.used ? next.open : next.prop;
         return [me.native ? 'Copy a prop' : 'Change shape', 'Faster in shadow.', null, [model, 'E', next.walking]];
       }
       if (s.me.focus === FOCUS.prop && prop?.kind === CRADLE) {
@@ -671,12 +671,12 @@ export class Hud {
       if (m.set > 0 && m.set < 1) return m.setting ? ['', `Folding away${slowed}`, m.set] : ['', `Unfolding${slowed}`, 1 - m.set];
       if (m.guarded) return ['', 'Circle behind them', 0];
       if (m.offer === JOB.morph) {
-        const p = this.scenery.props[m.focusId], used = !!s.used[m.focusId];
-        if (sameFinish(me, p)) return null;
-        return ['E', `Copy the ${used ? 'open ' : ''}${KINDS[p.kind].says}`, 0];
+        const p = this.#prop(s, m.focusId);
+        if (!p || sameFinish(me, p)) return null;
+        return ['E', `Copy the ${p.used ? 'open ' : ''}${KINDS[p.kind].says}`, 0];
       }
       if (m.offer === JOB.sabotage) return ['E', 'Hold to tear it open', 0];
-      return m.focus === FOCUS.prop && this.scenery.props[m.focusId]?.kind === CRADLE ? ['', 'You can’t copy a cradle', 0] : null;
+      return m.focus === FOCUS.prop && this.#prop(s, m.focusId)?.kind === CRADLE ? ['', 'You can’t copy a cradle', 0] : null;
     }
     if (m.job === JOB.scan) return ['Hold right mouse', 'Keep facing it', m.jobT];
     const root = aimedRoot(s);
@@ -731,7 +731,7 @@ export class Hud {
     if (m.focus === FOCUS.prop) {
       const p = this.#prop(s, m.focusId);
       if (!p) return null;
-      const used = m.focusId >= DISGUISED ? p.used : s.used[m.focusId];
+      const { used } = p;
       // The same words whatever is really standing there.
       const canScan = m.scan === m.focusId && !s.cleared.some((c) => c.handle === m.focusId);
       if (p.tag > 0) return ['', 'Mimic · Keep facing it', 0];
@@ -928,9 +928,7 @@ export class Hud {
   }
 
   /** Eyes and hands can be on different props. Both see the same disguise. */
-  #prop(s, id) {
-    return id >= DISGUISED ? s.disguised.find((d) => d.handle === id) : this.scenery.props[id];
-  }
+  #prop(s, id) { return propAt(this.scenery, s, id); }
 
   #workName(s) {
     const m = s.me;

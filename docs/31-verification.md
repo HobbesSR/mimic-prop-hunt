@@ -17,7 +17,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | A rule in `core/src/sim.rs` | Its child of [14](14-match-rules.md), [22.1](22.1-core.md) | `cargo test --release --tests --manifest-path core/Cargo.toml` |
 | A number in `core/src/tuning.rs` | [42.1](42.1-balance.md) | `npm run balance -- 200 4 3`, before and after |
 | Bots | [22.7](22.7-bots.md) | The same |
-| Snapshot or exports | [22.2](22.2-core-boundary.md) | `node --test tests/core.test.mjs` |
+| Snapshot or exports | [22.2](22.2-core-boundary.md), [15.1](15.1-private-matches.md) | `node --test tests/core.test.mjs tests/private.test.mjs` |
 | The mine or its light | [22.6](22.6-mine-and-light.md) | The rules tests, then `npm run shots -- above shaft` |
 | Anything drawn | [22.4](22.4-rendering.md) | `npm run shots` with the scenes it touches, and look at them |
 | Blender sources or exports | [22.4.2](22.4.2-assets.md) | Re-export, `npm run build`, then `node --test tests/art.test.mjs` |
@@ -52,6 +52,7 @@ Run the narrowest check that would fail if the edit were wrong. The Node suites 
 | waymarks | A mark never depends on a prop or a hunter, a tool's marks and a broken thing's signs agree with the rules, and none covers another |
 | routes | In a couple of dozen mines a miner can stand and aim at every station, seam, lid and shorted cradle |
 | showcase | The scene on the front page still plays through by the ordinary controls, and its miner is never shown the trap |
+| private | A miner on a server is told nothing that tells a copy from a prop, and walking among props that come into view is still predicted |
 | server | Rooms, events, bad input and file serving, over real sockets |
 | browser | Real key presses, two browsers in one match, a whole match on each side, resource counts on replay, console warnings, a settled mimic against its prop, the light as each side reads it, and every scene of the test bed |
 | licences | Every dependency is declared, and the notices are current |

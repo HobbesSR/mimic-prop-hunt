@@ -76,9 +76,7 @@ impl Workshop {
     /// Deal the finds out among the shut lids. Every shift deals the same set, so luck decides which box
     /// has what and never whether it exists. How far in a box stands says what to hope for: tools where
     /// somebody was digging, cells in the back rooms, and one cell that was missed near the trunk.
-    pub fn deal(map: &mut Map, seed: u32, crew: usize, cells: usize, awake: Awake) -> Self {
-        // Keep the lottery out of the match random stream.
-        let mut rolls = Rng::new(seed ^ 0x7483_2b0d);
+    pub fn deal(map: &mut Map, mut rolls: Rng, crew: usize, cells: usize, awake: Awake) -> Self {
         let mut lids: Vec<usize> = (0..map.props.len()).filter(|&h| map.props[h].can_be_case()).collect();
         rolls.shuffle(&mut lids);
         let rungs: Vec<usize> = lids.iter().map(|&h| map.rung(map.props[h].front(0.5))).collect();

@@ -167,12 +167,14 @@ export class Renderer {
     this.where = new Map();
     this.opened = null;
     this.shells = new Map();
+    // In a match on a server that is every prop there is but the cradles.
+    const spare = scenery.outline ? 96 : 8;
     this.props = this.shapes.map((shape, kind) => {
       const list = scenery.props.map((p, i) => ({ ...p, handle: i })).filter((p) => p.kind === kind);
       const g = shape.clone();
-      const state = new THREE.InstancedBufferAttribute(new Float32Array((list.length + 8) * 4), 4).setUsage(THREE.DynamicDrawUsage);
+      const state = new THREE.InstancedBufferAttribute(new Float32Array((list.length + spare) * 4), 4).setUsage(THREE.DynamicDrawUsage);
       g.setAttribute('state', state);
-      const mesh = new THREE.InstancedMesh(g, objectMaterial({ instanced: true, hinged: !!g.attributes.hinge }), list.length + 8);
+      const mesh = new THREE.InstancedMesh(g, objectMaterial({ instanced: true, hinged: !!g.attributes.hinge }), list.length + spare);
       this.mineResources.add(g);
       this.mineResources.add(mesh);
       mesh.frustumCulled = false;
@@ -956,7 +958,7 @@ export class Renderer {
     }
     this.props.forEach((mesh, k) => { mesh.count = mesh.userData.real + extra[k]; mesh.userData.state.needsUpdate = true; });
 
-    this.#shadows(snap.disguised);
+    this.#shadows(snap.disguised, this.scenery.outline ? me ?? this.camera.position : null);
   }
 
   /** In your own pull, every heave that works brings them towards you and tears at the arms round them. */
@@ -1007,7 +1009,8 @@ export class Renderer {
         body.update(dt, this.time, a, {
           prey: holds ? partner : null, watch: holds ? partner : near, sprayer,
           cutaway: a.slot === snap.slot ? this.cam.cutaway : crowd,
-          wasSet: this.previousDisguises.some(p => p.handle === DISGUISED + a.slot),
+          // A private match never says which prop somebody was. It was the one standing here.
+          wasSet: this.previousDisguises.some(p => p.handle === DISGUISED + a.slot || this.scenery.outline && p.kind === a.kind && Math.hypot(p.x - a.x, p.z - a.z) < 0.3),
           scenery: this.scenery, snap, opened: this.opened,
         });
         const y = body.molt.form.seam + 0.32, bare = 1 - a.set;
@@ -1372,9 +1375,9 @@ export class Renderer {
     shared.uMood.value = on ? 0 : this.mood;
   }
 
-  #shadows(disguised) {
+  #shadows(disguised, from) {
     // Each patch in one call. Three's own update ranges send it row by row, which is slower than all of it.
-    for (const [x0, z0, x1, z1] of this.ground.show(disguised) || []) {
+    for (const [x0, z0, x1, z1] of this.ground.show(disguised, from) || []) {
       const from = new THREE.Vector2(x0, z0);
       this.gl.copyTextureToTexture(this.floor, shared.tFloorAo.value, new THREE.Box2(from, new THREE.Vector2(x1 + 1, z1 + 1)), from);
     }

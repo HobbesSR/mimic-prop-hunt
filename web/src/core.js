@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 45;
+export const VERSION = 46;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
@@ -76,15 +76,27 @@ export async function loadCore(bytes) {
   const { instance } = await WebAssembly.instantiate(bytes, {});
   const wasm = instance.exports;
   if (wasm.version() !== VERSION) throw new Error(`The core is version ${wasm.version()} and this client speaks ${VERSION}. Rebuild with npm run build.`);
-  return { newGame: (seed, miners, mimics, awake) => new Game(wasm, seed, miners, mimics, awake) };
+  const known = (ptr, ...of) => (ptr ? new Game(wasm, ptr, ...of) : null);
+  return {
+    newGame: (seed, miners, mimics, awake = 0) => known(wasm.game_new(seed >>> 0, miners, mimics, awake), seed, miners, mimics),
+    /** A match for a server. `secret` is four random words that no client may be told. `null` if this seed will not do. */
+    privateGame: (seed, miners, mimics, secret, awake = 0) => known(wasm.game_private(seed >>> 0, miners, mimics, awake, ...secret), seed, miners, mimics),
+    /** What a client of that server draws and predicts with: its `plan()`, and the rock from the seed. */
+    outline: ({ seed, miners, mimics, plan }, awake = 0) => {
+      const at = wasm.plan_new(plan.length);
+      new Float32Array(wasm.memory.buffer, at, plan.length).set(plan);
+      const game = known(wasm.game_outline(seed >>> 0, miners, mimics, awake, at, plan.length), seed, miners, mimics);
+      if (!game) throw new Error('The server is playing in a mine this page cannot build. Refresh to get the same version.');
+      return Object.assign(game, { outline: true });
+    },
+  };
 }
 
 /** One match in WASM memory. The browser's copy in multiplayer only supplies the map and prediction. */
 export class Game {
-  /** `awake` is any dormant rules to play by after all, in bits of `AWAKE`. */
-  constructor(wasm, seed, miners, mimics, awake = 0) {
-    Object.assign(this, { wasm, seed, miners, mimics });
-    this.ptr = wasm.game_new(seed >>> 0, miners, mimics, awake);
+  constructor(wasm, ptr, seed, miners, mimics) {
+    Object.assign(this, { wasm, ptr, seed, miners, mimics });
+    // Any dormant rules it plays by after all, in bits of `AWAKE`.
     this.awake = wasm.game_awake(this.ptr);
   }
   free() {
@@ -100,6 +112,10 @@ export class Game {
   // WASM memory can move whenever it grows, so results are always copied out of a fresh view.
   #out(length) { return new Float32Array(this.wasm.memory.buffer, this.wasm.game_out(this.ptr), length).slice(); }
   snapshot(slot, after = 0) { return this.#out(this.wasm.game_snapshot(this.ptr, slot, after)); }
+  /** The newest event, for the next `after`. A private match does not number them truly in a snapshot. */
+  events() { return this.wasm.game_events(this.ptr); }
+  /** What clients of a private match may know of it besides its seed. */
+  plan() { return Array.from(this.table(11)); }
   /** The story of a finished match, for `readReport`. `null` while anyone is still playing. */
   report() {
     const length = this.wasm.game_report(this.ptr);
@@ -182,6 +198,8 @@ export class Game {
     const props = rows(2, ['kind', 'tint', 'x', 'z', 'yaw']);
     return {
       awake: this.awake,
+      /** Whether these props are only the cradles, and every other one comes in the snapshots as it is seen. */
+      outline: !!this.outline,
       mesh: this.table(0),
       sdf: this.table(1),
       props,
@@ -311,6 +329,12 @@ export function decode(f) {
   s.burstReach = f[o + veins] ?? s.cloudReach;
   s.burstBite = f[o + veins + 1] ?? 0.35;
   return s;
+}
+
+/** A prop by the handle a snapshot gives it, with its lid. Those that the scenery does not have are listed with the copies. */
+export function propAt(scenery, snap, id) {
+  const own = scenery.props[id];
+  return own ? { ...own, used: !!snap.used[id] } : snap.disguised.find((p) => p.handle === id);
 }
 
 /** Snapshots start with a tick, so a negative first number marks the report on the same socket. */

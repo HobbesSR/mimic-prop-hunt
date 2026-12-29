@@ -1,6 +1,6 @@
 // Multiplayer rooms. The server runs the only simulation that counts; clients send inputs and
 // receive the same flat snapshots that solo play reads out of WASM memory.
-import { randomInt } from 'node:crypto';
+import { randomFillSync, randomInt } from 'node:crypto';
 import { RIDE, TICK } from '../web/src/core.js';
 
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
@@ -108,7 +108,9 @@ class Room {
     const count = (team) => this.players.filter((p) => p.team === team).length;
     const miners = Math.min(8, Math.max(4, count('miner')));
     const mimics = Math.min(4, Math.max(Math.round(miners * 0.7), count('mimic')));
-    this.game = this.rooms.core.newGame(randomInt(2 ** 32), miners, mimics);
+    // The furniture and the finds come from a secret that stays here. Hardly any rock refuses them.
+    do this.game = this.rooms.core.privateGame(randomInt(2 ** 32), miners, mimics, randomFillSync(new Uint32Array(4))); while (!this.game);
+    this.plan = this.game.plan();
     this.ticks = 0;
     this.due = performance.now() + this.rooms.ride * 1000;
     for (const p of this.players) p.slot = -1;
@@ -129,7 +131,7 @@ class Room {
     Object.assign(p, { slot, queue: [], last: 0, seen: 0, told: -1 });
     const { seed, miners, mimics } = this.game;
     const wait = this.ticks ? 0 : Math.max(0, (this.due - performance.now()) / 1000);
-    say(p, { t: 'start', seed, miners, mimics, slot, team: p.team, names: this.#named(), wait });
+    say(p, { t: 'start', seed, miners, mimics, plan: this.plan, slot, team: p.team, names: this.#named(), wait });
     // Something to look at until the first step.
     if (wait > 0) this.#show(p);
     if (!quiet) this.#names();
@@ -164,7 +166,7 @@ class Room {
   /** Send a player their view. Returns the outcome. */
   #show(p) {
     const f = this.game.snapshot(p.slot, p.seen);
-    p.seen = f[34];
+    p.seen = this.game.events();
     p.socket.send(f);
     return f[2];
   }

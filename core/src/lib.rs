@@ -19,6 +19,7 @@ pub mod sim;
 pub mod snapshot;
 pub mod testbed;
 pub mod tuning;
+pub mod veil;
 pub mod work;
 pub mod workshop;
 
@@ -28,7 +29,7 @@ use sim::*;
 use workshop::Kit;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 45;
+pub const VERSION: u32 = 46;
 
 pub struct Game {
     sim: Sim,
@@ -48,11 +49,44 @@ pub extern "C" fn version() -> u32 {
 /// `awake` is any more of the dormant rules this match should play by, as the bits of `dormant::Awake`.
 #[unsafe(no_mangle)]
 pub extern "C" fn game_new(seed: u32, miners: u32, mimics: u32, awake: u32) -> *mut Game {
-    let sim = Sim::waking(seed, miners.clamp(1, 8) as usize, mimics.clamp(1, 4) as usize, dormant::Awake(awake | dormant::Awake::PLAYED.0));
+    let (miners, mimics, awake) = seats(miners, mimics, awake);
+    game_of(Sim::waking(seed, miners, mimics, awake))
+}
+
+fn seats(miners: u32, mimics: u32, awake: u32) -> (usize, usize, dormant::Awake) {
+    (miners.clamp(1, 8) as usize, mimics.clamp(1, 4) as usize, dormant::Awake(awake | dormant::Awake::PLAYED.0))
+}
+
+fn game_of(sim: Sim) -> *mut Game {
     let solids = Solids { walls: sim.map.cage.clone(), players: vec![] };
     Box::into_raw(Box::new(Game { sim, out: vec![], harm: harm::Harm::default(), news: vec![], solids }))
 }
 
+/// A match for a server, furnished from a secret of four words that nobody else may be told. Null if this seed
+/// digs a mine that cannot be furnished.
+#[unsafe(no_mangle)]
+pub extern "C" fn game_private(seed: u32, miners: u32, mimics: u32, awake: u32, a: u32, b: u32, c: u32, d: u32) -> *mut Game {
+    let (miners, mimics, awake) = seats(miners, mimics, awake);
+    let word = |high: u32, low: u32| (high as u64) << 32 | low as u64;
+    Sim::private(seed, [word(a, b), word(c, d)], miners, mimics, awake).map_or(std::ptr::null_mut(), game_of)
+}
+
+/// Room for the plan of a private match, which `game_outline` takes back.
+#[unsafe(no_mangle)]
+pub extern "C" fn plan_new(length: usize) -> *mut f32 {
+    Box::into_raw(vec![0.0f32; length].into_boxed_slice()).cast()
+}
+
+/// A browser's copy of a private match, from the seed and the plan in table 11. Null if they do not fit together.
+///
+/// # Safety
+/// `plan` came from `plan_new` with the same length and is not used again.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn game_outline(seed: u32, miners: u32, mimics: u32, awake: u32, plan: *mut f32, length: usize) -> *mut Game {
+    let plan = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(plan, length)) };
+    let (miners, mimics, awake) = seats(miners, mimics, awake);
+    Sim::outline(seed, &plan, miners, mimics, awake).map_or(std::ptr::null_mut(), game_of)
+}
 /// # Safety
 /// `game` came from `game_new` and is not used again.
 #[unsafe(no_mangle)]
@@ -131,6 +165,15 @@ pub unsafe extern "C" fn game_snapshot(game: *mut Game, slot: u32, after: u32) -
     g.out.len()
 }
 
+/// The number of the newest event, for the next `after`. A private match does not tell its players.
+///
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn game_events(game: *mut Game) -> u32 {
+    game!(game).sim.event_seq
+}
+
 /// Write the story of a finished match. Returns its length in floats, or 0 while there is anyone
 /// left to give away.
 ///
@@ -167,6 +210,7 @@ pub unsafe extern "C" fn game_table(game: *mut Game, which: u32) -> usize {
         // Where each region opens onto the trunk.
         9 => map.mouths.iter().flat_map(|m| [m.x, m.z]).collect(),
         10 => map.fittings.iter().flat_map(|f| [f.kind as f32, f.pos.x, f.pos.z, f.yaw]).collect(),
+        11 => map.plan(),
         _ => vec![],
     };
     g.out.len()

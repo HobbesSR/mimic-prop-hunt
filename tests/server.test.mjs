@@ -112,10 +112,10 @@ test('hand input stays rooted over the socket and movement resumes on release', 
 
 test('events reach each player once and in order', async () => {
   const [a] = await match(['miner']);
-  await a.until(() => a.snaps.at(-1).time > 3, 'three seconds');
-  const seqs = a.snaps.flatMap((s) => s.events.map((e) => e.seq));
-  assert.ok(seqs.length > 5);
-  assert.deepEqual(seqs, [...new Set(seqs)].sort((x, y) => x - y));
+  const seqs = () => a.snaps.flatMap((s) => s.events.map((e) => e.seq));
+  await a.until(() => a.snaps.at(-1).time > 3 && seqs().length > 5, 'three seconds and six events');
+  // A gap would say that somebody else had been told something.
+  assert.deepEqual(seqs(), seqs().map((_, i) => i + 1));
   a.socket.close();
 });
 
@@ -167,7 +167,7 @@ test('only the built game is served, and only its own page may play', async () =
 test('the match waits for the lift, and everyone gets one report once it is over', async () => {
   const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
   // The same rules, a few hundred steps at a time.
-  const quick = { newGame: (...of) => { const game = core.newGame(...of), step = game.step.bind(game); game.step = () => { for (let i = 0; i < 400 && !decode(game.snapshot(0)).outcome; i++) step(); }; return game; } };
+  const quick = { privateGame: (...of) => { const game = core.privateGame(...of), step = game.step.bind(game); game.step = () => { for (let i = 0; i < 400 && !decode(game.snapshot(0)).outcome; i++) step(); }; return game; } };
   const rooms = new Rooms(quick, { ride: 0.4 });
   const player = () => {
     const socket = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, terminate() {}, told: [], got: [] });

@@ -449,6 +449,13 @@ pub const REACH: f32 = 2.3;
 pub const SCAN_RANGE: f32 = 6.5;
 pub const SCAN_LIGHT: f32 = 0.6;
 pub const SCAN_CREDIT: f32 = 0.35;
+/// Fear that a clear scan takes away, whatever was scanned.
+pub const SCAN_CALM: f32 = 18.0;
+/// How often a clear trace shivers: over a hunter holding its breath, over an honest prop, and how much more often
+/// that is for a scanner frightened out of their wits.
+pub const TRACE_BLUFF: f32 = 0.75;
+pub const TRACE_HONEST: f32 = 0.12;
+pub const TRACE_FEAR: f32 = 0.4;
 /// Needle units from centre when the first scanner locks on. The safe band is one unit either side.
 pub const BREATH_START: f32 = 2.15;
 /// Strafe speed across the gauge. Leave time to recognise the direction and release the key.
@@ -612,6 +619,13 @@ pub const HATCH_LID: f32 = 2.0;
 pub const HATCH_ROOM: f32 = 3.5;
 /// Far beyond anything a miner can be heard doing. The wave always takes the same time to get there.
 pub const SONAR_RANGE: f32 = 33.0;
+/// In a private match, how far a prop is told of through rock: as far as its shadow reaches, `REACH` in
+/// web/src/gfx/grounding.js, and a little more.
+pub const SHADOW: f32 = 7.0;
+/// How far the crew is told of the noises hunters make, which is as far as web/src/audio.js plays them, and the
+/// most that rock can throw one off.
+pub const EARSHOT: f32 = 45.0;
+pub const BLUR: f32 = 2.0;
 /// Imagined footsteps stay close enough to be mistaken for prey.
 pub const MIRAGE_RANGE: f32 = 9.5;
 /// After the coating dries, the first few seconds of echovision can still invent footsteps.
