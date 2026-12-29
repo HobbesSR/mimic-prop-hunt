@@ -8,7 +8,7 @@ Nothing here is maintained. The scripts expect the revision they were written ag
 | --- | --- |
 | [notes](notes/) | Twelve notes and handoffs, readable as they are |
 | [CATALOG.txt](CATALOG.txt) | Every file in the archive, with its date and first comment. Search this |
-| `scratch.tar.xz` | 1,053 files: scripts, trial copies of the core, and two Blender files no script recreates |
+| `scratch.tar.xz` | 1,053 files: scripts, trial copies of the core, and two [Blender files](#blender-files) no script recreates |
 
 List or extract from this folder. The first path segment is the checkout a file came from. Most scripts import from `../tools` and `../web`, so put one back in `.shots/` to run it.
 
@@ -18,6 +18,8 @@ tar -xJf scratch.tar.xz mimic-living/skate.mjs
 ```
 
 ## Notes
+
+These are copies. Each is also in the archive, beside the scripts it talks about.
 
 | Note | Holds |
 | --- | --- |
@@ -46,6 +48,15 @@ tar -xJf scratch.tar.xz mimic-living/skate.mjs
 | `mimic-prop-hunt/steering/`, `leak/`, `boarding-counts/`, `r-study/` | Bot trials, as changed copies of the core |
 | `mimic-miners/balance/prototypes.patch` | Bot and tuning prototypes from 24 December |
 
+## Blender files
+
+These two are nearly two thirds of the archive's size.
+
+| In the archive | Holds |
+| --- | --- |
+| `mimic-miners/handoff/before-codex/art/crew.blend` | The crew library after the first pass on the miners, as handed to Codex for [the second](notes/handoff-to-codex.md) |
+| `mimic-prop-hunt/wakemesh.blend` | The props library with a first Wake shape on its shells, minutes before [521707b](https://github.com/HobbesSR/mimic-prop-hunt/commit/521707b) bent each disguise around its lattice |
+
 ## Left out
 
-Pictures, films, builds and anything Git already had. Measurement output is left out too, apart from a few small files beside the note that cites them. Links in the notes to pictures and films no longer lead anywhere. Paths into a home folder are shortened to `~`. Nothing else in the wording was changed.
+Pictures, films, builds and anything Git already had. Measurement output is left out too, apart from a few small files beside the note that cites them. Links in the notes to pictures and films no longer lead anywhere. In the text files, paths into a home folder are shortened to `~`, and nothing else in the wording was changed. The Blender files still hold the path of the folder they were saved from, as those in `art/` do.

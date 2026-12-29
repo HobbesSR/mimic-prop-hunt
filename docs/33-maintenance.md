@@ -51,7 +51,7 @@ A new top-level document also goes in [00](00-index.md), and in its task table i
 
 Superseded documents move to `docs/archive/<date>-<topic>/` with their wording unchanged and a `README.md` saying what replaced them. Current documents do not cite the archive as a source.
 
-Notes and scripts worth keeping from a worktree go there too, before the worktree is removed. `.shots/` is ignored by Git, so anything left in it is lost. Link the archive from [42.3](42.3-experiments.md#scratch-work).
+Notes and scripts worth keeping from a worktree go there too, before the worktree is removed. `.shots/` is ignored by Git, so anything left in it is lost. List the archive in [42.3](42.3-experiments.md#scratch-work), to show where the work came from and not as a source.
 
 ## What is checked
 
