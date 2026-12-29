@@ -155,7 +155,7 @@ export class Chase {
       if (Math.hypot(me.x - b.x, me.z - b.z) < 5.8) this.nearby.push(b);
     }
     for (const p of snap.disguised) {
-      if (p.handle !== DISGUISED + me.slot) this.nearby.push(propBox(p));
+      if (p.handle !== DISGUISED + me.slot && Math.hypot(me.x - p.x, me.z - p.z) < 5.8) this.nearby.push(propBox(p));
     }
   }
 
