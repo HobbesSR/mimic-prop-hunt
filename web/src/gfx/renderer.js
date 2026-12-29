@@ -120,6 +120,7 @@ export class Renderer {
   #retireMine() {
     this.#releaseMaterials();
     this.outlines.clear();
+    this.sonarPrints.clear();
     this.bodies?.forEach(body => body.dispose());
     this.echoBodies?.forEach(body => body.dispose());
     for (const resource of this.mineResources) {
@@ -704,6 +705,7 @@ export class Renderer {
    * an open lid or the previous camera through the cut. */
   #seek(view, history) {
     this.find.clear();
+    this.sonarPrints.clear();
     this.time = view.snap.time;
     this.#cage(view.snap, view.stage, 1);
     this.lastSlot = null;
@@ -791,7 +793,7 @@ export class Renderer {
     const marks = hive || view.stage ? null : this.outlines.collect(view, this.bodies, this.shapes, this.post.scene.depthTexture, this.caught);
     this.#pullInk(hive);
     this.post.render(this.camera, snap.mists, marks);
-    this.sonarPrints.draw(gl, this.camera, view, look, this.size.h);
+    this.sonarPrints.draw(gl, this.camera, view, look, this.size.h, this.bodies, this.scenery);
     this.find.draw(gl, dt, this.calm);
     // Keep shared shader programs alive until the next mine has drawn once.
     if (this.retiringMaterials.length) this.#releaseMaterials();

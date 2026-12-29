@@ -28,7 +28,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - On its legs in the [dark](14.3-light-and-acts.md#dark-sight), a mimic's screen draws out surfaces it could see if they were lit, and ripples from sounds nearby. Nothing shows through rock.
 - A roaming hunter receives light exposure for every patch of floor within 12 metres. The screen colours visible ground. A modified client could find headlamps behind rock. Miners never receive this.
 - Set, a mimic's screen shows surfaces that sound has touched. Detail and bearing accuracy decline with distance. A sonar wave briefly sharpens the return for the sender. The [renderer](22.4.5-mimic-sight.md#echovision) receives the full geometry.
-- Only the folded sender sees [sonar silhouettes](14.2-mimics.md#sonar) through rock. Each gives past position, facing and posture without a name, slot or map marker.
+- Only the folded sender sees [sonar silhouettes](14.2-mimics.md#sonar) through rock. Each gives past position, facing, posture, tool and load without a name, slot or map marker. Setting down a cell leaves it in the image.
 - Frightened hearts are sent to mimics only.
 - Only the sprayed hunter receives its ringing timer and false footpaths. A path uses open floor and the hunter's view, independent of real miners. The resulting figures have no name, grip, map marker, light or collision. The true sonar pulse is still public.
 - Grab marks a valid target in reach. A guard flag explains when a miner facing the hunter blocks setting or grabbing. Another back may be open. “No room to set” is private and gives no name or direction.

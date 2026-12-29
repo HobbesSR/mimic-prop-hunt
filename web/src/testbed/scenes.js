@@ -192,15 +192,24 @@ export const SCENES = [
   },
   {
     id: 'sonar', title: 'Sonar',
-    ask: 'Three miners walk. A fourth stands silent in Excavation. Can you pick out all four when the pulse reaches them? Turn to look. Switch off the footsteps and watch the images stay where they were.',
+    ask: 'Three miners carry a cell, a drill and a loaded harness. Can you see which boot was in the air when the wave hit? Turn to find a fourth, silent miner behind rock. Switch off footsteps to compare.',
     view: 'eyes', dials: { steps: true, gap: null },
     set(s) {
       // Down the trunk, where a sound has the furthest to go.
       const at = s.beside({ x: LIFT.x, z: LIFT.z + 15 }, 0.3, 0), t = s.longest(at, 40);
-      const crew = [[5, 1.0], [11, -1.0], [18, 0.4]].map(([far, side], i) => s.miner({ x: at.x + Math.sin(t) * far + Math.cos(t) * side, z: at.z + Math.cos(t) * far - Math.sin(t) * side }, { lamp: false, walks: { t, from: null, phase: i * 0.6, stride: 0 } }));
-      const silent = s.find(5, ({ x, z }) => {
+      // Cross the trunk at different depths, mid-stride as the first pulse arrives.
+      const lanes = [
+        [3.4, 0, 1.84, { core: true }],
+        [5.4, 1.5, 0.84, { kit: KIT.drill }],
+        [7, 0.3, 1, { kit: KIT.harness, cells: 1, ore: 4 }],
+      ];
+      const crew = lanes.map(([far, side, phase, load]) => {
+        const spot = s.beside(at, Math.hypot(far, side), t + Math.atan2(side, far));
+        return s.miner(spot, { lamp: false, ...load, walks: { t: t + Math.PI / 2, from: null, phase, stride: 0 } });
+      });
+      const silent = s.find(1, ({ x, z }) => {
         const side = Math.abs((x - at.x) * Math.cos(t) - (z - at.z) * Math.sin(t));
-        return Math.hypot(x - at.x, z - at.z) - Math.abs(side - 12) - 50 * s.game.reach(at.x, at.z, x, z);
+        return Math.hypot(x - at.x, z - at.z) - Math.abs(side - 33) - 50 * s.game.reach(at.x, at.z, x, z);
       });
       crew.push(s.miner(silent, { lamp: false, yaw: s.facing(silent, at) }));
       return { things: [s.mimic(at, { set: 1, yaw: t + Math.PI }), ...crew], pitch: -0.1 };
