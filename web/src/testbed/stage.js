@@ -100,6 +100,9 @@ export class Stage {
     const rock = props.reduce((d, p) => Math.min(d, gap(p, Math.max(KINDS[p.kind].hx, KINDS[p.kind].hz))), wallDistance(sdf, x, z));
     return stations.filter((s) => s.what !== STATION.receptacle).reduce((d, s) => Math.min(d, gap(s, 0.5)), rock);
   }
+  /** Metres to the nearest rock alone, and the region something stands in. */
+  wall(x, z) { return wallDistance(this.scenery.sdf, x, z); }
+  regionOf({ x, z }) { return sectorAt(this.scenery, x, z); }
   roof(x, z) { return this.roofs[Math.floor(z * 2) * SIZE.tx + Math.floor(x * 2)] ?? Infinity; }
   /** How many props stand within `r`. */
   crowd(x, z, r) { return this.scenery.props.filter((p) => Math.hypot(p.x - x, p.z - z) < r).length; }
