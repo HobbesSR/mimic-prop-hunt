@@ -6,6 +6,8 @@ export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
 export const DISGUISED = 1000;
+/** The most props of one kind that can be drawn in a match on a server, hunters among them. */
+export const ALIKE = 96;
 export const SIZE = { width: 96, depth: 80, gx: 384, gz: 320, tx: 192, ty: 8, tz: 160, layer: 0.85, peak: 1.6 };
 export const LIFT = { x: 48, z: 8.5, half: 2.3 };
 /** How far the ore cart rolls to get aboard: `CART_RIDES` less `CART_WAITS` in core/src/map.rs. */

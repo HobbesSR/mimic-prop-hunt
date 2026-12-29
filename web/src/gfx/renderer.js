@@ -1,7 +1,7 @@
 // Turns a session's view into a picture.
 import { INK } from '../palette.js';
 import * as THREE from 'three';
-import { CART_ROLL, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KIT, KIT_RACK, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
+import { ALIKE, CART_ROLL, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KIT, KIT_RACK, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, ease, lerp, wrap } from '../session.js';
 import { Purchase, bout, urge } from '../struggle.js';
 import { MimicBody, MinerBody, bitePitch, kneel } from './creatures.js';
@@ -168,7 +168,7 @@ export class Renderer {
     this.opened = null;
     this.shells = new Map();
     // In a match on a server that is every prop there is but the cradles.
-    const spare = scenery.outline ? 96 : 8;
+    const spare = scenery.outline ? ALIKE : 8;
     this.props = this.shapes.map((shape, kind) => {
       const list = scenery.props.map((p, i) => ({ ...p, handle: i })).filter((p) => p.kind === kind);
       const g = shape.clone();
@@ -947,7 +947,10 @@ export class Renderer {
     });
     const extra = this.props.map(() => 0);
     for (const p of snap.disguised) {
-      const mesh = this.props[p.kind], i = mesh.userData.real + extra[p.kind]++;
+      const mesh = this.props[p.kind], i = mesh.userData.real + extra[p.kind];
+      // Past the end the browser would refuse to draw any of them.
+      if (i >= mesh.instanceMatrix.count) continue;
+      extra[p.kind]++;
       this.#place(mesh, i, p);
       // Only the owner can fade through their own disguise. Other instances keep their focus highlight.
       const local = me?.mimic && p.handle === DISGUISED + snap.slot;

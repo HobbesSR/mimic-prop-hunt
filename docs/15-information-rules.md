@@ -7,7 +7,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - A set mimic is never listed among the actors. It appears as one more prop.
 - [Waymarks](14.4-lift-and-objectives.md#waymarks) stand only on fixtures, seams and what the crew has dropped, all of it on the plan already. No prop ever has one, so a mark neither lies nor gives a disguise away. The same goes for a [plate](14.4.1-signs.md). The red ring on an [empty cradle](14.4-lift-and-objectives.md#cells) can be trusted too, since no mimic can copy one.
 - A clear scan is told to the scanner alone, leaves no mark on the prop and [never settles it](14.1-miners.md#scanning). Nor does having been searched, beyond an open lid.
-- A roaming mimic is listed only within about 30 metres, or while it holds someone.
+- A roaming mimic is listed only within about 30 metres, holding someone or exposed.
 - The hunter alone sees which prop it is lining up. Once it commits, anyone in view can watch the shell grow or retreat. The click of a new shell and the tear when it sheds are audible to nearby miners. Only the hunter hears the contractions along the way.
 - The reminder to face an attacker with idle hands appears only on a visible, unfolded hunter in front and in reach. During a scan the same advice applies to every prop.
 - Turning the graphics down must not show a miner more. Every level draws the haze, so a figure down the passage stands out equally on all of them.

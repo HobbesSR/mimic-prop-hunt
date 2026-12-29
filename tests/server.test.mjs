@@ -119,6 +119,22 @@ test('events reach each player once and in order', async () => {
   a.socket.close();
 });
 
+test('a friend who comes late hears nothing from before they came', async () => {
+  const [a] = await match(['miner']);
+  const code = a.heard.find((m) => m.t === 'lobby').code;
+  await a.until(() => a.snaps.at(-1).time > 3, 'three seconds');
+  const late = client();
+  await late.open;
+  late.send({ t: 'join', code });
+  await late.until(() => late.snaps.length > 3, 'a look at the mine');
+  // Everything a newcomer hears of happened in the few steps since they sat down.
+  const { events } = late.snaps[0], had = a.snaps.flatMap((s) => s.events).length;
+  assert.ok(had > 5, `${had} events so far`);
+  assert.ok(events.length < 3, `${events.length} events at once: ${events.map((e) => e.what)}`);
+  a.socket.close();
+  late.socket.close();
+});
+
 test('leaving hands the body to a bot, and an empty room closes', async () => {
   const [a, b] = await match(['miner', 'miner']);
   const code = a.heard.find((m) => m.t === 'lobby').code;

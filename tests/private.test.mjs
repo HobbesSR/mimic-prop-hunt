@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { DISGUISED, KINDS, TICK, decode, loadCore, propAt } from '../web/src/core.js';
+import { ALIKE, DISGUISED, KINDS, TICK, decode, loadCore, propAt } from '../web/src/core.js';
 import { NetSession } from '../web/src/session.js';
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
@@ -27,6 +27,18 @@ test('a client can build the rock and the cradles, and nothing that would give t
     assert.throws(() => core.outline({ seed: 11, miners: MINERS, mimics: MIMICS, plan: one.plan().slice(0, 30) }), /cannot build/);
   } finally {
     for (const g of [one, other, outline]) g.free();
+  }
+});
+
+test('there is room to draw every prop at once, as when a match ends', () => {
+  for (let seed = 1; seed <= 30; seed++) {
+    const game = core.privateGame(seed, 8, 4, secret(seed));
+    if (!game) continue;
+    const alike = KINDS.map(() => 0);
+    for (const p of game.scenery().props) alike[p.kind]++;
+    game.free();
+    // Every hunter could be wearing the commonest.
+    assert.ok(Math.max(...alike) + 4 <= ALIKE, `${Math.max(...alike)} of a kind in mine ${seed}`);
   }
 });
 

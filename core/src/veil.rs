@@ -328,6 +328,35 @@ mod tests {
     }
 
     #[test]
+    fn an_exposed_hunter_shows_through_rock_until_the_tag_fades() {
+        let mut sim = shift(SECRET);
+        let me = LIFT + v2(0.0, 5.0);
+        // Out of sight, once within the reach of a lamp and once at the other end of the mine.
+        let shut = |sim: &Sim, p: V2| !Eyes::at(&sim.map, stand(&sim.map, me), false).see(&sim.map, p);
+        let close = floor(&sim, |p| (SHADOW + 2.0..25.0).contains(&p.dist(me)) && shut(&sim, p));
+        let far = floor(&sim, |p| p.dist(me) > EARSHOT && shut(&sim, p));
+        sim.actors[SCANNER].pos = me;
+        for at in [close, far] {
+            sim.actors[HUNTER].pos = at;
+            // On its legs it is one more actor, after the two miners.
+            for (tag, actors) in [(0.0, 2.0), (1.0, 3.0), (0.0, 2.0)] {
+                sim.actors[HUNTER].tag = tag;
+                assert_eq!(told(&sim, SCANNER, 0)[24], actors, "roaming {:.0} m off with a tag of {tag}", at.dist(me));
+            }
+            // Folding up behind the rock changes how it is listed, and not whether.
+            let props = told(&sim, SCANNER, 0)[25];
+            hide(&mut sim, at, TOOLBOX, 1);
+            for (tag, more) in [(0.0, 0.0), (1.0, 1.0)] {
+                sim.actors[HUNTER].tag = tag;
+                let view = told(&sim, SCANNER, 0);
+                assert_eq!((view[24], view[25]), (2.0, props + more), "folded {:.0} m off with a tag of {tag}", at.dist(me));
+            }
+            let a = &mut sim.actors[HUNTER];
+            (a.set, a.setting, a.sat) = (0.0, false, 0.0);
+        }
+    }
+
+    #[test]
     fn a_noise_from_behind_rock_is_nearly_where_it_was_and_in_the_open_exactly() {
         let sim = shift(SECRET);
         let (map, veil) = (&sim.map, sim.veil.as_ref().unwrap());

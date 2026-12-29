@@ -138,7 +138,8 @@ impl Rng {
     }
 }
 
-/// SipHash, whose output does not lead back to a key at the start of what it was given.
+/// SipHash, whose output does not lead back to a key at the start of what it was given. A newer compiler may bring
+/// another hash, and then the same secret furnishes another mine. Nothing keeps a secret for longer than its match.
 pub fn keyed_hash(of: &impl std::hash::Hash) -> u64 {
     use std::hash::Hasher;
     let mut sip = std::hash::DefaultHasher::new();

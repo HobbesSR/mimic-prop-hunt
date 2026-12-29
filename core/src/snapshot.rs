@@ -42,7 +42,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     let shown: Vec<usize> = (0..sim.actors.len())
         .filter(|&j| {
             let a = &sim.actors[j];
-            hive || over || a.team == Team::Miner || !a.hidden() && a.alive && (near(a.pos) || a.victim().is_some())
+            // An exposed hunter has its outline drawn through rock, on its legs or folded up.
+            hive || over || a.team == Team::Miner || !a.hidden() && a.alive && (near(a.pos) || a.tag > 0.0 || a.victim().is_some())
         })
         .collect();
     // A browser that builds the mine for itself has the real props already. In a private match it has only the

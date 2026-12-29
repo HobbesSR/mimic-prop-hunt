@@ -131,7 +131,8 @@ class Room {
     let slot = this.game.join(p.team === 'mimic' ? 1 : 0);
     if (slot < 0) { p.team = p.team === 'mimic' ? 'miner' : 'mimic'; slot = this.game.join(p.team === 'mimic' ? 1 : 0); }
     if (slot < 0) return;
-    Object.assign(p, { slot, queue: [], last: 0, seen: 0, told: -1 });
+    // Whoever comes late did not hear what happened before.
+    Object.assign(p, { slot, queue: [], last: 0, seen: this.ticks ? this.game.events() : 0, told: -1 });
     const { seed, miners, mimics } = this.game;
     const wait = this.ticks ? 0 : Math.max(0, (this.due - performance.now()) / 1000);
     say(p, { t: 'start', seed, miners, mimics, plan: this.plan, slot, team: p.team, names: this.#named(), wait });
