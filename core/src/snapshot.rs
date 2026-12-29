@@ -261,7 +261,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         // A miner's tool, a repair kit, a torn harness and a second cell, in the bits a hunter uses for its body and
         // for a new skin. Rotate the three hatchling bodies between matches without drawing from
         // the gameplay RNG.
-        let variant = if a.team == Team::Mimic { sim.strain(j) as u32 } else { a.kit as u32 | (a.parts as u32) << 3 | (a.torn() as u32) << 4 | ((a.cells > 1) as u32) << 5 };
+        let variant = if a.team == Team::Mimic { sim.strain(j) as u32 } else { equipment(a) };
         // Only the surface actually growing on a visible actor. Never send
         // a target handle or the prop the hunter is looking at before a copy.
         let growing = if let Job::Morph(h) = a.job {
@@ -366,6 +366,30 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     out.extend(sim.map.veins.iter().map(|v| v.left as f32));
     // Older recordings end at the veins and use CLOUD_REACH for both gases.
     out.extend_from_slice(&[BURST_REACH, BURST_BITE]);
+    out.extend_from_slice(&[sim.hidden_away(Loot::Wrench) as f32, sim.hidden_away(Loot::Crimper) as f32]);
+    let prints = sim.sonar_prints(slot);
+    let count = out.len();
+    out.push(0.0);
+    for (p, life) in prints.clone() {
+        out[count] += 1.0;
+        out.extend_from_slice(&[p.pos.x, p.pos.z, p.yaw, flag(p.crouch), life]);
+    }
+    sim.write_recovery(slot, out);
+    // Keep the version 46 rows intact. Each return has one matching pose at the end.
+    for (p, _) in prints {
+        out.push(p.hit as f32);
+        out.extend_from_slice(&p.pose);
+    }
+}
+
+fn equipment(a: &Actor) -> u32 {
+    a.kit as u32 | (a.parts as u32) << 3 | (a.torn() as u32) << 4 | ((a.cells > 1) as u32) << 5
+}
+
+/// The same public suit bits as an actor, without a slot, a name or a target.
+pub(crate) fn sonar_pose(sim: &Sim, a: &Actor) -> [f32; 8] {
+    let flags = (a.sprint as u32) << 1 | ((a.cells > 0) as u32) << 3 | (a.tool as u32) << 10 | equipment(a) << 13;
+    [a.vel.x, a.vel.z, a.pitch, flags as f32, a.job.code(), progress(sim, a), held_by(sim, a).0, a.ore as f32]
 }
 
 fn flag(b: bool) -> f32 {

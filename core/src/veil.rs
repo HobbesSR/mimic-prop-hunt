@@ -222,9 +222,15 @@ mod tests {
     const TOOLBOX: u8 = 3;
     const SCANNER: usize = 0;
     const HUNTER: usize = 2;
+    /// What a miner with no scanner is told after the seams: burst pipes, spare tools, no sonar and no sweep.
+    const TAIL: usize = 6;
 
     fn shift(secret: [u64; 2]) -> Sim {
-        let mut sim = Sim::private(42, secret, 2, 1, Awake::PLAYED).unwrap();
+        waking(secret, Awake::PLAYED)
+    }
+
+    fn waking(secret: [u64; 2], awake: Awake) -> Sim {
+        let mut sim = Sim::private(42, secret, 2, 1, awake).unwrap();
         sim.actors.iter_mut().for_each(|a| a.human = true);
         sim
     }
@@ -246,8 +252,8 @@ mod tests {
     }
 
     /// The same moment with a real toolbox on a spot, and with a copy of it there instead.
-    fn pair() -> ([Sim; 2], V2) {
-        let mut sims = [shift(SECRET), shift(SECRET)];
+    fn pair(awake: Awake) -> ([Sim; 2], V2) {
+        let mut sims = [waking(SECRET, awake), waking(SECRET, awake)];
         let spot = floor(&sims[0], |p| {
             let mut bare = p.dist(LIFT) > 25.0;
             sims[0].map.near(p, 4.0, |_, _| bare = false);
@@ -271,7 +277,7 @@ mod tests {
 
     #[test]
     fn a_copy_and_the_real_thing_are_told_alike_up_to_the_last_pull() {
-        let (mut sims, spot) = pair();
+        let (mut sims, spot) = pair(Awake::PLAYED);
         let mut seen = [0, 0];
         let (mut scanned, mut searched, mut bumped) = (false, false, false);
         for tick in 0..60 * 16 {
@@ -294,7 +300,7 @@ mod tests {
                 scanned |= sim.events.iter().any(|e| e.what == What::ScanClear);
                 *seen = sim.event_seq;
                 // Only chance decides whether a trace shivers, so that one number may differ.
-                let (events, at) = (view[29] as usize, view.len() - 2 - sim.map.veins.len() - sim.map.fixed_props().div_ceil(24));
+                let (events, at) = (view[29] as usize, view.len() - TAIL - sim.map.veins.len() - sim.map.fixed_props().div_ceil(24));
                 for row in view[at - events * 6..at].chunks_mut(6).filter(|row| row[1] == What::ScanClear as u8 as f32) { row[3] = 0.0; }
             }
             assert_eq!(views[0], views[1], "step {tick}");
@@ -306,6 +312,29 @@ mod tests {
         assert!(scanned && searched && bumped, "scanned {scanned}, searched {searched}, bumped {bumped}");
         assert_eq!(sims[0].actors[SCANNER].fear, sims[1].actors[SCANNER].fear);
         assert_eq!(sims[0].actors[SCANNER].work.stop + 1, sims[0].actors[SCANNER].work.last, "it got as far as the last pull");
+    }
+
+    #[test]
+    fn a_sweep_hears_a_false_tag_as_it_would_a_real_one() {
+        let (mut sims, spot) = pair(Awake::SALVAGE);
+        let [real, copy] = &mut sims;
+        real.shop.cases = vec![real.map.props.len() - 1];
+        copy.shop.cases.clear();
+        (copy.actors[HUNTER].calling, copy.actors[HUNTER].concentration) = (true, CONCENTRATE);
+        let mut answers = 0;
+        for tick in 0..240 {
+            for sim in &mut sims {
+                let buttons = if tick == 60 || tick == 180 { btn::SWEEP } else { 0 };
+                // Between the two readings the scanner walks past.
+                sim.steer(SCANNER, Input { seq: tick, buttons, mx: 1.0, ..Input::default() });
+                sim.actors[HUNTER].needle = 0.0;
+                sim.step();
+            }
+            assert_eq!(told(&sims[0], SCANNER, 0), told(&sims[1], SCANNER, 0), "step {tick}, by the prop at {spot:?}");
+            answers += (sims[0].actors[SCANNER].sweep.tick == sims[0].tick && sims[0].actors[SCANNER].sweep.bearing.is_some()) as u32;
+        }
+        assert_eq!(answers, 2, "both sweeps found a tag");
+        assert!(sims[1].actors[HUNTER].answered > 0, "and one of them was the hunter's");
     }
 
     #[test]
@@ -386,7 +415,7 @@ mod tests {
     #[test]
     fn a_clear_scan_never_settles_it() {
         // Every pairing of a shiver and a calm scanner turns up over real props and copies alike.
-        let (mut sims, _) = pair();
+        let (mut sims, _) = pair(Awake::PLAYED);
         let mut tally = [[0; 2]; 2];
         for (sim, tally) in sims.iter_mut().zip(&mut tally) {
             sim.actors[SCANNER].pos.z -= 6.5;

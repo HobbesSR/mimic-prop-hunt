@@ -18,6 +18,7 @@
     "harness": {"library": "mine", "models": ["kit.2"]},
     "crimper": {"library": "mine", "models": ["kit.4"], "view": [3, -10, 3.5]},
     "kit": {"library": "mine", "models": ["repair.kit"]},
+    "servo": {"library": "mine", "models": ["servo"], "view": [4, -10, 5]},
     "pick": {"library": "crew", "models": ["pick"], "view": [6, 8, 6]},
     "spore": {"library": "mine", "models": ["spore.root", "spore.sac"]},
     "valve": {"library": "mine", "models": ["valve.wheel"], "view": [4, -12, 3]},

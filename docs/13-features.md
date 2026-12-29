@@ -11,7 +11,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Four arms seize a suit, both hands brace and the mouth [swallows the catch](22.4.3.1-swallow.md) | Built | [22.4.3](22.4.3-contact.md) |
 | Suits step around one another, lift cells by the handles, swing the pick into a crystal and turn the machines’ handwheels | Built | [22.4.6](22.4.6-miners.md) |
 | Face a hunter to block its lunge. A spring from hiding gives a warning before it lands | Built | [14.2](14.2-mimics.md#grabbing) |
-| A [sweeping scanner](22.4.6-miners.md#inside-the-helmet) and a repellent sprayer | Built | [14.1](14.1-miners.md) |
+| A [scanner](22.4.6-miners.md#inside-the-helmet) and a repellent sprayer | Built. [Gear tags and personal boosts](14.9-dormant.md#recovery-tags) in trial | [14.1](14.1-miners.md) |
 | Light sears bare skin in proportion to what lands on it: slower legs, weaker grip, slower shape changes. A finished disguise is safe | Built | [14.3](14.3-light-and-acts.md#bright-and-dark) |
 | Spray costs a charge as the jet leaves the can, sends a hunter reeling and leaves a spreading cloud | Built | [14.1](14.1-miners.md#repellent), [14.2](14.2-mimics.md#sprayed) |
 | A pump in the deep feeds spray down a pipe to a tank the whole crew shares. A burst shelters the valve. Hunters see the edge of the danger on the floor | Built | [14.7](14.7-gas.md#the-spray-line) |
@@ -19,7 +19,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | A [close-up task](22.3-client.md#close-work) that splits a miner's attention | Built. Slide a bolt, aim a pick, connect leads or steady a needle while listening for danger | [14.1](14.1-miners.md#searching), [14.4](14.4-lift-and-objectives.md#station-controls) |
 | Searches holster the spray, mining equips a pick and R draws the can | Built. Drawing takes time and can start during work or a snare | [14.1](14.1-miners.md#repellent) |
 | Fuel and repellent that need trips back to base | Built | [14.1](14.1-miners.md) |
-| Mimics see by sound once set | Built. Range blurs echoes, sonar finds miners a long way off and spray leaves phantoms | [14.2](14.2-mimics.md#sonar) |
+| Mimics see by sound once set | Built. Echoes blur with range, sonar leaves still silhouettes, spray leaves phantoms | [14.2](14.2-mimics.md#sonar) |
 | A grid that broken cradles drag down, with lamps that dip harder until they fail | Built, not yet played by people. Anyone can cut a short off. [The trial](42.3.42-what-feeds-the-lamps.md) | [14.7](14.7-gas.md#the-grid) |
 | Mimics are faster the darker it is, and see the dark as cold and light and miners as hot | Built | [14.3](14.3-light-and-acts.md#bright-and-dark), [22.4.5](22.4.5-mimic-sight.md) |
 | The lift runs on the mine's power cells, so the crew waits in the dark | Built. Six sockets on the wall behind it, or eight for a big crew. A cell can go back to light a region | [14.4](14.4-lift-and-objectives.md#cells) |
@@ -44,7 +44,7 @@ What has been asked for, and whether it exists. "Built" means it works in the br
 | Signs that join tools to what they work on, and say what a broken thing takes | Built. No player has judged them yet | [14.4.1](14.4.1-signs.md) |
 | Mimics hinder the miners' work | Built. Tear up a bench by hand, or let spores eat everything | [14.2](14.2-mimics.md#sabotage) |
 | A mini-game for a mimic keeping up its disguise | Built. Steer the needle and hold still through a scan | [14.2](14.2-mimics.md#holding-its-breath) |
-| Repairing sabotaged equipment as a task | Built. Bring the wrench and a repair kit | [14.6](14.6-workshop.md#mending) |
+| Repairing sabotaged equipment as a task | Built. A crimper can also splice a sealed pipe | [14.6](14.6-workshop.md#mending) |
 | Incubating spores and wearing out tools | Built. Spray a bud away or let the fog thicken | [14.7](14.7-gas.md) |
 | Swapping jobs, finding tools and mending them | Built. The harness and the drill have to be found | [14.6](14.6-workshop.md#the-wall) |
 | A mimic working the object it is imitating | Built. It opens and shuts its lid | [14.2](14.2-mimics.md#disguises) |

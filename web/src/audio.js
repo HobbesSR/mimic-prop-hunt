@@ -240,6 +240,10 @@ export class Audio {
     };
     switch (e.what) {
       case 'fieldCall': if (!e.b) this.#sample('field-call', near(1.45, 0.55)); break;
+      case 'recovery':
+        if (e.b) this.#sample('field-call', flat(0.95, 0.2));
+        else this.#voice(flat(0.45, 0), { dur: 0.23, from: 390, to: 175, gain: 0.14 });
+        break;
       case 'sealed': this.#sample('valve-seat', near(1.2)); break;
       case 'kitLost': this.#sample('tool-snap', mine ? flat(1) : near(0.82)); break;
       case 'planted': this.#sample('spore-grow', near(1.35), 1.14); break;

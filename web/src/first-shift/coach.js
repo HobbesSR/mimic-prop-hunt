@@ -6,7 +6,7 @@ import { showGesture } from '../gestures.js';
 
 const cues = {
   'Left mouse': BTN.fire, 'Right mouse': BTN.alt, 'Hold right mouse': BTN.alt,
-  Space: BTN.set, R: BTN.draw, F: BTN.lamp, G: BTN.flare, E: BTN.use, 'Hold E': BTN.use, 'Keep holding E': BTN.use,
+  Space: BTN.set, R: BTN.draw, F: BTN.lamp, G: BTN.flare, V: BTN.sweep, E: BTN.use, 'Hold E': BTN.use, 'Keep holding E': BTN.use,
 };
 
 const $ = s => document.querySelector(s);
@@ -18,7 +18,6 @@ const time = frames => '0:' + two(Math.floor(frames / 30));
 function cueImages(key, expected, before, result) {
   if (!key || key.startsWith('Release ') || key.startsWith('Mouse ')) return [before];
   if (key === expected || key === 'Wait' || key.startsWith('E + ')) return [before, result];
-  if (key === 'Hold Tab') return ['plan', 'lift'];
   if (key === 'R') return ['miner', 'spray'];
   if (key === 'W' && expected) return ['walker', before];
   if (key === 'Space') return [before];
@@ -50,8 +49,9 @@ function signal(cue, view, icon, done) {
 
 /** A coaching card and a line to its subject, in local lessons only. */
 export class Coach {
-  constructor(storage) {
+  constructor(storage, awake) {
     this.storage = storage;
+    this.lessons = lessons.filter(l => !l.awake || l.awake & awake);
     this.done = new Set();
     try {
       const saved = JSON.parse(storage?.getItem(key) || '[]');
@@ -83,7 +83,8 @@ export class Coach {
 
   catalogue() {
     let count = 0;
-    for (const [course, entries] of Object.entries(courses)) {
+    for (const [course, path] of Object.entries(courses)) {
+      const entries = path.filter(l => this.lessons.includes(l));
       const list = $('#' + course + '-lessons');
       const still = list.previousElementSibling.querySelector('img');
       const first = entries.find(l => !this.done.has(l.id)) ?? entries[0];
@@ -106,8 +107,8 @@ export class Coach {
         list.append(item);
       }
     }
-    say('#learned', count + ' / ' + lessons.length);
-    $('#first-shift').setAttribute('aria-label', `Tutorials · Watch and practise · ${count} of ${lessons.length} complete`);
+    say('#learned', count + ' / ' + this.lessons.length);
+    $('#first-shift').setAttribute('aria-label', `Tutorials · Watch and practise · ${count} of ${this.lessons.length} complete`);
   }
 
   start(r, film) {
@@ -116,7 +117,7 @@ export class Coach {
     this.expanded = false;
     $('#show-tip').setAttribute('aria-expanded', 'false');
     $('#show-tip').setAttribute('aria-label', 'Show the full tip');
-    const other = lessons.find(l => l.id === r.lesson.opposite);
+    const other = this.lessons.find(l => l.id === r.lesson.opposite);
     for (const button of [$('#other-view'), $('#other-role')]) {
       button.hidden = !other;
       if (other) {
@@ -220,7 +221,8 @@ export class Coach {
     }
     // Turning back to a missed target or releasing a button is a correction,
     // not the action that earns the pictured result.
-    const [from, to] = part < 0 ? lessonPreview(r.lesson.id) : cueImages(gesture, expectedKey, completed ? result : before, result);
+    const [from, to] = part < 0 ? lessonPreview(r.lesson.id)
+      : cue.pictures ?? cueImages(gesture, expectedKey, completed ? result : before, result);
     $('#film-start').hidden = part >= 0 || film.playing;
     $('#intro-arrow').hidden = part >= 0 || !film.playing;
     showPicture($('#subject'), from);
@@ -275,7 +277,7 @@ export class Coach {
     keys.classList.toggle('operation', !!to);
     say('#review summary', caption);
     $('#review').open = !r.passed;
-    const next = lessons[lessons.indexOf(r.lesson) + 1];
+    const next = this.lessons[this.lessons.indexOf(r.lesson) + 1];
     say('#verdict', r.passed ? 'Drill complete' : 'Try a different approach');
     say('#drill-name', r.lesson.title);
     say('#lesson-result', r.failure || r.lesson.end);

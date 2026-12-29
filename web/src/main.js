@@ -1,5 +1,5 @@
 // Menus, the frame loop, and the socket.
-import { HELD, LIFT_STATE, RIDE, isReport, loadCore, readReport, waking } from './core.js';
+import { AWAKE, HELD, LIFT_STATE, RIDE, isReport, loadCore, readReport, waking } from './core.js';
 import { isHarm } from './harm.js';
 import { LocalSession, NetSession, clamp, ease, wrap } from './session.js';
 import { Renderer } from './gfx/renderer.js';
@@ -22,7 +22,6 @@ import { routeArt } from './illustrations.js';
 import { applyPalette, SIGN_INK } from './palette.js';
 import { bindGuide, guide } from './guide.js';
 import { briefing } from './briefing.js';
-import { lessons } from './first-shift/course.js';
 import { Practice } from './first-shift/practice.js';
 import { Film } from './first-shift/film.js';
 import { Coach } from './first-shift/coach.js';
@@ -30,6 +29,7 @@ import { Coach } from './first-shift/coach.js';
 applyPalette();
 const $ = (s) => document.querySelector(s);
 const query = new URLSearchParams(location.search);
+const awake = waking(query.get('wake'));
 
 const settings = { sensitivity: 1, volume: 0.8, music: 0.7, quality: 'medium', crew: 4, hive: 3, name: '', invert: false, fov: 74, ride: true, calm: false, continuous: false, briefed: false };
 try {
@@ -46,7 +46,7 @@ const hud = new Hud();
 let storage;
 try { storage = localStorage; } catch { /* As above. */ }
 const record = new Record(storage);
-const coach = new Coach(storage);
+const coach = new Coach(storage, awake);
 const told = new Report();
 const screening = new Screening(audio, closeStory);
 let core, renderer;
@@ -112,6 +112,7 @@ function enter(session, mode, down = null) {
   Object.assign(game, { session, mode, view: null, paused: false, ended: 0, pull: null, stage: null, down, veil: down ? 1 : 0, watch: null, report: null, seats: new Set() });
   told.close();
   const scenery = session.game.scenery();
+  document.body.classList.toggle('salvage', !!(scenery.awake & AWAKE.salvage));
   renderer.load(scenery, session.game);
   input.active = mode !== 'menu';
   input.guide(null);
@@ -124,7 +125,7 @@ function aimAsActor(session) {
   input.yaw = a.yaw;
   input.pitch = a.native ? -0.16 : 0;
 }
-function attract(as = seed()) { enter(new LocalSession(core, { seed: as, miners: 5, mimics: 3, team: 'spectate', awake: waking(query.get('wake')) }), 'menu'); }
+function attract(as = seed()) { enter(new LocalSession(core, { seed: as, miners: 5, mimics: 3, team: 'spectate', awake }), 'menu'); }
 function watchStory(setup) {
   if (setup) {
     enter(new LocalSession(core, { ...setup, team: 'spectate' }), 'menu');
@@ -151,7 +152,7 @@ function closeStory() {
 function solo(team, as = seed()) {
   game.team = team;
   audio.start();
-  enter(new LocalSession(core, { seed: as, miners: settings.crew, mimics: settings.hive, team, record: true, awake: waking(query.get('wake')) }), 'solo', settings.ride ? { skip: true } : null);
+  enter(new LocalSession(core, { seed: as, miners: settings.crew, mimics: settings.hive, team, record: true, awake }), 'solo', settings.ride ? { skip: true } : null);
   show(null);
   input.lock();
 }
@@ -183,7 +184,7 @@ function drills() {
 }
 
 function practise(id, watch) {
-  const lesson = id ? lessons.find(l => l.id === id) : game.session.lesson;
+  const lesson = id ? coach.lessons.find(l => l.id === id) : game.session.lesson;
   let session, film;
   try {
     session = new Practice(core, lesson);
@@ -381,7 +382,7 @@ document.addEventListener('click', (e) => {
   else if (b.id === 'watch-film') watchStory();
   else if (open) show(open === 'home' ? back : open);
   else if (side) send({ t: 'side', team: side });
-  else if ('host' in b.dataset) connect({ t: 'host' });
+  else if ('host' in b.dataset) connect({ t: 'host', awake: awake & AWAKE.salvage });
   else if ('leave' in b.dataset || 'quit' in b.dataset) home();
   else if (b.id === 'begin') send({ t: 'begin' });
   else if (b.id === 'resume') resume();

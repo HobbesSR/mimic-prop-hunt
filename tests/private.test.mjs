@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { ALIKE, DISGUISED, KINDS, TICK, decode, loadCore, propAt } from '../web/src/core.js';
+import { ALIKE, AWAKE, DISGUISED, KINDS, TICK, decode, loadCore, propAt } from '../web/src/core.js';
 import { NetSession } from '../web/src/session.js';
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
@@ -11,9 +11,10 @@ const secret = (n) => [n, 0x9e3779b9, 41, 0xfffffff0 - n];
 const start = (seed) => core.privateGame(seed, MINERS, MIMICS, secret(seed));
 const place = (p) => `${p.x},${p.z}`;
 
-test('a client can build the rock and the cradles, and nothing that would give the rest away', () => {
-  const [one, other] = [3, 4].map((n) => core.privateGame(11, MINERS, MIMICS, secret(n)));
-  const outline = core.outline({ seed: 11, miners: MINERS, mimics: MIMICS, plan: one.plan() });
+for (const awake of [0, AWAKE.salvage]) test(`a client can build the rock and the cradles, and nothing that would give the rest away (awake ${awake})`, () => {
+  const [one, other] = [3, 4].map((n) => core.privateGame(11, MINERS, MIMICS, secret(n), awake));
+  const outline = core.outline({ seed: 11, miners: MINERS, mimics: MIMICS, awake, plan: one.plan() });
+  assert.equal(outline.awake, awake);
   try {
     const [real, known, elsewhere] = [one, outline, other].map((g) => g.scenery());
     assert.deepEqual(known.sdf, real.sdf);

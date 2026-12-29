@@ -129,7 +129,7 @@ function drawLine(panel, s, scenery, stop) {
 
   const fault = svg('broken');
   const source = (machine, on) => `<span class="source${on ? '' : ' cut'}">${picture(machine)}${on ? '' : fault}</span>`;
-  const signs = { leak: svg('leak'), shut: svg('wrench'), collar: picture('collar'), sound: svg('valve') };
+  const signs = { leak: svg('leak'), shut: svg('pipeTool'), collar: picture('collar'), sound: svg('valve') };
   const links = [`<div class="head${pump ? ' live' : ' cut first'}">
     <i>${svg('pump')}</i><span>Pump</span>${source('pump', pump)}</div>`];
   const spoken = [pump ? 'Pump running' : 'Pump broken'];
@@ -141,7 +141,7 @@ function drawLine(panel, s, scenery, stop) {
     const supplied = reaches(s, scenery, sector);
     links.push(`<div class="tap ${state}${supplied ? ' live' : ''}${cut ? ' cut' : ''}${first ? ' first' : ''}" data-sector="${sector}">
       <i><span>${i + 1}</span></i><span>${label}</span><b>${signs[state]}${cut ? fault : ''}</b></div>`);
-    const status = cut ? (state === 'leak' ? 'leaking' : 'shut for repair') : (supplied ? 'connected' : 'cut off');
+    const status = cut ? (state === 'leak' ? 'leaking' : 'shut, needs a kit and either a wrench or a crimper') : (supplied ? 'connected' : 'cut off');
     spoken.push(`${i + 1} ${label}, ${status}`);
   });
   links.push(`<div class="inlet${still ? ' live' : ''}">
@@ -187,6 +187,28 @@ export function drawMap(canvas, panel, scenery, s, me, actors, name, gas, goal) 
       g.stroke();
     }
   };
+
+  // A sweep gives the whole sector, drawn from where the charge was spent.
+  const sweep = s.me.sweep;
+  if (sweep?.left > 0 && sweep.bearing !== null) {
+    const [x, y] = at(sweep.x, sweep.z);
+    const heading = Math.PI / 2 - sweep.bearing;
+    g.save();
+    g.beginPath();
+    g.rect(0, 0, canvas.width, SIZE.depth * k);
+    g.clip();
+    g.beginPath();
+    g.moveTo(x, y);
+    g.arc(x, y, sweep.range * k, heading - Math.PI / 8, heading + Math.PI / 8);
+    g.closePath();
+    g.fillStyle = 'rgba(255, 173, 70, .24)';
+    g.fill();
+    g.setLineDash([8, 5]);
+    g.lineWidth = 3;
+    g.strokeStyle = '#ffbb5e';
+    g.stroke();
+    g.restore();
+  }
 
   // The cage is open at the top, where its gate is.
   const [left, top] = at(LIFT.x + LIFT.half, LIFT.z + LIFT.half), side = LIFT.half * 2 * k;
@@ -363,7 +385,7 @@ export function drawMap(canvas, panel, scenery, s, me, actors, name, gas, goal) 
   legend('heap', 170, 'Richium', INK.amber);
   legend('cell', 315, 'Loose cell', INK.cell);
   legend('machine', 487, 'Machine', '#d8d3c4');
-  if (scenery.awake & AWAKE.caseCalls) {
+  if ((scenery.awake & AWAKE.caseCalls) && !(scenery.awake & AWAKE.salvage)) {
     beacon(...onPlan(67, 83.6), 0);
     g.fillStyle = INK.bone; g.fillText('Case call', 669, 842);
   } else legend('valve', 630, 'Spray pipe', INK.mist);

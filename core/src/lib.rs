@@ -15,8 +15,10 @@ pub mod math;
 pub mod mesh;
 pub mod nav;
 pub mod pull;
+pub mod recovery;
 pub mod sim;
 pub mod snapshot;
+mod sonar;
 pub mod testbed;
 pub mod tuning;
 pub mod veil;
@@ -29,7 +31,7 @@ use sim::*;
 use workshop::Kit;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 46;
+pub const VERSION: u32 = 48;
 
 pub struct Game {
     sim: Sim,

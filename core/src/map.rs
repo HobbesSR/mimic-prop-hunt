@@ -171,6 +171,8 @@ pub enum Loot {
     Crimper,
     /// A full spray can.
     Can,
+    /// A quick charge for the finder's suit and scanner.
+    Boost,
 }
 
 /// Anything standing on the floor. For a cradle, `used` means its core has been taken.
@@ -595,11 +597,12 @@ impl Map {
         }
     }
 
+    fn in_reach(&self, nav: &Nav, approach: V2, target: V2, radius: f32) -> bool {
+        let stand = nav.nearest(approach);
+        nav.is_free(stand) && stand.dist(approach) < radius && self.sees(stand, target)
+    }
+
     fn accessible(&self, nav: &Nav) -> bool {
-        let in_reach = |approach, target, radius| {
-            let stand = nav.nearest(approach);
-            nav.is_free(stand) && stand.dist(approach) < radius && self.sees(stand, target)
-        };
         // A link that the furniture has shut is no link.
         let open = |i: usize| v2((i % TX) as f32 + 0.5, (i / TX) as f32 + 0.5) * TILE;
         let linked = |&(a, b): &(usize, usize)| {
@@ -613,13 +616,24 @@ impl Map {
         self.veins.len() == VEINS
             && self.cross.iter().all(linked)
             && (1..SECTORS).all(|s| self.cradles[s] != usize::MAX && self.lids_in(s) == LIDS)
-            && self.stations.iter().all(|s| in_reach(s.pos, s.pos, 1.3))
-            && self.veins.iter().all(|v| in_reach(v.pos, v.pos, 1.3))
-            && self.props.iter().filter(|p| p.tempting()).all(|p| in_reach(p.front(0.6), p.pos, 0.8))
+            && self.spare_lids(nav).count() > 2 * SPARE_PAIRS
+            && self.stations.iter().all(|s| self.in_reach(nav, s.pos, s.pos, 1.3))
+            && self.veins.iter().all(|v| self.in_reach(nav, v.pos, v.pos, 1.3))
+            && self.props.iter().filter(|p| p.tempting()).all(|p| self.in_reach(nav, p.front(0.6), p.pos, 0.8))
     }
 
     pub fn lids_in(&self, sector: usize) -> usize {
         self.props.iter().filter(|p| p.can_be_case() && self.sector_at(p.pos) == sector).count()
+    }
+
+    /// Lids left open by the first deal, with as much room to stand as the shut ones.
+    pub(crate) fn spare_lids<'a>(&'a self, nav: &'a Nav) -> impl Iterator<Item = usize> + 'a {
+        self.props.iter().enumerate().filter_map(move |(h, p)| {
+            if !p.used || p.kind == CRADLE || !KINDS[p.kind as usize].container || self.sector_at(p.pos) == BASE {
+                return None;
+            }
+            (self.in_reach(nav, p.front(0.6), p.pos, 0.8) && self.rung(p.front(0.5)) > 0).then_some(h)
+        })
     }
 
     /// How far in a place lies: nothing for the Shaft and the trunk, 1 for a region's first room, 2 for the

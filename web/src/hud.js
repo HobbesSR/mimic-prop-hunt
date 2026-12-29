@@ -18,7 +18,7 @@ import { FOOT, TOP, Waymarks, arrange, hang, toolWork, waymarks } from './waymar
 import { FIND } from './gfx/find.js';
 import { cause, stoppage } from './spray-line.js';
 import { urge } from './struggle.js';
-import { NEEDS, REPAIR_GEAR, CALL_PERIOD, atCall, bayPrompt, callAge, condition, fault, foundTool, gear, has, haul, oreRoom, peg } from './workshop.js';
+import { NEEDS, PIPE_REPAIR_GEAR, REPAIR_GEAR, CALL_PERIOD, atCall, bayPrompt, callAge, condition, fault, foundTool, gear, has, haul, oreRoom, peg } from './workshop.js';
 
 const CRADLE = KINDS.findIndex((k) => k.name === 'cell cradle');
 const $ = (s) => document.querySelector(s);
@@ -38,8 +38,16 @@ const provision = e => e.b
   ? `${svg('fuel')} +${e.b}<span class="spoken"> fuel</span>`
   : `+ ${picture('flare')}${gesture('G')}<span class="spoken">Flare · Press G to light the way</span>`;
 
+function servoSpeed(sweep) {
+  return sweep.boostGain == null ? 'Faster movement' : `+${Math.round(sweep.boostGain * 100)}% speed`;
+}
+
 // The object turns in 3D above the caption. Point to its destination below.
 function receipt(loot, me, m, before, loose) {
+  if (loot === LOOT.boost) {
+    const refill = (before?.sweep ?? m.sweep.charge) < m.sweep.capacity ? '+1 sweep' : 'Scanner full';
+    return ['Servo boost', `${servoSpeed(m.sweep)} · ${refill}`, INK.mist, []];
+  }
   const kit = foundTool[loot], tool = gear[kit];
   if (tool) {
     if (before?.kit === kit) return [tool.name, 'Spare at your feet', tool.ink, [tool.icon, 'drop']];
@@ -161,9 +169,16 @@ export class Hud {
     this.found = this.before = undefined;
     this.foundLoose = false;
     this.findAge = 0;
-    for (const { event, age } of history) {
+    for (const { event, age, sweepBefore } of history) {
       this.#readScan(event, view.snap.slot, age);
-      if (age >= FIND.seconds || event.a !== view.snap.slot) continue;
+      if (age >= FIND.seconds) continue;
+      // Loot belongs to this viewer. Its first field is the find, not a slot.
+      if (event.what === 'loot' && event.a === LOOT.boost) {
+        this.found = LOOT.boost;
+        this.before = { sweep: sweepBefore };
+        this.findAge = age;
+      }
+      if (event.a !== view.snap.slot) continue;
       if (event.what === 'salvaged') {
         this.found = event.b;
         this.findAge = age;
@@ -275,6 +290,9 @@ export class Hud {
         break;
       case 'provisioned':
         this.provision = provision(e);
+        break;
+      case 'loot':
+        if (e.a === LOOT.boost) this.found = LOOT.boost;
         break;
       case 'salvaged': {
         if (you && e.b !== LOOT.empty) this.found = e.b;
@@ -402,8 +420,18 @@ export class Hud {
       }
       if (s.lift !== LIFT_STATE.waiting) return ['Stop every rider', s.grid ? 'Catch a straggler.' : 'Strike in the dark.', null, ['grip', 'emptyLift']];
       if (!s.grid) return ['Hunt in darkness', 'Avoid their lamps.', null, ['shade', 'grip']];
+      if (s.sonarPrints?.length && !s.me.calling) {
+        const count = s.sonarPrints.length;
+        return [count === 1 ? '1 sonar echo' : `${count} sonar echoes`, 'Turn to see where they were.', null, ['sonar', 'eye']];
+      }
       if (s.me.site && !s.clouds.some(c => c.own && c.stage)) return ['Plant a spore', 'Aim low near a machine.', null, ['target', 'G', 'spore']];
       const shell = disguise(me.kind);
+      if (s.me.lure && s.me.canSignal) {
+        if (!s.me.calling) return ['Lure a miner', 'Imitate a lost gear tag.', null, [shell.folded, 'E', 'scan']];
+        if (s.me.lure.focus < 1) return ['Concentrating', 'Stay folded. Sonar breaks the signal.', null, [shell.folded, 'Wait', 'scan']];
+        if (s.me.lure.heard > 0) return ['A miner picked it up', 'Listen for footsteps.', null, ['scan', 'walk', 'grip']];
+        return ['Gear tag armed', 'Wait for a sweep.', null, [shell.calling, 'Wait', 'scan']];
+      }
       if (s.me.calling) return ['Imitating a case', 'Wait for the last pull.', null, [shell.calling, 'Wait', 'grip']];
       if (s.me.canSignal) return ['Lure a miner', 'Imitate a field case.', null, [shell.folded, 'E', shell.calling]];
       if (s.me.job === JOB.sabotage || s.me.offer === JOB.sabotage) {
@@ -454,13 +482,13 @@ export class Hud {
     if (s.lift === LIFT_STATE.called) return ['Hold the gate', !s.grid ? 'Keep a lamp on them.' : 'Keep spray ready.', this.gate, [s.grid ? 'spray' : 'lamp', 'lift']];
     if (s.canCall) return ['Call the lift', s.grid ? 'Refill first. Cover the gate.' : 'Steady the needle on green.', this.box, ['call', 'E + mouse', 'lift']];
     if (m.core) return this.#deliver(s, me);
-    if (m.parts) return this.#fit(s, me);
+    const leak = this.valves.find((st) => s.regions[st.sector].leaking && away(st, me) < 14);
+    if (m.parts && !leak) return this.#fit(s, me);
     const nearShaft = Math.hypot(me.x - LIFT.x, me.z - LIFT.z) < 13;
     if (m.ore) return ['Load the ore cart', m.harnessed ? 'Running wears the straps.' : 'Drawing spray drops the load.', this.cart, ['heap', 'Hold E', 'cart']];
     if (!this.litOnce && m.light < 0.2 && m.fuel > 0) return ['Headlamp', 'Switch off in light to save fuel.', null, ['F', 'lamp']];
     if (me.torn && !s.shop.vise.broken) return ['Mend your harness', 'Use the repair bench.', this.bench, ['harness', 'bench']];
-    const leak = this.valves.find((st) => s.regions[st.sector].leaking && away(st, me) < 14);
-    if (leak) return ['Shut the valve', 'Save the spray.', leak, [fixturePicture(leak, this.scenery), 'E + mouse', 'clear']];
+    if (leak) return ['Shut the valve', m.parts ? 'Keep the kit for the repair.' : 'Save the spray.', leak, [fixturePicture(leak, this.scenery), 'E + mouse', 'clear']];
     // Close by it is yours to deal with. Once the grid is badly shaken it is everybody's.
     const short = this.receptacles.filter((st) => s.regions[st.sector].shorting && (away(st, me) < 26 || s.grid < 0.65)).sort((a, b) => away(a, me) - away(b, me))[0];
     if (short) return [`Cut off the short in ${SECTORS[short.sector]}`, 'Save the lamps. Anyone can do it.', short, ['power', 'E + mouse', 'clear']];
@@ -470,7 +498,7 @@ export class Hud {
       if (s.stock) return ['You’re out of spray', `Cabinet · ${sprays(s.stock)}.`, this.refill, ['refill', 'E + mouse', 'spray']];
       const stop = stoppage(s, this.scenery), at = stop && this.scenery.stations.find((st) => st.what === stop.what && st.sector === stop.sector);
       return ['No spray left', stop ? cause(stop) : 'The line is filling.', at,
-        stop ? ['dry', stop.leaking ? 'hand' : 'wrench', fixturePicture(stop, this.scenery)] : ['pump', 'Wait', 'spray']];
+        stop ? ['dry', fault(stop, s).needs, fixturePicture(stop, this.scenery)] : ['pump', 'Wait', 'spray']];
     }
     if (m.lowFuel) return m.lamp
       ? ['Low fuel', 'Switch off or refill.', this.refill, ['F', 'lampOff']]
@@ -520,6 +548,7 @@ export class Hud {
     // What they had before it, since the box may have filled them up or dressed them.
     if (loot) {
       const [name, note, ink, steps] = receipt(loot, me, m, this.before, this.foundLoose);
+      box.classList.toggle('bonus', loot === LOOT.boost);
       this.#say('#found b', name);
       this.#say('#found > span', note);
       this.#say('#found .route', routeArt(steps), true);
@@ -537,7 +566,7 @@ export class Hud {
     box.classList.toggle('gone', renderer.find.age > FIND.seconds - 0.25);
     this.root.classList.toggle('finding', box.classList.contains('on'));
     this.foundLoose = false;
-    this.before = { kit: me.kit, charges: m.charges };
+    this.before = { kit: me.kit, charges: m.charges, sweep: m.sweep?.charge };
   }
 
   /** Once the pump or a pipe is mended, whether that was the last thing in the way. */
@@ -585,12 +614,17 @@ export class Hud {
     return this.#down(s).filter((st) => bench(st) !== kits && !(st.what === STATION.valve && s.regions[st.sector].leaking) && !(st.what === STATION.receptacle && s.regions[st.sector].shorting)).sort((a, b) => worth(a) - worth(b))[0];
   }
 
-  /** What to do with a repair kit in both hands. */
+  #sealedPipe(s) {
+    return this.valves.find(({ sector }) => s.regions[sector].burst && !s.regions[sector].leaking);
+  }
+
+  /** What to do with a repair kit under one arm. */
   #fit(s, me) {
-    const st = this.#urgent(s, me, true);
+    const pipe = me.kit === KIT.crimper && this.#sealedPipe(s);
+    const st = pipe || this.#urgent(s, me, true);
     if (!st) return ['Return the kit', 'Hang it on the rack.', this.press, ['kit', 'kitBench']];
-    if (me.kit !== KIT.wrench) return ['Find the wrench', 'Share your kit.', this.actorWith(s, KIT.wrench) ?? this.wall, ['kit', 'wrench']];
-    return [`Mend ${this.#name(st)}`, 'Bring a lookout.', st, [REPAIR_GEAR, fixturePicture(st, this.scenery)]];
+    if (me.kit !== KIT.wrench && !pipe) return ['Find the wrench', 'Share your kit.', this.actorWith(s, KIT.wrench) ?? this.wall, ['kit', 'wrench']];
+    return [`Mend ${this.#name(st)}`, 'Bring a lookout.', st, [st.what === STATION.valve ? PIPE_REPAIR_GEAR : REPAIR_GEAR, fixturePicture(st, this.scenery)]];
   }
   #name(st) { return this.#fixture(this.scenery.stations.indexOf(st)).replace('The ', 'the '); }
   actorWith(s, kit) { return s.actors.find((a) => !a.mimic && a.alive && !a.escaped && a.kit === kit && a.slot !== s.slot); }
@@ -598,18 +632,22 @@ export class Hud {
   /** What this miner's tool owes the rest of the crew. */
   #chore(s, me, nearShaft) {
     const hands = this.#urgent(s, me, false), kits = this.#urgent(s, me, true);
-    if (me.kit === KIT.wrench) {
-      if (hands) return [`Mend ${this.#name(hands)}`, 'Just the wrench.', hands, ['wrench', 'E + mouse', fixturePicture(hands, this.scenery)]];
-      if (!kits) return null;
+    if (me.kit === KIT.wrench && hands) return [`Mend ${this.#name(hands)}`, 'Just the wrench.', hands, ['wrench', 'E + mouse', fixturePicture(hands, this.scenery)]];
+    const pipe = me.kit === KIT.crimper && !this.actorWith(s, KIT.wrench) && this.#sealedPipe(s);
+    const target = me.kit === KIT.wrench ? kits : pipe;
+    if (target) {
       const near = s.kits.toSorted((a, b) => away(a, me) - away(b, me))[0];
-      if (near && (!s.shop.kits || away(near, me) < away(this.press, me))) return ['Pick up the repair kit', `For ${this.#name(kits)}.`, { ...near, kit: true }, ['kit', 'E', 'wrench']];
-      if (s.shop.kits) return ['Take a repair kit', `For ${this.#name(kits)}.`, this.press, ['kitBench', 'E', 'kit']];
-      return ['No repair kits', this.actorWith(s, KIT.crimper) ? 'Find the crimper carrier.' : 'Take the crimper.', this.press, ['crimper', 'kitBench', 'kit']];
+      const rack = !s.shop.press.broken && s.shop.kits;
+      if (near && (!rack || away(near, me) < away(this.press, me))) return ['Pick up the repair kit', `For ${this.#name(target)}.`, { ...near, kit: true }, ['kit', 'E', gear[me.kit].icon]];
+      if (rack) return ['Take a repair kit', `Tap E at the rack for ${this.#name(target)}.`, this.press, ['kitBench', 'E', 'kit']];
+      if (me.kit === KIT.wrench) return ['No repair kits', this.actorWith(s, KIT.crimper) ? 'Find the crimper carrier.' : 'Take the crimper.', this.press, ['crimper', 'kitBench', 'kit']];
     }
     if (me.kit === KIT.crimper && !s.shop.press.broken && s.shop.kits < KIT_RACK && (nearShaft || kits && !s.shop.kits)) {
       return ['Make a repair kit', `${s.shop.kits} / ${KIT_RACK} on the rack.`, this.press, ['crimper', 'kitBench', 'kit']];
     }
-    if (nearShaft && s.shop.bench && !s.shop.vise.broken) return [`Mend the ${gear[s.shop.bench].name.toLowerCase()}`, 'Match the leads.', this.bench, ['bench', 'E + mouse', gear[s.shop.bench].icon]];
+    if (nearShaft && s.shop.bench && !s.shop.vise.broken && me.kit !== KIT.crimper) {
+      return [`Mend the ${gear[s.shop.bench].name.toLowerCase()}`, 'Match the leads.', this.bench, ['bench', 'E + mouse', gear[s.shop.bench].icon]];
+    }
     const dry = kits?.sector === 5 && s.stock < 6;
     if (nearShaft && (hands || dry) && !this.actorWith(s, KIT.wrench) && s.shop.rack[KIT.wrench - 1]) return [`${cap(this.#name(hands ?? kits))} is broken`, 'Take the wrench.', this.wall, ['hook', 'E', 'wrench']];
     return null;
@@ -658,6 +696,11 @@ export class Hud {
       }
       if (m.breakaway > 0) return ['', 'Wait to grab', m.breakaway];
       if (m.canSignal && !m.scanned) {
+        if (m.lure) {
+          if (!m.calling) return ['E', 'Fake a gear tag', 0];
+          if (m.lure.focus < 1) return ['E', 'Cancel · Concentrating', m.lure.focus];
+          return ['E', m.lure.heard > 0 ? 'Go quiet · A miner heard you' : 'Go quiet · Tag armed', 0];
+        }
         if (!m.calling) return ['E', 'Imitate an amber case', 0];
         const own = s.actors.find((a) => a.slot === s.slot);
         const source = atCall(s, own);
@@ -1069,8 +1112,38 @@ export class Hud {
     t.t += dt;
     const on = !me.mimic && me.alive && (busy || (t.result && t.t < 2.2));
     this.#class('#trace', 'on', on);
+    this.#recovery(s.me.sweep, me.yaw, on || !me.alive || s.outcome || s.me.held || s.me.work);
     if (!on) return;
     drawTrace($('#trace'), s, t);
+  }
+
+  #recovery(sweep, yaw, busy) {
+    $('#sweep').hidden = !sweep;
+    $('#servo').hidden = !sweep?.boost;
+    $('#bearing').hidden = !!busy || !sweep?.left;
+    if (!sweep) return;
+    const cells = pips(Math.floor(sweep.charge), sweep.capacity);
+    const refill = sweep.next ? `<small>+${Math.ceil(sweep.next)}s</small>` : '';
+    this.#say('#sweep > span', `${cells}Gear sweep${refill}`, true);
+    if (sweep.boost) {
+      this.#say('#servo span', servoSpeed(sweep));
+      this.#say('#servo strong', `${Math.ceil(sweep.boost)}s`);
+      $('#servo .remaining').style.strokeDashoffset = sweep.boostDuration ? 1 - sweep.boost / sweep.boostDuration : 0;
+    }
+    if (busy || !sweep.left) return;
+    this.#class('#bearing', 'quiet', sweep.bearing === null);
+    if (sweep.bearing === null) {
+      this.#say('#bearing b', 'No gear tag in range');
+      this.#say('#bearing span', 'Move and sweep again');
+      return;
+    }
+    // Only the compass turns. Keep the heading sampled at the original position.
+    const angle = yaw - sweep.bearing;
+    const points = ['Ahead', 'Ahead right', 'Right', 'Back right', 'Behind', 'Back left', 'Left', 'Ahead left'];
+    const index = Math.round(angle * 4 / Math.PI);
+    $('#bearing g').setAttribute('transform', `rotate(${angle * 180 / Math.PI})`);
+    this.#say('#bearing b', `Gear tag · ${points[(index % 8 + 8) % 8]}`);
+    this.#say('#bearing span', 'Hold Tab for the search area');
   }
 
   #labels(s, me, actors, renderer, target) {

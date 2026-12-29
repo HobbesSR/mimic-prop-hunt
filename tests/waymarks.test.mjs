@@ -68,6 +68,8 @@ test('a tool lights up a place exactly when the rules let it work there', () => 
   game.works(pipe, true, 0);
   for (const id of [press, vise]) { agree(id, KIT.wrench, {}, true); agree(id, KIT.crimper, {}, false); agree(id, KIT.harness, {}, false); }
   for (const id of [machine, pipe]) agree(id, KIT.wrench, { parts: true }, true);
+  agree(pipe, KIT.crimper, { parts: true }, true);
+  agree(machine, KIT.crimper, { parts: true }, false);
   // Without a kit it is still the wrench's job. The mark stays and says what is missing.
   const bare = at(scenery.stations[machine], KIT.wrench);
   assert.notEqual(bare.me.offer, JOB.repair);
@@ -199,7 +201,7 @@ test('each leak appears once, including one in the pump room, and a shut leak st
   assert.deepEqual(leaks(true), [1, 4]);
   assert.equal(read(false).tank.stop.flag, 'leak');
   game.works(valve, true, 0);
-  assert.equal(read(false).tank.stop.flag, 'wrench');
+  assert.equal(read(false).tank.stop.flag, 'pipeTool');
   game.works(valve, false);
   assert.equal(read(false).tank.stop.number, 4);
   assert.deepEqual(leaks(false), []);
@@ -333,6 +335,13 @@ test('a tool with nothing to do says so, and lights nothing', () => {
     assert.equal(found.spots.length, 0);
     assert.ok(waymarks({ ...s, ...change }, scenery, { ...me, kit }).every((m) => !m.tool));
   };
+  const toolAtBench = { ...s.shop, bench: KIT.drill, vise: { broken: false } };
+  assert.match(bayPrompt(STATION.bench, toolAtBench, { kit: KIT.crimper })[1], /Swap to a wrench or put the crimper back/);
+  assert.equal(bayPrompt(STATION.bench, toolAtBench, { kit: KIT.crimper })[0], '');
+  for (const kit of [KIT.none, KIT.wrench, KIT.drill]) assert.equal(bayPrompt(STATION.bench, toolAtBench, { kit })[0], 'E');
+  assert.match(bayPrompt(STATION.kitBench, { ...s.shop, kits: 1, press: { broken: false } }, { kit: KIT.crimper })[1], /Tap to take.*Hold to make/);
+  assert.match(bayPrompt(STATION.kitBench, { ...s.shop, kits: 0, press: { broken: false } }, { kit: KIT.crimper })[1], /Hold to make/);
+  assert.match(bayPrompt(STATION.kitBench, { ...s.shop, kits: KIT_RACK, press: { broken: false } }, { kit: KIT.crimper })[1], /Take/);
   idle(KIT.crimper, { shop: { ...s.shop, kits: KIT_RACK } }, 'The rack is full of kits');
   idle(KIT.crimper, { shop: { ...s.shop, press: { broken: true } } }, 'The kit bench is broken');
   idle(KIT.drill, { ore: s.quota }, 'Dig out the roots in the fog');

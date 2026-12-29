@@ -1,6 +1,6 @@
 // The player is always first in the cast. Locations are in mine 1.
 // Each instruction is passed by a visible consequence in a real local game.
-import { BTN, FOCUS, GRIP, JOB, KIT, LIFT, LIFT_STATE, STATION, TOOL } from '../core.js';
+import { AWAKE, BTN, FOCUS, GRIP, JOB, KIT, LIFT, LIFT_STATE, STATION, TOOL } from '../core.js';
 import { aboard } from '../stage.js';
 import { wrap } from '../session.js';
 import { swingTo, urge } from '../struggle.js';
@@ -44,6 +44,10 @@ const planter = hunter(31.5, 63, Math.PI, { kind: 1, pitch: -0.52 });
 // Finish settling before the other actor turns towards this locker.
 const locker = hunter(48, 61, 0, { kind: 2, set: 0.999 });
 const passer = miner(48, 58.8, 0, -0.24);
+// Two views of one sweep. The miner faces a quiet case. A locker off to the side answers.
+const quietCase = 95;
+const finder = miner(69.34, 51.56, Math.PI, -0.52);
+const decoy = hunter(65.09, 51.49, -1.59, { kind: 2 });
 
 // The one fixture of a kind in a region.
 const fixture = (r, what, sector) => r.game.scenery().stations.findIndex(s => s.what === what && s.sector === sector);
@@ -96,7 +100,7 @@ const walkToCart = {
   key: 'W', title: 'Bring it home', target: load, hint: 'You can’t run with it. Hold Tab for the map if you lose your way. Walk to the ore cart on its rails, to the right of the gate.',
   demo: { mz: 1, pitch: -0.42 }, delay: 130,
   guide: r => r.recording && r.since < 118
-    ? { map: true, key: 'Hold Tab', title: 'Find the Shaft', hint: 'The white arrow is you. Follow the main tunnel down the map to the lift.' } : lookBack(r, cart),
+    ? { map: true, pictures: ['plan', 'lift'], key: 'Hold Tab', title: 'Find the Shaft', hint: 'The white arrow is you. Follow the main tunnel down the map to the lift.' } : lookBack(r, cart),
   passed: atCart,
 };
 const fold = {
@@ -283,7 +287,32 @@ const crew = [
       pull('Slide the bolt', 'Trace each bend with the mouse or arrow keys. Release E to look up. The last pull puts your hand inside.', event('loot'), lid),
     ],
     failed: r => r.index === 0 && r.now.used[chest] ? 'You reached inside before scanning. Check the crate first, while you can still see the room.' : '',
-    end: 'The harness leaves your hands free for spray. Finding a tool also earns fuel or, if the tin won’t fit, a flare. Trade places so one miner always covers the other.',
+    end: 'The harness leaves your hands free for spray. Closed lids can hide drills, wrenches and crimpers too. If you already wear a tool, look for the new one at your feet.',
+  },
+  {
+    id: 'sweep', title: 'A quiet case', skill: 'Sweep for gear', opposite: 'lure', awake: AWAKE.salvage,
+    intro: 'The last crew tagged their cells and drills. A signal can lead you to a hunter. A quiet case can still pay off.',
+    cast: [finder, { ...decoy, set: 0.999 }], shot: [70.9, 1.9, 50.4, 69.34, 0.9, 52.8],
+    prepare(r) {
+      r.rehearse(2, 0, 0);
+      r.rehearse(1, 0, BTN.use);
+      r.rehearse(1, 0, 0);
+      r.settle(s => s.partner().me.lure.focus === 1);
+    },
+    steps: [
+      { key: 'V', title: 'Spend a sweep', hint: 'Tap V for the nearest gear tag. A miss costs a charge too. Hold Tab to see the search area.',
+        demo: BTN.sweep, passed: r => r.now.me.sweep.tick > 0 },
+      { ...pull('Open the quiet case', 'The reading points elsewhere. Try this amber catch. Bring a lookout on a real shift.',
+        r => r.now.me.sweep.boost > 0, scene => spot(scene.props[quietCase], 0.94)),
+        delay: 195,
+        guide(r) {
+          if (r.since < 60) return { key: 'Wait', pictures: ['scan', 'target'], target: false, title: 'Read the dial', hint: 'That tag is off to the side. You won’t know what answered until you look.' };
+          if (r.since < 140) return { map: true, pictures: ['target', 'plan'], target: false, key: 'Hold Tab', title: 'Check the wedge', hint: 'It starts where you tapped V. Move before the next sweep to try another angle.' };
+          return lineUp(r);
+        } },
+    ],
+    failed: r => r.now.used[quietCase] ? 'Sweep before opening the case. Watch the dial, then try the lid in front of you.' : '',
+    end: 'The green cartridge speeds up your suit and adds a sweep if there’s room. The dial above your tool counts down. Another cartridge restarts it.',
   },
   {
     id: 'decoy', title: 'A bad box', skill: 'Expose a mimic', opposite: 'call',
@@ -423,9 +452,11 @@ const workshop = [
     steps: [
       { key: 'E', title: 'Take the crimper', target: station(STATION.crimper, 0, 1.49), hint: 'Tap its peg on the tool wall. You can carry one tool at a time.',
         demo: BTN.use, guide: lineUp, passed: r => r.body.kit === KIT.crimper, cut: r => r.place([kitBench]) },
-      pull('Make a repair kit', 'Match the numbers. Keep E down until all four pairs light up.', event('kitMade'), press),
+      { ...pull('Make a repair kit', 'Match the numbers. Keep E down until all four pairs light up.', event('kitMade'), press), release: true },
+      { key: 'E', title: 'Tap to take a kit', target: rack, hint: 'Tap and release E at the rack. Holding it starts another kit while there’s room.',
+        demo: r => r.buttons & BTN.use ? 0 : BTN.use, guide: lineUp, passed: r => r.now.me.parts },
     ],
-    end: 'Kits cost nothing but time, and the rack holds three. Fill it early. Whoever wears the wrench will need them.',
+    end: 'Your crimper can use that kit on a sealed pipe. For a broken machine, set the kit down with Q and bring a wrench.',
   },
   {
     id: 'repair', title: 'Wake the pump', skill: 'Mend the pump', opposite: 'short',
@@ -436,7 +467,7 @@ const workshop = [
       r.rehearse(1, 0);
     },
     steps: [
-      { key: 'E', title: 'Take a repair kit', target: rack, hint: 'Tap E at the rack. It fills both arms, and drawing spray drops it.',
+      { key: 'E', title: 'Take a repair kit', target: rack, hint: 'Tap E at the rack. Keep your spray holstered or you’ll drop the kit.',
         demo: BTN.use, guide: lineUp, passed: r => r.now.me.parts, cut: r => r.place([pump]) },
       pull('Bridge the leads', 'Follow the dotted arrow. Keep E down as each wire locks in.', event('repaired'), station(STATION.machine, 5, 1.13)),
     ],
@@ -444,17 +475,20 @@ const workshop = [
     end: 'The pump feeds the taps, then the tank. Get it running early. A wrench alone can mend either bench.',
   },
   {
-    id: 'valve', title: 'Under pressure', skill: 'Shut a leak',
-    intro: 'Roots ate through the spray line. The crew’s spray is pouring into this room, and the tank by the lift is draining.',
+    id: 'valve', title: 'Under pressure', skill: 'Mend a pipe',
+    intro: 'The burst pipe is draining the tank. You have a crimper and a repair kit. Keep the kit under one arm while you shut the valve.',
     cast: [valve], shot: [73.9, 1.6, 31.6, 75.8, 1.2, 30.25],
     prepare(r) {
+      r.game.gear(r.slot, KIT.crimper, { parts: true });
       r.game.break(fixture(r, STATION.valve, 1));
       r.rehearse(90, 0);
     },
     steps: [
-      pull('Turn the orange wheel', 'Keep E down. Move the mouse or press the lit arrow. A wrench halves the turns.', event('sealed'), station(STATION.valve, 1, 1.1)),
+      { ...pull('Turn the orange wheel', 'Anyone can shut the leak. Hold E and follow the arrows. A wrench halves the turns.', event('sealed'), station(STATION.valve, 1, 1.1)), release: true },
+      pull('Splice the pipe', 'Hold E again and join the leads. This spends one repair kit.', event('repaired'), station(STATION.valve, 1, 1.1)),
     ],
-    end: 'The green mist sheltered you by the wheel. You stopped the drain. Mend the pipe with a wrench and kit to get spray flowing again.',
+    failed: r => !r.now.me.parts ? 'Keep the kit under your arm. Drawing spray drops it.' : '',
+    end: 'The line is whole again. A crimper can only mend pipes. A wrench can mend every fixture, including pipes.',
   },
   {
     id: 'isolate', title: 'Save the grid', skill: 'Cut off a short',
@@ -514,23 +548,51 @@ const hive = [
   {
     id: 'copy', title: 'Wear the room', skill: 'Copy and hide',
     intro: 'A bare hunter is quick and burns easily. Steal a shape to lie in wait.',
-    cast: [copy, spare], shot: [24.7, 1.25, 16.29, 23.28, 0.72, 18.58],
+    cast: [copy, miner(13.2, 21.4, 0, -0.1)], shot: [24.7, 1.25, 16.29, 23.28, 0.72, 18.58],
     change: [25, 0.88, 16.85, 23.38, 0.8, 18.56],
+    prepare(r) { r.game.gear(r.slots[1], KIT.harness, { cells: 1, ore: 1 }); },
+    direct(r) {
+      if (r.now.me.sonar > 0) r.cue(1, { mz: 1 });
+    },
     steps: [
       { key: 'E', title: 'Copy the crate', target: () => spot(ahead(copy, 1.35), 0.94), hint: 'Look at a crate and tap E. Your feet root while the new skin grows.',
         demo: BTN.use, guide: lineUp, passed: r => !r.body.native && r.body.kind === 0 && r.now.me.job === JOB.none },
       { key: 'F', title: 'Shut your lid', hint: 'You copied an open crate. Shut it so a miner has a reason to reach inside.',
         demo: BTN.lamp, passed: r => !r.body.used },
       fold,
-      { key: 'Right mouse', title: 'Pulse the dark', hidden: true, hint: 'Stay folded. Send a pulse to trace the room. A miner can hear it too.',
-        demo: BTN.alt, passed: event('sonar') },
+      { key: 'Right mouse', title: 'Pulse the dark', hidden: true, hint: 'Click from cover. Every miner leaves a still echo, even through rock. They can hear the pulse too.',
+        demo: BTN.alt, passed: r => r.now.sonarPrints.length > 0 },
     ],
     failed(r) {
       if (!r.body.native && r.body.kind !== 0) return 'That shape works too. For this drill, copy a wooden crate.';
       if (r.index && r.body.native) return 'You shed the shell. This time fold inside it with Space before you pulse.';
       return '';
     },
-    end: 'A folded hunter sees through sound. Distant echoes lose detail. Tap Space to move again or R on your legs to shed the shell.',
+    end: 'The echo stays where the wave caught the miner. Gold shows tools and cargo. Listen for the next step to tell where they went.',
+  },
+  {
+    id: 'lure', title: 'Call them over', skill: 'Fake a gear tag', opposite: 'sweep', awake: AWAKE.salvage,
+    intro: 'A miner is about to sweep. You copied a locker outside the Shaft. Your shut door can answer like a cell or a drill.',
+    cast: [decoy, finder], shot: [67.9, 1.43, 50.1, 65.09, 0.95, 51.49],
+    direct(r) {
+      if (r.index === 3 && r.since >= 70) r.cue(1, { buttons: BTN.sweep, yaw: Math.PI / 2, mz: 1 });
+    },
+    steps: [
+      fold,
+      { key: 'E', title: 'Fake a gear tag', hidden: true, hint: 'Once folded, tap E. Keep the door shut while the bar fills.',
+        demo: BTN.use, passed: r => r.now.me.calling,
+        guide: r => r.buttons & BTN.use ? { key: 'Release E', title: 'Let go of E', hint: 'Now that you’re folded, tap E again to arm the tag.' } : null },
+      { key: 'Wait', title: 'Concentrate', hidden: true, hint: 'Stay folded. Turning to listen is safe. Sonar breaks the signal.',
+        demo: 0, passed: r => r.now.me.lure.focus === 1 },
+      { key: 'Wait', title: 'Listen for a reply', hidden: true, hint: 'Your tag answers on its own when it’s the nearest one. Only you get the ping.',
+        demo: 0, passed: r => r.now.me.lure.heard > 0 },
+    ],
+    failed(r) {
+      if (r.body.used) return 'Leave the door shut. A miner needs to believe there’s something inside.';
+      if (r.index > 1 && !r.now.me.calling) return 'The tag went quiet. After tapping E, stay folded and save sonar for later.';
+      return '';
+    },
+    end: 'A miner picked up your signal. Listen for their approach. You can wait for the last pull or spring when they turn away.',
   },
   {
     id: 'spring', title: 'Wait for the turn', skill: 'Grab from behind',

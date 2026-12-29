@@ -1,7 +1,7 @@
 // Multiplayer rooms. The server runs the only simulation that counts; clients send inputs and
 // receive the same flat snapshots that solo play reads out of WASM memory.
 import { randomFillSync, randomInt } from 'node:crypto';
-import { RIDE, TICK } from '../web/src/core.js';
+import { AWAKE, RIDE, TICK } from '../web/src/core.js';
 
 const LETTERS = 'BCDFGHJKLMNPQRSTVWXZ';
 const MAX_ROOMS = 40;
@@ -41,8 +41,10 @@ export class Rooms {
         if (this.rooms.size >= MAX_ROOMS) return say(p, { t: 'refused', why: 'The server is full.' });
         let code;
         do code = Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join(''); while (this.rooms.has(code));
-        this.rooms.set(code, new Room(this, code));
-        this.rooms.get(code).enter(p);
+        const room = new Room(this, code);
+        room.awake = m.awake === AWAKE.salvage ? AWAKE.salvage : 0;
+        this.rooms.set(code, room);
+        room.enter(p);
         return;
       }
       const room = this.rooms.get(String(m.code).toUpperCase());
@@ -112,7 +114,7 @@ class Room {
     const miners = Math.min(8, Math.max(4, count('miner')));
     const mimics = Math.min(4, Math.max(Math.round(miners * 0.7), count('mimic')));
     // The furniture and the finds come from a secret that stays here. Hardly any rock refuses them.
-    do this.game = this.rooms.core.privateGame(randomInt(2 ** 32), miners, mimics, randomFillSync(new Uint32Array(4))); while (!this.game);
+    do this.game = this.rooms.core.privateGame(randomInt(2 ** 32), miners, mimics, randomFillSync(new Uint32Array(4)), this.awake); while (!this.game);
     this.plan = this.game.plan();
     this.ticks = 0;
     this.due = performance.now() + this.rooms.ride * 1000;
@@ -133,9 +135,9 @@ class Room {
     if (slot < 0) return;
     // Whoever comes late did not hear what happened before.
     Object.assign(p, { slot, queue: [], last: 0, seen: this.ticks ? this.game.events() : 0, told: -1 });
-    const { seed, miners, mimics } = this.game;
+    const { seed, miners, mimics, awake } = this.game;
     const wait = this.ticks ? 0 : Math.max(0, (this.due - performance.now()) / 1000);
-    say(p, { t: 'start', seed, miners, mimics, plan: this.plan, slot, team: p.team, names: this.#named(), wait });
+    say(p, { t: 'start', seed, miners, mimics, awake, plan: this.plan, slot, team: p.team, names: this.#named(), wait });
     // Something to look at until the first step.
     if (wait > 0) this.#show(p);
     if (!quiet) this.#names();

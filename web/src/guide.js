@@ -7,7 +7,7 @@ import { diagram, picture } from './illustrations.js';
 import { showGesture } from './gestures.js';
 
 const $ = selector => document.querySelector(selector);
-const pages = { miner: 0, mimic: 0 };
+const pages = { miner: null, mimic: null };
 let side, articles, second;
 
 function point(at) {
@@ -27,7 +27,7 @@ function point(at) {
 
 function frame(other) {
   second = other;
-  const [before, after] = articles[pages[side]].dataset.scenes.split(' ');
+  const [before, after] = pages[side].dataset.scenes.split(' ');
   const id = second ? after : before;
   $('#field-plate img').src = `assets/guide-${id}.webp`;
   $('#pointer').innerHTML = point(pointers[id]);
@@ -41,19 +41,19 @@ function frame(other) {
 const sections = {
   'Out on shift': [
     ['miner', 'Miner'], ['mimic', 'Mimic'], ['box', 'Searchable'], ['scan', 'Scanner'],
-    ['sonar', 'Sonar'], ['pinned', 'Pinned'], ['spray', 'Spray'], ['spore', 'Spore'], ['flare', 'Flare'],
+    ['sonar', 'Sonar'], ['pinned', 'Pinned'], ['spray', 'Spray'], ['spore', 'Spore'], ['flare', 'Flare'], ['servo', 'Servo boost'],
   ],
   'Bring it home': [
     ['lift', 'Lift'], ['call', 'Call box', 'lift'], ['cell', 'Power cell'], ['lamp', 'Light'], ['power', 'Grid'],
     ['seam', 'Richium'], ['heap', 'Heap', 'cart'], ['cart', 'Ore cart'], ['hand', NEEDS.hand.name],
   ],
   'At the wall': [
-    ['hook', 'Tool hook', 'wrench'], ['wrench', NEEDS.wrench.name], ['crimper', NEEDS.crimper.name, 'pump'],
+    ['hook', 'Tool hook', 'wrench'], ['wrench', NEEDS.wrench.name], ['crimper', NEEDS.crimper.name, 'wrench'],
     ['drill', NEEDS.drill.name], ['harness', NEEDS.harness.name, 'cart'], ['bench', 'Repair bench', 'cart'],
     ['kitBench', 'Kit bench', 'pump'], ['kit', NEEDS.kit.name, 'pump'], ['collar', 'Pipe collar', 'valve'],
   ],
   'Keep it running': [
-    ['broken', 'Broken', 'wrench'], ['valve', 'Pipe valve'], ['leak', 'Leak', 'valve'], ['machine', 'Machine'],
+    ['broken', 'Broken', 'wrench'], ['valve', 'Pipe valve'], ['leak', 'Leak', 'valve'], ['pipeTool', NEEDS.pipeTool.name, 'valve'], ['machine', 'Machine'],
     ...Object.values(MACHINES).map(({ sign, name }) => [sign, name, sign === 'pump' ? 'pump' : 'machine']),
   ],
 };
@@ -61,7 +61,7 @@ const sections = {
 // Match a painted sign to the object as the player sees it.
 const specimens = {
   miner: 'walker', box: 'case', sonar: 'echo', lamp: 'bulb', power: 'socket',
-  hand: 'glove', hook: 'rack', broken: 'short', machine: 'pump', pinned: 'grip', leak: 'leaking',
+  hand: 'glove', hook: 'rack', broken: 'short', machine: 'pump', pinned: 'grip', leak: 'leaking', pipeTool: 'valve',
 };
 
 function signIndex() {
@@ -72,13 +72,14 @@ function signIndex() {
     group.append(heading);
     for (const [sign, label, mark = sign] of signs) {
       const button = document.createElement('button');
+      if (sign === 'servo') button.className = 'salvage-only';
       button.innerHTML = svg(sign);
       button.firstChild.style.color = SIGN_INK[sign] ?? INK.bone;
       button.insertAdjacentHTML('beforeend', `<span class="subject" aria-hidden="true">${picture(specimens[sign] ?? sign)}</span>`);
       button.append(label);
       button.onclick = () => {
         const selector = `article[data-mark="${mark}"]`;
-        const page = $(`#how-${side} ${selector}`) ?? $('#how ' + selector);
+        const page = articles.find(card => card.matches(selector)) ?? $('#how ' + selector);
         const team = page.parentElement.id === 'how-miner' ? 'miner' : 'mimic';
         if (team !== side) guide(team);
         turn(articles.indexOf(page));
@@ -101,8 +102,8 @@ function reference(open) {
 
 function turn(index) {
   reference();
-  pages[side] = index;
   const current = articles[index];
+  pages[side] = current;
   if (!current.querySelector('.diagram')) {
     const steps = document.createElement('ol');
     steps.className = 'diagram';
@@ -134,11 +135,13 @@ export function guide(team, canPractise) {
     $('#' + tab.getAttribute('aria-controls')).hidden = !selected;
     $(`[data-keys="${tab.dataset.guide}"]`).hidden = !selected;
   }
-  articles = [...document.querySelectorAll(`#how-${side} article`)];
+  // A room can use different rules from the menu. Keep the selected topic by identity.
+  const salvage = document.body.classList.contains('salvage');
+  articles = [...document.querySelectorAll(`#how-${side} article`)].filter(card => salvage || !card.classList.contains('salvage-only'));
   const label = new Option('Jump to topic');
   label.disabled = true;
   $('#chapter').replaceChildren(label, ...articles.map((card, i) => new Option(`${i + 1} · ${card.querySelector('h3').textContent}`, i)));
-  turn(pages[side]);
+  turn(Math.max(0, articles.indexOf(pages[side])));
 }
 
 function readRules(on) {
@@ -152,9 +155,10 @@ export function bindGuide() {
   for (const el of document.querySelectorAll('[data-mark]:not(article)')) el.insertAdjacentHTML('afterbegin', svg(el.dataset.mark));
   $('#flip').onclick = () => frame(!second);
   $('#chapter').onchange = e => turn(e.target.selectedIndex - 1);
-  $('#guide-prev').onclick = () => turn(pages[side] - 1);
+  $('#guide-prev').onclick = () => turn(articles.indexOf(pages[side]) - 1);
   $('#guide-next').onclick = () => {
-    if (pages[side] + 1 < articles.length) turn(pages[side] + 1);
+    const next = articles.indexOf(pages[side]) + 1;
+    if (next < articles.length) turn(next);
     else guide(side === 'miner' ? 'mimic' : 'miner');
   };
   signIndex();
