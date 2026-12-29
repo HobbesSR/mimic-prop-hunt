@@ -56,7 +56,28 @@ impl Sim {
             return false;
         }
         // Look at the near face. A tall locker can screen its own centre.
-        self.map.sees(me.pos, at - offset.norm() * d.min(0.45)) && self.gas.clear_sight(me.pos, at)
+        let props = self.actors.iter().filter(|a| a.hidden() && a.pos != at).map(Actor::disguise);
+        self.map.sees_past(me.pos, at - offset.norm() * d.min(0.45), props) && self.gas.clear_sight(me.pos, at)
+    }
+
+    /// The plan already includes the mine's furniture. Remember the shape
+    /// of extra props, including ones with no lid, while passing them.
+    pub(super) fn notice_obstacles(&self, b: &mut Brain, me: &Actor) {
+        let before = b.obstacles.len();
+        b.obstacles.retain(|prop| {
+            if me.pos.dist(prop.c) > LOOK_RANGE { return false; }
+            if !self.in_view(me, prop.c) { return true; }
+            self.actors.iter().any(|a| a.pos == prop.c && a.hidden() && a.disguise().solid() == *prop)
+        });
+        let kept = b.obstacles.len();
+        for a in self.actors.iter().filter(|a| a.hidden()) {
+            if !b.obstacles.iter().any(|p| p.c == a.pos) && self.in_view(me, a.pos) {
+                b.obstacles.push(a.disguise().solid());
+            }
+        }
+        if kept != before || kept != b.obstacles.len() {
+            b.repath = 0.0;
+        }
     }
 
     pub(super) fn notice_lids(&self, b: &mut Brain, me: &Actor) {
@@ -153,7 +174,7 @@ impl Sim {
 
     /// A partner's visor is full of lockwork. Stay within a spray until
     /// they finish. Only one guard should abandon a route for this.
-    pub(super) fn cover(&self, i: usize, b: &mut Brain, me: &Actor, input: &mut Input) -> bool {
+    pub(super) fn cover(&mut self, i: usize, b: &mut Brain, me: &Actor, input: &mut Input) -> bool {
         if me.laden() || me.charges == 0 || !matches!(me.job, Job::None | Job::Draw)
             || matches!(b.goal, Goal::Rescue(_) | Goal::Flee(_) | Goal::Board) {
             b.guard = None;
@@ -176,21 +197,15 @@ impl Sim {
             return false;
         }
         b.until += DT;
-        let to = partner.pos - me.pos;
         let hands = partner.pos + V2::facing(partner.yaw) * 0.8;
         // A lid can be the danger. At anything else it comes from behind them.
-        if b.role == Some(Role::Minder) && !matches!(partner.job, Job::Search(_)) {
-            if to.len() > 1.6 {
-                self.look(i, input, hands, 1.0, 7.0);
-                Self::walk(input, to.norm());
-            } else {
-                input.yaw = turn(me.yaw, partner.yaw + PI + (self.time * 1.1 + i as f32).sin() * 1.3, 5.0);
-            }
+        let watch_back = b.role == Some(Role::Minder) && !matches!(partner.job, Job::Search(_));
+        let stop = if watch_back { 1.6 } else { 1.3 };
+        if watch_back && me.pos.dist(partner.pos) <= stop {
+            input.yaw = turn(me.yaw, partner.yaw + PI + (self.time * 1.1 + i as f32).sin() * 1.3, 5.0);
         } else {
             self.look(i, input, hands, 1.0, 7.0);
-            if to.len() > 1.3 {
-                Self::walk(input, to.norm());
-            }
+            self.close_in(i, b, input, partner.pos, stop);
         }
         if me.tool != Tool::Spray {
             input.buttons |= btn::DRAW;

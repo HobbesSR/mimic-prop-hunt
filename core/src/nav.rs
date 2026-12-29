@@ -2,9 +2,15 @@
 
 use crate::map::*;
 use crate::math::*;
-use crate::tuning::SWEEP_GAP;
+use crate::tuning::{SWEEP_GAP, WALK_RADIUS};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
+
+const CLEARANCE: f32 = 0.36;
+
+fn tightness(clearance: f32) -> f32 {
+    (0.9 - clearance).max(0.0) * 1.6
+}
 
 pub struct Nav {
     free: Vec<bool>,
@@ -53,8 +59,8 @@ impl Nav {
             .collect();
         let mut nav = Nav {
             survey: Vec::new(),
-            free: clearance.iter().map(|&d| d > 0.36).collect(),
-            tight: clearance.iter().map(|&d| (0.9 - d).max(0.0) * 1.6).collect(),
+            free: clearance.iter().map(|&d| d > CLEARANCE).collect(),
+            tight: clearance.iter().map(|&d| tightness(d)).collect(),
             best: vec![0.0; n],
             from: vec![0; n],
             stamp: vec![0; n],
@@ -96,12 +102,29 @@ impl Nav {
         self.free[Map::tile(p)]
     }
 
+    /// Combine the floor plan with this walker's observations. A box seen
+    /// on the way takes up just as much room as one built into the plan.
+    fn tile_cost(&self, i: usize, props: &[Obb]) -> Option<f32> {
+        if !self.free[i] { return None; }
+        let mut cost = self.tight[i];
+        for prop in props {
+            let d = prop.push(centre(i)).0;
+            if d <= CLEARANCE { return None; }
+            cost = cost.max(tightness(d));
+        }
+        Some(cost)
+    }
+
     /// The nearest walkable point, or the input if the local search finds none.
     pub fn nearest(&self, p: V2) -> V2 {
-        if self.is_free(p) {
+        self.nearest_where(p, |i| self.free[i])
+    }
+
+    fn nearest_where(&self, p: V2, free: impl Fn(usize) -> bool) -> V2 {
+        let t = Map::tile(p);
+        if free(t) {
             return p;
         }
-        let t = Map::tile(p);
         let (cx, cz) = ((t % TX) as i32, (t / TX) as i32);
         for r in 1..14i32 {
             let mut found: Option<(f32, V2)> = None;
@@ -116,7 +139,7 @@ impl Nav {
                     }
                     let i = z as usize * TX + x as usize;
                     let d = centre(i).dist(p);
-                    if self.free[i] && found.is_none_or(|(b, _)| d < b) {
+                    if free(i) && found.is_none_or(|(b, _)| d < b) {
                         found = Some((d, centre(i)));
                     }
                 }
@@ -135,7 +158,42 @@ impl Nav {
     }
 
     pub fn path(&mut self, from: V2, to: V2, extra: impl Fn(V2) -> f32) -> Option<Vec<V2>> {
-        let (start, goal) = (Map::tile(self.nearest(from)), Map::tile(self.nearest(to)));
+        self.path_around(from, to, &[], extra)
+    }
+
+    pub(crate) fn path_around(&mut self, from: V2, to: V2, props: &[Obb], extra: impl Fn(V2) -> f32) -> Option<Vec<V2>> {
+        let free = |i| self.tile_cost(i, props).is_some();
+        // A miner squeezed off the grid must be able to join the route
+        // without stepping through the box to get to its first tile.
+        let start = Map::tile(self.nearest_where(from, |i| {
+            free(i) && !props.iter().any(|prop| prop.blocks_walk(from, centre(i), WALK_RADIUS))
+        }));
+        let goal = Map::tile(self.nearest_where(to, free));
+        let plan = self.search(start, goal, &[], &extra)?;
+        if props.is_empty() || !plan.iter().any(|&p| props.iter().any(|prop| tightness(prop.push(p).0) > 0.0)) {
+            return Some(plan);
+        }
+        if let Some(path) = self.search(start, goal, props, &extra) {
+            return Some(path);
+        }
+        // A remembered box may seal the only door. The failed search
+        // reached every tile on our side. Go as far along the original
+        // route as possible to see whether the doorway is still blocked.
+        let end = plan.iter().rev().map(|&p| Map::tile(p)).find(|&i| self.stamp[i] == self.round)?;
+        Some(self.retrace(end))
+    }
+
+    fn retrace(&self, mut at: usize) -> Vec<V2> {
+        let mut path = vec![centre(at)];
+        while self.from[at] as usize != at {
+            at = self.from[at] as usize;
+            path.push(centre(at));
+        }
+        path.reverse();
+        path
+    }
+
+    fn search(&mut self, start: usize, goal: usize, props: &[Obb], extra: &impl Fn(V2) -> f32) -> Option<Vec<V2>> {
         let target = centre(goal);
         self.round += 1;
         let round = self.round;
@@ -147,14 +205,7 @@ impl Nav {
         while let Some(Open(f, i)) = open.pop() {
             let i = i as usize;
             if i == goal {
-                let mut path = vec![target];
-                let mut at = goal;
-                while at != start {
-                    at = self.from[at] as usize;
-                    path.push(centre(at));
-                }
-                path.reverse();
-                return Some(path);
+                return Some(self.retrace(goal));
             }
             let here = centre(i);
             let g = self.best[i];
@@ -166,13 +217,15 @@ impl Nav {
                 continue;
             }
             for (dx, dz) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
-                let j = ((z as i32 + dz) as usize) * TX + (x as i32 + dx) as usize;
+                let (nx, nz) = ((x as i32 + dx) as usize, (z as i32 + dz) as usize);
+                let j = nz * TX + nx;
                 let diagonal = dx != 0 && dz != 0;
-                if !self.free[j] || diagonal && !(self.free[z * TX + (x as i32 + dx) as usize] && self.free[(z as i32 + dz) as usize * TX + x]) {
+                let Some(tight) = self.tile_cost(j, props) else { continue };
+                if diagonal && (self.tile_cost(z * TX + nx, props).is_none() || self.tile_cost(nz * TX + x, props).is_none()) {
                     continue;
                 }
                 let step = if diagonal { TILE * std::f32::consts::SQRT_2 } else { TILE };
-                let cost = g + step * (1.0 + self.tight[j] + extra(centre(j)).max(0.0));
+                let cost = g + step * (1.0 + tight + extra(centre(j)).max(0.0));
                 if self.stamp[j] != round || cost < self.best[j] - 1e-4 {
                     self.stamp[j] = round;
                     self.best[j] = cost;
@@ -201,4 +254,25 @@ impl Nav {
         }
         seen
     }
+}
+
+#[test]
+fn a_box_in_the_doorway_still_leaves_a_route_around_the_box_in_the_room() {
+    let (_, mut nav) = Map::with_nav(&mut Rng::new(42), crate::tuning::LIFT_CELLS[0]);
+    // A room with a single narrow exit to the east.
+    nav.free.fill(false);
+    nav.tight.fill(0.0);
+    let start = Map::tile(v2(10.0, 10.0));
+    for row in (start - 3 * TX..=start + 3 * TX).step_by(TX) {
+        nav.free[row..=row + 9].fill(true);
+    }
+    nav.free[start..=start + 20].fill(true);
+    let from = centre(start);
+    let to = centre(start + 20);
+    let props = [4, 14].map(|offset| Obb::new(centre(start + offset), 0.5, 0.5, 0.0, 1.0));
+    let path = nav.path_around(from, to, &props, |_| 0.0).unwrap();
+    assert_eq!(path.last(), Some(&centre(start + 12)));
+    assert!(path.iter().all(|&p| props.iter().all(|prop| prop.push(p).0 > CLEARANCE)));
+    // A walker who hasn't seen either box still has the original plan.
+    assert!(nav.path(from, to, |_| 0.0).unwrap().iter().all(|p| p.z == from.z));
 }

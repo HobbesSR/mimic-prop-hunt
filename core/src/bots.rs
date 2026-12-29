@@ -73,6 +73,8 @@ pub struct Brain {
     at: usize,
     path_to: V2,
     repath: f32,
+    /// Nearby prop footprints seen since the floor plan was drawn.
+    obstacles: Vec<Obb>,
     react: f32,
     lamp_ready: f32,
     /// Earliest time to try running again from a dead end.
@@ -162,6 +164,10 @@ impl Brain {
         self.blocked.filter(|&(_, until)| until > now).map(|(at, _)| at)
     }
 
+    fn blocking_prop(&self, from: V2, to: V2) -> Option<&Obb> {
+        self.obstacles.iter().find(|prop| prop.blocks_walk(from, to, WALK_RADIUS))
+    }
+
     /// Try the other shoulder on each retry. The obstacle is a guess from
     /// the step that failed. A real case and a disguise feel exactly alike.
     fn step_aside(&mut self, now: f32, pos: V2, to: V2, dir: V2) -> V2 {
@@ -177,7 +183,8 @@ impl Brain {
         }
         if let Some((side, until)) = self.detour && now < until {
             let forward = (to - pos).norm();
-            return (forward.perp() * side - forward * 0.38).norm();
+            let back = (forward.perp() * side - forward * 0.38).norm();
+            if self.blocking_prop(pos, pos + back * TILE).is_none() { return back; }
         }
         dir
     }
@@ -299,6 +306,9 @@ impl Sim {
         if pos.dist(to) < stop {
             return None;
         }
+        if self.actors[i].team == Team::Miner {
+            self.notice_obstacles(b, &self.actors[i]);
+        }
         let sneaking = self.actors[i].team == Team::Mimic && b.goal != Goal::Intercept;
         let block = b.obstruction(self.time);
         if b.repath <= self.time || b.path_to.dist(to) > 1.0 {
@@ -312,7 +322,7 @@ impl Sim {
                 && self.gas.pipes.iter().any(|p| p.cloud.level > BURST_BITE);
             b.path = self
                 .nav
-                .path(pos, to, |p| {
+                .path_around(pos, to, &b.obstacles, |p| {
                     let watched: f32 = eyes
                         .iter()
                         .map(|&(at, f)| {
@@ -333,22 +343,26 @@ impl Sim {
                 b.stuck += 10.0;
             }
         }
-        // Cutting the corner could hit the same block or cross into light.
+        // A shortcut can cross a box even when every waypoint clears it.
         let wide = block.is_some_and(|at| at.dist(pos) <= BLOCK_WIDE);
         while b.at + 1 < b.path.len() {
             let next = b.path[b.at + 1];
             let shortcut = !wide && (!sneaking || pos.dist(next) < STALK_AHEAD);
-            if pos.dist(b.path[b.at]) >= 0.45 && !(shortcut && self.nav.clear_line(pos, next)) {
-                break;
-            }
+            let advance = pos.dist(b.path[b.at]) < 0.45 || shortcut && self.nav.clear_line(pos, next);
+            if !advance || b.blocking_prop(pos, next).is_some() { break; }
             b.at += 1;
         }
         // Progress check: a bot wedged on something picks a new life.
         b.progress(pos);
-        let next = b.path.get(b.at).copied().unwrap_or(to);
-        let next = if b.at + 1 >= b.path.len() && self.nav.clear_line(pos, to) { to } else { next };
+        let direct = b.at + 1 >= b.path.len() && b.blocking_prop(pos, to).is_none() && self.nav.clear_line(pos, to);
+        let next = if direct { to } else { b.path.get(b.at).copied().unwrap_or(to) };
         let mut dir = (next - pos).norm();
         if self.actors[i].team == Team::Miner {
+            // In a pinch even the nearest free tile can be across a
+            // corner. Back off the face until there is room to turn.
+            if let Some(prop) = b.blocking_prop(pos, next) {
+                dir = prop.push(pos).1;
+            }
             return Some(b.step_aside(self.time, pos, to, dir));
         }
         if b.stuck > 0.8 {
@@ -388,6 +402,13 @@ impl Sim {
         let f = V2::facing(input.yaw);
         input.mz = dir.dot(f);
         input.mx = dir.dot(v2(-f.z, f.x));
+    }
+
+    /// Close the gap while keeping the spray aimed at the action.
+    fn close_in(&mut self, i: usize, b: &mut Brain, input: &mut Input, at: V2, stop: f32) {
+        if let Some(dir) = self.route(i, b, at, stop) {
+            Self::walk(input, dir);
+        }
     }
 
     fn look(&self, i: usize, input: &mut Input, at: V2, y: f32, rate: f32) {
@@ -469,7 +490,18 @@ impl Sim {
                 if V2::facing(input.yaw).dot((at - me.pos).norm()) > 0.93 && pulse && self.rng.chance(0.12) {
                     input.buttons |= btn::FIRE;
                 }
-                Self::walk(&mut input, if busy { (at - me.pos).norm() } else { (me.pos - at).norm() * 0.8 });
+                if busy {
+                    self.close_in(i, b, &mut input, at, 0.0);
+                } else {
+                    // Keep facing the hunter and back along a box at our heels.
+                    self.notice_obstacles(b, &me);
+                    let mut away = (me.pos - at).norm();
+                    if let Some(prop) = b.blocking_prop(me.pos, me.pos + away * TILE) {
+                        let along = prop.push(me.pos).1.perp();
+                        away = along * along.dot(away).signum();
+                    }
+                    Self::walk(&mut input, away * 0.8);
+                }
                 return input;
             }
             // Too far to spray, too close to turn your back on.
@@ -484,7 +516,7 @@ impl Sim {
             if let Goal::Follow(j) = b.goal && !busy && !repelled && me.charges > 0 && me.cells == 0
                 && d < 7.0 && self.actors[j].pos.dist(at) < 7.0 {
                 self.look(i, &mut input, at, 0.8, 8.0);
-                Self::walk(&mut input, (at - me.pos).norm());
+                self.close_in(i, b, &mut input, at, 0.0);
                 input.buttons |= btn::DRAW;
                 return input;
             }
@@ -1059,7 +1091,7 @@ impl Sim {
                     if me.charges == 0 {
                         self.haul(i, b, me, j, m, input);
                     } else if to.len() > SPRAY_RANGE - 0.7 {
-                        Self::walk(input, to.norm());
+                        self.close_in(i, b, input, at, 0.0);
                     } else if V2::facing(input.yaw).dot(to.norm()) > 0.92 && self.tick.is_multiple_of(2) {
                         input.buttons |= btn::FIRE;
                     }
@@ -2274,6 +2306,172 @@ mod tests {
         assert!(sim.wants_lamp(&miner, &b));
     }
 
+    fn hide_as(hunter: &mut Actor, pos: V2, kind: u8, yaw: f32) {
+        hunter.human = true;
+        hunter.pos = pos;
+        hunter.body = yaw;
+        hunter.kind = kind;
+        hunter.native = false;
+        hunter.setting = true;
+        hunter.set = 1.0;
+    }
+
+    fn crossing_a_passage(miners: usize, kind: u8, yaw: f32) -> (Sim, V2) {
+        let mut sim = Sim::new(42, miners, 1);
+        let to = v2(10.0, 35.0);
+        let miner = &mut sim.actors[0];
+        miner.pos = v2(10.0, 27.0);
+        miner.yaw = (to - miner.pos).yaw();
+        miner.charges = 0;
+        miner.brain.go(Goal::Flee(to), 10.0);
+        assert!(sim.nav.clear_line(miner.pos, to));
+        hide_as(&mut sim.actors[miners], v2(10.0, 30.0), kind, yaw);
+        (sim, to)
+    }
+
+    #[test]
+    fn a_miner_rounds_a_prop_that_settles_across_an_existing_route() {
+        for (kind, yaw) in [(CRATE, 0.0), (VENDOR, 0.6)] {
+            let (mut sim, to) = crossing_a_passage(1, kind, yaw);
+            // The miner has already picked a straight run when the legs tuck in.
+            sim.actors[1].set = 0.9999;
+            sim.step();
+            assert!(sim.actors[1].hidden());
+            let shell = sim.actors[1].disguise().solid();
+            let miner = &sim.actors[0];
+            assert_eq!(miner.brain.path_to, to);
+            assert!(sim.in_view(miner, shell.c));
+            for _ in 0..(3.0 / DT) as usize {
+                sim.step();
+                let miner = &sim.actors[0];
+                assert!(shell.push(miner.pos).0 > WALK_RADIUS, "ran into {kind} at {:?}", miner.pos);
+                assert!(miner.brain.blocked.is_none());
+                if miner.pos.dist(to) < 1.0 { break; }
+            }
+            assert!(sim.actors[0].pos.dist(to) < 1.0);
+        }
+    }
+
+    #[test]
+    fn only_seeing_the_floor_change_alters_a_miners_route() {
+        let (mut sim, to) = crossing_a_passage(1, VENDOR, 0.0);
+        let mut b = Brain::default();
+        let straight = (to - sim.actors[0].pos).norm();
+        sim.actors[0].yaw = (-straight).yaw();
+        assert_eq!(sim.route(0, &mut b, to, 0.6), Some(straight));
+        sim.actors[0].yaw = straight.yaw();
+        let around = sim.route(0, &mut b, to, 0.6).unwrap();
+        assert!(around.x.abs() > 0.1);
+
+        // The miner turns away before the prop gets up.
+        sim.actors[0].yaw = (-straight).yaw();
+        sim.actors[1].set = 0.0;
+        assert_eq!(sim.route(0, &mut b, to, 0.6), Some(around));
+        sim.actors[0].yaw = straight.yaw();
+        assert_eq!(sim.route(0, &mut b, to, 0.6), Some(straight));
+    }
+
+    #[test]
+    fn a_tall_prop_screens_changes_behind_it() {
+        let (mut sim, _) = crossing_a_passage(1, LOCKER, 0.0);
+        let behind = v2(10.0, 31.0);
+        let miner = &sim.actors[0];
+        assert!(sim.in_view(miner, sim.actors[1].pos));
+        assert!(!sim.in_view(miner, behind));
+        sim.actors[1].set = 0.0;
+        assert!(sim.in_view(&sim.actors[0], behind));
+    }
+
+    #[test]
+    fn a_miner_close_to_a_turn_still_has_to_clear_the_corner() {
+        let (mut sim, _) = crossing_a_passage(1, CRATE, 0.0);
+        let pos = v2(9.0, 29.6);
+        sim.actors[0].pos = pos;
+        sim.actors[1].pos = v2(10.0, 30.2);
+        let turn = v2(9.25, 29.25);
+        let to = v2(9.75, 29.25);
+        let mut b = Brain {
+            obstacles: vec![sim.actors[1].disguise().solid()],
+            path: vec![turn, to],
+            path_to: to,
+            repath: 5.0,
+            ..Brain::default()
+        };
+        assert_eq!(sim.route(0, &mut b, to, 0.1), Some((turn - pos).norm()));
+
+        // The miner's round footprint clears the corner from here even
+        // though a box inflated by the walking radius would clip the line.
+        let closer = v2(9.1, 29.4);
+        sim.actors[0].pos = closer;
+        assert_eq!(sim.route(0, &mut b, to, 0.1), Some((to - closer).norm()));
+    }
+
+    #[test]
+    fn a_miner_between_a_cart_and_rock_makes_room_for_the_first_step() {
+        // The nearest walkable tile is across the corner of the cart.
+        let mut sim = Sim::new(13 + 284097 * 7919, 3, 3);
+        let pos = v2(59.77, 25.59);
+        let to = v2(38.34, 13.6);
+        sim.actors[1].pos = pos;
+        sim.actors[1].charges = 0;
+        sim.actors[1].brain.go(Goal::Flee(to), 10.0);
+        hide_as(&mut sim.actors[5], v2(59.53, 26.68), CART, -1.597);
+        let shell = sim.actors[5].disguise().solid();
+        for _ in 0..(3.0 / DT) as usize {
+            sim.step();
+            assert!(sim.actors[5].hidden());
+            assert!(shell.push(sim.actors[1].pos).0 > WALK_RADIUS);
+            if pos.dist(sim.actors[1].pos) > 2.0 { break; }
+        }
+        assert!(pos.dist(sim.actors[1].pos) > 2.0, "{:?}", sim.actors[1].pos);
+    }
+
+    #[test]
+    fn a_guard_rounds_the_box_between_them_and_a_busy_partner() {
+        let (mut sim, _) = crossing_a_passage(2, CRATE, 0.0);
+        sim.actors[0].charges = 1;
+        sim.actors[0].brain.go(Goal::Idle, 0.0);
+        sim.actors[1].pos = v2(10.0, 32.0);
+        sim.actors[1].job = Job::Mine(0);
+        let input = sim.think(0);
+        assert_eq!(sim.actors[0].brain.guard, Some(1));
+        let facing = V2::facing(input.yaw);
+        let dir = facing * input.mz + facing.perp() * input.mx;
+        assert!(dir.x.abs() > 0.1);
+    }
+
+    #[test]
+    fn a_rescuer_aims_at_the_attacker_while_rounding_a_box() {
+        let mut sim = Sim::new(42, 2, 2);
+        let miner = &mut sim.actors[0];
+        miner.pos = v2(10.0, 28.5);
+        miner.yaw = v2(0.0, 1.0).yaw();
+        miner.charges = 1;
+        sim.actors[1].pos = v2(10.0, 31.0);
+        hide_as(&mut sim.actors[2], v2(10.0, 30.0), CRATE, 0.0);
+        sim.actors[3].pos = v2(10.0, 31.5);
+        sim.actors[3].light = 1.0;
+        sim.grapple(3, 1, false);
+        assert!(sim.miner_sees(0, 3));
+        let input = sim.think(0);
+        assert!(V2::facing(input.yaw).z > 0.99);
+        assert!(input.mx.abs() > 0.1);
+    }
+
+    #[test]
+    fn a_miner_backing_away_from_an_attacker_turns_along_a_box() {
+        let mut sim = Sim::new(42, 1, 2);
+        sim.actors[0].pos = v2(10.0, 29.0);
+        sim.actors[0].yaw = v2(0.0, -1.0).yaw();
+        sim.actors[0].charges = 1;
+        hide_as(&mut sim.actors[1], v2(10.0, 30.0), CRATE, 0.0);
+        sim.actors[2].pos = v2(10.0, 27.0);
+        sim.actors[2].light = 1.0;
+        let input = sim.think(0);
+        assert!(V2::facing(input.yaw).z < -0.99);
+        assert!(input.mx.abs() > 0.5);
+    }
+
     #[test]
     fn a_missed_step_sends_a_miner_around_cover_before_spending_a_charge() {
         let mut sim = Sim::new(7, 1, 1);
@@ -2285,6 +2483,10 @@ mod tests {
         let side = b.step_aside(0.0, me.pos, to, dir);
         assert!(side.dot(dir) < 0.0);
         assert_eq!(b.step_aside(DT, me.pos, to, dir), side);
+        // A second box can be in the way of the sidestep itself.
+        b.obstacles.push(Obb::new(me.pos + side * 0.95, 0.34, 0.34, 0.0, 1.0));
+        assert_eq!(b.step_aside(DT, me.pos, to, dir), dir);
+        b.obstacles.clear();
         assert!(!sim.spray_obstruction(0, &mut b, &me, &mut input));
         assert!(b.obstruction(BLOCK_MEMORY).is_none());
 
