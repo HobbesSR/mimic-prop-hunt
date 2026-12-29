@@ -326,6 +326,7 @@ export function decode(f) {
   s.flares = take(flares, 5, (p) => ({ x: p[0], y: p[1], z: p[2], left: p[3], strength: p[4] }));
   s.mists = take(f[36], 4, (p) => ({ x: p[0], z: p[1], radius: p[2], age: p[3] }));
   s.cleared = take(cleared, 2, (p) => ({ handle: p[0], left: p[1] }));
+  o += f[83] * 4; // Always zero now. An older recording could hold rows here, from a rule that has gone.
   s.clouds = take(f[87], 6, (p) => {
     const cloud = { kind: p[0], x: p[1], z: p[2], level: p[3] };
     if (p[0] === GAS.pipe) Object.assign(cloud, { station: p[4], leaking: !!p[5] });

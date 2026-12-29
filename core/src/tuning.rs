@@ -115,7 +115,7 @@ pub const NIGHT_PACE: f32 = 0.04;
 pub const NIGHT_MIGHT: f32 = 0.2;
 pub const NIGHT_LONG: f32 = 4.0;
 
-// The tool wall, the two benches and field cases.
+// The tool wall, the two benches and tagged lids.
 pub const CREW_PER_SET: usize = 3;
 /// There are fewer harnesses and rock drills, so that everybody knows whose back theirs is on.
 pub const CREW_PER_HEAVY: usize = 4;

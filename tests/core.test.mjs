@@ -132,6 +132,20 @@ for (const awake of [0, AWAKE.salvage]) test(`a snapshot decodes to exactly its 
   game.free();
 });
 
+test('an older recording with rows of the rule that has gone still decodes', () => {
+  const game = core.newGame(11, 4, 3);
+  for (let i = 0; i < 3000; i++) game.step();
+  const flat = Array.from(game.snapshot(0)), s = decode(Float32Array.from(flat));
+  game.free();
+  assert.ok(s.events.length, 'something follows that could come out wrong');
+  // They came after the clear scans.
+  const work = s.me.work ? 4 + s.me.work.track.length * 2 : 0;
+  const at = 155 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.heaps.length * 3 + s.tools.length * 4 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2;
+  const old = [...flat.slice(0, at), 41, 1, 52, 2, 43, 1, 54, 3, ...flat.slice(at)];
+  old[83] = 2;
+  assert.deepEqual(decode(Float32Array.from(old)), s);
+});
+
 test('the suit sounds once per sweep, miss or successful imitation, even across repeated packets', () => {
   for (const [key, reading, tone] of [
     ['sweep', { left: 5, bearing: 0 }, 1],

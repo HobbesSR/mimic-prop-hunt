@@ -371,7 +371,7 @@ pub struct Actor {
 
     /// A new hunter has no shell. Kind and tint become meaningful on its first successful copy.
     pub native: bool,
-    /// Imitating a field case while set.
+    /// Imitating a gear tag while set.
     pub calling: bool,
     pub concentration: f32,
     pub answered: u32,

@@ -1009,7 +1009,6 @@ fn a_real_return_and_an_imitation_give_the_miner_identical_snapshots() {
         assert_eq!(sim.actors[0].fuel, FUEL_MAX);
         let mut snapshot = vec![];
         mimic_core::snapshot::write(&sim, 0, 0, &mut snapshot);
-        assert_eq!(snapshot[83], 0.0, "an active sweep must never send the exact case-call dots");
         snapshot
     };
     assert_eq!(reading(false), reading(true));
