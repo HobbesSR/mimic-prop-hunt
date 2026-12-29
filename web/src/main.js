@@ -30,6 +30,7 @@ import { Coach } from './first-shift/coach.js';
 applyPalette();
 const $ = (s) => document.querySelector(s);
 const query = new URLSearchParams(location.search);
+const awake = waking(query.get('wake'));
 
 const settings = { sensitivity: 1, volume: 0.8, music: 0.7, quality: 'medium', crew: 4, hive: 3, name: '', invert: false, fov: 74, ride: true, calm: false, continuous: false, briefed: false };
 try {
@@ -125,7 +126,7 @@ function aimAsActor(session) {
   input.yaw = a.yaw;
   input.pitch = a.native ? -0.16 : 0;
 }
-function attract(as = seed()) { enter(new LocalSession(core, { seed: as, miners: 5, mimics: 3, team: 'spectate', awake: waking(query.get('wake')) }), 'menu'); }
+function attract(as = seed()) { enter(new LocalSession(core, { seed: as, miners: 5, mimics: 3, team: 'spectate', awake }), 'menu'); }
 function watchStory(setup) {
   if (setup) {
     enter(new LocalSession(core, { ...setup, team: 'spectate' }), 'menu');
@@ -152,7 +153,7 @@ function closeStory() {
 function solo(team, as = seed()) {
   game.team = team;
   audio.start();
-  enter(new LocalSession(core, { seed: as, miners: settings.crew, mimics: settings.hive, team, record: true, awake: waking(query.get('wake')) }), 'solo', settings.ride ? { skip: true } : null);
+  enter(new LocalSession(core, { seed: as, miners: settings.crew, mimics: settings.hive, team, record: true, awake }), 'solo', settings.ride ? { skip: true } : null);
   show(null);
   input.lock();
 }
@@ -382,7 +383,7 @@ document.addEventListener('click', (e) => {
   else if (b.id === 'watch-film') watchStory();
   else if (open) show(open === 'home' ? back : open);
   else if (side) send({ t: 'side', team: side });
-  else if ('host' in b.dataset) connect({ t: 'host', awake: query.get('wake') === 'salvage' ? AWAKE.salvage : 0 });
+  else if ('host' in b.dataset) connect({ t: 'host', awake: awake & AWAKE.salvage });
   else if ('leave' in b.dataset || 'quit' in b.dataset) home();
   else if (b.id === 'begin') send({ t: 'begin' });
   else if (b.id === 'resume') resume();
