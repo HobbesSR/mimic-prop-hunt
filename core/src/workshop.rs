@@ -69,7 +69,7 @@ pub struct Workshop {
     /// Repair kits on the rack, and collars that nobody has fitted yet.
     pub kits: u8,
     pub collars: u8,
-    /// Lids with a transmitter in them: the ones that hold a cell or a drill.
+    /// Lids whose gear the last crew tagged: the ones that hold a cell or a drill.
     pub cases: Vec<usize>,
 }
 
@@ -175,35 +175,24 @@ impl Workshop {
 }
 
 impl Sim {
-    /// A shut container can imitate a field case anywhere one could really be.
+    /// A shut container can imitate a gear tag anywhere one could really be.
     pub fn can_signal(&self, slot: usize) -> bool {
         let a = &self.actors[slot];
-        (self.awake.has(Awake::CASE_CALLS) || self.awake.has(Awake::SALVAGE))
-            && a.hidden() && a.disguise().can_be_case() && self.map.sector_at(a.pos) != BASE
+        self.awake.has(Awake::SALVAGE) && a.hidden() && a.disguise().can_be_case() && self.map.sector_at(a.pos) != BASE
     }
 
+    /// Whether a sweep could get an answer from this prop, real or not.
     pub fn calling(&self, h: usize) -> bool {
         if h >= DISGUISED {
-            self.actors.get(h - DISGUISED).is_some_and(|a| a.hidden() && a.calling
-                && (!self.awake.has(Awake::SALVAGE) || a.concentration >= CONCENTRATE))
+            self.actors.get(h - DISGUISED).is_some_and(|a| a.hidden() && a.calling && a.concentration >= CONCENTRATE)
         } else {
-            (self.awake.has(Awake::CASE_CALLS) || self.awake.has(Awake::SALVAGE))
-                && self.shop.cases.contains(&h) && !self.map.props[h].used
+            self.awake.has(Awake::SALVAGE) && self.shop.cases.contains(&h) && !self.map.props[h].used
         }
-    }
-
-    pub fn hears_call(&self, at: V2, h: usize) -> bool {
-        !self.awake.has(Awake::SALVAGE) && self.calling(h) && self.prop(h).is_some_and(|p| p.pos.dist(at) <= CASE_RANGE)
     }
 
     pub(crate) fn signals(&self) -> impl Iterator<Item = usize> + '_ {
         self.shop.cases.iter().copied()
             .chain((0..self.actors.len()).map(|i| DISGUISED + i))
-    }
-
-    /// Only the older automatic calls put a point on the map.
-    pub fn calls_at(&self, pos: V2) -> impl Iterator<Item = usize> + '_ {
-        self.signals().filter(move |&h| self.hears_call(pos, h))
     }
 
     // ---- What breaks ----

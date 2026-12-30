@@ -239,7 +239,6 @@ export class Audio {
       this.#noise(o, { dur, from: 3400, to: 900, q: 2.5, gain: gain * 0.8 });
     };
     switch (e.what) {
-      case 'fieldCall': if (!e.b) this.#sample('field-call', near(1.45, 0.55)); break;
       case 'recovery':
         if (e.b) this.#sample('field-call', flat(0.95, 0.2));
         else this.#voice(flat(0.45, 0), { dur: 0.23, from: 390, to: 175, gain: 0.14 });

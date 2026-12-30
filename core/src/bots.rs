@@ -677,20 +677,20 @@ impl Sim {
         input
     }
 
-    /// A call can turn a miner's head round a bend. Estimate the extra
+    /// A reading can turn a miner's head round a bend. Estimate the extra
     /// walk before committing.
     fn detour(&self, i: usize, b: &Brain, me: &Actor) -> Option<V2> {
         let final_stop = match b.goal {
             Goal::Survey(v) => self.nav.survey[v],
-            Goal::Search(at) if !b.lid(at)?.ringing => at,
+            Goal::Search(at) if !b.lid(at)?.swept => at,
             Goal::Mine(v) => self.map.veins[v].pos,
             Goal::Visit(s) if self.map.stations[s].what == Station::Machine && !me.parts => self.map.stations[s].pos,
             _ => return None,
         };
         if me.carrying() { return None; }
         let direct = self.map.walk(me.pos, final_stop);
-        let limit = CALL_DETOUR * (1.0 - 0.7 * b.caution);
-        b.lids.iter().filter(|p| p.ringing && p.at.dist(me.pos) <= CASE_RANGE).filter_map(|p| {
+        let limit = LEAD_DETOUR * (1.0 - 0.7 * b.caution);
+        b.lids.iter().filter(|p| p.swept && p.at.dist(me.pos) <= LEAD_RANGE).filter_map(|p| {
             if !p.wanted(self) { return None; }
             if self.wary(b, p.at) || self.theirs(i, b, Goal::Search(p.at)) { return None; }
             let first = self.map.walk(me.pos, p.at);
@@ -700,7 +700,7 @@ impl Sim {
     }
 
     /// A nearby lid beats an empty stretch of floor. Both kinds of case
-    /// arrive through the same observations, including the sound alone.
+    /// arrive through the same observations.
     fn glance(&mut self, i: usize, b: &mut Brain, me: &Actor) {
         if let Some(at) = self.collect(i, b, me) {
             b.go(Goal::Take(at), self.time + 26.0);
@@ -711,7 +711,7 @@ impl Sim {
             return;
         }
         let limit = match b.goal {
-            Goal::Search(at) if b.lid(at).is_some_and(|l| !l.ringing) => (me.pos.dist(at) - 0.8).min(8.0),
+            Goal::Search(at) if b.lid(at).is_some_and(|l| !l.swept) => (me.pos.dist(at) - 0.8).min(8.0),
             Goal::Survey(_) => LOOK_RANGE,
             _ => return,
         };
@@ -946,7 +946,7 @@ impl Sim {
             let base = if p.cradle() {
                 64.0 + haul + order(s)
             } else {
-                (if hunt { 60.0 } else { 36.0 + early }) + self.hope(i, p.at) + if p.ringing { 8.0 } else { 0.0 } - if !self.lamps_fed(s) { 8.0 } else { 0.0 }
+                (if hunt { 60.0 } else { 36.0 + early }) + self.hope(i, p.at) + if p.swept { 8.0 } else { 0.0 } - if !self.lamps_fed(s) { 8.0 } else { 0.0 }
             };
             let goal = Goal::Search(p.at);
             let taken = self.theirs(i, b, goal);

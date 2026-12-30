@@ -17,14 +17,13 @@ test('a held V spends one sweep and Tab shows the same reading after turning', a
   const read = () => page.evaluate(() => {
     const { tick, bearing, x, z, capacity } = mh.game.view.snap.me.sweep;
     return {
-      fix: [tick, bearing, x, z], capacity, points: mh.game.view.snap.calls.length,
+      fix: [tick, bearing, x, z], capacity,
       charges: document.querySelectorAll('#sweep .pips .on').length,
       compass: document.querySelector('#bearing g').getAttribute('transform'),
     };
   });
   const first = await read();
   assert.ok(first.fix[0] > 0 && first.fix[1] !== null);
-  assert.equal(first.points, 0);
   assert.equal(first.charges, first.capacity - 1);
   await page.evaluate(() => { mh.input.yaw += Math.PI / 2; });
   await page.keyboard.down('Tab');

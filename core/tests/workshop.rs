@@ -1009,7 +1009,6 @@ fn a_real_return_and_an_imitation_give_the_miner_identical_snapshots() {
         assert_eq!(sim.actors[0].fuel, FUEL_MAX);
         let mut snapshot = vec![];
         mimic_core::snapshot::write(&sim, 0, 0, &mut snapshot);
-        assert_eq!(snapshot[83], 0.0, "an active sweep must never send the exact case-call dots");
         snapshot
     };
     assert_eq!(reading(false), reading(true));
@@ -1076,7 +1075,7 @@ fn a_workshop_with_no_spare_lids_skips_the_extra_cartridges() {
 
 #[test]
 fn a_lure_needs_concentration_and_only_the_tag_that_answered_gets_a_reply() {
-    let mut sim = waking(3, Awake(Awake::SALVAGE.0 | Awake::CASE_CALLS.0));
+    let mut sim = waking(3, Awake::SALVAGE);
     let h = sim.shop.cases[0];
     shut_lid(&mut sim, 3, h);
     sim.actors[0].pos = sim.map.props[h].front(1.5);
@@ -1088,7 +1087,6 @@ fn a_lure_needs_concentration_and_only_the_tag_that_answered_gets_a_reply() {
     assert_eq!(sim.actors[3].answered, 0);
     for _ in 0..(CONCENTRATE / DT).ceil() as usize { sim.step(); }
     assert!(sim.calling(DISGUISED + 3));
-    assert_eq!(sim.calls_at(sim.actors[0].pos).count(), 0);
     button(&mut sim, 0, btn::SWEEP);
     assert_eq!(sim.actors[3].answered, sim.actors[0].sweep.tick);
     assert_eq!(sim.actors[0].sweep.source, Some(DISGUISED + 3));
@@ -1169,29 +1167,8 @@ fn a_personal_cache_pays_only_the_first_to_finish_and_expires() {
 }
 
 #[test]
-fn exchanging_transmitters_cannot_change_a_miners_snapshot() {
-    let mut sim = waking(3, Awake::CASE_CALLS);
-    let h = sim.shop.cases[0];
-    let at = sim.map.props[h].pos;
-    // Keep both props in place and change only which one is broadcasting.
-    shut_lid(&mut sim, 3, h);
-    sim.actors[0].pos = at + v2(1.5, 0.0);
-    assert!(sim.can_signal(3));
-    let mut genuine = vec![];
-    mimic_core::snapshot::write(&sim, 0, 0, &mut genuine);
-    assert!(genuine[83] > 0.0);
-    sim.shop.cases.remove(0);
-    sim.actors[3].calling = true;
-    let mut fake = vec![];
-    mimic_core::snapshot::write(&sim, 0, 0, &mut fake);
-    assert_eq!(genuine, fake);
-    assert!(sim.hears_call(sim.actors[0].pos, DISGUISED + 3));
-    assert!(!sim.hears_call(at + v2(CASE_RANGE + 0.1, 0.0), DISGUISED + 3));
-}
-
-#[test]
-fn only_a_shut_loot_container_calls_and_sonar_or_standing_silences_it() {
-    let mut sim = waking(3, Awake::CASE_CALLS);
+fn only_a_shut_loot_container_fakes_a_tag_and_sonar_or_standing_stops_it() {
+    let mut sim = waking(3, Awake::SALVAGE);
     let h = sim.shop.cases[0];
     shut_lid(&mut sim, 3, h);
     let press = |sim: &mut Sim, buttons| {
@@ -1201,7 +1178,7 @@ fn only_a_shut_loot_container_calls_and_sonar_or_standing_silences_it() {
         sim.step();
     };
     press(&mut sim, btn::USE);
-    assert!(sim.calling(DISGUISED + 3));
+    assert!(sim.actors[3].calling);
     press(&mut sim, btn::ALT);
     assert!(!sim.actors[3].calling);
     press(&mut sim, btn::USE);

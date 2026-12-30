@@ -96,7 +96,7 @@ impl Story {
         let mut tags = vec![];
         if lid { tags.push("reached into it"); } else if cover { tags.push("sprung from cover"); }
         if lid && mem.scanned.iter().any(|s| s.1 == v && s.2 == m && now - s.0 < 20.0) { tags.push("had scanned it and trusted it"); }
-        if mem.calls.get(&m).is_some_and(|t| now - t < 25.0) { tags.push("lured by a false call"); }
+        if mem.calls.get(&m).is_some_and(|t| now - t < 25.0) { tags.push("lured by a false tag"); }
         let at_wreck = mem.broke.iter().find(|(s, _)| sim.map.stations[**s].pos.dist(a.pos) < 9.0 && sim.works[**s].broken);
         if let Some((_, (_, by))) = at_wreck && (a.parts || a.kit == Kit::Wrench) {
             tags.push(if *by == Some(m) { "came to mend what this hunter broke" } else if by.is_some() { "came to mend what the hive broke" } else { "came to mend what gas broke" });

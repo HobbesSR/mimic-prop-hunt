@@ -4,7 +4,7 @@
 // mines the game digs now, and plays every seat by the ordinary controls and that seat's own snapshot. The inputs are
 // written down on the way, and the browser plays them again to look out of one helmet at one moment.
 import { readFile } from 'node:fs/promises';
-import { AWAKE, BTN, DISGUISED, HELD, KINDS, LIFT, TICK, TOOL, decode, loadCore } from '../web/src/core.js';
+import { BTN, DISGUISED, HELD, KINDS, LIFT, TICK, TOOL, decode, loadCore } from '../web/src/core.js';
 import { hand } from '../web/src/first-shift/hand.js';
 import { sectorAt } from '../web/src/regions.js';
 
@@ -65,8 +65,8 @@ function cast(pitch, scenery) {
   ];
 }
 
-function rehearse(core, seed, pitch, { awake, after, lit }) {
-  const game = core.newGame(seed, CREW, HIVE, awake), scenery = game.scenery();
+function rehearse(core, seed, pitch, { after, lit }) {
+  const game = core.newGame(seed, CREW, HIVE), scenery = game.scenery();
   try {
     for (let i = 0; i < CREW + HIVE; i++) game.join(i < CREW ? 0 : 1);
     const actors = cast(pitch, scenery), cradle = scenery.props.findIndex((p) => KINDS[p.kind].name === 'cell cradle' && p.z > LIFT.z && sectorAt(scenery, p.x, p.z) === pitch.sector);
@@ -112,9 +112,6 @@ function rehearse(core, seed, pitch, { awake, after, lit }) {
         h.buttons = BTN.alt;
         mark('pulse', t);
       }
-      if (awake & AWAKE.caseCalls && t === 45) h.buttons = BTN.use;
-      if (hunter.me.calling) mark('broadcast', t + 6);
-      if (hunter.me.calling && t > 100) mark('lure', t);
 
       let r = still(rescuer.body, pitch.box, 0.9);
       if (cues.act === 'open' || cues.act === 'caught') r = { ...walk(rescuer.body, pitch.cover, pitch.box) };
@@ -141,13 +138,13 @@ function rehearse(core, seed, pitch, { awake, after, lit }) {
  * The first mine from `seed` on where the whole scene plays through, and `after` ticks more. `lit` leaves the lamps
  * on, and `where` can turn down a place.
  */
-export function stage(core, { seed = 1, awake = 0, after = 4, lit = false, where = () => true } = {}) {
+export function stage(core, { seed = 1, after = 4, lit = false, where = () => true } = {}) {
   for (let n = seed; n < seed + MINES; n++) {
-    const game = core.newGame(n, CREW, HIVE, awake), scenery = game.scenery(), { used } = decode(game.snapshot(0));
+    const game = core.newGame(n, CREW, HIVE), scenery = game.scenery(), { used } = decode(game.snapshot(0));
     const found = [...pitches(game, scenery, used)].filter((p) => where(p, scenery));
     game.free();
     for (const pitch of found) {
-      const take = rehearse(core, n, pitch, { awake, after, lit });
+      const take = rehearse(core, n, pitch, { after, lit });
       if (take) return take;
     }
   }
@@ -192,28 +189,20 @@ function play({ take, slot, tick, copy, dt, crew, hive, camera }) {
   session.before = session.now;
   mh.tick(0);
   game.paused = true;
-  const { me, actors, cleared, calls } = session.now;
+  const { me, actors, cleared } = session.now;
   return {
     steady: me.scanned && Math.abs(me.needle) < 1,
     hidden: !actors.some((a) => a.slot === copy - 1000),
     clear: cleared.some((c) => c.handle === copy) && mh.hud.trace.result === 'clear',
     bolt: me.work?.id === copy && me.work.stop === me.work.track.length - 2,
-    calling: me.calling, called: calls.length > 0,
     held: actors.find((a) => a.slot === 3)?.held,
   };
 }
 
-let takes;
-const rehearsal = (awake) => {
-  takes ??= new Map();
-  if (!takes.has(awake)) {
-    const core = readFile(new URL('../web/dist/mimic.wasm', import.meta.url)).then(loadCore);
-    takes.set(awake, core.then(c => awake ? stage(c, { awake }) : toolbox(c)));
-  }
-  return takes.get(awake);
-};
-const view = (name, slot, check, awake = 0, angle) => async (page) => {
-  const take = await rehearsal(awake), tick = take.marks[name];
+let rehearsal;
+const view = (name, slot, check, angle) => async (page) => {
+  rehearsal ??= readFile(new URL('../web/dist/mimic.wasm', import.meta.url)).then(loadCore).then((c) => toolbox(c));
+  const take = await rehearsal, tick = take.marks[name];
   if (!tick) throw new Error(`The scene has no ${name}`);
   const frame = await page.evaluate(play, { take, slot, tick, copy: COPY, dt: TICK, crew: CREW, hive: HIVE, camera: angle?.(take) });
   if (!check(frame)) throw new Error(`The page and the rehearsal disagree about ${name}: ${JSON.stringify(frame)}`);
@@ -225,10 +214,7 @@ export const lastPull = {
   bluff: view('bluff', HUNTER, (f) => f.steady),
   clear: view('clear', MINER, (f) => f.hidden && f.clear),
   bolt: view('bolt', MINER, (f) => f.hidden && f.bolt),
-  save: view('save', RESCUER, (f) => f.held === HELD.no, 0, acrossJet),
+  save: view('save', RESCUER, (f) => f.held === HELD.no, acrossJet),
   // Both boxes and the miner between them, from across the room.
-  twins: view('clear', MINER, (f) => f.hidden, 0, take => take.camera),
-  // A box that clicks is a dormant rule, and tools/shots.mjs wakes it for these.
-  broadcast: view('broadcast', HUNTER, (f) => f.calling, AWAKE.caseCalls),
-  lure: view('lure', MINER, (f) => f.hidden && f.called, AWAKE.caseCalls),
+  twins: view('clear', MINER, (f) => f.hidden, take => take.camera),
 };

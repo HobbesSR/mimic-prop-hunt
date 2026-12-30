@@ -54,10 +54,6 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         let copies = sim.actors.iter().enumerate().filter(|(_, a)| a.hidden()).map(|(m, a)| row(DISGUISED + m, &a.disguise(), a.tag));
         (fixed..sim.map.props.len()).map(|h| row(h, &sim.map.props[h], 0.0)).chain(copies).collect()
     }, View::props);
-    // Both transmitters share the same radius, row and phase. No source
-    // handle, actor number or ordering by side travels with a call.
-    let mut calls: Vec<_> = sim.calls_at(me.pos).filter_map(|h| sim.prop(h)).collect();
-    calls.sort_by(|a, b| a.pos.x.total_cmp(&b.pos.x).then(a.pos.z.total_cmp(&b.pos.z)));
     // A reading fades with its prop out of view, or losing one would say that a hunter had got up.
     let known = |h: usize| view.is_none() || h < fixed || props.iter().any(|p| p[0] == name(h));
     let cleared: Vec<_> = sim.cleared.iter().filter(|c| c.2 == slot && known(c.0)).collect();
@@ -144,7 +140,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         sim.shop.collars as f32,
         flag(vise.broken) + 2.0 * flag(press.broken),
         sim.parts.len() as f32,
-        calls.len() as f32,
+        0.0, // Spare. It counted the rows of a rule that has gone.
         sim.grid,
         sim.shorted.iter().filter(|s| **s).count() as f32,
         sim.to_find() as f32,
@@ -338,9 +334,6 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     }
     for (h, until, _) in cleared {
         out.extend_from_slice(&[name(*h), until - sim.time]);
-    }
-    for p in calls {
-        out.extend_from_slice(&[p.pos.x, KINDS[p.kind as usize].h, p.pos.z, sim.map.sector_at(p.pos) as f32]);
     }
     for p in sim.gas.pipes.iter().filter(|p| p.cloud.level > 0.0) {
         let c = &p.cloud;

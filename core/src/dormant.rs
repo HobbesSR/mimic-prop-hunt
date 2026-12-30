@@ -16,19 +16,18 @@ impl Awake {
     pub const FLARES: Self = Self(4);
     /// Some lids hold a full can of spray.
     pub const SPARE_CANS: Self = Self(8);
-    /// Lids with a cell or a drill in them click, and a hunter in a box can click like one.
-    pub const CASE_CALLS: Self = Self(16);
+    // 16 was a rule that has gone. Recordings keep these numbers, so do not use it again.
     /// The harness and the drill hang on the tool wall from the start, with one more of each under a lid.
     pub const FULL_WALL: Self = Self(32);
     /// A charged recovery scanner, tags a settled hunter can fake and personal caches.
     pub const SALVAGE: Self = Self(64);
-    pub const ALL: Self = Self(127);
+    pub const ALL: Self = Self(111);
     /// The ones that every shift is played with. To bring a rule back for good, put it here.
     pub const PLAYED: Self = Self(0);
 
-    const NAMES: [(&str, Self); 8] = [
+    const NAMES: [(&str, Self); 7] = [
         ("tool-wear", Self::TOOL_WEAR), ("light-board", Self::LIGHT_BOARD), ("flares", Self::FLARES), ("spare-cans", Self::SPARE_CANS),
-        ("case-calls", Self::CASE_CALLS), ("full-wall", Self::FULL_WALL), ("salvage", Self::SALVAGE), ("all", Self::ALL),
+        ("full-wall", Self::FULL_WALL), ("salvage", Self::SALVAGE), ("all", Self::ALL),
     ];
 
     pub fn has(self, rule: Self) -> bool {

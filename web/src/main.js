@@ -15,7 +15,7 @@ import { Report, results } from './report.js';
 import { Screening, shelf, storyFrom } from './screening.js';
 import { endingScene, reportScene } from './score.js';
 import { RideDown, ending } from './stage.js';
-import { fieldCalls } from './workshop.js';
+import { recoveryCues } from './workshop.js';
 import { Lock, grip } from './struggle.js';
 import { svg } from './glyphs.js';
 import { routeArt } from './illustrations.js';
@@ -702,7 +702,7 @@ function tick(dt) {
   }
   drawStage(dt, view.stage);
   falseEchoes(dt, view);
-  if (!game.stage && !frame) fieldCalls(view, game.view?.snap);
+  if (!game.stage && !frame) recoveryCues(view, game.view?.snap);
   game.view = view;
   game.seats.add(view.snap.slot);
   game.time += dt;

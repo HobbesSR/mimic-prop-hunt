@@ -1,10 +1,10 @@
 // The Tab map uses only public fixtures, depleted veins, loose cells and the viewer's own team.
 // It leaves out cradles until one breaks. An empty one has a red ring to find it by.
 import { INK } from './palette.js';
-import { AWAKE, GAS, LIFT, LIFT_STATE, SIZE, STATION } from './core.js';
+import { GAS, LIFT, LIFT_STATE, SIZE, STATION } from './core.js';
 import { BROKEN, paint, svg } from './glyphs.js';
 import { MACHINES, SECTORS, SECTOR_PAINT, banks, placeName } from './regions.js';
-import { NEEDS, callAge, gear, peg } from './workshop.js';
+import { NEEDS, gear, peg } from './workshop.js';
 import { picture } from './illustrations.js';
 import { reaches, sprayOrder, stoppage, valveNumber } from './spray-line.js';
 
@@ -175,18 +175,6 @@ export function drawMap(canvas, panel, scenery, s, me, actors, name, gas, goal) 
     paint(g, icon, u - 11, v - 11, 22, color);
     if (broken) paint(g, 'broken', u + 2, v - 17, 17, BROKEN);
   };
-  const beacon = (x, z, pulse) => {
-    const [u, v] = at(x, z);
-    dot(x, z, 10, '#0a0e10');
-    dot(x, z, 4, '#ffe098');
-    g.lineWidth = 3;
-    g.strokeStyle = '#ffad46';
-    for (const a of [0, Math.PI]) {
-      g.beginPath();
-      g.arc(u, v, 9 + 8 * pulse, a - 0.9, a + 0.9);
-      g.stroke();
-    }
-  };
 
   // A sweep gives the whole sector, drawn from where the charge was spent.
   const sweep = s.me.sweep;
@@ -316,7 +304,6 @@ export function drawMap(canvas, panel, scenery, s, me, actors, name, gas, goal) 
   for (const kit of s.kits) sign('kit', kit.x, kit.z, NEEDS.kit.ink);
   for (const t of s.tools) sign(gear[t.kit].icon, t.x, t.z, gear[t.kit].ink);
   if (!me.mimic) for (const h of s.heaps) sign('heap', h.x, h.z, INK.amber);
-  for (const p of s.calls) beacon(p.x, p.z, Math.max(0, 1 - callAge(s, p)));
   if (me.mimic) {
     for (const c of s.clouds) {
       if (c.kind !== GAS.spore || !c.stage) continue;
@@ -385,9 +372,6 @@ export function drawMap(canvas, panel, scenery, s, me, actors, name, gas, goal) 
   legend('heap', 170, 'Richium', INK.amber);
   legend('cell', 315, 'Loose cell', INK.cell);
   legend('machine', 487, 'Machine', '#d8d3c4');
-  if ((scenery.awake & AWAKE.caseCalls) && !(scenery.awake & AWAKE.salvage)) {
-    beacon(...onPlan(67, 83.6), 0);
-    g.fillStyle = INK.bone; g.fillText('Case call', 669, 842);
-  } else legend('valve', 630, 'Spray pipe', INK.mist);
+  legend('valve', 630, 'Spray pipe', INK.mist);
   legend('broken', 800, 'Broken', BROKEN);
 }
