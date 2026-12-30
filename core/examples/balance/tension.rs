@@ -142,7 +142,7 @@ pub fn report(all: &[Match]) {
             secs(c.ticks) / c.turns.max(1) as f32, 100.0 * c.caught as f32 / secs(c.ticks).max(1.0),
             100.0 * c.fled as f32 / c.turns.max(1) as f32, 100.0 * c.rescued as f32 / c.turns.max(1) as f32);
     }
-    // The last want to be met is the one that decided when the crew could leave.
+    // Compare the first time each order was filled on shifts that called with the grid still up.
     let called: Vec<&Tension> = all.iter().map(|m| &m.tension).filter(|t| t.called.is_some() && !t.grid_died && t.ready.iter().all(|r| r.is_some())).collect();
     let mut last = [0; 2];
     let mut gaps = vec![];

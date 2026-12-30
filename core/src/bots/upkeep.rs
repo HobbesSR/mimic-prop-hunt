@@ -3,7 +3,7 @@
 use super::*;
 
 impl Sim {
-    /// Shut lids in a region. Every region starts with the same number, and the crew hears of each that is opened.
+    /// Could a shut lid in this region still be hiding a cell?
     fn lids_left(&self, s: usize) -> bool {
         self.map.props.iter().any(|p| p.can_be_case() && self.map.sector_at(p.pos) == s)
     }

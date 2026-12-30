@@ -1,10 +1,10 @@
 //! Who looks after what, and who a miner thinks is looking after the rest.
 //!
 //! Each role has a few places, and taking one is like taking a key off a hook: a miner who finds none
-//! left knows that somebody has it, and is never told who. They work that out from what anyone in the
-//! crew can see: the plan with everybody's arrow on it, the tool beside each name, whose work the feed
-//! reports, and whatever a crewmate is doing in plain view. Nobody reads anybody's mind here. A person
-//! takes no key, but they are watched like everyone else, so the crew fits in around them.
+//! left knows that somebody has it, and is never told who. They guess from arrows on the plan, tools
+//! beside names and the feed. Only work and loads in view or within three metres should count.
+//! Known fault. The minder guess reads the work of a distant pair out of sight.
+//! A person takes no key, but the crew watches them and fits in around them.
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,7 +71,7 @@ impl Sim {
         }
     }
 
-    /// Keep an eye on the others: their arrows always, and what their hands are at when they are in sight.
+    /// Track arrows on the plan and watch for work nearby.
     pub(super) fn watch_crew(&self, i: usize, b: &mut Brain, me: &Actor) {
         const STEP: f32 = CREW_LOOK as f32 * DT;
         b.mates.resize(self.actors.len(), Mate::default());
@@ -85,7 +85,7 @@ impl Sim {
                 let s = &mut mate.shown[role as usize];
                 *s = (*s + STEP * ROLE_SHOWS).min(ROLE_SURE);
             }
-            // Two arrows side by side, and only one of them with anything to do there.
+            // Known fault. looks_like reads both miners' work and loads even when only their arrows are visible.
             let idle = a.free_miner() && self.looks_like(a).is_none();
             if idle && self.mates(j).any(|(k, o)| k != i && o.pos.dist(a.pos) < 5.0 && (self.looks_like(o).is_some() && o.pos.dist(LIFT) > 12.0)) {
                 let s = &mut mate.shown[Role::Minder as usize];
@@ -168,7 +168,7 @@ impl Sim {
         }
     }
 
-    /// Think again about what to look after: every so often, when somebody dies, or when a friend turns out to be at it already.
+    /// Reconsider the work at intervals and whenever the size of the crew changes.
     pub(super) fn take_role(&mut self, i: usize, b: &mut Brain, me: &Actor) {
         let crew = self.crew();
         if crew < ROLE_CREW { return b.forget_role(); }
@@ -292,7 +292,7 @@ impl Sim {
         }
         // There is room for everybody at these.
         if matches!(goal, Goal::Visit(s) if matches!(self.map.stations[s].what, Station::Lift | Station::Cart | Station::Resupply)) { return false; }
-        // The pegs hang side by side, so standing near one says nothing. Watch whose hand is out.
+        // The pegs hang side by side. Watch for a hand on one or a miner stopping to look at it.
         if let Goal::Visit(s) = goal && self.map.stations[s].bay().is_some() {
             return self.mates(i).any(|(_, a)| a.job == Job::Equip(s) || a.focus == Focus::Station(s) && a.vel.len() < 0.5);
         }
