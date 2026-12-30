@@ -1,5 +1,5 @@
 //! What a miner does about a shut box in front of them, when it is a copy and when it is not.
-use super::Match;
+use super::{Match, Replay};
 use mimic_core::bots::Goal;
 use mimic_core::map::{KINDS, Prop};
 use mimic_core::math::V2;
@@ -277,7 +277,7 @@ pub fn match_line(p: &Passing) {
         p.done.iter().filter(|m| !m.copy()).count(), p.done.iter().filter(|m| !m.copy() && m.how() == End::LastPull).count());
 }
 
-pub fn report(all: &[Match], miners: usize, mimics: usize) {
+pub fn report(all: &[Match], replay: &Replay) {
     if all.is_empty() { return; }
     let every = all.iter().flat_map(|m| &m.passing.done);
     let copies = every.clone().filter(|m| m.copy());
@@ -355,7 +355,10 @@ pub fn report(all: &[Match], miners: usize, mimics: usize) {
 
     let found = |f: &dyn Fn(&Meeting) -> bool| all.iter().flat_map(|m| m.passing.done.iter().map(move |x| (m.seed, x))).filter(|(_, x)| x.copy() && !x.watched && f(x))
         .min_by(|a, b| a.1.closest.0.total_cmp(&b.1.closest.0));
-    let show = |name: &str, seed: u32, tick: u32, m: &Meeting| println!("{name}, {:.1} m, {}: node tools/replay.mjs {seed} {miners} {mimics} {} {} {}", m.closest.0, m.errand, tick.max(1), m.miner, m.handle - DISGUISED);
+    let show = |name: &str, seed: u32, tick: u32, m: &Meeting| {
+        let command = replay.command(seed, tick.max(1), &[m.miner, m.handle - DISGUISED]);
+        println!("{name}, {:.1} m, {}: {command}", m.closest.0, m.errand);
+    };
     if let Some((seed, m)) = found(&|m| m.first && m.needed && m.how() == End::Passed && m.errand == LOOKING) { show("closest pass while looking", seed, m.closest.1, m); }
     if let Some((seed, m)) = found(&|m| m.first && m.needed && m.how() == End::Passed && m.errand == "on another job") { show("closest pass on another job", seed, m.closest.1, m); }
     if let Some((seed, m)) = found(&|m| m.how() == End::LastPull && m.bluffed).or_else(|| found(&|m| m.how() == End::LastPull)) { show("deceived", seed, m.end.unwrap().1.saturating_sub(20), m); }

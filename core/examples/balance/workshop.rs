@@ -206,7 +206,7 @@ impl Sample {
 
 }
 
-pub(super) fn report(all: &[Match], miners: usize, mimics: usize, wake: Option<&str>) {
+pub(super) fn report(all: &[Match], replay: &Replay) {
     let sum = |f: fn(&Workshop) -> usize| all.iter().map(|m| f(&m.workshop)).sum::<usize>();
     if all.iter().any(|m| m.workshop.salvage_trial) {
         let empty = sum(|s| s.sweeps[0]);
@@ -248,12 +248,11 @@ pub(super) fn report(all: &[Match], miners: usize, mimics: usize, wake: Option<&
         let counts: Vec<_> = (0..5).map(|new| all.iter().map(|m| m.workshop.transitions[old][new]).sum::<usize>()).collect();
         println!("{name} transitions to none/wrench/harness/drill/crimper: {counts:?}");
     }
-    let wake = wake.map(|names| format!(" --wake {names}")).unwrap_or_default();
     if let Some((seed, (tick, miner))) = all.iter().find_map(|m| m.workshop.repeat.map(|r| (m.seed, r))) {
-        println!("unchanged equip: node tools/replay.mjs {seed} {miners} {mimics} {tick} {miner}{wake}");
+        println!("unchanged equip: {}", replay.command(seed, tick, &[miner]));
     }
     if let Some((seed, (tick, miner, hunter))) = all.iter().find_map(|m| m.workshop.replay.map(|r| (m.seed, r))) {
-        println!("heard decoy lid: node tools/replay.mjs {seed} {miners} {mimics} {tick} {miner} {hunter}{wake}");
+        println!("heard decoy lid: {}", replay.command(seed, tick, &[miner, hunter]));
     }
 }
 
