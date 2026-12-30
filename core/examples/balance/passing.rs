@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 /// Close enough to make something of a box, in metres.
 const NEAR: f32 = 5.0;
-/// Half the picture across and up, at a distance of one: the browser's camera at its usual 74 degrees, 16 by 10.
+/// Half the picture across and up at a distance of one, assuming 74 degrees and a 16 by 10 window.
 const PICTURE: (f32, f32) = (1.206, 0.754);
 const LOOKING: &str = "looking for something to open";
 /// Looking away for less than this is still the same meeting, in ticks.

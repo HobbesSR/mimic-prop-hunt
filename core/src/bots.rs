@@ -380,7 +380,7 @@ impl Sim {
             if !advance || b.blocking_prop(pos, next).is_some() { break; }
             b.at += 1;
         }
-        // Progress check: a bot wedged on something picks a new life.
+        // Check for a blocked route before choosing which way to step.
         b.progress(pos);
         let direct = b.at + 1 >= b.path.len() && b.blocking_prop(pos, to).is_none() && self.nav.clear_line(pos, to);
         let next = if direct {
@@ -881,8 +881,8 @@ impl Sim {
         }
         let home = self.map.station(Station::Resupply);
         let stocked = self.stock() >= 1.0;
-        // The trunk counts as Shaft all the way to the face. Turning
-        // back halfway through every sprint used to strand the last cell.
+        // The trunk counts as Shaft all the way to the face. Only turn
+        // back for a top-up here if the cabinet is close.
         let near = me.pos.dist(self.map.stations[home].pos);
         let top_up = me.fuel < 70.0 || me.charges < full && stocked;
         let empty = me.charges == 0 && stocked || me.fuel < 14.0 || me.fuel < 45.0 && me.charges < 2 && stocked;
@@ -950,7 +950,7 @@ impl Sim {
             };
             let goal = Goal::Search(p.at);
             let taken = self.theirs(i, b, goal);
-            known[s] |= p.wanted(self) && !taken && !self.wary(b, p.at);
+            known[s] |= !taken && !self.wary(b, p.at);
             consider(base - far(p.at), goal, taken, &mut rng);
         }
         for (v, &p) in self.nav.survey.iter().enumerate() {
@@ -1967,7 +1967,7 @@ impl Sim {
         }
         let heard = |j: usize| b.heard[j].filter(|c| c.when > self.time - 25.0).map(|c| c.at);
         let mut miners: Vec<V2> = (0..self.actors.len()).filter_map(heard).collect();
-        // Half the time the hive lies in wait for a person rather than for whoever is nearest.
+        // Half the time, score ambush sites against recent human contacts alone if there are any.
         let people: Vec<V2> = (0..self.actors.len()).filter(|&j| self.actors[j].human).filter_map(heard).collect();
         if !people.is_empty() && self.rng.chance(0.5) {
             miners = people;
@@ -2112,12 +2112,18 @@ mod tests {
         for (i, a) in sim.actors[..8].iter_mut().enumerate() {
             a.pos = LIFT + v2((i % 4) as f32 - 1.5, LIFT_HALF + 0.8 + (i / 4) as f32);
         }
+        let mut backed_in = [false; 8];
         for _ in 0..(LIFT_HOLD / DT).ceil() as usize + 1 {
             sim.step();
+            for (i, a) in sim.actors[..8].iter().enumerate() {
+                backed_in[i] |= Sim::aboard(a.pos) && a.vel.z < 0.0 && V2::facing(a.yaw).dot(a.vel) < 0.0;
+            }
             if sim.outcome != Outcome::Playing { break; }
         }
         for (i, a) in sim.actors[..8].iter().enumerate() {
             assert!(a.escaped, "miner {i} missed the lift");
+            assert!(backed_in[i], "miner {i} never backed into the cage");
+            assert!(V2::facing(a.yaw).z > 0.0, "miner {i} turned away from the door");
             for (j, other) in sim.actors[..i].iter().enumerate() {
                 assert!(a.pos.dist(other.pos) >= 2.0 * WALK_RADIUS, "miners {i} and {j} share a spot");
             }
@@ -2231,8 +2237,10 @@ mod tests {
         }
         // Once the lift is on its way nobody can afford to wait.
         sim.lift = Lift::Called(20.0);
-        let me = sim.actors[4].clone();
-        assert!((4..7).all(|i| sim.worth_a_spring(i, &mut Brain::default(), &me, 0)));
+        for i in 4..7 {
+            let me = sim.actors[i].clone();
+            assert!(sim.worth_a_spring(i, &mut Brain::default(), &me, 0));
+        }
     }
 
     #[test]
@@ -2334,6 +2342,10 @@ mod tests {
         let mut miner = sim.actors[0].clone();
         let mut b = Brain::default();
         miner.light = 0.0;
+        miner.fuel = LAMP_LOW;
+        assert!(!sim.wants_lamp(&miner, &b));
+        miner.fuel = LAMP_LOW + 1.0;
+        assert!(sim.wants_lamp(&miner, &b));
         miner.fuel = LAMP_LOW - 1.0;
         assert!(!sim.wants_lamp(&miner, &b));
         miner.lamp = true;
@@ -2686,11 +2698,21 @@ mod tests {
     fn even_a_patient_crate_can_follow_footsteps_in_overtime() {
         let mut sim = Sim::new(42, 4, 3);
         let i = (4..7).find(|&i| sim.strain(i) == 0).unwrap();
-        let mut me = sim.actors[i].clone();
-        (me.native, me.set, me.kind, me.used) = (false, 1.0, CRATE, false);
-        assert!(sim.baiting(i, &me));
+        sim.actors[0].vel = v2(0.0, 2.0);
+        sim.actors[i].pos = sim.actors[0].pos + v2(0.0, 6.0);
+        let me = &mut sim.actors[i];
+        (me.native, me.set, me.setting, me.kind, me.used) = (false, 1.0, true, CRATE, false);
+        sim.tick = i as u32;
+        sim.rng = Rng::new(3);
+        assert!(sim.baiting(i, &sim.actors[i]));
+        assert_eq!(sim.think(i).buttons & btn::SET, 0);
+        assert!(sim.actors[i].brain.heard[0].is_some());
+
         sim.clock = 0.0;
-        assert!(!sim.baiting(i, &me));
+        sim.rng = Rng::new(3);
+        assert!(!sim.baiting(i, &sim.actors[i]));
+        assert_ne!(sim.think(i).buttons & btn::SET, 0);
+        assert_eq!(sim.actors[i].brain.goal, Goal::Hunt(0));
     }
 
     #[test]
@@ -2820,17 +2842,22 @@ mod tests {
             at: from + v2(0.0, 11.0), when: 0.0, facing: Some(v2(0.0, 1.0)), working: true,
             hauling: false, laden: false, head_down: true, bright: None, dark: None,
         };
-        let b = Brain { heard: vec![Some(contact)], ..Brain::default() };
+        let mut b = Brain { heard: vec![Some(contact)], ..Brain::default() };
         sim.time = 1.0;
         for seed in 1..=40 {
             sim.rng = Rng::new(seed);
             let rng = sim.rng.clone();
             sim.actors[0].ore = 0;
             let before = sim.stalk(i, &b, from);
+            assert_eq!(before, None);
             sim.rng = rng;
             sim.actors[0].ore = 1;
             assert_eq!(sim.stalk(i, &b, from), before);
         }
+        // A load the hunter actually saw puts this miner in reach.
+        b.heard[0].as_mut().unwrap().hauling = true;
+        sim.rng = Rng::new(3);
+        assert_eq!(sim.stalk(i, &b, from), Some(Goal::Hunt(0)));
     }
 
     #[test]
