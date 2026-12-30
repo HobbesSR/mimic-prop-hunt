@@ -1,5 +1,4 @@
-// What the test bed can show. A scene is one entry in SCENES: add one to ask a question, delete it
-// once the question is settled. Nothing else names them.
+// What the test bed can show. Saved links, tests and tools refer to scenes by id.
 import { KLAXON } from '../audio.js';
 import { SPIN } from '../gfx/spinners.js';
 import { KINDS, KIT, LIFT, LIFT_STATE, LOOT, ORE_CAP, STATION } from '../core.js';
@@ -124,7 +123,7 @@ function posts(s, region) {
  * - `ask`: the question, in the words of whoever has to answer it.
  * - `view`: `eyes` looks as a player would, `round` circles a point. Either can be changed on the page.
  * - `region`: where it starts. Leave it out and the scene cannot be moved to another.
- * - `set(stage, region)`: who and what is there. The first thing is whoever is looking, so a mimic
+ * - `set(stage, region, values)`: who and what is there. The first thing is whoever is looking, so a mimic
  *   there gives a hunter's sight. `orbit` says where to circle.
  * - `play(bench, dt)`: anything that moves. Optional.
  * - `sound`: true if it is to be heard as well. `stage.events` are what makes a noise.

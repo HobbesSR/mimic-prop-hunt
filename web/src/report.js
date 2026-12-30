@@ -157,7 +157,6 @@ export class Report {
     }));
     $('#hides-title').hidden = !best.length;
     this.#marks();
-    this.titles = titles;
     this.#play(null);
     return titles;
   }
