@@ -6,11 +6,13 @@
 
 ## Before calling a change done
 
-`npm test` builds everything and runs the heavy suites side by side. The server suite follows so real-time socket input has the CPU to itself. Name suites to run only those, as in `npm test -- core docs`. The browser suite skips only when Chrome and Edge are both missing. A startup failure fails the suite. Set `CHROME` to the path of a compatible executable if necessary. A run may wait for [other test runs on the same computer](34-forgejo-workflow.md#sharing-the-computer).
+`npm test` builds the game and runs the suites side by side. The server suite follows so real-time socket input has the CPU to itself. The browser suite skips only when none of the paths in `tools/browser.mjs` exists. A startup failure fails the suite. Set `CHROME` to the path of a compatible executable if necessary.
+
+Name suites to run only those, as in `npm test -- core docs`. Any selection of `docs`, `licences` and `identity` alone skips both the build and the [wait for a place on the computer](34-forgejo-workflow.md#sharing-the-computer). For other suites, `npm test -- --built core` uses the last game build and `--no-wait` fails if all places are taken.
 
 ## While working
 
-Run the narrowest check that would fail if the edit were wrong. The Node suites use the last build, so run `npm run build` first. `cargo clippy --all-targets --manifest-path core/Cargo.toml` should have nothing to say, and `core/Cargo.toml` gives the reason for each lint it leaves out.
+Run the narrowest check that would fail if the edit were wrong. For a direct `node --test` command that uses the built game, run `npm run build` first. `cargo clippy --all-targets --manifest-path core/Cargo.toml` should have nothing to say, and `core/Cargo.toml` gives the reason for each lint it leaves out.
 
 | Changed | Read first | Quick check |
 | --- | --- | --- |

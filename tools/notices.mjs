@@ -14,7 +14,7 @@ export const NOTICES = 'THIRD-PARTY-NOTICES.txt';
 
 /** Third-party code inside web/dist. `npm` or `crate` names the package it comes from. */
 const SHIPPED = [
-  { name: 'three.js', npm: 'three', inside: 'main.js', license: 'MIT', source: 'https://github.com/mrdoob/three.js', texts: ['node_modules/three/LICENSE'] },
+  { name: 'three.js', npm: 'three', inside: 'main.js, testbed.js', license: 'MIT', source: 'https://github.com/mrdoob/three.js', texts: ['node_modules/three/LICENSE'] },
   {
     name: 'The Rust standard library, and the dlmalloc crate it allocates with', inside: 'mimic.wasm',
     license: 'Apache-2.0, chosen from "MIT OR Apache-2.0"', source: 'https://github.com/rust-lang/rust and https://github.com/alexcrichton/dlmalloc-rs',

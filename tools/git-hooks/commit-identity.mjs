@@ -1,8 +1,5 @@
-// Refuses a commit that an agent is about to make under someone else's name, or away from its own
-// branches. The push hook would catch either later, but by then the commit has to be made again.
-//
-// The first check needs to know which agent is at work. Only Claude Code is recognised, by a
-// variable it sets in every shell it opens. The second holds for any agent's account (docs/34.1).
+// Checks the author and committer names and the branch the commit will land on. The push hook
+// checks the committer's email and the destination ref. See docs/34.1 for how we recognise agents.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';

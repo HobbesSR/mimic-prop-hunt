@@ -3,7 +3,7 @@ third-party code below, under these licences.
 
 ================================================================================
 three.js 0.188.0
-In: main.js
+In: main.js, testbed.js
 Licence: MIT
 Source: https://github.com/mrdoob/three.js
 ================================================================================

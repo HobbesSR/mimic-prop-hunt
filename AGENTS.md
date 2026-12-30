@@ -29,7 +29,7 @@ A reverse prop hunt in the browser: Rust compiled to WebAssembly, three.js, and 
 | Command | Does |
 | --- | --- |
 | `npm start` | Build and play at http://localhost:8080, or on the port in your worktree's `.env.local` |
-| `npm test` | Every suite, in under two minutes. Run it before calling a change done |
+| `npm test` | Every suite, with the server tests last. Run it before calling a change done |
 | `npm run docs` | The documentation tree, with sizes |
 
 Quicker checks for each area are in [31](docs/31-verification.md#while-working).
