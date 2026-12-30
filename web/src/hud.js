@@ -390,7 +390,7 @@ export class Hud {
       if (first) {
         panel.innerHTML = `<span class="route" aria-hidden="true">${order(view.snap, hive)}</span><span class="spoken"></span>`;
         panel.lastElementChild.textContent = line;
-        panel.append(hive ? 'Leave the cage empty' : 'One rider wins');
+        panel.append(hive ? 'Leave the cage empty' : 'One free miner wins');
       } else {
         panel.innerHTML = `<span class="route" aria-hidden="true">${routeArt(route)}</span>`;
         panel.append(line);
@@ -480,7 +480,7 @@ export class Hud {
     }
     if (s.lift === LIFT_STATE.open) {
       if (aboard(me)) return ['You’re aboard', 'Cover the gate.', null, ['spray', 'freed']];
-      return ['Get in the lift', 'One rider wins.', this.gate, ['walker', 'W', 'aboard']];
+      return ['Get in the lift', 'One free miner wins.', this.gate, ['walker', 'W', 'aboard']];
     }
     if (s.lift === LIFT_STATE.called) return ['Hold the gate', !s.grid ? 'Keep a lamp on them.' : 'Keep spray ready.', this.gate, [s.grid ? 'spray' : 'lamp', 'lift']];
     if (s.canCall) return ['Call the lift', s.grid ? 'Refill first. Cover the gate.' : 'Steady the needle on green.', this.box, ['call', 'E + mouse', 'lift']];
