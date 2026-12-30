@@ -10,6 +10,10 @@ publish = false
 # cdylib is the WASM module; rlib lets `cargo test` and the balance example run natively.
 crate-type = ["cdylib", "rlib"]
 
+[[example]]
+name = "balance"
+test = true
+
 [lints.clippy]
 # 6.28 is close enough to a turn, and every seeded match has already been dealt with it.
 approx_constant = "allow"
