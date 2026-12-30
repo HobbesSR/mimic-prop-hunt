@@ -2,8 +2,7 @@
 //!
 //! Each role has a few places, and taking one is like taking a key off a hook: a miner who finds none
 //! left knows that somebody has it, and is never told who. They guess from arrows on the plan, tools
-//! beside names and the feed. Only work and loads in view or within three metres should count.
-//! Known fault. The minder guess reads the work of a distant pair out of sight.
+//! beside names and the feed. Only work and loads in view or within three metres count towards a guess.
 //! A person takes no key, but the crew watches them and fits in around them.
 use super::*;
 
@@ -74,20 +73,22 @@ impl Sim {
     /// Track arrows on the plan and watch for work nearby.
     pub(super) fn watch_crew(&self, i: usize, b: &mut Brain, me: &Actor) {
         const STEP: f32 = CREW_LOOK as f32 * DT;
+        let seen = |a: &Actor| a.pos.dist(me.pos) < 3.0 || self.in_view(me, a.pos);
         b.mates.resize(self.actors.len(), Mate::default());
         for (j, a) in self.mates(i) {
             let mate = &mut b.mates[j];
             let was = mate.was.unwrap_or(a.pos);
             mate.was = Some(was + (a.pos - was) * (STEP / ARROW_TRAIL));
             for s in &mut mate.shown { *s *= 1.0 - STEP / ROLE_FADES; }
-            let seen = self.in_view(me, a.pos) || a.pos.dist(me.pos) < 3.0;
-            if let Some(role) = self.looks_like(a).filter(|_| seen) {
+            // Two arrows together tell us neither who is busy nor who is keeping watch.
+            if !seen(a) { continue; }
+            if let Some(role) = self.looks_like(a) {
                 let s = &mut mate.shown[role as usize];
                 *s = (*s + STEP * ROLE_SHOWS).min(ROLE_SURE);
-            }
-            // Known fault. looks_like reads both miners' work and loads even when only their arrows are visible.
-            let idle = a.free_miner() && self.looks_like(a).is_none();
-            if idle && self.mates(j).any(|(k, o)| k != i && o.pos.dist(a.pos) < 5.0 && (self.looks_like(o).is_some() && o.pos.dist(LIFT) > 12.0)) {
+            } else if a.free_miner() && self.mates(j).any(|(k, other)| {
+                k != i && other.pos.dist(a.pos) < 5.0 && other.pos.dist(LIFT) > 12.0
+                    && seen(other) && self.looks_like(other).is_some()
+            }) {
                 let s = &mut mate.shown[Role::Minder as usize];
                 *s = (*s + STEP * ROLE_SHOWS * 0.5).min(ROLE_SURE);
             }
@@ -430,6 +431,38 @@ mod tests {
         // A wrench shows beside the name from anywhere.
         sim.actors[1].kit = Kit::Wrench;
         assert!(mender(&sim, &far) > 0.6);
+    }
+
+    #[test]
+    fn a_minder_guess_needs_both_mates_in_sight_or_nearby() {
+        let mut sim = crew();
+        let vein = &sim.map.veins[0];
+        let work = vein.pos - V2::facing(vein.yaw) * 1.3;
+        sim.actors[1].pos = work;
+        sim.actors[2].pos = work + v2(1.5, 0.0);
+        for (at, yaw, both) in [
+            (LIFT, 0.0, false),                       // Just the arrows on the plan.
+            (work + v2(0.0, 2.8), PI, false),         // Only the worker is close.
+            (work + v2(1.5, 2.8), PI, false),         // Only the other miner is close.
+            (work + v2(0.75, 2.0), PI, true),         // Both close, behind us.
+            (work + v2(0.0, 3.6), PI, false),         // Beyond three metres.
+            (work + v2(0.0, 3.6), 0.0, true),         // Turn to face them.
+        ] {
+            sim.actors[0].pos = at;
+            sim.actors[0].yaw = yaw;
+            let mut minder = |job, cells| {
+                sim.actors[1].job = job;
+                sim.actors[1].cells = cells;
+                let mut b = Brain::default();
+                look(&sim, 0, &mut b, 5.0);
+                sim.guess(&b, 2)[Role::Minder as usize]
+            };
+            let idle = minder(Job::None, 0);
+            for guess in [minder(Job::Mine(0), 0), minder(Job::None, 1)] {
+                if both { assert!(guess > idle, "watching from {at:?}"); }
+                else { assert_eq!(guess, idle, "watching from {at:?}"); }
+            }
+        }
     }
 
     #[test]
