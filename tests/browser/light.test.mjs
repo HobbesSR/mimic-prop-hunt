@@ -110,7 +110,7 @@ test('a hunter down the passage stands out as much on every level of graphics', 
     mh.solo('miner', 7);
     const { game, input, renderer } = mh, live = game.session.frame(1 / 60, input);
     const me = { ...live.actors.get(live.snap.slot), x: 48, z: 24, lamp: true };
-    // A miner is never told where the hunters are, so make one.
+    // Put the same roaming hunter at each distance, whatever the real hunters are doing.
     const hunter = { ...me, slot: 99, mimic: true, kind: 2, native: false, set: 0, grip: 0, partner: -1, exposure: 0, lamp: false, yaw: 0.4, body: 0.4, pitch: 0, x: 48.3, vx: 0, vz: 0 };
     // One size for every level, as the screen makes of them.
     const [w, h] = [640, 360], screen = new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
@@ -163,16 +163,20 @@ test('a hunter sees the dark cold and miners warm, and its pulse finds them wher
         return px.reduce((sum, v, i) => sum + (i % 4 === 0 ? v : i % 4 === 2 ? -v : 0), 0) / 25;
       });
     };
-    const out = { dark: look(0, 5, 150) };
-    look(1, 18, 90);
-    const pulse = (by) => { renderer.pings.length = 0; renderer.react({ what: 'sonar', a: by, b: 33, x: hunter.x, z: hunter.z }, { snap }); return look(1, 18, 42); };
+    const far = 18;
+    const out = { dark: look(0, 5, 150), distance: Math.hypot(walker.x - hunter.x, far) };
+    look(1, far, 90);
+    const pulse = (by) => { renderer.pings.length = 0; renderer.react({ what: 'sonar', a: by, b: 33, x: hunter.x, z: hunter.z }, { snap }); return look(1, far, 42); };
     out.own = pulse(hunter.slot);
     out.other = pulse(hunter.slot + 1);
     // How far each sound shows a set hunter anything, at its loudest.
     out.reach = {};
-    for (const what of ['footstep', 'motor', 'landed', 'gate', 'heartbeat', 'rummage', 'pick', 'spray', 'snare', 'grapple']) {
+    for (const what of [
+      'footstep', 'falseStep', 'motor', 'landed', 'gate', 'heartbeat', 'rummage', 'draw', 'pick', 'skitter',
+      'spray', 'snare', 'grapple', 'planted', 'bloom', 'sporeHit', 'rupture', 'sealed', 'made', 'sabotage',
+    ]) {
       renderer.pings.length = 0;
-      renderer.react({ what, a: 0, b: 1, x: 0, z: 0 }, { snap });
+      renderer.react({ what, a: hunter.slot + 1, b: 1, x: 0, z: 0 }, { snap });
       out.reach[what] = renderer.pings[0].range;
     }
     return out;
@@ -180,7 +184,9 @@ test('a hunter sees the dark cold and miners warm, and its pulse finds them wher
   const [body, floor] = seen.dark;
   assert.ok(body > 30 && floor < -10, `a warm miner in a cold room: ${seen.dark}`);
   assert.ok(seen.own[0] > 20 && seen.other[0] < 0, `the sender alone hears a body ring: ${seen.own} and ${seen.other}`);
-  assert.ok(Math.max(...Object.values(seen.reach)) < 20, `no sound reaches as far as a pulse: ${JSON.stringify(seen.reach)}`);
+  for (const [what, range] of Object.entries(seen.reach)) {
+    assert.ok(range < seen.distance, `${what} reaches ${range} metres and the miner is ${seen.distance} metres away`);
+  }
   await page.close();
 });
 
@@ -294,9 +300,13 @@ test('nothing on moving skin or in a miner’s view breaks the picture', async (
     mh.solo('spectate', 7);
     const { game, input, renderer } = mh, s = game.session, step = () => { s.events.length = 0; s.step(input.sample()); };
     for (let i = 0; i < 1500; i++) step();
-    let bad = 0, frames = 0;
+    let bad = 0, frames = 0, movingHunter = false, miner = false;
     for (let turn = 0; turn < 6; turn++) {
-      const free = s.now.actors.filter((a) => a.mimic === turn % 3 > 0 && a.alive && !a.set && !a.held);
+      // Pick the camera from the hive's view. A miner may see none of the moving hunters.
+      s.slot = s.game.miners;
+      step();
+      const hunt = turn % 3 > 0;
+      const free = s.now.actors.filter((a) => a.mimic === hunt && a.alive && !a.set && !a.held);
       if (free.length) s.slot = free[turn % free.length].slot;
       // Its skin only folds while it moves.
       for (let i = 0; i < 100; i++) {
@@ -304,6 +314,8 @@ test('nothing on moving skin or in a miner’s view breaks the picture', async (
         const view = s.frame(1 / 60, input), me = view.actors.get(s.slot);
         renderer.draw(1 / 60, view, { yaw: me.yaw, pitch: me.pitch });
         if (i < 60 || i % 10) continue;
+        movingHunter ||= me.mimic && !me.set && Math.hypot(me.vx, me.vz) > 0;
+        miner ||= !me.mimic;
         const { width, height } = renderer.post.scene, pixels = new Uint16Array(width * height * 4);
         renderer.gl.readRenderTargetPixels(renderer.post.scene, 0, 0, width, height, pixels);
         // Half floats. The first bit makes a colour less than nothing, and from 0x4d00 it is over 20,
@@ -312,8 +324,8 @@ test('nothing on moving skin or in a miner’s view breaks the picture', async (
         frames++;
       }
     }
-    return { bad, frames };
+    return { bad, frames, movingHunter, miner };
   });
-  assert.deepEqual(broken, { bad: 0, frames: 24 });
+  assert.deepEqual(broken, { bad: 0, frames: 24, movingHunter: true, miner: true });
   await page.close();
 });
