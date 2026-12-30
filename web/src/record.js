@@ -41,8 +41,8 @@ export class Record {
   }
 
   /**
-   * Write a shift down, and return what was new about it in words. `score` is how many of them got
-   * out, or were eaten. `hide` is the longest they sat still, and `titles` are theirs alone.
+   * Write a shift down and report what was new. A miner scores one for getting out.
+   * A mimic scores one for each miner eaten. `hide` is the longest stay and `titles` are the player's own.
    */
   add({ seed, side, score, how, hide = null, titles = [] }) {
     const before = this.rank(side).title, news = [];
