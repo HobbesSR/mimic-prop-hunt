@@ -337,7 +337,7 @@ export function drawMap(canvas, panel, scenery, s, me, actors, name, gas, goal) 
   }
   const arranged = [];
   for (const item of labels.sort((a, b) => a.priority - b.priority)) {
-    const { text, u, v, px, width, color } = item;
+    const { u, v, px, width } = item;
     const position = offsets.map(([dx, dy]) => {
       const x = Math.max(width / 2 + 4, Math.min(canvas.width - width / 2 - 4, u + dx));
       const y = Math.max(px + 4, Math.min(795, v + dy));

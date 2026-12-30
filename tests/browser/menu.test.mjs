@@ -39,7 +39,7 @@ test('only the game’s own setting stills the camera, whatever the system says 
   const now = () => page.evaluate(() => [mh.renderer.calm, document.body.classList.contains('calm'), mh.settings.ride]);
   const again = async () => { await page.reload(); await page.waitForFunction(() => globalThis.mh?.game.view); };
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  // What an older version saved for somebody with animations off in Windows.
+  // An old save can have a skipped ride and no motion setting of its own.
   await page.evaluate(() => localStorage.setItem('mimic-hunt', JSON.stringify({ fov: 80, ride: false })));
   await again();
   assert.deepEqual(await now(), [false, false, true]);
@@ -48,13 +48,17 @@ test('only the game’s own setting stills the camera, whatever the system says 
   await page.selectOption('#calm', 'on');
   await page.selectOption('#ride', 'off');
   assert.deepEqual(await now(), [true, true, false]);
+  // The browser harness sets ride on each page load. Read the game's own save first.
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('mimic-hunt')));
+  assert.deepEqual([saved.calm, saved.ride, saved.fov], [true, false, 80]);
   await again();
   assert.deepEqual(await now(), [true, true, false], 'a choice of your own lasts');
   await page.close();
 });
 
 test('a shift goes on the record, and the way back leads to the same mine', async () => {
-  const page = await ready('&seed=12');
+  // A fresh game here would lead to mine 7. Only the record can lead back to 12.
+  const page = await ready('&seed=7');
   assert.equal(await page.isVisible('#record'), false, 'nothing to say before the first shift');
   await page.evaluate(() => {
     mh.solo('mimic', 12);
@@ -62,9 +66,12 @@ test('a shift goes on the record, and the way back leads to the same mine', asyn
     for (let i = 0; i < 40000 && !session.now.outcome; i++) { session.events.length = 0; session.step(mh.input.sample()); }
     for (let i = 0; i < 600 && document.querySelector('#over').hidden; i++) mh.tick(1 / 30);
   });
-  assert.match(await page.textContent('#over-record'), /^Shift 1, \S/);
+  assert.match(await page.textContent('#over-record'), /^Shift 1, Pale Hill Level\./);
   await page.click('#over [data-quit]');
   assert.match(await page.textContent('#record'), /in 1 shift\./);
+  await page.reload();
+  await page.waitForFunction(() => globalThis.mh?.game.view);
+  assert.equal(await page.textContent('#record li button'), 'Pale Hill Level');
   await page.click('#record li button');
   await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view);
   assert.deepEqual(await page.evaluate(() => [mh.game.session.game.seed, mh.game.team]), [12, 'mimic']);

@@ -34,10 +34,10 @@ const awake = waking(query.get('wake'));
 const settings = { sensitivity: 1, volume: 0.8, music: 0.7, quality: 'medium', crew: 4, hive: 3, name: '', invert: false, fov: 74, ride: true, calm: false, continuous: false, briefed: false };
 try {
   const saved = JSON.parse(localStorage.getItem('mimic-hunt') ?? '{}');
-  // Before the game had a setting for motion, Windows with its animations off skipped the lift scenes for you.
+  // Older saves can carry a skipped ride from the system's motion setting. The first save with calm ends this check.
   if (!('calm' in saved) && matchMedia('(prefers-reduced-motion: reduce)').matches) delete saved.ride;
   Object.assign(settings, saved);
-} catch { /* Private browsing: play with the defaults. */ }
+} catch { /* Missing storage or unreadable settings leave the defaults in place. */ }
 const remember = () => { try { localStorage.setItem('mimic-hunt', JSON.stringify(settings)); } catch { /* As above. */ } };
 
 const input = new Input($('#view'));

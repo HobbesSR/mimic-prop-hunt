@@ -8,7 +8,8 @@ import { reaches, stoppage, valveNumber } from './spray-line.js';
 import { valveTag } from './illustrations.js';
 import { NEEDS, fault, gear, has, oreRoom } from './workshop.js';
 
-export const SPRAY = INK.mist, CELL = INK.cell, ORE = INK.amber, LIFT_INK = INK.lift;
+export const SPRAY = INK.mist;
+const CELL = INK.cell, ORE = INK.amber, LIFT_INK = INK.lift;
 
 const region = (sector) => ({ paint: SECTOR_PAINT[sector], text: placeName(sector) });
 const product = { heap: ['Richium', ORE], spray: ['Spray', SPRAY], kit: ['Repair kits', NEEDS.kit.ink], power: ['Grid', INK.lamp] };
