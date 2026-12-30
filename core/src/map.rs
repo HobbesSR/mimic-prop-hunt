@@ -1252,8 +1252,8 @@ impl Map {
         let mut lanes = vec![];
         let new = |kind: u8, pos: V2, yaw: f32, rng: &mut Rng| Prop { kind, tint: rng.below(4) as u8, pos, yaw, loot: Loot::Empty, used: false };
 
-        // Place the lift sockets and the regional cradles first. Their indices form the public
-        // prefix of the prop list even in a private match.
+        // Put the lift sockets and regional cradles first so nothing else takes the floor they
+        // need. A private match gives every player this first part of the prop list.
         for k in 0..sockets {
             let out = SOCKETS_AT.x + SOCKET_GAP * (k % (sockets / 2)) as f32;
             let side = if k < sockets / 2 { -1.0 } else { 1.0 };
