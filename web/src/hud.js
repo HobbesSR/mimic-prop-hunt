@@ -18,7 +18,7 @@ import { FOOT, TOP, Waymarks, arrange, hang, toolWork, waymarks } from './waymar
 import { FIND } from './gfx/find.js';
 import { cause, stoppage } from './spray-line.js';
 import { urge } from './struggle.js';
-import { NEEDS, PIPE_REPAIR_GEAR, REPAIR_GEAR, bayPrompt, condition, fault, foundTool, gear, has, haul, oreRoom, peg } from './workshop.js';
+import { NEEDS, PIPE_REPAIR_GEAR, REPAIR_GEAR, bayPrompt, condition, fault, foundTool, gear, haul, oreRoom, peg } from './workshop.js';
 
 const CRADLE = KINDS.findIndex((k) => k.name === 'cell cradle');
 const $ = (s) => document.querySelector(s);
@@ -146,7 +146,6 @@ export class Hud {
     this.wall = scenery.stations.find((st) => st.what === STATION.harness);
     this.bench = scenery.stations.find((st) => st.what === STATION.bench);
     this.press = scenery.stations.find((st) => st.what === STATION.kitBench);
-    this.machines = scenery.stations.filter((st) => st.what === STATION.machine);
     this.valves = scenery.stations.filter((st) => st.what === STATION.valve);
     this.receptacles = scenery.stations.filter((st) => st.what === STATION.receptacle);
     this.pod = { v: 0, stage: 0, said: 0, fade: 0 };
@@ -653,7 +652,7 @@ export class Hud {
 
   /** Where the cell in this miner's hands belongs. */
   #deliver(s, me) {
-    const m = s.me, dark = SECTORS.findIndex((_, i) => i && !s.regions[i].cell && i === sectorAt(this.scenery, me.x, me.z));
+    const dark = SECTORS.findIndex((_, i) => i && !s.regions[i].cell && i === sectorAt(this.scenery, me.x, me.z));
     if (s.cores < s.coresNeeded) return ['Fill the lift sockets', dark > 0 && s.grid ? `Or relight ${SECTORS[dark]}.` : 'Behind the lift cage.', this.banks.toSorted((a, b) => away(a, me) - away(b, me))[0], ['cell', 'socket']];
     return ['The lift is powered', 'Relight a room or drop it.', null, ['cell', 'socket', 'lamp']];
   }

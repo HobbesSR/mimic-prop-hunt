@@ -28,8 +28,8 @@ function dice(seed) {
 
 /**
  * Which side each round's spring comes from, and when. `pull` and `lag` say when for somebody at the lock, and
- * `wait` for somebody who only stands there. Neither side ever has more than five of the eight, so
- * always turning the same way never does well, and the last round cannot be worked out from the others.
+ * `wait` for somebody who only stands there. Each side gets three to five of the eight rounds.
+ * After five on one side, any rounds left have to come from the other.
  */
 export function deal(order, idle) {
   const roll = dice(order * 2 + (idle ? 1 : 0));

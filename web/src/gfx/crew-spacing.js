@@ -41,7 +41,7 @@ export class CrewSpacing {
     this.spots = new Map();
   }
 
-  place(dt, { actors, snap }, scenery, opened) {
+  place(dt, { actors, snap }, scenery, opened, shells) {
     const crew = [];
     const relax = Math.exp(-dt * 8);
     for (const pose of actors.values()) {
@@ -75,7 +75,7 @@ export class CrewSpacing {
       if (!fresh) change.sub(offset).clampLength(0, 4 * dt).add(offset);
       // The same shelves, lids, disguises and rock as a grapple. Slide
       // along both the plinth and the cabinet before planting either boot.
-      this.space.prepare(pose, null, scenery, snap, opened, 0);
+      this.space.prepare(pose, null, scenery, snap, opened, 0, shells);
       point.set(x + change.x, 0.25, z + change.z);
       this.space.clear(point, 0.28, 0.06, 'miner');
       point.y = 1.05;

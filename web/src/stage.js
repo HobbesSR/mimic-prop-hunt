@@ -112,7 +112,7 @@ export class RideDown extends Stage {
       const y = leg === 0 ? Math.max(0, stage.lift) : 0;
       this.put(dt, actors, a, x, z, { y, yaw, body: yaw, pitch: u > 0 ? 0 : 0.1 * Math.sin(t * 0.5 + c.slot), lamp: true });
     }
-    if (hive) this.#wake(dt, actors, stage);
+    if (hive) this.#wake(actors, stage);
     else {
       stage.fade = 1 - smooth(t / 0.7);
       // Look out through the gate, then come round to where the first corridor starts.
@@ -122,7 +122,7 @@ export class RideDown extends Stage {
     stage.title = this.#words(t, snap, hive);
   }
   /** The hive only hears them arrive. Then it opens its own eyes. */
-  #wake(dt, actors, stage) {
+  #wake(actors, stage) {
     const { t, me } = this;
     stage.fade = Math.max(1 - smooth(t / 0.7), 1 - Math.abs(t - CUT) / 0.35);
     if (t < CUT) {

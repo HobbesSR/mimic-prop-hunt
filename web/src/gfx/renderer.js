@@ -424,8 +424,8 @@ export class Renderer {
   }
 
   /**
-   * A small plate at eye height over the console beside each machine and above each valve: what is wrong and what to bring,
-   * or what it gives while it runs. Both sides can read it, and it says no more than the plan does.
+   * The plate at a machine, valve or cell cradle shows a fault and what to bring.
+   * Machines and valves also show what they supply. Either side can read what the plan already says.
    */
   #servicePlates() {
     this.plateArt = new Map();
@@ -893,7 +893,8 @@ export class Renderer {
     // A lid that somebody inside works swings like any other. One that has only just sat down is as it was.
     const shells = new Map(snap.disguised.map((p) => {
       const was = this.shells.get(p.handle), to = p.used ? 1 : 0;
-      return [p.handle, was == null ? to : clamp(was + Math.sign(to - was) * dt * 3.5, 0, 1)];
+      // Round each step like the Float32Array of ordinary lids, including for contact with a suit.
+      return [p.handle, was == null ? to : Math.fround(clamp(was + Math.sign(to - was) * dt * 3.5, 0, 1))];
     }));
     this.shells = shells;
     snap.used.forEach((used, h) => {
@@ -939,7 +940,7 @@ export class Renderer {
 
   #people(dt, view, me, look) {
     const { snap, actors } = view, gone = new Set(this.bodies.keys());
-    this.crew.place(dt, view, this.scenery, this.opened);
+    this.crew.place(dt, view, this.scenery, this.opened, this.shells);
     this.wheels.clear();
     const bouts = this.#heave(view, me, bout(view)), dragged = (slot) => this.bodies.get(String(slot))?.haul;
     this.sight.setFromProjectionMatrix(this.toLens.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
@@ -973,7 +974,7 @@ export class Renderer {
           cutaway: a.slot === snap.slot ? this.cam.cutaway : crowd,
           // A private match never says which prop somebody was. It was the one standing here.
           wasSet: this.previousDisguises.some(p => p.handle === DISGUISED + a.slot || this.scenery.outline && p.kind === a.kind && Math.hypot(p.x - a.x, p.z - a.z) < 0.3),
-          scenery: this.scenery, snap, opened: this.opened,
+          scenery: this.scenery, snap, opened: this.opened, shells: this.shells,
         });
         const y = body.molt.form.seam + 0.32, bare = 1 - a.set;
         if (a.repelled && Math.random() < dt * (a.reeling ? 34 : 9)) this.particles.burst(2, { x: a.x, y, z: a.z, spread: 1.5, color: [0.16, 1.6, 0.89], size: 0.045, life: 0.55, gravity: 6 });

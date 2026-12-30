@@ -1,4 +1,4 @@
-// The voice on the radio, and the one the hive hears. They only say what both sides are already told.
+// Dispatch and the hive each speak from what their own side already knows.
 import { fixturePicture, searchForCell, tapPicture } from './illustrations.js';
 import { KIT, STATION } from './core.js';
 import { PIPE_REPAIR_GEAR } from './workshop.js';

@@ -1,5 +1,6 @@
 // The test bed: every scene in more than one mine, and hands that need no mouse button.
 import assert from 'node:assert/strict';
+import { TICK } from '../../web/src/core.js';
 import { browser } from './page.mjs';
 
 const { test, bed } = await browser();
@@ -47,7 +48,7 @@ test('sonar keeps the moving boot, bent glove and load from the contact frame', 
   assert.deepEqual(seen, { contact: true, moved: true, still: true, recovered: true });
 });
 
-test('every scene can be set in any mine, on open ground and in plain sight', async () => {
+test('every scene shows something and has clear ground in three mines', async () => {
   const page = await open();
   const seen = await page.evaluate(() => {
     const { bench } = tb, gl = bench.renderer.gl.getContext(), out = [];
@@ -58,14 +59,21 @@ test('every scene can be set in any mine, on open ground and in plain sight', as
       gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       let light = 0;
       for (let i = 0; i < pixels.length; i += 4) if (pixels[i] + pixels[i + 1] + pixels[i + 2] > 45) light++;
-      out.push({ id: scene.id, seed, light: light / pixels.length * 4, stuck: bench.stage.things.filter((t) => bench.stage.game.reach(t.x, t.z, t.x + 0.12, t.z) < 1).map((t) => t.name) });
+      const ground = bench.stage.things.map(({ name, x, z }) => ({
+        name, distance: bench.stage.wall(x, z), reach: bench.stage.game.reach(x, z, x + 0.12, z),
+      }));
+      out.push({ id: scene.id, seed, light: light / pixels.length * 4, ground });
     }
     return out;
   });
-  for (const { id, seed, light, stuck } of seen) {
+  for (const { id, seed, light, ground } of seen) {
     // By sound alone there is little to see before the first pulse, and by one lamp only what it points at.
     assert.ok(light > ({ sonar: 0.001, gleam: 0.001, blackout: 0.06, lamp: 0.06, cradle: 0.06, spinners: 0.06, spring: 0.06 }[id] ?? 0.15), `${id} in mine ${seed} shows something: ${light}`);
-    assert.deepEqual(stuck, [], `nothing in ${id} in mine ${seed} is inside the rock`);
+    assert.ok(ground.length, `${id} in mine ${seed} has things to check`);
+    for (const { name, distance, reach } of ground) {
+      assert.ok(Number.isFinite(distance) && distance > 0, `${name} in ${id} in mine ${seed} clears the rock by ${distance}`);
+      assert.equal(reach, 1, `${name} in ${id} in mine ${seed} has a clear step east`);
+    }
   }
 });
 
@@ -220,14 +228,21 @@ test('a spring behind a miner at a lock follows the rules, from the side and at 
     /** Play a round by hand: work the bolt, and `react` so many steps after the crack, or never. */
     const round = (trial, react, look = 0) => {
       trial.begin();
-      const { round } = trial, { yaw, pitch } = trial.cast[0];
+      const { round } = trial, { x, z, yaw, pitch } = trial.cast[0];
+      let passed = null, split = null;
       for (let n = 0; !round.over && n < 1500; n++) {
         const w = round.now.me.work, to = w?.track[w.stop + 1], far = to ? Math.hypot(to.x - w.x, to.z - w.z) || 1 : 1;
+        if (passed === null && w?.stop >= round.plan.pull) passed = round.tick + 1;
         const since = round.crack === null ? -1 : round.tick - round.crack, off = since >= react;
         const turned = off ? Math.min(2.2, (since - react) * 0.25) * (round.plan.side === 'left' ? 1 : -1) : 0;
         round.step({ buttons: off ? 0 : 4 | 1024, mx: to && !off ? (to.x - w.x) / far : 0, mz: to && !off ? (to.z - w.z) / far : 0, yaw: yaw + turned + look, pitch });
+        if (round.crack === round.tick) {
+          // Read the sound's position relative to the miner, independently of the order of the shells.
+          split = round.now.events.filter((e) => e.what === 'getUp').map((e) =>
+            (e.x - x) * Math.cos(yaw) - (e.z - z) * Math.sin(yaw) < 0 ? 'left' : 'right');
+        }
       }
-      const kept = { spoilt: round.spoilt, plan: round.plan, crack: round.crack, ...(round.spoilt ? {} : round.result) };
+      const kept = { spoilt: round.spoilt, plan: round.plan, crack: round.crack, passed, split, ...(round.spoilt ? {} : round.result) };
       trial.settle();
       return kept;
     };
@@ -235,7 +250,13 @@ test('a spring behind a miner at a lock follows the rules, from the side and at 
       tb.start(scene, { seed, values: { idle } });
       const { trial } = tb.bench;
       trial.deal(tb.bench.values);
-      out.push({ seed, idle, quick: round(trial, 10), slow: round(trial, Infinity), again: (trial.results.length = 0, round(trial, 10)) });
+      const quick = round(trial, 10), slow = round(trial, Infinity);
+      trial.results.length = 0;
+      const again = round(trial, 10);
+      // Play the same hands and timing once more from the other shoulder.
+      trial.results.length = 0;
+      trial.plans[0] = { ...quick.plan, side: quick.plan.side === 'left' ? 'right' : 'left' };
+      out.push({ seed, idle, quick, slow, again, opposite: round(trial, 10) });
     }
     const { trial } = tb.bench;
     trial.results.length = 0;
@@ -243,13 +264,22 @@ test('a spring behind a miner at a lock follows the rules, from the side and at 
     const sides = Array.from({ length: 20 }, (_, i) => { trial.deal({ order: i + 1, idle: false, unlit: true }); return trial.plans.map((p) => p.side[0]).join(''); });
     return { out, spoilt, kept, sides };
   });
-  for (const { seed, idle, quick, slow, again } of seen.out) {
+  for (const { seed, idle, quick, slow, again, opposite } of seen.out) {
     const which = `mine ${seed}, ${idle ? 'idle' : 'at the lock'}: ${JSON.stringify([quick, slow])}`;
     assert.equal(quick.working, !idle, which);
     assert.deepEqual([quick.way, quick.end], [quick.plan.side, 'blocked'], which);
     assert.deepEqual([slow.way, slow.end], [null, 'caught'], which);
-    // A side that was always slower would give itself away.
+    for (const result of [quick, slow, opposite]) {
+      assert.ok(Number.isFinite(result.landed), `spring lands: ${which}`);
+      assert.deepEqual(result.split, [result.plan.side], which);
+      assert.ok(idle || Number.isInteger(result.passed), `lock reached planned stop: ${which}`);
+      const due = idle ? Math.ceil(result.plan.wait / TICK) : result.passed + Math.ceil(result.plan.lag / TICK);
+      // Fire is pressed on odd steps and released on even ones.
+      const firstFire = due % 2 ? due : due + 1;
+      assert.equal(result.crack, firstFire, `spring follows the planned moment: ${which}`);
+    }
     assert.ok(Math.abs(quick.landed - slow.landed) < 0.06, which);
+    assert.ok(Math.abs(quick.landed - opposite.landed) < 0.06, `matched sides land together: ${which}`);
     assert.deepEqual(again, quick, 'the same hands get the same round again');
   }
   assert.match(seen.spoilt.spoilt, /looked round/);

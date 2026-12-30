@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { END, LIFT, OUTCOME, decode, loadCore, readReport, snapshotTime } from '../web/src/core.js';
+import { END, LIFT, OUTCOME, decode, loadCore, readReport } from '../web/src/core.js';
 import { hidingShot, highlights, Reel } from '../web/src/stories.js';
 import { castNames } from '../web/src/cast.js';
 import { readFilm } from '../web/src/film-file.js';
@@ -177,15 +177,28 @@ test('the featured shifts still deliver the moments on their posters after tunin
     const { report, finalFrame, takes } = readFilm(data, game);
     assert.throws(() => readFilm(data.slice(0, -4), game), /incomplete/);
     game.free();
-    const { actors } = decode(finalFrame);
+    const { actors, time } = decode(finalFrame), chronicle = readReport(report);
+    assert.equal(chronicle.time, time, 'the last view reaches the end of the shift');
     const cuts = takes.map(take => take.cut);
-    const edit = highlights(readReport(report), castNames(actors));
+    const edit = highlights(chronicle, castNames(actors));
     assert.deepEqual(cuts, JSON.parse(JSON.stringify(edit)));
     for (const { slot, frames, hunter } of takes) {
-      assert.equal(decode(frames[0]).slot, slot);
-      if (hunter) {
-        assert.equal(decode(hunter.frames[0]).slot, hunter.slot);
-        assert.deepEqual(hunter.frames.map(snapshotTime), frames.map(snapshotTime));
+      assert.ok(frames.length, `seed ${seed} has footage for slot ${slot}`);
+      if (hunter) assert.equal(hunter.frames.length, frames.length);
+      let previous = -1;
+      for (const [i, frame] of frames.entries()) {
+        const miner = decode(frame);
+        assert.equal(miner.slot, slot);
+        assert.ok(miner.actors.some(a => a.slot === slot && !a.mimic));
+        assert.ok(miner.time > previous, `seed ${seed}, frame ${i} runs forward`);
+        previous = miner.time;
+        if (!hunter) continue;
+        const other = decode(hunter.frames[i]);
+        assert.equal(other.slot, hunter.slot);
+        assert.ok(other.actors.some(a => a.slot === hunter.slot && a.mimic));
+        assert.equal(other.time, miner.time);
+        assert.equal(other.tick, miner.tick);
+        assert.equal(other.eventSeq, miner.eventSeq);
       }
     }
     assert.ok(cuts[cover], `Revisit the cover for seed ${seed}`);
@@ -274,6 +287,7 @@ test('a hiding place that caught someone names the one it caught', () => {
       assert.equal(report.fates[h.caught].by, h.slot);
       assert.equal(report.fates[h.caught].kind, h.kind);
       assert.ok(h.end === END.sprang || h.end === END.opened);
+      assert.ok(tell(h, name).endsWith(' ' + name(h.caught)), 'the line on the report names the victim');
     }
     const fromHiding = report.fates.filter((f, slot) => f && !f.native && report.beats.some((b) => b.what === 'eaten' && b.a === slot)).length;
     assert.equal(hidingPlaces(report).filter((h) => h.caught >= 0).length, fromHiding);

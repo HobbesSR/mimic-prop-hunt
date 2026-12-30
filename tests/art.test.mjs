@@ -57,6 +57,7 @@ test('a cut through a panel follows the same lattice as its fittings', () => {
 
 test('every copyable shape and the cell cradle have a distinct picture of their own model', async () => {
   const subjects = new Set();
+  const pictures = new Map();
   for (const [kind, { name, opens }] of KINDS.entries()) {
     const key = propPicture(kind);
     assert.ok(key && !subjects.has(key), name);
@@ -72,6 +73,8 @@ test('every copyable shape and the cell cradle have a distinct picture of their 
       assert.ok(picture(image).includes(`item-${image}.webp`), name);
       const data = await readFile(new URL(`../web/assets/item-${image}.webp`, import.meta.url));
       assert.equal(data.toString('ascii', 8, 12), 'WEBP', name);
+      for (const [other, bytes] of pictures) assert.ok(!bytes.equals(data), `${image} repeats ${other}`);
+      pictures.set(image, data);
     }
   }
 });

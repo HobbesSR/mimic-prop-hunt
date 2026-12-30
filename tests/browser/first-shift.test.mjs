@@ -113,16 +113,31 @@ test('the recovery guide links the sweep and the fake, including the charge rest
   await page.waitForFunction(() => mh.coach.film && mh.game.session.lesson.id === 'sweep');
   const plan = await page.evaluate(() => mh.coach.film.frames.findIndex(frame => frame.cue.map));
   const finish = async () => page.fill('#film-time', await page.getAttribute('#film-time', 'max'));
+  const charge = async () => {
+    const state = await page.evaluate(() => {
+      const { charge, capacity } = mh.game.view.snap.me.sweep;
+      const pips = document.querySelectorAll('#sweep > span .pips i');
+      return { charge, capacity, pips: pips.length, filled: [...pips].filter(p => p.classList.contains('on')).length };
+    });
+    assert.equal(state.filled, Math.floor(state.charge));
+    assert.equal(state.pips, state.capacity);
+    return state;
+  };
   await finish();
   await page.waitForSelector('#found.on.bonus');
+  const full = await charge();
+  assert.equal(full.filled, full.capacity);
   await page.fill('#film-time', String(plan));
   await page.waitForSelector('#map.on');
+  const rewound = await charge();
+  assert.equal(rewound.filled, full.filled - 1);
   assert.equal(await page.getAttribute('#subject', 'data-subject'), 'target');
   assert.equal(await page.getAttribute('#outcome', 'data-subject'), 'plan');
   assert.ok(await page.isHidden('#servo'));
   await finish();
   await page.waitForSelector('#found.on.bonus');
   assert.match(await page.textContent('#found > span'), /\+1 sweep/);
+  assert.deepEqual(await charge(), full);
   assert.ok(await page.isVisible('#servo'));
   await page.click('#other-view');
   await page.waitForFunction(() => mh.coach.film && mh.game.session.lesson.id === 'lure');
@@ -412,11 +427,32 @@ test('a pull that lands turns the catch from amber to green, and both edges ligh
       if (c) mh.input.yaw = c.base - Math.max(-1, Math.min(1, c.side + (c.side > 0 ? -off : off))) * 0.55;
       if (c && !(done ? purchase.on > 0.9 : purchase.on < 0.1)) return;
       clearInterval(timer);
-      requestAnimationFrame(() => resolve({ ink: post.lens.material.uniforms.uPull.value.toArray(), well: +document.querySelector('#tug').style.getPropertyValue('--well') }));
+      requestAnimationFrame(() => {
+        const tug = document.querySelector('#tug');
+        const edge = pseudo => {
+          const style = getComputedStyle(tug, pseudo);
+          return {
+            opacity: +style.opacity, left: style.left, right: style.right, width: parseFloat(style.width),
+            background: style.backgroundImage, display: style.display, content: style.content,
+          };
+        };
+        resolve({
+          ink: post.lens.material.uniforms.uPull.value.toArray(), well: +tug.style.getPropertyValue('--well'),
+          display: getComputedStyle(tug).display, edges: [edge('::before'), edge('::after')],
+        });
+      });
     }, 8);
   }), [off, done]);
   const wrong = await swing(1.1, false), right = await swing(0, true);
   assert.ok(wrong.ink[0] > wrong.ink[1] && wrong.ink[3] > 0.4 && wrong.well < 0.1, JSON.stringify(wrong));
   assert.ok(right.ink[1] > right.ink[0] && right.ink[3] > wrong.ink[3] && right.well > 0.3, JSON.stringify(right));
+  assert.notEqual(right.display, 'none');
+  for (const edge of right.edges) {
+    assert.ok(edge.opacity > 0 && edge.width > 0 && edge.content !== 'none' && edge.display !== 'none', JSON.stringify(edge));
+    const colour = edge.background.match(/rgba?\((\d+), (\d+), (\d+)/);
+    assert.ok(colour && +colour[2] > +colour[1] && +colour[2] > +colour[3], edge.background);
+  }
+  assert.equal(right.edges[0].left, '0px');
+  assert.equal(right.edges[1].right, '0px');
   await page.close();
 });

@@ -1,5 +1,6 @@
 // The ride down, alone and with company.
 import assert from 'node:assert/strict';
+import { BTN, JOB } from '../../web/src/core.js';
 import { browser, me } from './page.mjs';
 
 // The server's clock runs while both tabs build the mine under load.
@@ -21,11 +22,17 @@ test('the ride down can be skipped alone, and the first thing pressed in it is f
   await page.waitForFunction(() => mh.game.view.snap.time > 0.3);
   assert.equal(await page.isVisible('#hud'), true);
   const now = await me(page);
-  assert.ok(Math.hypot(now.x - start.x, now.z - start.z) < 0.05 && now.me.job === 0, 'the draw pressed on the way down did nothing');
+  assert.ok(Math.hypot(now.x - start.x, now.z - start.z) < 0.05, 'the miner starts where the match put them');
+  assert.equal(now.me.job, JOB.none);
+  // The miner already has spray drawn. Check what reached the match, even on the first step.
+  const sentDraw = draw => mh.game.session.inputLog.inputs.some(i => i.buttons & draw);
+  assert.equal(await page.evaluate(sentDraw, BTN.draw), false, 'the tap on the way down was forgotten');
+  await page.keyboard.press('KeyR');
+  await page.waitForFunction(sentDraw, BTN.draw);
   await page.close();
 });
 
-test('two players come down together and are in step when the gate opens', async () => {
+test('two players come down together and each lands with a fresh server view', async () => {
   const [a, b] = await Promise.all([ready(''), ready('')]);
   await a.click('[data-host]');
   await a.waitForSelector('#lobby:not([hidden])');

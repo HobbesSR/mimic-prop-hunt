@@ -31,7 +31,7 @@ function bench(awake = 0, seed = 7) {
 
 test('a mark never depends on a prop, a disguise or a hunter', () => {
   const blind = (s) => new Proxy(s, { get(o, k) {
-    assert.ok(!['disguised', 'used', 'actors', 'calls', 'clouds', 'events'].includes(k), `waymarks looked at ${String(k)}`);
+    assert.ok(!['disguised', 'used', 'cleared', 'actors', 'calls', 'clouds', 'events', 'focusId', 'scan', 'work'].includes(k), `waymarks looked at ${String(k)}`);
     return o[k];
   } });
   for (const seed of [3, 11, 42]) {
@@ -41,6 +41,7 @@ test('a mark never depends on a prop, a disguise or a hunter', () => {
       for (let t = 0; t < 120; t++) game.step();
       for (let slot = 0; slot < 4; slot++) {
         const s = decode(game.snapshot(slot));
+        s.me = blind(s.me);
         const known = new Set([...whole.stations, ...whole.veins, ...banks(whole), ...s.loose, ...s.kits, ...s.heaps, ...s.tools]);
         for (const kit of Object.values(KIT)) {
           for (const mark of waymarks(blind(s), scenery, { ...mine(s), kit })) assert.ok(known.has(mark.at), mark.card.name);
@@ -218,7 +219,10 @@ test('every pipe has a mark, and only a broken one or one with the spray you are
   assert.deepEqual([mark(0).quiet, mark(9).quiet, mark(0).card.state.text, mark(0).card.needs], [false, true, '1 spray', []]);
   game.works(find(STATION.valve, 2), true);
   assert.deepEqual([mark(9).quiet, mark(9).broken], [false, true]);
-  assert.equal(waymarks(decode(game.snapshot(0)), scenery, mine(decode(game.snapshot(0)))).filter((m) => m.at.what === STATION.valve && m.at.sector).length, 5);
+  const valves = scenery.stations.filter(st => st.what === STATION.valve);
+  const marked = s => waymarks(s, scenery, mine(s)).filter(m => m.at.what === STATION.valve).map(m => m.at);
+  assert.deepEqual(marked(decode(game.snapshot(0))), valves, 'the Shaft has its own valve too');
+  assert.deepEqual(marked(at(tap, KIT.none)), valves.filter(st => st.sector), 'each regional valve can be found from afar');
   game.free();
 });
 
@@ -248,6 +252,8 @@ test('the dashboard tells the crew what the lift wants, how the grid is and what
   const s = decode(game.snapshot(0)), r = readings(s, scenery);
   assert.equal(r.cells.length, s.coresNeeded);
   assert.equal(r.cells.filter((k) => k === 'box').length, s.toFind);
+  assert.equal(r.cells.filter((k) => k === 'in').length, s.cores);
+  assert.equal(r.cells.filter((k) => k === 'out').length, s.coresNeeded - s.cores - s.toFind);
   assert.deepEqual([r.ore.length, r.lift, r.tank.stock, r.tank.stop.icon, r.tank.stop.place], [s.quota, 'waiting', s.stock, 'pump', 'Excavation']);
   assert.equal(readings(s, scenery, true).tank, null, 'the hive is not told what is in the tank');
   assert.doesNotMatch(readings(s, scenery, true).says, /tank|pump/i);

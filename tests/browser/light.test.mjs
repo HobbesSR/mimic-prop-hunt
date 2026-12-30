@@ -1,9 +1,37 @@
 // What the light may and may not tell: never that a prop is a mimic. Where it is dark is in reading.test.mjs.
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { KINDS } from '../../web/src/core.js';
+import { DISGUISED, GRIP, HELD, KINDS } from '../../web/src/core.js';
 import { browser } from './page.mjs';
 
 const { test, ready } = await browser();
+
+function diagnosis({ ordinary, copies, second }) {
+  if (!ordinary.differs && !copies.differs && second.differs) return 'possible tell, copy differs both times';
+  if (!ordinary.differs && copies.differs && !second.differs) return 'one-off in the first copy';
+  if (ordinary.differs && !copies.differs && !second.differs) return 'one-off in the first ordinary render';
+  return 'unsettled';
+}
+
+async function reportDifferences(differences) {
+  const shots = new URL('../../.shots/', import.meta.url);
+  await mkdir(shots, { recursive: true });
+  const folder = await mkdtemp(new URL('settled-', shots));
+  const lines = [];
+  for (const difference of differences) {
+    const { light, kind, first, second, ordinary, copies, pictures } = difference;
+    const prop = KINDS[kind].name;
+    for (const [which, png] of Object.entries(pictures)) {
+      await writeFile(join(folder, `${light}-${prop}-${which}.png`), Buffer.from(png, 'base64'));
+    }
+    lines.push(`${light}, ${prop} (${diagnosis(difference)}). Largest channel differences: `
+      + `first pair ${first.worst} (${first.seen} over 12), second pair ${second.worst}, `
+      + `ordinary renders ${ordinary.worst}, copies ${copies.worst}, `
+      + `first ordinary to second copy ${difference.firstToSecond}, second ordinary to first copy ${difference.secondToFirst}.`);
+  }
+  assert.fail(`${lines.join('\n')}\nPictures in ${folder}`);
+}
 
 test('a settled mimic is drawn exactly like the prop it copies, by the lamps, by your own and by a flare', async () => {
   const page = await ready('&seed=7');
@@ -49,18 +77,131 @@ test('a settled mimic is drawn exactly like the prop it copies, by the lamps, by
       });
     };
     const copies = list.map((p, i) => ({ handle: 1100 + i, kind: p.kind, tint: p.tint, used: p.open, x: p.x, z: p.z, yaw: p.yaw, tag: 0 }));
-    const apart = (a, b) => a.map((shot, i) => { let worst = 0, seen = 0; for (let k = 0; k < shot.length; k++) { const d = Math.abs(shot[k] - b[i][k]); worst = Math.max(worst, d); if (d > 12) seen++; } return { worst, seen }; });
+    const apart = (a, b) => {
+      let worst = 0, seen = 0;
+      for (let k = 0; k < a.length; k++) {
+        const d = Math.abs(a[k] - b[k]);
+        worst = Math.max(worst, d);
+        if (d > 12) seen++;
+      }
+      return { worst, seen, differs: worst > 1 };
+    };
+    const picture = pixels => {
+      const canvas = document.createElement('canvas');
+      canvas.width = gl.drawingBufferWidth;
+      canvas.height = gl.drawingBufferHeight;
+      const ctx = canvas.getContext('2d'), image = ctx.createImageData(canvas.width, canvas.height);
+      // WebGL gives us the bottom row first.
+      const row = canvas.width * 4;
+      for (let y = 0; y < canvas.height; y++) {
+        image.data.set(pixels.subarray(y * row, (y + 1) * row), (canvas.height - 1 - y) * row);
+      }
+      ctx.putImageData(image, 0, 0);
+      return canvas.toDataURL().split(',')[1];
+    };
     return ['lamps', 'own', 'flare'].map((by) => {
-      const real = shoot(scenery.props, [], by);
-      return { mimic: apart(real, shoot(away, copies, by)), missing: apart(real, shoot(away, [], by)) };
+      const real = shoot(scenery.props, [], by), disguised = shoot(away, copies, by);
+      const differences = [];
+      let again;
+      for (const [i, prop] of list.entries()) {
+        const first = apart(real[i], disguised[i]);
+        if (!first.differs) continue;
+        // The first pair has failed. Repeat both sets in order to see which picture changed.
+        again ??= { real: shoot(scenery.props, [], by), disguised: shoot(away, copies, by) };
+        const secondReal = again.real[i], secondCopy = again.disguised[i];
+        differences.push({
+          light: by === 'own' ? 'headlamp' : by, kind: prop.kind, first,
+          second: apart(secondReal, secondCopy),
+          ordinary: apart(real[i], secondReal),
+          copies: apart(disguised[i], secondCopy),
+          firstToSecond: apart(real[i], secondCopy).worst,
+          secondToFirst: apart(secondReal, disguised[i]).worst,
+          pictures: {
+            'ordinary-1': picture(real[i]), 'copy-1': picture(disguised[i]),
+            'ordinary-2': picture(secondReal), 'copy-2': picture(secondCopy),
+          },
+        });
+      }
+      const missing = shoot(away, [], by).map((shot, i) => apart(real[i], shot).seen);
+      return { differences, missing };
     });
   }, KINDS.findIndex((k) => k.name === 'cell cradle'));
-  assert.ok(found[0].mimic.length > 10, 'most kinds of prop were found');
-  const [lit, dark, loose] = found.map((f) => f.missing.map((d) => d.seen));
+  await page.close();
+  const differences = found.flatMap(f => f.differences);
+  if (differences.length) await reportDifferences(differences);
+  const [lit, dark, loose] = found.map(f => f.missing);
+  assert.ok(lit.length > 10, 'most kinds of prop were found');
   assert.ok(lit.every((n, i) => n + dark[i] > 400), `every prop is in one of its pictures: ${lit} and ${dark}`);
   assert.ok(loose.every((n) => n > 400), `and in the one by a flare: ${loose}`);
-  for (const { mimic } of found) assert.ok(mimic.every((d) => d.worst <= 1), `nothing sets a mimic apart: ${JSON.stringify(mimic)}`);
+});
+
+test('a moving lid bends a grapple the same way for a real cart, a copy and a private listing', async () => {
+  const page = await ready('&seed=7');
+  await page.setViewportSize({ width: 640, height: 360 });
+  const { lids, copy, privateList, shut } = await page.evaluate(async ({ grip, held, cradle, kind, handle }) => {
+    window.requestAnimationFrame = () => 0;
+    await new Promise((ok) => setTimeout(ok, 60));
+    mh.solo('miner', 7);
+    const { game, input, renderer } = mh, { game: core } = game.session;
+    const { scenery } = renderer, gl = renderer.gl.getContext();
+    const live = game.session.frame(1 / 60, input);
+    // The loaded cart catch from morph.test, in the Shaft with a third miner looking on.
+    const me = { ...live.actors.get(0), slot: 0, lamp: false, x: 48, z: 17.6, yaw: 0, pitch: -0.21, vx: 0, vz: 0 };
+    const victim = { ...me, slot: 1, x: 48.82, z: 14.69, yaw: -11.08, pitch: -0.42, held };
+    const hunter = { ...me, slot: 5, x: 46.98, z: 14.53, yaw: -1.62, body: -1.95, pitch: 0, grip, partner: 1,
+      mimic: true, kind: 0, native: false, set: 0, used: true, strain: 1, exposure: 0, tint: 2 };
+    const actors = new Map([[0, me], [1, victim], [5, hunter]]);
+    const fixed = scenery.props.filter((p) => p.kind === cradle);
+    const reference = [];
+    function run({ handle, outline = false, shut = false } = {}) {
+      let seed = 1;
+      Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+      const cart = { kind, x: 48, z: 14.4, yaw: -1.66, tint: 0, tag: 0, handle, used: false };
+      const props = handle ? fixed : [...fixed, cart];
+      const snap = { ...live.snap, used: props.map(() => 0), disguised: handle ? [cart] : [] };
+      renderer.load({ ...scenery, props, outline }, core);
+      const mismatches = [];
+      // Let the catch settle, then open the lid all the way and shut it again.
+      for (let i = -44; i <= (shut ? 2 : 36); i++) {
+        cart.used = !shut && i > 0 && i <= 18;
+        if (!handle) snap.used[fixed.length] = Number(cart.used);
+        hunter.gripT = 0.21 + Math.max(0, i) / 6.2 / 60;
+        renderer.draw(1 / 60, { snap, actors, events: [] }, { yaw: me.yaw, pitch: me.pitch });
+        if (i < 0) continue;
+        const pixels = new Uint8Array(gl.drawingBufferWidth * gl.drawingBufferHeight * 4);
+        gl.readPixels(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        const arms = renderer.bodies.get('5').grasp.skin.mesh.geometry.attributes.position.array;
+        const lid = renderer.props[kind].userData.state.getY(0);
+        if (!handle && !shut) {
+          reference.push({ pixels, arms: arms.slice(), lid });
+          continue;
+        }
+        const other = reference[i];
+        const bent = arms.some((v, j) => v !== other.arms[j]);
+        let worst = 0;
+        for (let j = 0; j < pixels.length; j++) worst = Math.max(worst, Math.abs(pixels[j] - other.pixels[j]));
+        if (lid !== other.lid || bent || worst > 1) mismatches.push({ frame: i, lid, bent, worst });
+      }
+      return mismatches;
+    }
+    run();
+    // In a private match every movable prop comes in this list under an opaque handle.
+    return {
+      lids: reference.map((f) => f.lid), copy: run({ handle }),
+      privateList: run({ handle: 8247, outline: true }), shut: run({ shut: true }),
+    };
+  }, {
+    grip: GRIP.grapple, held: HELD.grappled, handle: DISGUISED + 6,
+    kind: KINDS.findIndex((k) => k.name === 'ore cart'), cradle: KINDS.findIndex((k) => k.name === 'cell cradle'),
+  });
   await page.close();
+  assert.deepEqual([lids[0], lids[18], lids[36]], [0, 1, 0]);
+  for (let i = 1; i <= 18; i++) {
+    assert.ok(lids[i] > lids[i - 1] && lids[i + 18] < lids[i + 17], `the lid moves both ways on step ${i}`);
+  }
+  assert.ok(shut.some((f) => f.bent && f.worst > 12), 'keeping the lid shut changes the arms and the picture');
+  assert.deepEqual(copy, [], "the arms and the watching miner's picture match on every frame");
+  assert.deepEqual(privateList, [], 'the private list follows the same moving lid');
 });
 
 test('the shadow of a prop goes out with the lamp that throws it', async () => {

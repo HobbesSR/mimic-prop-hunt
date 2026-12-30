@@ -92,7 +92,9 @@ test('the installed hook blocks an unpinned push and allows a pinned one', () =>
     git('config', '--worktree', `credential.${remote}.username`, 'agent-claudecode');
     const allowed = git('push', '-q', 'forgejo', 'HEAD:refs/heads/claudecode/a');
     assert.equal(allowed.status, 0, allowed.stderr);
-    assert.match(git('push', '-q', 'forgejo', 'HEAD:refs/heads/a').stderr, /may push only refs\/heads\/claudecode\/\*/);
+    const wrongBranch = git('push', '-q', 'forgejo', 'HEAD:refs/heads/a');
+    assert.notEqual(wrongBranch.status, 0);
+    assert.match(wrongBranch.stderr, /may push only refs\/heads\/claudecode\/\*/);
 
     // Without worktree pins, the checked-out branch's namespace supplies the identity.
     git('config', '--worktree', '--remove-section', 'user');
@@ -100,7 +102,9 @@ test('the installed hook blocks an unpinned push and allows a pinned one', () =>
     const include = path.join(dir, 'claudecode.inc').replaceAll('\\', '/');
     writeFileSync(include, `[user]\n\tname = agent-claudecode\n\temail = claudecode@local.host\n[credential "${remote}"]\n\tusername = agent-claudecode\n`);
     git('config', 'includeIf.onbranch:claudecode/**.path', include);
-    assert.match(git('push', '-q', 'forgejo', 'HEAD:refs/heads/claudecode/b').stderr, /credential username is not set/);
+    const unpinned = git('push', '-q', 'forgejo', 'HEAD:refs/heads/claudecode/b');
+    assert.notEqual(unpinned.status, 0);
+    assert.match(unpinned.stderr, /credential username is not set/);
     git('switch', '-q', '-c', 'claudecode/b');
     const byBranch = git('push', '-q', 'forgejo', 'HEAD:refs/heads/claudecode/b');
     assert.equal(byBranch.status, 0, byBranch.stderr);
@@ -169,10 +173,15 @@ test('the hooks can be imported from a command line', () => {
 });
 
 test('a light suite on its own neither builds nor waits', () => {
-  // A path without cargo, so that an attempt to build fails. Windows puts back a path that is missing.
-  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== 'path')), PATH: HOOKS };
-  const run = spawnSync(process.execPath, [path.join(HOOKS, '..', 'check.mjs'), 'licences', '--no-wait'], { encoding: 'utf8', env });
+  // Give the child no cargo or inherited place. Fail on the first lock probe even on a free machine.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(path|ci|machine_lock_held|forgejo_actions)$/i.test(key)));
+  env.PATH = HOOKS;
+  const guard = `import net from 'node:net'; net.connect = () => { throw new Error('A light suite checked for a place'); };`;
+  const run = spawnSync(process.execPath, [
+    '--import', 'data:text/javascript,' + encodeURIComponent(guard), path.join(HOOKS, '..', 'check.mjs'), 'licences', '--no-wait',
+  ], { encoding: 'utf8', env });
   assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /^passed\s+licences\b/m);
 });
 
 test('heavy test runs take the free places, and the next one waits its turn', async () => {
@@ -180,14 +189,25 @@ test('heavy test runs take the free places, and the next one waits its turn', as
   const ports = await Promise.all([0, 0, 0].map(() => new Promise((done) => {
     const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => done(port)); });
   })));
-  const [alone, ...places] = ports, said = [];
-  const take = (more) => takePlace({ alone, places, poll: 20, env: {}, log: (line) => said.push(line), ...more });
-  const first = await take(), second = await take();
+  const [alone, ...places] = ports, said = [], inside = {};
+  const take = (more) => takePlace({ alone, places, poll: 20, patience: 10_000, env: {}, ...more });
+  const first = await take({ env: inside }), second = await take();
   await assert.rejects(take({ wait: false }), new RegExp(`busy with pid ${process.pid} in `));
-  const third = take();
-  while (!said.length) await new Promise((done) => setTimeout(done, 10));
-  first();
-  (await third)();
+  // Both places must still be taken to tell a bypass from an ordinary success.
+  assert.equal(inside.MACHINE_LOCK_HELD, 'shared');
+  for (const env of [inside, { CI: 'true' }, { FORGEJO_ACTIONS: 'true' }]) {
+    const release = await take({ wait: false, env });
+    release();
+  }
+  assert.equal(inside.MACHINE_LOCK_HELD, 'shared');
+  const third = await take({
+    log(line) {
+      said.push(line);
+      if (said.length === 1) first();
+    },
+  });
+  assert.equal(inside.MACHINE_LOCK_HELD, undefined);
+  third();
   second();
   assert.match(said.join('\n'), /^Waiting for pid \d+ in .*\nStarted after/);
   // A benchmark with no time to answer, or to say who it is, still has the computer.
@@ -195,7 +215,4 @@ test('heavy test runs take the free places, and the next one waits its turn', as
   await new Promise((done) => benchmark.once('listening', done));
   await assert.rejects(take({ wait: false }), /busy with something/);
   benchmark.close();
-  // Inside a run that has a place, and in CI, there is nothing to wait for.
-  await take({ wait: false, env: { MACHINE_LOCK_HELD: 'shared' } });
-  await take({ wait: false, env: { CI: 'true' } });
 });

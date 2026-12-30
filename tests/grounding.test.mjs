@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { SIZE, loadCore } from '../web/src/core.js';
-import { GROUND, Grounding } from '../web/src/gfx/grounding.js';
+import { GROUND, Grounding, REACH } from '../web/src/gfx/grounding.js';
 
 const core = await loadCore(readFileSync(new URL('../web/dist/mimic.wasm', import.meta.url)));
 const mine = (seed) => { const game = core.newGame(seed, 4, 3); return { scenery: game.scenery(), reach: (...line) => game.reach(...line) }; };
@@ -14,6 +14,7 @@ test('a settled mimic throws the shadow of the prop it copies, and takes it alon
     for (const at of [3, 40, 90, 140]) {
       const p = scenery.props[at], rest = new Grounding({ ...scenery, props: scenery.props.filter((o) => o !== p) }, reach), before = rest.data.slice();
       assert.ok(rest.show([{ ...p, handle: 1100 }]), 'the floor changes as it settles');
+      assert.notEqual(Buffer.compare(rest.data, before), 0, `seed ${seed}, prop ${at} casts a shadow`);
       assert.equal(Buffer.compare(rest.data, whole.data), 0, `seed ${seed}, prop ${at}`);
       assert.equal(rest.show([{ ...p, handle: 1101 }]), false, 'and only then');
       rest.show([]);
@@ -27,10 +28,21 @@ test('only the floor round a mimic that came or went is painted again', () => {
   // Three crowd one spot, so that one leaves while its shadow is shared.
   const p = scenery.props[60], pose = (dx, dz, kind) => ({ ...p, kind, x: p.x + dx, z: p.z + dz });
   const [a, b, c, d] = [pose(0.9, 0, 0), pose(1.4, 0.8, 2), pose(-0.7, 1, 6), { ...scenery.props[10], x: scenery.props[10].x + 0.7 }];
+  const dots = GROUND.width / SIZE.width;
+  let previous = [];
   for (const now of [[a], [a, b], [a, b, c, d], [b, d], [d, c], [], [c, a, b]]) {
     const was = floor.data.slice(), patches = floor.show(now) || [], fresh = new Grounding(scenery, reach);
     fresh.show(now);
     assert.equal(Buffer.compare(floor.data, fresh.data), 0, 'however it got there, the floor is the same');
+    // Sending the entire floor would cover every changed dot, too.
+    const changed = [a, b, c, d].filter(p => previous.includes(p) !== now.includes(p));
+    for (const [x0, z0, x1, z1] of patches) {
+      assert.ok(changed.some(p =>
+        x0 >= Math.round((p.x - REACH) * dots) && x1 <= Math.round((p.x + REACH) * dots) &&
+        z0 >= Math.round((p.z - REACH) * dots) && z1 <= Math.round((p.z + REACH) * dots)
+      ), 'each patch stays within shadow reach of a prop that arrived or left');
+    }
+    previous = now;
     let outside = 0;
     for (let i = 0; i < was.length; i++) {
       if (was[i] === floor.data[i]) continue;
