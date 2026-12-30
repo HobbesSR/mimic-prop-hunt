@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { WebSocket } from 'ws';
 import { portFrom, serve } from '../server/index.mjs';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -130,17 +130,24 @@ test('friends share a match, each on the side they chose', async (t) => {
   await b.until(() => b.snaps.at(-1).actors.find((p) => p.slot === c.start.slot).lamp, 'the hunter to see a headlamp come on');
 });
 
-test('a hunter is told about the light, all of it once and then what changes, and a miner never is', async (t) => {
+// The hunter in mine 323 starts in complete darkness. A whole map can be just the header.
+for (const [seed, lit] of [[1, true], [323, false]]) test(`only the hunter receives the light, first whole and then in changes (mine ${seed})`, async (t) => {
+  const deal = server.rooms.core.privateGame;
+  t.mock.method(server.rooms.core, 'privateGame', (_seed, miners, mimics, _secret, awake) => {
+    const game = deal(seed, miners, mimics, [2, 3, 5, 7], awake);
+    assert.ok(game, `mine ${seed} could be furnished`);
+    return game;
+  });
   const [miner, hunter] = await match(['miner', 'mimic']);
   for (const player of [miner, hunter]) t.after(() => player.socket.close());
   await hunter.until(() => hunter.harm.length > 9, 'ten maps');
   assert.deepEqual(hunter.harm.slice(0, 10).map((m) => m[6]), [1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
   const harm = new Harm(), { x, z } = hunter.body();
   for (const m of hunter.harm) harm.hear(m);
-  // Every match here is a new mine. Near its edge the square stops there, with the hunter off centre.
+  // Near the edge of the mine the square stops there, with the hunter off centre.
   const first = (v, tiles) => Math.min(Math.max(Math.floor(v * 2) - Harm.SIDE / 2, 0), tiles - Harm.SIDE);
   assert.deepEqual(harm.square, [first(x, SIZE.tx), first(z, SIZE.tz)], `the ground round a hunter at ${x}, ${z}`);
-  assert.ok(harm.told.some((v) => v > 0));
+  assert.equal(harm.told.some((v) => v > 0), lit);
   assert.ok(hunter.snaps.length > 2 * hunter.harm.length, 'less often than the snapshots');
   assert.equal(miner.harm.length, 0);
 });
@@ -157,30 +164,42 @@ test('hand input stays rooted over the socket and movement resumes on release', 
   assert.ok(Math.hypot(to.x - rooted.x, to.z - rooted.z) > 0.5, 'movement resumes after release');
 });
 
-test('events reach each player once and in order', async () => {
-  const [a] = await match(['miner']);
-  const seqs = () => a.snaps.flatMap((s) => s.events.map((e) => e.seq));
-  await a.until(() => a.snaps.at(-1).time > 3 && seqs().length > 5, 'three seconds and six events');
-  // A gap would say that somebody else had been told something.
-  assert.deepEqual(seqs(), seqs().map((_, i) => i + 1));
-  a.socket.close();
+test('events reach each player once and in order', async (t) => {
+  const players = await match(['miner', 'mimic']);
+  for (const p of players) t.after(() => p.socket.close());
+  const [miner] = players;
+  // Each tap reaches both sides. Wait for its release so the jitter queue never skips a tap.
+  for (let seq = 1; seq <= 12; seq += 2) {
+    miner.send({ t: 'input', i: [[seq, BTN.rally, 0, 0, 0, 0], [seq + 1, 0, 0, 0, 0, 0]] });
+    await miner.until(() => miner.snaps.at(-1).ack === seq + 1, 'the host to release the button');
+  }
+  const through = miner.snaps.at(-1).tick;
+  for (const p of players) {
+    await p.until(() => p.snaps.at(-1).tick > through, 'both sides to hear the last call');
+    const events = p.snaps.flatMap((s) => s.events);
+    assert.equal(events.filter((e) => e.what === 'rally' && e.a === miner.start.slot).length, 6);
+    // A gap would say that somebody else had been told something.
+    assert.deepEqual(events.map((e) => e.seq), events.map((_, i) => i + 1));
+    assert.equal(p.snaps.at(-1).eventSeq, events.length);
+  }
 });
 
-test('a friend who comes late hears nothing from before they came', async () => {
+test('a friend who comes late hears nothing from before they came', async (t) => {
   const [a] = await match(['miner']);
+  t.after(() => a.socket.close());
   const code = a.heard.find((m) => m.t === 'lobby').code;
-  const told = () => a.snaps.flatMap((s) => s.events).length;
-  // The server deals every match at random, and a few start quietly.
-  await a.until(() => a.snaps.at(-1).time > 3 && told() > 5, 'three seconds and six events');
+  // Both sounds go to everyone. Only the second belongs to the newcomer's shift.
+  const heard = (player, what) => player.snaps.some((s) => s.events.some((e) => e.what === what && e.a === a.start.slot));
+  await a.forward(BTN.rally, 2);
+  await a.until(() => heard(a, 'rally'), 'the host to call');
   const late = client();
+  t.after(() => late.socket.close());
   await late.open;
   late.send({ t: 'join', code });
-  await late.until(() => late.snaps.length > 3, 'a look at the mine');
-  // Everything a newcomer hears of happened in the few steps since they sat down.
-  const { events } = late.snaps[0];
-  assert.ok(events.length < 3, `${events.length} events at once: ${events.map((e) => e.what)}`);
-  a.socket.close();
-  late.socket.close();
+  await late.told('start');
+  await a.forward(BTN.fire, 2);
+  await late.until(() => heard(late, 'spray'), 'the newcomer to hear the host spray');
+  assert.equal(heard(late, 'rally'), false, 'the call came before the newcomer joined');
 });
 
 test('leaving hands the body to a bot, and an empty room closes', async () => {
@@ -193,21 +212,25 @@ test('leaving hands the body to a bot, and an empty room closes', async () => {
   assert.ok(!server.rooms.rooms.has(code));
 });
 
-test('nonsense from a client is ignored', async () => {
+test('invalid rows are skipped and extreme input leaves the match playable', async (t) => {
   const [a] = await match(['miner']);
-  for (const m of ['{', 'null', '7', '[]', '{"t":"input"}', '{"t":"input","i":[[1,2]]}', '{"t":"input","i":[["a",null,0,0,0,0]]}', '{"t":"input","i":[[1e9,4294967295,1e30,-1e30,1e30,1e30]]}', '{"t":"possess","hive":true}', '{"t":"begin"}', '{"t":"side","team":"both"}']) a.send(m);
+  t.after(() => a.socket.close());
+  for (const m of ['{', 'null', '7', '[]', '{"t":"input"}', '{"t":"input","i":[["a",null,0,0,0,0]]}', '{"t":"possess","hive":true}', '{"t":"begin"}', '{"t":"side","team":"both"}']) a.send(m);
+  a.send({ t: 'input', i: [[2, 2], [3, null, 0, 0, 0, 0], [1, 0, 0, 0, 0, 0]] });
+  await a.until(() => a.snaps.at(-1).ack, 'the first valid input');
+  assert.equal(a.snaps.at(-1).ack, 1, 'malformed rows cannot advance the sequence');
+  a.send({ t: 'input', i: [[1e9, 4294967295, 1e30, -1e30, 1e30, 1e30]] });
   const at = a.snaps.at(-1).tick;
   await a.until(() => a.snaps.at(-1).tick > at + 60, 'the match to carry on');
   assert.ok(a.snaps.at(-1).actors.every((o) => Number.isFinite(o.x) && Number.isFinite(o.z)));
-  a.socket.close();
   const lost = client();
+  t.after(() => lost.socket.close());
   await lost.open;
-  lost.send({ t: 'join', code: 'ZZZZ' });
+  lost.send({ t: 'join', code: '0000' });
   assert.match((await lost.told('refused')).why, /No game/);
-  lost.socket.close();
 });
 
-test('only the built game is served, and only its own page may play', async () => {
+test('only the built game is served and a page on another host is refused', async () => {
   assert.equal((await fetch(`${http}/`)).status, 200);
   assert.equal((await fetch(`${http}/mimic.wasm`)).headers.get('content-type'), 'application/wasm');
   const library = await fetch(`${http}/assets/props.glb`);
@@ -228,13 +251,33 @@ test('only the built game is served, and only its own page may play', async () =
   await assert.rejects(client({ origin: 'http://elsewhere.example' }).open);
 });
 
-/** Rooms without a network, where a whole match takes a second or so. `seed` settles which match it is. */
+test('the socket accepts a message at its size limit and closes on a larger one', async (t) => {
+  const host = client({ origin: http });
+  t.after(() => host.socket.close());
+  await host.open;
+  const limit = 8 * 1024;
+  host.send('{"t":"host"}'.padEnd(limit));
+  await host.told('lobby');
+  const closed = once(host.socket, 'close', { signal: AbortSignal.timeout(5000) });
+  host.send('{"t":"name"}'.padEnd(limit + 1));
+  const [code] = await closed;
+  assert.equal(code, 1009);
+});
+
+/** Rooms without a network. A named seed gets a fixed secret too, so the whole match repeats. */
 async function quickRooms({ seed, ...options }) {
   const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
-  // The same rules, a few hundred steps at a time.
-  // The seed alone no longer settles a match, so a test that names one has a secret to go with it.
-  const deal = (any, miners, mimics, secret, awake) => (seed === undefined ? core.privateGame(any, miners, mimics, secret, awake) : core.privateGame(seed, miners, mimics, [2, 3, 5, 7], awake));
-  const quick = { privateGame: (...of) => { const game = deal(...of), step = game.step.bind(game); game.step = () => { for (let i = 0; i < 400 && !decode(game.snapshot(0)).outcome; i++) step(); }; return game; } };
+  const quick = {
+    privateGame(any, miners, mimics, secret, awake) {
+      const game = seed === undefined ? core.privateGame(any, miners, mimics, secret, awake) : core.privateGame(seed, miners, mimics, [2, 3, 5, 7], awake);
+      if (seed !== undefined) assert.ok(game, `mine ${seed} could be furnished`);
+      if (!game) return null;
+      const step = game.step.bind(game);
+      // Checking a snapshot here would count events that the room never sent to that seat.
+      game.step = () => { for (let i = 0; i < 400 && !game.report(); i++) step(); };
+      return game;
+    },
+  };
   const rooms = new Rooms(quick, options);
   const player = () => {
     const socket = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, terminate() {}, told: [], got: [], order: [] });

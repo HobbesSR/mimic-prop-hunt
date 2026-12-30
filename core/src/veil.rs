@@ -17,11 +17,11 @@ use crate::tuning::*;
 const SHOWN: u32 = 2000;
 /// Every whole number up to this is exact in a float.
 const EXACT: u32 = 1 << 23;
-/// The most hunters a match can have, by slot.
+/// Shell numbers are indexed by actor slot, including the miners before the hive.
 const SLOTS: usize = 16;
 /// Steps to either side of a pair of eyes that also count, so that nothing appears late as somebody rounds a corner.
-/// A hunter's camera swings about behind it.
 const LEAN: f32 = 1.5;
+/// A hunter's camera swings about behind it.
 const SWING: f32 = 4.5;
 
 pub struct Veil {

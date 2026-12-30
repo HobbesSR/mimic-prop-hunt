@@ -169,6 +169,49 @@ test('a dry pipe says what has stopped the spray, and so does the tank', async (
   await page.close();
 });
 
+test('a cradle shows its fault plate only while broken and in ordinary sight', async () => {
+  const page = await ready('&seed=7');
+  const pictures = await page.evaluate(async ({ receptacle, machine, valve }) => {
+    window.requestAnimationFrame = () => 0;
+    await new Promise((ok) => setTimeout(ok, 60));
+    const { game, input, renderer } = mh;
+    function sequence(side, set) {
+      mh.solo(side, 7);
+      const view = game.session.frame(1 / 60, input);
+      view.events = [];
+      const actor = view.actors.get(view.snap.slot);
+      if (actor.mimic) actor.set = set;
+      const plate = (what) => renderer.plates.find((p) => p.at.what === what);
+      const cradle = plate(receptacle);
+      const other = renderer.plates.find((p) => p.at.what === receptacle && p.at.sector !== cradle.at.sector);
+      const region = view.snap.regions[cradle.at.sector];
+      return [{}, { shorting: true }, { dead: true }, {}].map((state) => {
+        Object.assign(region, { shorting: false, dead: false }, state);
+        renderer.draw(0.1, view, { yaw: actor.yaw, pitch: 0 });
+        // The hanger, backing and face are a chain. Check what reaches the scene together.
+        const visible = new Set();
+        renderer.scene.traverseVisible((node) => visible.add(node));
+        return [cradle, other, plate(machine), plate(valve)].map(({ back, face, key }) => {
+          if (visible.has(back) !== visible.has(face)) return 'only half a plate';
+          return visible.has(face) ? key || 'blank' : null;
+        });
+      });
+    }
+    return [sequence('miner'), sequence('mimic', 0), sequence('mimic', 1)];
+  }, STATION);
+  await page.close();
+  const faults = [null, 'broken hand', 'broken wrench kit', null];
+  for (const frames of pictures.slice(0, 2)) {
+    assert.deepEqual(frames.map(([cradle]) => cradle), faults, 'working, shorting, burnt out, repaired');
+    for (const [, other, machine, valve] of frames) {
+      assert.equal(other, null, 'a second cradle never broke');
+      assert.equal(machine, 'broken wrench kit');
+      assert.equal(valve, 'dry pump');
+    }
+  }
+  for (const frame of pictures[2]) assert.deepEqual(frame, [null, null, null, null], 'folded sight hides every plate');
+});
+
 test('places are marked by their signs and open when you look at them, a tool marks its work, and the plan and the hive go without', async () => {
   const page = await ready('&seed=21');
   await page.click('[data-play=miner]');

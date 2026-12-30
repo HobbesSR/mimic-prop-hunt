@@ -186,7 +186,9 @@ mod tests {
             sim.emit(what, to, a as f32, 0.0, at);
             sim.actors[0].brain.hunches.clone()
         };
-        assert_eq!(after(What::Skitter, To::All, 2), after(What::Phantom, To::One(0), 0));
+        let legs = after(What::Skitter, To::All, 2);
+        assert_eq!(legs.len(), 1);
+        assert_eq!(legs, after(What::Phantom, To::One(0), 0));
         // The event says which prop shivered, and the mind it reaches is never told.
         let (honest, real) = (after(What::Twitch, To::One(0), 0), after(What::Twitch, To::One(0), DISGUISED + 2));
         assert_eq!((honest.len(), &honest), (1, &real));

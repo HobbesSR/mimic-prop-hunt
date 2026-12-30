@@ -45,7 +45,6 @@ struct PipeRun {
 
 pub(super) struct Sample {
     miners: usize,
-    kits: Vec<Kit>,
     spores: Vec<(V2, bool)>,
     roots_by_owner: Vec<usize>,
     multi_root_owners: Vec<bool>,
@@ -57,7 +56,6 @@ impl Sample {
     pub(super) fn new(miners: usize) -> Self {
         Self {
             miners,
-            kits: vec![Kit::None; miners],
             spores: vec![],
             roots_by_owner: vec![],
             multi_root_owners: vec![],
@@ -71,8 +69,7 @@ impl Sample {
         for (slot, actor) in sim.actors.iter().enumerate().skip(self.miners) {
             if !actor.reeling() { self.pipe_runs[slot] = None; }
         }
-        for (i, a) in sim.actors[..self.miners].iter().enumerate() {
-            self.kits[i] = a.kit;
+        for a in &sim.actors[..self.miners] {
             if sim.tick % 6 == 5 && a.alive && !a.escaped && a.kit != Kit::None {
                 let dose = sim.gas.at(a.pos);
                 if dose > 0.0 { stats.exposure_seconds += DT * 6.0; }

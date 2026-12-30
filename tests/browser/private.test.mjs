@@ -1,7 +1,7 @@
 // A match on a server draws the same picture as one whose page knows the whole mine.
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { decode, loadCore } from '../../web/src/core.js';
+import { KINDS, decode, loadCore } from '../../web/src/core.js';
 import { browser } from './page.mjs';
 
 const [WIDTH, HEIGHT, FRAMES] = [480, 270, 150];
@@ -10,7 +10,8 @@ const core = await loadCore(await readFile(new URL('../../web/dist/mimic.wasm', 
 
 /** What a bot in this slot was shown as it went about, and every other prop in the mine besides. */
 function walk(seed, slot, every) {
-  const game = core.privateGame(seed, 4, 3, [seed, 2, 3, 4]), plan = game.plan(), props = game.scenery().props, fixed = core.outline({ seed, miners: 4, mimics: 3, plan }).scenery().props.length;
+  const game = core.privateGame(seed, 4, 3, [seed, 2, 3, 4]), plan = game.plan();
+  const props = game.scenery().props.filter((p) => KINDS[p.kind].name !== 'cell cradle');
   const frames = [];
   for (let tick = 0; frames.length < FRAMES && tick < 60 * 200; tick++) {
     game.step();
@@ -21,7 +22,7 @@ function walk(seed, slot, every) {
     Object.assign(snap, { actors: [me], events: [] });
     snap.me.focus = 0;
     const listed = new Set(snap.disguised.map((p) => `${p.x},${p.z}`));
-    const rest = props.slice(fixed).flatMap((p, k) => (listed.has(`${p.x},${p.z}`) ? [] : [{ handle: 9e6 + k, kind: p.kind, tint: p.tint, used: p.used ?? false, x: p.x, z: p.z, yaw: p.yaw, tag: 0 }]));
+    const rest = props.flatMap((p, k) => (listed.has(`${p.x},${p.z}`) ? [] : [{ handle: 9e6 + k, kind: p.kind, tint: p.tint, used: p.used ?? false, x: p.x, z: p.z, yaw: p.yaw, tag: 0 }]));
     frames.push({ snap, me, rest });
   }
   game.free();
@@ -59,6 +60,7 @@ for (const [who, slot, seed] of [['miner', 0, 11], ['hunter', 4, 12]]) {
       // The first showing only warms the shaders up.
       film(false);
       const [told, whole] = [film(false), film(true)];
+      game.free();
       return told.map((px, i) => {
         let n = 0, light = 0;
         for (let k = 0; k < px.length; k++) { if (Math.abs(px[k] - whole[i][k]) > 12) n++; light += px[k]; }
