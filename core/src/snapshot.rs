@@ -9,7 +9,7 @@ use crate::map::*;
 use crate::math::V2;
 use crate::sim::*;
 use crate::tuning::*;
-use crate::veil::{Row, View};
+use crate::veil::{Row, View, prop_row};
 use crate::workshop::TOOLS;
 
 /// The match header, called HEAD in web/src/core.js.
@@ -50,7 +50,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     // cradles, and the rest come in one list with the copies.
     let fixed = if sim.veil.is_some() { sim.map.fixed_props() } else { sim.map.props.len() };
     let props: Vec<Row> = view.as_ref().map_or_else(|| {
-        let row = |h: usize, p: &Prop, tag: f32| [h as f32, p.kind as f32, p.tint as f32, flag(p.used), p.pos.x, p.pos.z, p.yaw, tag];
+        let row = |h: usize, p: &Prop, tag: f32| prop_row(h as f32, p, p.yaw, tag);
         let copies = sim.actors.iter().enumerate().filter(|(_, a)| a.hidden()).map(|(m, a)| row(DISGUISED + m, &a.disguise(), a.tag));
         (fixed..sim.map.props.len()).map(|h| row(h, &sim.map.props[h], 0.0)).chain(copies).collect()
     }, View::props);
