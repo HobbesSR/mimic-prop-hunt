@@ -1,5 +1,5 @@
 //! Follow a grab from the hunter's choice of approach through rescue or a meal.
-use super::{Hunter, Match};
+use super::{Hunter, Match, Replay};
 use mimic_core::sim::*;
 use mimic_core::math::V2;
 use mimic_core::tuning::WALK_RADIUS;
@@ -186,7 +186,7 @@ fn outcomes<'a>(group: impl Iterator<Item = &'a Grab> + Clone) -> String {
     format!("{total} starts, {held} tight, {saves} teammate saves, {meals} eaten")
 }
 
-pub(super) fn report(all: &[Match], miners: usize, mimics: usize) {
+pub(super) fn report(all: &[Match], replay: &Replay) {
     let grabs = all.iter().flat_map(|m| &m.hive.grabs);
     for act in 0..3 {
         let seconds = |f: fn(&Time) -> u64| all.iter().map(|m| f(&m.hive.acts[act])).sum::<u64>() as f64 * DT as f64;
@@ -220,7 +220,7 @@ pub(super) fn report(all: &[Match], miners: usize, mimics: usize) {
         m.hive.grabs.iter().filter_map(|g| Some((g.follow_up?, m.seed, g)))
     });
     if let Some((gap, seed, g)) = handoffs.min_by_key(|(gap, _, _)| *gap) {
-        println!("fastest handoff {gap} ticks: node tools/replay.mjs {seed} {miners} {mimics} {} {} {}", g.tick, g.miner, g.hunter);
+        println!("fastest handoff {gap} ticks: {}", replay.command(seed, g.tick, &[g.miner, g.hunter]));
     }
     let sampled = grabs.clone().filter_map(|g| g.clearance.map(|(d, _)| d));
     let count = sampled.clone().count();
@@ -233,7 +233,7 @@ pub(super) fn report(all: &[Match], miners: usize, mimics: usize) {
     let shortfall = worst.map_or(0.0, |(d, _, _, _)| (WALK_RADIUS - d).max(0.0) * 1000.0);
     println!("pinned clearance: {count} sampled grapples, {short} short by >1 mm, {inside} centre inside, biggest shortfall {shortfall:.1} mm");
     if let Some((d, tick, seed, g)) = worst.filter(|(d, _, _, _)| *d < WALK_RADIUS - 0.001) {
-        println!("worst clearance {d:.3} m: node tools/replay.mjs {seed} {miners} {mimics} {tick} {} {}", g.miner, g.hunter);
+        println!("worst clearance {d:.3} m: {}", replay.command(seed, tick, &[g.miner, g.hunter]));
     }
     let crowded = grabs.clone().filter_map(|g| g.bystander.map(|(d, _, _)| d));
     let near = crowded.clone().filter(|&d| d < 0.6).count();
@@ -243,12 +243,12 @@ pub(super) fn report(all: &[Match], miners: usize, mimics: usize) {
         g.bystander.map(|(d, tick, slot)| (d, tick, slot, seed, g.hunter))
     }).min_by(|a, b| a.0.total_cmp(&b.0));
     if let Some((d, tick, slot, seed, hunter)) = closest.filter(|(d, _, _, _, _)| *d < 0.6) {
-        println!("closest bystander {d:.3} m: node tools/replay.mjs {seed} {miners} {mimics} {tick} {slot} {hunter}");
+        println!("closest bystander {d:.3} m: {}", replay.command(seed, tick, &[slot, hunter]));
     }
     let longest = pins.filter_map(|(seed, g)| {
         g.separation.map(|(d, tick)| (d, tick, seed, g))
     }).max_by(|a, b| a.0.total_cmp(&b.0));
     if let Some((d, tick, seed, g)) = longest {
-        println!("largest separation after 90 pinned ticks {d:.3} m: node tools/replay.mjs {seed} {miners} {mimics} {tick} {} {}", g.miner, g.hunter);
+        println!("largest separation after 90 pinned ticks {d:.3} m: {}", replay.command(seed, tick, &[g.miner, g.hunter]));
     }
 }

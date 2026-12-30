@@ -643,6 +643,37 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
     }
 }
 
+struct Replay {
+    miners: usize,
+    mimics: usize,
+    wake: Option<String>,
+}
+
+impl Replay {
+    fn command(&self, seed: u32, tick: u32, slots: &[usize]) -> String {
+        let mut command = format!("node tools/replay.mjs {seed} {} {} {tick}", self.miners, self.mimics);
+        for slot in slots {
+            command.push(' ');
+            command.push_str(&slot.to_string());
+        }
+        if let Some(names) = &self.wake {
+            command.push_str(" --wake ");
+            command.push_str(names);
+        }
+        command
+    }
+}
+
+#[test]
+fn replay_keeps_the_selected_rules_after_the_viewer_slots() {
+    let mut replay = Replay { miners: 4, mimics: 3, wake: None };
+    assert_eq!(replay.command(1, 6488, &[2, 6]), "node tools/replay.mjs 1 4 3 6488 2 6");
+    replay.wake = Some("salvage".into());
+    assert_eq!(replay.command(531010, 35900, &[2, 4]), "node tools/replay.mjs 531010 4 3 35900 2 4 --wake salvage");
+    replay.wake = Some("flares,salvage".into());
+    assert_eq!(replay.command(9, 260, &[4]), "node tools/replay.mjs 9 4 3 260 4 --wake flares,salvage");
+}
+
 fn main() {
     let mut reports = Reports::default();
     let mut verbose = false;
@@ -769,11 +800,12 @@ fn main() {
             count("Teammate saves"),
         );
     }
+    let replay = Replay { miners, mimics, wake };
     if hive {
-        hive::report(&all, miners, mimics);
+        hive::report(&all, &replay);
     }
     if workshop {
-        workshop::report(&all, miners, mimics, wake.as_deref());
+        workshop::report(&all, &replay);
     }
     if gas {
         gas::report(&all);
@@ -788,7 +820,7 @@ fn main() {
         tension::report(&all);
     }
     if passing {
-        passing::report(&all, miners, mimics);
+        passing::report(&all, &replay);
     }
     if pace {
         pace::report(&all);
@@ -823,7 +855,7 @@ fn main() {
         let p = &longest.pressure;
         if p.longest > 0 {
             let mid = (p.first_tick + p.longest / 2).max(1);
-            println!("midpoint: node tools/replay.mjs {} {miners} {mimics} {mid} {} {}", longest.seed, p.slots.0, p.slots.1);
+            println!("midpoint: {}", replay.command(longest.seed, mid, &[p.slots.0, p.slots.1]));
         }
         println!(
             "work snare attackers from cover {}, roaming {}, roaming with skitter warning {}",
@@ -831,7 +863,7 @@ fn main() {
         );
         if let Some((seed, (tick, miner, hunter))) = all.iter().find_map(|m| Some((m.seed, m.pressure.warning_replay?))) {
             let before = tick.saturating_sub((0.3 / DT).round() as u32).max(1);
-            println!("warning: node tools/replay.mjs {seed} {miners} {mimics} {before} {miner} {hunter}");
+            println!("warning: {}", replay.command(seed, before, &[miner, hunter]));
         }
     }
     if exposure {
@@ -865,7 +897,7 @@ fn main() {
             seconds(|s| s.seared_close), sum(|s| s.lingering), exposure.longest_linger as f32 * DT
         );
         if let Some((tick, miner, hunter)) = exposure.linger_replay {
-            println!("seared: node tools/replay.mjs {} {miners} {mimics} {tick} {miner} {hunter}", longest.seed);
+            println!("seared: {}", replay.command(longest.seed, tick, &[miner, hunter]));
         }
         let repeated = all.iter().max_by_key(|m| m.exposure.longest_chain).unwrap();
         println!(
@@ -873,7 +905,7 @@ fn main() {
             sum(|s| s.repeat_burns), repeated.exposure.longest_chain, sum(|s| s.sprayed_hot)
         );
         if let Some((tick, hunter)) = repeated.exposure.chain_replay {
-            println!("repeat: node tools/replay.mjs {} {miners} {mimics} {tick} {hunter}", repeated.seed);
+            println!("repeat: {}", replay.command(repeated.seed, tick, &[hunter]));
         }
         let worst = all.iter().max_by_key(|m| m.exposure.longest_burn).unwrap();
         println!(
@@ -881,7 +913,7 @@ fn main() {
             seconds(|s| s.seared_ticks), sum(|s| s.burns_over_eight), worst.exposure.longest_burn as f32 * DT
         );
         if let Some((tick, hunter)) = worst.exposure.burn_replay {
-            println!("burn: node tools/replay.mjs {} {miners} {mimics} {tick} {hunter}", worst.seed);
+            println!("burn: {}", replay.command(worst.seed, tick, &[hunter]));
         }
         let mut recoil: Vec<_> = all.iter().flat_map(|m| m.exposure.recoil.iter().copied()).collect();
         println!(
@@ -889,20 +921,20 @@ fn main() {
             recoil.len(), median(&mut recoil, "m"), recoil.iter().filter(|&&d| d < 0.5).count(), sum(|s| s.close_after_hit)
         );
         if let Some((seed, (tick, by, hunter))) = all.iter().find_map(|m| m.exposure.blocked_hit.map(|hit| (m.seed, hit))) {
-            println!("short recoil: node tools/replay.mjs {seed} {miners} {mimics} {tick} {by} {hunter}");
+            println!("short recoil: {}", replay.command(seed, tick, &[by, hunter]));
         }
         println!(
             "mist hits {}, renewed coating {}, caught fully set {}",
             sum(|s| s.mist_hits), sum(|s| s.refreshed), sum(|s| s.flushed)
         );
         if let Some((seed, (tick, by, hunter))) = all.iter().find_map(|m| m.exposure.mist_replay.map(|hit| (m.seed, hit))) {
-            println!("in the cloud: node tools/replay.mjs {seed} {miners} {mimics} {tick} {by} {hunter}");
+            println!("in the cloud: {}", replay.command(seed, tick, &[by, hunter]));
         }
         let worst = all.iter().max_by_key(|m| m.exposure.most_crossings).unwrap();
         if let Some((tick, hunter)) = worst.exposure.mist_chain {
             println!(
-                "spells with repeated mist hits {}, most {}, end: node tools/replay.mjs {} {miners} {mimics} {tick} {hunter}",
-                sum(|s| s.returns_to_mist), worst.exposure.most_crossings, worst.seed
+                "spells with repeated mist hits {}, most {}, end: {}",
+                sum(|s| s.returns_to_mist), worst.exposure.most_crossings, replay.command(worst.seed, tick, &[hunter])
             );
         }
     }
