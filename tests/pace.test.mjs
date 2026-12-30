@@ -1,7 +1,20 @@
 // When a slow machine is given simpler graphics, and when it is left alone.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { Pace } from '../web/src/pace.js';
+
+test('frame timings reject an unknown level before measuring any of them', () => {
+  const frames = fileURLToPath(new URL('../tools/frames.mjs', import.meta.url));
+  for (const levels of [['medum'], ['high', 'medum'], ['constructor']]) {
+    const run = spawnSync(process.execPath, [frames, '--size=640x360', '--seconds=0.1', ...levels], { encoding: 'utf8' });
+    assert.equal(run.status, 1, levels.join(' '));
+    assert.equal(run.stdout, '');
+    assert.ok(run.stderr.includes(levels.at(-1)), run.stderr);
+    assert.match(run.stderr, /low laptop medium high/);
+  }
+});
 
 /** Play for some seconds. `cost` is how long each level takes to draw, on a screen that waits for its next refresh. */
 function play(pace, seconds, cost, refresh = 1000 / 60) {
