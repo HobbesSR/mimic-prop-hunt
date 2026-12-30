@@ -1,4 +1,4 @@
-// Screenshots of set scenes: node tools/shots.mjs [--seed=7] [--size=1024x576] [--wake=flares,light-board] [scene ...]
+// Screenshots of set scenes: node tools/shots.mjs [--seed=7] [--size=1600x900] [--wake=flares,light-board] [scene ...]
 // A scene of a dormant rule wakes it: see docs/14.9-dormant.md.
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -406,7 +406,16 @@ const SCENES = {
   }); await settle(page, 3500); },
   over: async (page) => { await page.evaluate(() => mh.solo('miner')); await page.evaluate(() => { const s = mh.game.session; while (!s.now.outcome) s.step(mh.input.sample()); s.events.length = 0; }); await settle(page, 4500); },
   eating: async (page) => { await until(page, (s) => s.actors.some((a) => !a.mimic && a.held === 2)); await page.evaluate(() => { const s = mh.game.session; s.slot = s.now.actors.find((a) => a.held === 2).partner; s.step(mh.input.sample()); }); await ride(page, (a) => a.slot === mh.game.session.slot); await settle(page, 400); },
-  tagged: async (page) => { await until(page, (s) => s.actors.some((a) => a.mimic && a.tag > 5) || s.disguised.some((d) => d.tag > 5)); await stare(page, (a) => !a.mimic && a.alive, { dist: 3 }); await page.evaluate(() => { const s = mh.game.session.now, t = s.actors.find((a) => a.mimic && a.tag > 5) ?? s.disguised.find((d) => d.tag > 5); const f = mh.game.shot; const d = Math.hypot(t.x - f.x, t.z - f.z); f.yaw = Math.atan2(f.x - t.x, f.z - t.z); }); await settle(page, 300); },
+  tagged: async (page) => {
+    await until(page, (s) => s.actors.some((a) => a.mimic && a.tag > 5) || s.disguised.some((d) => d.tag > 5));
+    await stare(page, (a) => !a.mimic && a.alive, { dist: 3 });
+    await page.evaluate(() => {
+      const s = mh.game.session.now, t = s.actors.find((a) => a.mimic && a.tag > 5) ?? s.disguised.find((d) => d.tag > 5);
+      const f = mh.game.shot;
+      f.yaw = Math.atan2(f.x - t.x, f.z - t.z);
+    });
+    await settle(page, 300);
+  },
   how: async (page) => { await page.evaluate(() => mh.show('how')); await settle(page); },
   settings: async (page) => { await page.evaluate(() => mh.show('settings')); await settle(page); },
   mimic: async (page) => { await page.evaluate(() => mh.solo('mimic')); await settle(page, 1500); },
