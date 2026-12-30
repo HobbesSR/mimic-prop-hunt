@@ -26,6 +26,7 @@ import { Spinners } from './spinners.js';
 import { reaches, stoppage, valveNumber } from '../spray-line.js';
 import { Find } from './find.js';
 import { Post } from './post.js';
+import { QUALITY } from './quality.js';
 import { Outlines } from './outlines.js';
 import { SonarPrints } from './sonar-prints.js';
 import { MAX_BLOBS, MAX_PINGS, MAX_POINTS, MAX_SPOTS, bakeTextures, objectMaterial, shared, worldMaterial } from './shaders.js';
@@ -35,13 +36,6 @@ const STRING_GLOW = 1.4;
 /** `Fitting` in core/src/map.rs, in order. */
 const FITTINGS = ['fan', 'voltage', 'berth', 'tray', 'trayend', 'duct', 'ductend', 'drain'];
 const LAMP_LIGHT = [[1, 0.84, 0.64], [1, 0.66, 0.34], [0.62, 1, 0.80], [0.70, 0.86, 1], [1, 0.76, 0.62], [1, 0.58, 0.26], [1, 0.07, 0.03], [0.5, 0.75, 1]];
-/** Haze is a number of steps through the air, never none: it hides what is far off, and must hide it from everyone. */
-const QUALITY = {
-  low: { scale: 0.7, samples: 0, haze: 8, shadow: 512 },
-  laptop: { scale: 0.8, samples: 2, haze: 12, shadow: 512 },
-  medium: { scale: 1, samples: 2, haze: 12, shadow: 1024 },
-  high: { scale: 1.5, samples: 4, haze: 18, shadow: 1024 },
-};
 /** Where the lining starts, the height of one section, and its lamps above the section's foot. */
 const HOISTWAY = { from: 6.2, step: 4, lamp: 2.12 };
 

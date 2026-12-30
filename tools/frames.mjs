@@ -5,6 +5,7 @@
 // separately. It costs the same at every level, so only the rest can be saved by turning graphics down.
 // Close other programs, and plug a laptop in. `npm run build` first.
 import { parseArgs } from 'node:util';
+import { QUALITY } from '../web/src/gfx/quality.js';
 import { launch } from './browser.mjs';
 
 /** Moments that ask the most of a machine: whose eyes, and when. They run in the page. */
@@ -23,6 +24,12 @@ const { values, positionals } = parseArgs({
   options: { size: { type: 'string', default: '1920x1080' }, seconds: { type: 'string', default: '4' } }, allowPositionals: true,
 });
 const [width, height] = values.size.split('x').map(Number), levels = positionals.length ? positionals : ['low', 'laptop', 'medium'];
+const supported = Object.keys(QUALITY);
+for (const level of levels) {
+  if (supported.includes(level)) continue;
+  console.error(`There is no graphics level called ${JSON.stringify(level)}. Choose from ${supported.join(' ')}.`);
+  process.exit(1);
+}
 const { open, problems, close } = await launch({ width, height });
 try {
   const page = await open('&seed=7');
