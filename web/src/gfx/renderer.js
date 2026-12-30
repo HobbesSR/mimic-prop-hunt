@@ -1,5 +1,4 @@
 // Turns a session's view into a picture.
-import { INK } from '../palette.js';
 import * as THREE from 'three';
 import { ALIKE, CART_ROLL, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KIT, KIT_RACK, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, ease, lerp, wrap } from '../session.js';
@@ -18,12 +17,11 @@ import { Jets } from './jet.js';
 import { Air, Spores } from './gas.js';
 import { model, propGeometry, stationGeometry } from './models.js';
 import { MACHINES, SECTOR_PAINT, banks } from '../regions.js';
-import { BROKEN, paint } from '../glyphs.js';
-import { NEEDS, fault, peg } from '../workshop.js';
+import { fault, peg } from '../workshop.js';
 import { kitGeometry, tornHarness } from './workshop.js';
 import { stringLights } from './strings.js';
 import { plumb, tankSign } from './spray-line.js';
-import { bayBoard, doorBoard, doorSigns, gatePlates, label, liftBoard, valveBadge } from './boards.js';
+import { bayBoard, doorBoard, doorSigns, gatePlates, label, liftBoard, servicePlate } from './boards.js';
 import { Spinners } from './spinners.js';
 import { reaches, stoppage, valveNumber } from '../spray-line.js';
 import { Find } from './find.js';
@@ -451,23 +449,9 @@ export class Renderer {
   #plate(key, number = 0) {
     const id = number ? key + ' ' + number : key;
     if (this.plateArt.has(id)) return this.plateArt.get(id);
-    const { c, g, texture } = this.#canvas(number ? 384 : 256, 256), [icon, ...needs] = key.split(' ');
+    const { g, texture } = this.#canvas(number ? 384 : 256, 256);
     texture.colorSpace = THREE.SRGBColorSpace;
-    g.fillStyle = '#0b0d0f'; g.fillRect(0, 0, c.width, c.height);
-    if (icon === 'broken') {
-      g.strokeStyle = BROKEN; g.lineWidth = 8; g.strokeRect(6, 6, 244, 244);
-      paint(g, 'broken', 78, 20, 100, BROKEN);
-      needs.forEach((need, i) => paint(g, need, 128 + (i - needs.length / 2) * 108 + 9, 138, 90, NEEDS[need].ink));
-    } else if (icon === 'dry') {
-      // Nothing wrong here. It is what lies between this and the pump.
-      paint(g, 'spray', 58, 26, 140, '#46524c');
-      paint(g, needs[0], 52, 176, 62, BROKEN); paint(g, 'broken', 142, 176, 62, BROKEN);
-    } else if (needs.length) {
-      paint(g, icon, 14, 80, 96, INK.mist); paint(g, needs[0], 150, 80, 96, INK.mist);
-      g.strokeStyle = INK.mist; g.lineWidth = 10; g.lineCap = g.lineJoin = 'round';
-      g.beginPath(); g.moveTo(120, 108); g.lineTo(138, 128); g.lineTo(120, 148); g.stroke();
-    } else if (icon) paint(g, icon, 48, 48, 160, INK.mist);
-    if (number) valveBadge(g, 320, 128, 54, number);
+    servicePlate(g, key, number);
     this.mineResources.add(texture);
     this.plateArt.set(id, texture);
     return texture;
