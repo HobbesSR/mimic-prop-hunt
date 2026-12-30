@@ -17,6 +17,7 @@ Run the narrowest check that would fail if the edit were wrong. For a direct `no
 | Changed | Read first | Quick check |
 | --- | --- | --- |
 | A rule in `core/src/sim.rs` or `core/src/sim/miner.rs` | Its child of [14](14-match-rules.md), [22.1](22.1-core.md) | `cargo test --release --tests --manifest-path core/Cargo.toml` |
+| The shared test controls in `core/tests/common/mod.rs` | `aim_at` and `drive_job` there, and their callers in `rules.rs` and `workshop.rs` | `cargo test --release --manifest-path core/Cargo.toml --test rules --test workshop` |
 | A number in `core/src/tuning.rs` | [42.1](42.1-balance.md) | `npm run balance -- 200 4 3`, before and after |
 | Bots | [22.7](22.7-bots.md) | The same |
 | Snapshot or exports | [22.2](22.2-core-boundary.md), [15.1](15.1-private-matches.md) | `node --test tests/core.test.mjs tests/private.test.mjs` |
