@@ -10,7 +10,7 @@
 | Reaching into a mimic uses the prop's lock, then grapples on the last pull | Built | [14.2](14.2-mimics.md#grabbing) |
 | Four arms seize a suit, both hands brace and the mouth [swallows the catch](22.4.3.1-swallow.md) | Built | [22.4.3](22.4.3-contact.md) |
 | Suits step around one another, lift cells by the handles, swing the pick into a crystal and turn the machines’ handwheels | Built | [22.4.6](22.4.6-miners.md) |
-| Face a hunter with your head up to block its lunge | Built. [A spring at the lock](17.3.10-at-the-lock.md#what-it-settles) | [14.2](14.2-mimics.md#grabbing) |
+| Face a hunter with your head up to block its lunge | Built. [The shell cracks](17.3.10-at-the-lock.md#what-it-settles) before a spring lands | [14.2](14.2-mimics.md#grabbing) |
 | A [scanner](22.4.6-miners.md#inside-the-helmet) and a repellent sprayer | Built. [Gear tags and boosts](14.9-dormant.md#recovery-tags) on trial with `salvage` | [14.1](14.1-miners.md) |
 | Light sears bare skin in proportion to what lands on it: slower legs, weaker grip, slower shape changes. A finished disguise is safe | Built | [14.3](14.3-light-and-acts.md#bright-and-dark) |
 | Spray costs a charge as the jet leaves the can, sends a hunter reeling and leaves a spreading cloud | Built | [14.1](14.1-miners.md#repellent), [14.2](14.2-mimics.md#sprayed) |
