@@ -161,6 +161,12 @@ export class Hud {
   }
   stop() { this.root.hidden = true; }
 
+  /** A paused shift may have no next frame to hide the plan. */
+  closeMap() {
+    this.mapOn = false;
+    this.#class('#map', 'on', false);
+  }
+
   seek(view, history) {
     this.pulled = this.way = 0;
     this.trace = { t: 9, result: null };

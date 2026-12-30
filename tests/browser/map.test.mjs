@@ -4,6 +4,40 @@ import { browser } from './page.mjs';
 
 const { test, ready } = await browser({ width: 1100, height: 670 });
 
+test('the plan closes on pause or loss of focus, even when play misses the Tab release', async () => {
+  const page = await ready('&seed=7');
+  const plan = page.locator('#map');
+  const open = async () => {
+    await page.keyboard.down('Tab');
+    await plan.waitFor();
+  };
+  const pause = async () => {
+    await open();
+    await page.evaluate(() => document.exitPointerLock());
+    await page.waitForSelector('#pause:not([hidden])');
+    await page.keyboard.up('Tab');
+  };
+  await page.click('#home [data-play=miner]');
+  await page.waitForFunction(() => mh.input.locked && mh.game.view?.snap.time > 0);
+  await pause();
+  const stopped = await page.evaluate(() => mh.game.view.snap.time);
+  await page.click('#resume');
+  await page.waitForFunction(t => mh.input.locked && mh.game.view.snap.time > t, stopped);
+  assert.equal(await plan.isVisible(), false, 'resumed without the plan');
+
+  await open();
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  assert.equal(await plan.isVisible(), false, 'lost focus before Tab came up');
+  await page.keyboard.up('Tab');
+
+  await pause();
+  await page.click('#pause [data-quit]');
+  await page.click('#home [data-play=mimic]');
+  await page.waitForFunction(() => mh.game.team === 'mimic' && mh.game.view?.snap.time > 0);
+  assert.equal(await plan.isVisible(), false, 'the next shift starts with a clear view');
+  await page.close();
+});
+
 test('the public pipe diagram follows the first break and the separate feed from the still', async () => {
   const page = await ready();
   await page.evaluate(() => mh.solo('mimic', 7));
