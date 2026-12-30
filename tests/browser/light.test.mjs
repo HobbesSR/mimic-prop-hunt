@@ -7,18 +7,28 @@ import { browser } from './page.mjs';
 
 const { test, ready } = await browser();
 
+function diagnosis({ ordinary, copies, second }) {
+  if (!ordinary.differs && !copies.differs && second.differs) return 'possible tell, copy differs both times';
+  if (!ordinary.differs && copies.differs && !second.differs) return 'one-off in the first copy';
+  if (ordinary.differs && !copies.differs && !second.differs) return 'one-off in the first ordinary render';
+  return 'unsettled';
+}
+
 async function reportDifferences(differences) {
   const shots = new URL('../../.shots/', import.meta.url);
   await mkdir(shots, { recursive: true });
   const folder = await mkdtemp(new URL('settled-', shots));
   const lines = [];
-  for (const { light, kind, first, repeat, between, pictures } of differences) {
+  for (const difference of differences) {
+    const { light, kind, first, second, ordinary, copies, pictures } = difference;
     const prop = KINDS[kind].name;
     for (const [which, png] of Object.entries(pictures)) {
       await writeFile(join(folder, `${light}-${prop}-${which}.png`), Buffer.from(png, 'base64'));
     }
-    const why = between > 1 ? 'ordinary renders varied' : repeat > 1 ? 'copy differs from both' : 'difference did not repeat';
-    lines.push(`${light}, ${prop} (${why}). Largest channel difference against the copy was ${first.worst} (${first.seen} over 12), then ${repeat}. Between ordinary renders it was ${between}.`);
+    lines.push(`${light}, ${prop} (${diagnosis(difference)}). Largest channel differences: `
+      + `first pair ${first.worst} (${first.seen} over 12), second pair ${second.worst}, `
+      + `ordinary renders ${ordinary.worst}, copies ${copies.worst}, `
+      + `first ordinary to second copy ${difference.firstToSecond}, second ordinary to first copy ${difference.secondToFirst}.`);
   }
   assert.fail(`${lines.join('\n')}\nPictures in ${folder}`);
 }
@@ -74,7 +84,7 @@ test('a settled mimic is drawn exactly like the prop it copies, by the lamps, by
         worst = Math.max(worst, d);
         if (d > 12) seen++;
       }
-      return { worst, seen };
+      return { worst, seen, differs: worst > 1 };
     };
     const picture = pixels => {
       const canvas = document.createElement('canvas');
@@ -95,14 +105,21 @@ test('a settled mimic is drawn exactly like the prop it copies, by the lamps, by
       let again;
       for (const [i, prop] of list.entries()) {
         const first = apart(real[i], disguised[i]);
-        if (first.worst <= 1) continue;
-        // The first pair has failed. Draw the same set again to find out which picture changed.
-        again ??= shoot(scenery.props, [], by);
+        if (!first.differs) continue;
+        // The first pair has failed. Repeat both sets in order to see which picture changed.
+        again ??= { real: shoot(scenery.props, [], by), disguised: shoot(away, copies, by) };
+        const secondReal = again.real[i], secondCopy = again.disguised[i];
         differences.push({
           light: by === 'own' ? 'headlamp' : by, kind: prop.kind, first,
-          repeat: apart(again[i], disguised[i]).worst,
-          between: apart(real[i], again[i]).worst,
-          pictures: { original: picture(real[i]), copy: picture(disguised[i]), repeat: picture(again[i]) },
+          second: apart(secondReal, secondCopy),
+          ordinary: apart(real[i], secondReal),
+          copies: apart(disguised[i], secondCopy),
+          firstToSecond: apart(real[i], secondCopy).worst,
+          secondToFirst: apart(secondReal, disguised[i]).worst,
+          pictures: {
+            'ordinary-1': picture(real[i]), 'copy-1': picture(disguised[i]),
+            'ordinary-2': picture(secondReal), 'copy-2': picture(secondCopy),
+          },
         });
       }
       const missing = shoot(away, [], by).map((shot, i) => apart(real[i], shot).seen);
