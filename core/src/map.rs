@@ -1,4 +1,4 @@
-//! The mine. Carve a layout from the match seed, then derive its walls, light, props and loot.
+//! The mine. Carve the rock from the match seed, then furnish it. Private matches use a separate deal.
 //!
 //! Walls are a signed distance field rather than segments. Collision, line of sight, the light bake,
 //! the wall mesh and the renderer's soft shadows all read the same field, so they cannot disagree.
@@ -156,7 +156,7 @@ const PALETTE: [&[u8]; SECTORS] = [
 ];
 const CLUSTERS: [usize; SECTORS] = [5, 15, 13, 17, 17, 20];
 
-/// Nothing here runs out, and nobody needs any of it to escape. See `Workshop::deal`.
+/// What a prop holds. Cradles take cells and `Workshop::deal` puts finds under shut lids.
 #[derive(Clone, Copy, PartialEq, Debug)]
 #[repr(u8)]
 pub enum Loot {
@@ -382,7 +382,7 @@ impl Vein {
     }
 }
 
-/// A lamp. `sector` is a light channel: 0..6 follow their sector's power, 6 is the emergency circuit.
+/// `sector` names the light channel for a region, the emergency circuit or the glow in the lift shaft.
 #[derive(Clone, Copy, Debug)]
 pub struct Lamp {
     pub pos: V2,
@@ -436,7 +436,7 @@ impl Map {
         Self::with_nav(rng, LIFT_CELLS[0]).0
     }
 
-    /// Every seed digs the same mine for any crew. Only the sockets by the lift differ.
+    /// The crew size first matters when we furnish the mine. Each lift socket draws a tint.
     pub(crate) fn with_nav(rng: &mut Rng, sockets: usize) -> (Map, Nav) {
         let mut map = Self::carve(rng);
         // A pair of innocent-looking stacks can close the only detour.
@@ -481,8 +481,8 @@ impl Map {
         self.props.iter().take_while(|p| p.kind == CRADLE).count()
     }
 
-    /// Everything a browser needs besides the seed to draw a private mine and walk in it: the fixtures, seams and
-    /// cradles, each list with its length in front. `outline` reads it.
+    /// The part of a private mine that `outline` needs besides the seed. The three counts come first,
+    /// followed by the fixtures, seams and cradles in that order.
     pub fn plan(&self) -> Vec<f32> {
         let mut out = vec![self.stations.len() as f32, self.veins.len() as f32, self.fixed_props() as f32];
         out.extend(self.stations.iter().flat_map(|s| [s.what as u8 as f32, s.pos.x, s.pos.z, s.yaw, s.sector as f32]));
@@ -1252,8 +1252,8 @@ impl Map {
         let mut lanes = vec![];
         let new = |kind: u8, pos: V2, yaw: f32, rng: &mut Rng| Prop { kind, tint: rng.below(4) as u8, pos, yaw, loot: Loot::Empty, used: false };
 
-        // The lift's own cradles in a row on the wall behind it, and then one for each region's lamps,
-        // so that nothing else takes the floor they need. A hunter that copies one can stand here too.
+        // Put the lift sockets and regional cradles first so nothing else takes the floor they
+        // need. A private match gives every player this first part of the prop list.
         for k in 0..sockets {
             let out = SOCKETS_AT.x + SOCKET_GAP * (k % (sockets / 2)) as f32;
             let side = if k < sockets / 2 { -1.0 } else { 1.0 };
@@ -1352,7 +1352,7 @@ impl Map {
         // nobody will think to reach into, until it shuts.
         let mut boxes: Vec<usize> = (0..self.props.len()).filter(|&i| self.props[i].kind != CRADLE && KINDS[self.props[i].kind as usize].container).collect();
         rng.shuffle(&mut boxes);
-        // They began at the trunk. One box in a first room was missed, and the rest that are shut lie as far in as there are any.
+        // Favour one box in a first room where there is one, then the boxes furthest in.
         let mut missed = [false; SECTORS];
         boxes.sort_by_cached_key(|&i| {
             let (s, rung) = (self.sector_at(self.props[i].pos), self.rung(self.props[i].front(0.5)));
@@ -1373,8 +1373,11 @@ impl Map {
 
 #[test]
 fn reserve_mine_is_accessible_on_its_first_packing() {
-    let (map, nav) = Map::reserve(LIFT_CELLS[0]);
-    assert!(map.accessible(&nav));
+    for sockets in std::collections::BTreeSet::from(LIFT_CELLS) {
+        let (map, nav) = Map::reserve(sockets);
+        assert_eq!(map.sockets.len(), sockets);
+        assert!(map.accessible(&nav), "{sockets} lift sockets");
+    }
 }
 
 /// Fill unknown tiles from their known neighbours, outward.
