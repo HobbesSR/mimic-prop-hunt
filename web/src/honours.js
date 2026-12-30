@@ -1,5 +1,5 @@
 // What a shift was like for each person in it, worked out from the core's report. No page needed.
-import { END, KINDS, OUTCOME, TICK } from './core.js';
+import { END, KINDS, OUTCOME } from './core.js';
 import { propPicture } from './illustrations.js';
 import { aboard } from './stage.js';
 import { crewState } from './cast.js';
@@ -43,13 +43,18 @@ const total = (list) => list.reduce((n, x) => n + x, 0);
 
 /** Every hiding place worth a mark, with who it caught. A shell that never settled is not one. */
 export function hidingPlaces(report) {
-  const places = report.hides.map((h) => {
-    // Both clocks stop when the shell opens, even if the arms only catch up later.
-    const struck = h.end === END.sprang || h.end === END.opened;
-    const caught = report.fates.findIndex((f, slot) => struck && f && f.by === h.slot && !f.native && f.kind === h.kind && Math.abs(f.waited - (h.to - h.from)) < TICK / 2
-      && report.beats.some((b) => b.what === 'eaten' && b.a === slot && b.time >= h.to));
-    return { ...h, time: h.to - h.from, walked: total(h.passes), caught };
-  }).filter((h) => h.time >= 3 || h.caught >= 0);
+  const victims = new Map();
+  for (const { what, time, a: victim, b: hunter } of report.beats) {
+    if (what !== 'eaten') continue;
+    const fate = report.fates[victim];
+    if (!fate || fate.native || fate.by !== hunter) continue;
+    // A hunter cannot hide again while holding someone. Equal waits can belong to different catches.
+    const hide = report.hides.findLast((h) => h.slot === hunter && h.to <= time);
+    if (hide && hide.kind === fate.kind && hide.end === fate.how) victims.set(hide, victim);
+  }
+  const places = report.hides.map((h) => ({
+    ...h, time: h.to - h.from, walked: total(h.passes), caught: victims.get(h) ?? -1,
+  })).filter((h) => h.time >= 3 || h.caught >= 0);
   const worth = (h) => (h.caught >= 0 ? 40 : 0) + h.walked * 25 + h.fooled * 35 + h.time;
   return places.sort((p, q) => worth(q) - worth(p));
 }
