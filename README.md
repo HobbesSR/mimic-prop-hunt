@@ -24,14 +24,14 @@ The miners aren’t completely defenseless. A gas pumped up from the deep happen
 
 [![Seat blue cells and load gold ore. Steady the call box needle in green, then board the lift.](media/first-order.png)](media/first-order.png)
 
-**How to play** and **Tutorials** open with **The shift**. Play a picture or turn the page.
+Your first visit to **How to play** or **Tutorials** opens **The shift**. Play a picture or turn the page.
 
 Learn the way home first. Yellow signs lead back to the **Shaft**. Hold **Tab** for the map. Fill both gauges to call the lift. The klaxon brings company. Save a burst for the gate.
 
 | Power cells → sockets | Richium → cart |
 | --- | --- |
 | ![A blue cell lights a cradle on the wall.](web/assets/guide-cell.webp) | ![A seam of gold crystals in the rock.](web/assets/guide-ore.webp) |
-| Hold **E** and slide the cell out. The room goes dark. **F** lights your lamp. Boxes on the gauge? Search lids with **amber catches** for more cells. | Hold **E** and guide the pick over each crystal. Look down and tap **E** to take the ore. |
+| Hold **E** and slide the cell out. The region goes dark. **F** lights your lamp. Boxes on the gauge? Search lids with **amber catches** for more cells. | Hold **E** and guide the pick over each crystal. Look down and tap **E** to take the ore. |
 
 **Go in pairs.** One carries. One draws spray with **R**. With both hands full, drawing spray drops your load.
 
@@ -53,7 +53,7 @@ In **Tutorials → Miners**, watch a job, then choose **Try it**. The film waits
 
 **As a miner**, face an approaching hunter to spoil its lunge. At a lock your eyes are down. Even a head-on attack can catch you. Out of spray? Tap **E** beside a pinned friend and pull with the swing.
 
-**As a mimic**, tap **E** to copy a prop. Shut its lid with **F**. Press **Space** to fold, then listen. Wait for the last pull or spring at a turned back with **left click**. A second hunter can take the rescuer. Stop every rider to win. Stow away with a miner and the crew still wins.
+**As a mimic**, tap **E** to copy a prop. Shut its lid with **F**. Press **Space** to fold, then listen. Wait for the last pull or spring at a turned back with **left click**. A second hunter can take the rescuer. Stop every rider to win. Stow away with a free miner and the crew still wins.
 
 ## What changes on the next trip
 
