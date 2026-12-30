@@ -34,9 +34,10 @@ for (const [who, slot, seed] of [['miner', 0, 11], ['hunter', 4, 12]]) {
     const told = walk(seed, slot, 6);
     assert.ok(told.frames.length > 100);
     const out = await page.evaluate(async ({ seed, plan, frames, width, height }) => {
-      // Stop the game's own loop, and draw by hand.
+      // Stop the game's own loop and let its queued frame finish before loading the outline.
+      const nextFrame = window.requestAnimationFrame.bind(window);
       window.requestAnimationFrame = () => 0;
-      await new Promise((ok) => setTimeout(ok, 100));
+      await new Promise(nextFrame);
       mh.solo('miner', 7);
       const old = mh.game.session.game, { wasm } = old, { renderer } = mh, gl = renderer.gl.getContext();
       const at = wasm.plan_new(plan.length);
