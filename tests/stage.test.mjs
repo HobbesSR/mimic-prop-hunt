@@ -15,14 +15,16 @@ const open = (seed, team, miners = 4) => {
 };
 const names = { mine: 'Harrow Deep', shift: 1 };
 
-test('the ride down lets go of everyone exactly where the match has them', () => {
-  for (const [team, miners] of [['miner', 4], ['miner', 8], ['mimic', 6]]) {
+test('the ride down gives the crew its order and lets everyone go where the match has them', () => {
+  // Six miners start with a cell already in. The order still names the whole wall.
+  for (const [team, miners] of [['miner', 4], ['miner', 6], ['miner', 8], ['mimic', 6]]) {
     const { session, live, reach } = open(11, team, miners);
     const desk = session.game.scenery().stations.find((s) => s.what === STATION.lift);
     const before = structuredClone(live), ride = new RideDown(live, reach, names);
-    let staged, turned = 0, steps = 0, highest = 0;
+    let staged, lastNote, turned = 0, steps = 0, highest = 0;
     while (!ride.done) {
       staged = ride.dress(TICK, live);
+      if (staged.stage.title) lastNote = staged.stage.title.note;
       turned += staged.stage.turn;
       steps += staged.events.filter((e) => e.what === 'footstep').length;
       highest = Math.max(highest, staged.stage.lift);
@@ -44,6 +46,8 @@ test('the ride down lets go of everyone exactly where the match has them', () =>
       if (!a.mimic) assert.ok(Math.abs(Math.sin((a.yaw - b.yaw) / 2)) < 0.02);
     }
     if (team === 'miner') {
+      const { coresNeeded, quota } = live.snap;
+      assert.equal(lastNote, `Fill all ${coresNeeded} sockets with power cells and load ${quota} richium.`);
       const me = live.actors.get(live.snap.slot);
       assert.ok(Math.abs(Math.sin((ride.facing + turned - me.yaw) / 2)) < 0.02, 'the camera hands over facing the way out');
     }
