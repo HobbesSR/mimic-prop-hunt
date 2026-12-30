@@ -273,6 +273,15 @@ struct Hunter {
 }
 
 impl Exposure {
+    // A spell in progress can qualify as renewed, but has no recovery to measure.
+    fn record_spell(&mut self, duration: f32, displacement: Option<f32>) {
+        if let Some(distance) = displacement {
+            self.displacement.push(distance);
+            self.spells.push(duration);
+        }
+        self.long_spells += (duration >= REPELLED + 5.0) as usize;
+    }
+
     fn sample(&mut self, sim: &Sim, hunter: &mut Hunter, actor: &Actor, slot: usize) {
         let roaming = actor.alive && !hunter.hidden && actor.grip == Grip::Open && actor.repelled <= 0.0;
         let bright = actor.glare > SEAR;
@@ -393,6 +402,21 @@ impl Exposure {
     }
 }
 
+#[test]
+fn five_extra_seconds_count_as_renewed_even_at_match_end() {
+    let threshold = REPELLED + 5.0;
+    for displacement in [Some(2.0), None] {
+        let mut exposure = Exposure::default();
+        for (duration, expected) in [(REPELLED, 0), (threshold - DT, 0), (threshold, 1), (threshold + DT, 2)] {
+            exposure.record_spell(duration, displacement);
+            assert_eq!(exposure.long_spells, expected, "{duration}s, displacement {displacement:?}");
+        }
+        let completed = if displacement.is_some() { 4 } else { 0 };
+        assert_eq!(exposure.spells.len(), completed);
+        assert_eq!(exposure.displacement.len(), completed);
+    }
+}
+
 /// One uninterrupted spell as a prop, including one still in progress at the end.
 #[derive(Default)]
 struct Hide {
@@ -503,11 +527,8 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
         if exposure {
             for (hunter, actor) in hunters.iter_mut().zip(&sim.actors).skip(miners) {
                 if actor.repelled <= 0.0 && let Some((start, from)) = hunter.sprayed.take() {
-                    attacks.displacement.push(actor.pos.dist(from));
                     hunter.ready = Some(sim.tick);
-                    let duration = (sim.tick - start) as f32 * DT;
-                    attacks.spells.push(duration);
-                    attacks.long_spells += (duration > REPELLED + 5.0) as usize;
+                    attacks.record_spell((sim.tick - start) as f32 * DT, Some(actor.pos.dist(from)));
                     let close = sim.actors[..miners].iter().any(|miner| {
                         miner.alive && !miner.escaped && miner.free() && miner.pos.dist(actor.pos) <= 4.0 && sim.map.sees(miner.pos, actor.pos)
                     });
@@ -577,7 +598,7 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
     if exposure {
         for hunter in hunters.iter().skip(miners) {
             if let Some((start, _)) = hunter.sprayed {
-                attacks.long_spells += (((sim.tick - start) as f32 * DT) > 8.0) as usize;
+                attacks.record_spell((sim.tick - start) as f32 * DT, None);
             }
         }
     }
