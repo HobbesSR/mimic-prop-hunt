@@ -23,13 +23,13 @@
 | Broken cradles drag the grid down and the lamps dip harder | Built. [Player feedback](17.3.5-what-feeds-the-lamps.md#something-to-wait-for) led to [deeper dips](42.3.42-what-feeds-the-lamps.md#dips-that-hit-the-dark) | [14.7](14.7-gas.md#the-grid) |
 | Mimics are faster the darker it is, and see the dark as cold and light and miners as hot | Built | [14.3](14.3-light-and-acts.md#bright-and-dark), [22.4.5](22.4.5-mimic-sight.md) |
 | Fill the lift wall with the mine's power cells | Built. Take a cell back to relight a region until the call | [14.4](14.4-lift-and-objectives.md#cells) |
-| Optional repairs to the pump, press, still, kit maker and batteries | Built, not yet played by people. [Trial](42.3.33-cells-and-light.md) | [14.4](14.4-lift-and-objectives.md#the-machines) |
-| Repairs share tools and [kits](14.6-workshop.md#repair-kits) from the crimper or the kit maker | Built, not yet played by people. [The design](42.3.30-wires-and-pipes.md) | [14.6](14.6-workshop.md#mending) |
+| Optional repairs to the pump, press, still, kit maker and batteries | Built. [Played by the owner](17.3.7-after-the-foundation.md#in-play) · [Bot runs](42.3.33-cells-and-light.md) | [14.4](14.4-lift-and-objectives.md#the-machines) |
+| Repairs share tools and [kits](14.6-workshop.md#repair-kits) from the crimper or the kit maker | Built. [Played by the owner](17.3.7-after-the-foundation.md#in-play) · [Design](42.3.30-wires-and-pipes.md) | [14.6](14.6-workshop.md#mending) |
 | The lift needs cells from under lids | Built. Tools and collars come with fuel or a flare for the finder | [14.6](14.6-workshop.md#finds) |
 | Dug rooms lit by string lights | Built | [14.7](14.7-gas.md#string-lights) |
 | Starting flares, gas wear on tools, a light board to cut, spare cans and a full tool wall | Built and asleep | [14.9](14.9-dormant.md) |
-| A dead grid leaves the crew in the dark with the same work to do, and hunters stronger by the minute | Built, not yet played by people. [The trial](42.3.31-the-dark-and-the-lift.md) | [14.7](14.7-gas.md#when-the-grid-goes) |
-| Pull a friend out by hand, swinging after the weak side of the arms. Light widens it | Built. The swing is new and not yet played by people. [Trial](42.3.43-arms-and-far-rooms.md) | [14.8](14.8-pulling-free.md) |
+| A dead grid leaves the crew in the dark with the same work to do, and hunters stronger by the minute | Built. [Played by the owner](17.3.7-after-the-foundation.md#in-play) · [Bot runs](42.3.31-the-dark-and-the-lift.md) | [14.7](14.7-gas.md#when-the-grid-goes) |
+| Pull a friend out by hand, swinging after the weak side of the arms. Light widens it | Built. [Played by the owner](17.3.7-after-the-foundation.md#in-play) · [Bot test](42.3.43-arms-and-far-rooms.md#swinging-not-timing) | [14.8](14.8-pulling-free.md) |
 | One trunk from the lift, rooms hung off it, dim ends, optional cuts between them and small workings at the ends | Built | [14.4](14.4-lift-and-objectives.md#finding-a-route), [22.6](22.6-mine-and-light.md#the-mine) |
 | The ride down and each side's ending | Built | [22.3.1](22.3.1-stages.md) |
 | Watch an encounter, try it, then see the other side | Built. [The shift](22.3.4.1-the-shift.md) in pictures, a field guide, signs and tutorials that wait at each cue | [22.3.4](22.3.4-first-shift.md) |
