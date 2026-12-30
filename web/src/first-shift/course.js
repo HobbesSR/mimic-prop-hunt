@@ -347,7 +347,7 @@ const crew = [
         demo: lightTheAisle, delay: 30, signal: 'Headlamp', passed: r => r.now.me.lamp && r.now.me.core },
     ],
     failed: r => r.index === 2 && !r.now.me.core ? 'The cell left your hands. Keep it with you and switch on your headlamp.' : '',
-    end: 'The machines run on without it. Carry it to a socket by the lift, or to a cradle whose region is dark. Drawing spray drops it. You can’t run with a cell unless you wear the harness, so a teammate with a full can makes a good escort.',
+    end: 'The machines run on without it. Carry it to a socket by the lift, or to a cradle whose region is dark. Without a harness, drawing spray drops the cell and you can’t run with it. A teammate with a full can makes a good escort.',
   },
   {
     id: 'ore', title: 'Gold in the rock', skill: 'Mine and load ore',
@@ -443,7 +443,7 @@ const workshop = [
       { ...pull('Seat the cell', 'Hold E and slide the cell down into the cradle.', r => r.now.regions[5].lit, ring), guide: toRing },
     ],
     failed: r => !r.now.me.core && !r.now.regions[5].cell ? 'The cell left your hands. Keep hold of it and put it in the cradle.' : '',
-    end: 'Hunters are weaker in the light. The sockets by the lift are cradles too, so you can borrow a cell back whenever a region needs it.',
+    end: 'Hunters are weaker in the light. The sockets by the lift are cradles too. You can borrow a cell back until someone calls the lift.',
   },
   {
     id: 'kit', title: 'The kit maker', skill: 'Make a kit',
