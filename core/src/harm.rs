@@ -12,7 +12,7 @@ use crate::tuning::GLARE;
 
 /// Tiles along each side of the square that a hunter is told about.
 pub const SIDE: usize = 48;
-/// Marks the message, where a snapshot has its version and a report its own mark.
+/// Marks the message where a snapshot has its tick and a report its own mark.
 pub const MARK: f32 = -2.0;
 /// A tile is told again once it is this far from what was last said, out of 255.
 const NEWS: u8 = 4;

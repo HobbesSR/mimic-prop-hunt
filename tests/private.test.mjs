@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { ALIKE, AWAKE, DISGUISED, KINDS, TICK, decode, loadCore, propAt } from '../web/src/core.js';
+import { ALIKE, AWAKE, DISGUISED, FOCUS, KINDS, TICK, decode, loadCore, propAt } from '../web/src/core.js';
 import { NetSession } from '../web/src/session.js';
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
@@ -19,8 +19,11 @@ for (const awake of [0, AWAKE.salvage]) test(`a client can build the rock and th
     const [real, known, elsewhere] = [one, outline, other].map((g) => g.scenery());
     assert.deepEqual(known.sdf, real.sdf);
     assert.deepEqual(known.stations, real.stations);
+    assert.deepEqual(known.veins, real.veins);
     assert.ok(known.outline && !real.outline);
-    assert.ok(known.props.length < 20 && known.props.every((p, h) => p.kind === real.props[h].kind && place(p) === place(real.props[h])), `${known.props.length} fixed: ${[...new Set(known.props.map((p) => KINDS[p.kind]?.name))]}`);
+    assert.ok(known.props.length > 0 && known.props.length < 20);
+    assert.deepEqual(known.props, real.props.filter((p) => KINDS[p.kind].name === 'cell cradle'));
+    assert.deepEqual(known.props, real.props.slice(0, known.props.length), 'the cradles keep their handles');
     // The same seed under another secret has the same rock and other furniture.
     assert.deepEqual(elsewhere.sdf, real.sdf);
     const boxes = new Set(real.props.slice(known.props.length).map(place));
@@ -32,22 +35,26 @@ for (const awake of [0, AWAKE.salvage]) test(`a client can build the rock and th
 });
 
 test('there is room to draw every prop at once, as when a match ends', () => {
+  let checked = 0;
   for (let seed = 1; seed <= 30; seed++) {
     const game = core.privateGame(seed, 8, 4, secret(seed));
     if (!game) continue;
+    checked++;
     const alike = KINDS.map(() => 0);
     for (const p of game.scenery().props) alike[p.kind]++;
     game.free();
     // Every hunter could be wearing the commonest.
     assert.ok(Math.max(...alike) + 4 <= ALIKE, `${Math.max(...alike)} of a kind in mine ${seed}`);
   }
+  assert.ok(checked > 0, 'at least one mine could be furnished');
 });
 
 test('a miner is shown real props and copies alike, and a hunter is told which are which', () => {
-  const game = start(21), scenery = core.outline({ seed: 21, miners: MINERS, mimics: MIMICS, plan: game.plan() }).scenery();
-  let copies = 0, focused = 0;
+  const game = start(21), outline = core.outline({ seed: 21, miners: MINERS, mimics: MIMICS, plan: game.plan() });
+  let copies = 0, focused = 0, shared = 0, folded = 0;
   try {
-    const numbers = new Map(), real = new Map(game.scenery().props.map((p, h) => [place(p), h]));
+    const scenery = outline.scenery(), real = new Map(game.scenery().props.map((p, h) => [place(p), h]));
+    const places = new Map(), numbers = new Map();
     for (let tick = 0; tick < 60 * 150; tick++) {
       game.step();
       if (tick % 15) continue;
@@ -56,18 +63,29 @@ test('a miner is shown real props and copies alike, and a hunter is told which a
       for (const p of miner.disguised) {
         assert.ok(p.handle >= 2000, `${p.handle} is no true handle`);
         // The number belongs to the prop, for everybody in the crew and for as long as it stands there.
-        assert.equal(mate.disguised.find((q) => place(q) === place(p))?.handle ?? p.handle, p.handle);
-        if (numbers.has(p.handle)) assert.equal(numbers.get(p.handle), place(p));
-        numbers.set(p.handle, place(p));
-        copies += !real.has(place(p));
+        const at = place(p), same = mate.disguised.find((q) => place(q) === at);
+        if (same) { shared++; assert.equal(same.handle, p.handle); }
+        if (places.has(p.handle)) assert.equal(places.get(p.handle), at);
+        places.set(p.handle, at);
+        // A hunter can fold again on the same spot under a new number. Real props keep theirs.
+        if (real.has(at)) {
+          if (numbers.has(at)) assert.equal(numbers.get(at), p.handle);
+          numbers.set(at, p.handle);
+        } else copies++;
       }
       assert.deepEqual(miner.disguised.map((p) => p.handle), miner.disguised.map((p) => p.handle).sort((a, b) => a - b));
       assert.equal(miner.actors.filter((a) => a.mimic).some((a) => a.set === 1), false);
-      if (miner.me.focus === 1) { focused++; assert.ok(propAt(scenery, miner, miner.me.focusId), 'what a miner faces is in the list'); }
-      for (const p of hunter.disguised) assert.equal(p.handle < DISGUISED ? real.get(place(p)) : p.handle, p.handle);
+      if (miner.me.focus === FOCUS.prop) { focused++; assert.ok(propAt(scenery, miner, miner.me.focusId), 'what a miner faces is in the list'); }
+      const hive = hunter.actors.filter((a) => a.mimic && a.alive && !a.native && a.set === 1);
+      const shells = hunter.disguised.filter((p) => p.handle >= DISGUISED);
+      assert.deepEqual(shells.map((p) => [p.handle, place(p)]), hive.map((a) => [DISGUISED + a.slot, place(a)]));
+      folded += hive.length;
+      for (const p of hunter.disguised) if (p.handle < DISGUISED) assert.equal(p.handle, real.get(place(p)));
     }
     assert.ok(copies && focused, `${copies} copies seen and ${focused} props faced`);
+    assert.ok(shared && folded, `${shared} shared sightings and ${folded} folded hunters`);
   } finally {
+    outline.free();
     game.free();
   }
 });
@@ -108,8 +126,7 @@ test('walking among props that come into view never pulls the player about', () 
   }
 });
 
-test('a cheat that reads everything it is sent can only guess at a prop it has just met', () => {
-  // Written as a cheat would be: it scores each prop on first sight by every number that came with it.
+test('no single rank by order, number, turn, lid or tint gives away a copy at first sight', () => {
   const met = [];
   for (let seed = 1; seed <= 8; seed++) {
     const game = start(seed), known = new Set(), real = new Set(game.scenery().props.map(place));

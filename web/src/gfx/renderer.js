@@ -441,7 +441,8 @@ export class Renderer {
       } else mount(mesh, 'service', back);
       face.position.z = 0.017;
       this.mineResources.add(back.geometry);
-      this.panels.push(back);
+      // Echo sight hides the cradle's hanger. The fault alone controls its backing.
+      this.panels.push(what === STATION.receptacle ? mesh : back);
       back.add(face);
       return { face, back, number, at: { what, sector } };
     });

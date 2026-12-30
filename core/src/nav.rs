@@ -14,7 +14,7 @@ fn tightness(clearance: f32) -> f32 {
 
 pub struct Nav {
     free: Vec<bool>,
-    /// Places to stop and look around, chosen from the floor plan alone.
+    /// Places to stop and look around, on reachable tiles near open stretches of floor.
     pub survey: Vec<V2>,
     /// Extra cost beside walls and props, so paths keep off the corners.
     tight: Vec<f32>,
@@ -246,14 +246,10 @@ impl Nav {
 
     /// Every tile reachable on foot from a point.
     pub fn flood(&self, from: V2) -> Vec<bool> {
-        self.flood_where(from, |_| true)
-    }
-
-    fn flood_where(&self, from: V2, enter: impl Fn(V2) -> bool) -> Vec<bool> {
         let mut seen = vec![false; TX * TZ];
         let mut stack = vec![Map::tile(self.nearest(from))];
         while let Some(i) = stack.pop() {
-            if seen[i] || !self.free[i] || !enter(centre(i)) {
+            if seen[i] || !self.free[i] {
                 continue;
             }
             seen[i] = true;

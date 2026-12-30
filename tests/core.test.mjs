@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { AWAKE, BTN, CRADLES_LEAST, DISGUISED, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, ORE_CAP, PULL_ARC, SEAR, SIZE, STATION, TICK, WHAT, decode, isReport, loadCore, readReport } from '../web/src/core.js';
+import { AWAKE, BLOWS, BTN, CRADLES_LEAST, DISGUISED, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LOOSE, ORE_CAP, PULLS, PULL_ARC, QUARTERS, SEAR, SIZE, STATION, TICK, WHAT, decode, isReport, loadCore, readReport, waking } from '../web/src/core.js';
 import { shared } from '../web/src/gfx/shaders.js';
 import { Harm, isHarm } from '../web/src/harm.js';
 import { LocalSession, NetSession } from '../web/src/session.js';
@@ -86,6 +86,13 @@ test('a visible copy stays tied to the chosen prop when the hunter looks elsewhe
 
 test('names and numbers copied from Rust still match it', async () => {
   const sim = await rust('sim.rs');
+  assert.match(sim, new RegExp(`DISGUISED: usize = ${DISGUISED};`));
+  const dormant = await rust('dormant.rs');
+  for (const [name, bit] of Object.entries({ ...AWAKE, all: waking('all') })) {
+    const key = name.replace(/[A-Z]/g, '_$&').toUpperCase();
+    assert.ok(dormant.includes(`pub const ${key}: Self = Self(${bit});`), key);
+  }
+  assert.equal(waking('case-calls'), 0, 'the retired bit stays unused');
   const variants = sim.match(/pub enum What \{([\s\S]*?)\n\}/)[1].replace(/\/\/.*$/gm, '').split(',').map((s) => s.trim()).filter(Boolean);
   assert.deepEqual(variants.map((v) => v.replace(/\s*=.*/, '')).map((v) => v[0].toLowerCase() + v.slice(1)), WHAT);
   for (const [name, bit] of Object.entries(BTN)) {
@@ -109,8 +116,10 @@ test('names and numbers copied from Rust still match it', async () => {
   const map = await rust('map.rs');
   const rows = [...map.match(/pub const KINDS: \[Kind; \d+\] = \[([\s\S]*?)\n\];/)[1].matchAll(/kind\(([\d.]+), ([\d.]+), ([\d.]+),/g)].map((m) => m.slice(1).map(Number));
   assert.deepEqual(rows, KINDS.map((k) => [k.hx, k.hz, k.h]));
+  const work = await rust('work.rs');
+  for (const [name, value] of Object.entries({ BLOWS, PULLS, QUARTERS })) assert.ok(work.includes(`const ${name}: usize = ${value};`), name);
   const tuning = await rust('tuning.rs');
-  for (const [name, value] of Object.entries({ CRADLES_LEAST, KIT_RACK, ORE_CAP, PULL_ARC, SEAR })) assert.equal(+tuning.match(new RegExp(`const ${name}: \\w+ = ([\\d.]+);`))[1], value, name);
+  for (const [name, value] of Object.entries({ CRADLES_LEAST, KIT_RACK, LOOSE, ORE_CAP, PULL_ARC, SEAR })) assert.equal(+tuning.match(new RegExp(`const ${name}: \\w+ = ([\\d.]+);`))[1], value, name);
 });
 
 for (const awake of [0, AWAKE.salvage]) test(`a snapshot decodes to exactly its own length, whoever it is for (awake ${awake})`, () => {
@@ -317,6 +326,17 @@ test('a hunter is told how much light is on it, and a miner how bright the room 
     assert.ok(seen < 0.6);
     // The tank by the lift starts with two sprays for each miner.
     assert.equal(decode(game.snapshot(slot)).stock, 2);
+
+    // In the same pool of light the room reading can exceed one. Glare on a body cannot.
+    const at = { x: LIFT.x, z: LIFT.z, yaw: 0 };
+    const actors = [{ ...at, slot: 0, mimic: false }, { ...at, slot, mimic: true }];
+    game.pose({ power: Array(8).fill(0), actors });
+    assert.equal(decode(game.snapshot(0)).me.light, 0);
+    game.pose({ power: Array(8).fill(0), actors, flares: [{ ...at, left: 24 }] });
+    assert.ok(decode(game.snapshot(0)).me.light > 1);
+    const glare = game.glare(at.x, at.z);
+    assert.ok(glare > 0 && glare <= 1);
+    assert.equal(decode(game.snapshot(slot)).me.light, glare);
   } finally {
     game.free();
   }
@@ -576,7 +596,7 @@ test('a miner is never told that a set mimic is anything but furniture', () => {
     const s = decode(game.snapshot(0));
     if (s.outcome) break;
     hidden += s.disguised.length;
-    for (const d of s.disguised) assert.ok(!s.actors.some((a) => a.slot === d.handle - 1000), 'listed as a prop and as a mimic');
+    for (const d of s.disguised) assert.ok(!s.actors.some((a) => a.slot === d.handle - DISGUISED), 'listed as a prop and as a mimic');
   }
   assert.ok(hidden > 50, 'mimics did hide');
   game.free();
