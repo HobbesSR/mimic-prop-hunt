@@ -4,7 +4,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 
 ## Miners
 
-- A set mimic is never listed among the actors. It appears as one more prop.
+- During play a set mimic appears only as one more prop. After the outcome the snapshot lists every actor.
 - [Waymarks](14.4-lift-and-objectives.md#waymarks) mark fixtures, seams and drops already on the plan. Props carry neither marks nor [plates](14.4.1-signs.md). Trust the red ring on an [empty cradle](14.4-lift-and-objectives.md#cells). No mimic can copy one.
 - A clear scan is told to the scanner alone, leaves no mark on the prop and [never settles it](14.1-miners.md#scanning). Nor does having been searched, beyond an open lid.
 - A roaming mimic is listed only within about 30 metres, holding someone or exposed.
@@ -17,7 +17,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - A grappled teammate is outlined in red and named at any distance, because rescue is the point. A miner can see both outlines when the two overlap. A free miner aiming a jet at a hunter in a snare or grapple sees the friend they could free. The cone updates as both move.
 - Only the three sides of a [pull](14.8-pulling-free.md) are told its weak side: whoever pulls, the victim and the hunter. Everybody near hears the heaves.
 - A miner working a mechanism sees the close-up across most of the screen, with sound and some peripheral vision. Only the operator gets the layout and the clicks of locks and meters. Other players can hear rummaging and individual pick strikes.
-- Only after rescue is impossible does the victim alone learn the hunter, its shape, wait and bluff. Spectating dead miners see roaming mimics near any living miner. Disguises hold for them too.
+- Only after rescue is impossible does the victim alone learn the hunter, its shape, wait and bluff. Spectating dead miners keep their own viewpoint and gain those of all living miners. Disguises hold for them too.
 - Anyone close can see what a miner holds and hear the can coming out of its holster. A set hunter sees a small echo from the draw. Only the miner sees the charge counter. Both sides can see a tool on a suit. Only fellow miners see it beside the name. The state of the wall, the benches, the kits on the rack and the spray line is public.
 
 ## Mimics

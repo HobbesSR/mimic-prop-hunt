@@ -2,7 +2,7 @@
 //! one module the browser and the Node server both load.
 //!
 //! The exports are plain functions over flat buffers in WASM memory, with no wasm-bindgen, so
-//! there is no generated glue to keep in step. web/src/core.js is the only caller.
+//! there is no generated glue to keep in step. web/src/core.js wraps them for both callers.
 
 pub mod bots;
 pub mod chronicle;
@@ -89,14 +89,16 @@ pub unsafe extern "C" fn game_outline(seed: u32, miners: u32, mimics: u32, awake
     let (miners, mimics, awake) = seats(miners, mimics, awake);
     Sim::outline(seed, &plan, miners, mimics, awake).map_or(std::ptr::null_mut(), game_of)
 }
+
 /// # Safety
-/// `game` came from `game_new` and is not used again.
+/// `game` is a live pointer as for `game!` and is not used again.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn game_free(game: *mut Game) {
     drop(unsafe { Box::from_raw(game) });
 }
 
-/// Every export below takes a pointer from `game_new` that has not been freed.
+/// Each game pointer must be a non-null result of `game_new`, `game_private` or `game_outline`,
+/// still live and exclusively held for this call.
 macro_rules! game {
     ($p:expr) => {
         unsafe { &mut *$p }
@@ -325,7 +327,8 @@ pub unsafe extern "C" fn testbed_flare(game: *mut Game, x: f32, z: f32, left: f3
     game!(game).sim.testbed_flare(v2(x, z), left);
 }
 
-/// `look` is a prop kind, then a tint from bit 8, then open, bare, headlamp and crouched from bit 16.
+/// `look` packs kind and tint into the low two bytes, open, bare, headlamp and crouched into bits 16–19,
+/// and fuel into bits 20–26.
 ///
 /// # Safety
 /// See `game!`.
@@ -369,7 +372,7 @@ pub unsafe extern "C" fn testbed_ore(game: *mut Game, lumps: u32) {
     game!(game).sim.testbed_ore(lumps as i32);
 }
 
-/// `load` is 1 for a power cell and 2 for a repair kit.
+/// `load` packs cells into bits 0–1, a repair kit into bit 2, a torn harness into bit 3 and ore from bit 4.
 ///
 /// # Safety
 /// See `game!`.

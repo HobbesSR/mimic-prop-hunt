@@ -13,7 +13,6 @@ export const LIFT = { x: 48, z: 8.5, half: 2.3 };
 /** How far the ore cart rolls to get aboard: `CART_RIDES` less `CART_WAITS` in core/src/map.rs. */
 export const CART_ROLL = -4.65;
 
-/** Input bits: `btn` in core/src/sim.rs. */
 /** Rules that are built but asleep: `Awake` in core/src/dormant.rs. */
 export const AWAKE = { toolWear: 1, lightBoard: 2, flares: 4, spareCans: 8, fullWall: 32, salvage: 64 };
 /** The bits for a list such as "flares,light-board", or "all". */
@@ -22,6 +21,7 @@ export function waking(list) {
   if (names.includes('all')) return Object.values(AWAKE).reduce((sum, flag) => sum | flag, 0);
   return names.reduce((sum, name) => sum | (AWAKE[name.replace(/-(.)/g, (_, c) => c.toUpperCase())] ?? 0), 0);
 }
+/** Input bits: `btn` in core/src/sim.rs. */
 export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, lamp: 64, drop: 128, set: 256, rally: 512, hand: 1024, draw: 2048, sweep: 4096 };
 /** Events: `What` in core/src/sim.rs, in order. */
 export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanStart', 'scanClear', 'scanMimic', 'spray', 'repelled',
@@ -369,7 +369,7 @@ export function propAt(scenery, snap, id) {
   return own ? { ...own, used: !!snap.used[id] } : snap.disguised.find((p) => p.handle === id);
 }
 
-/** Snapshots start with a tick, so a negative first number marks the report on the same socket. */
+/** Snapshots start with a tick. The report starts with −1 and the light map with −2. */
 export const isReport = (f) => f[0] === -1;
 
 /** Unpack `Chronicle::write` from core/src/chronicle.rs. */

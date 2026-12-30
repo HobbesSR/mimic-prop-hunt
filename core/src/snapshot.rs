@@ -1,7 +1,7 @@
 //! What one player is told, as a flat run of floats. The browser reads it straight out of WASM
 //! memory in solo play and off the socket in multiplayer. web/src/core.js decodes it; change both.
 //!
-//! A miner's snapshot never lists a set mimic as an actor. It is one more prop.
+//! While the match is live, a miner sees a set mimic only as one more prop.
 
 use crate::chronicle::write_fate;
 use crate::gas::spray_reaches;
@@ -12,11 +12,11 @@ use crate::tuning::*;
 use crate::veil::{Row, View};
 use crate::workshop::TOOLS;
 
-/// Header and viewer, up to the optional close-up of a task.
-/// Header and viewer apart: web/src/core.js calls them HEAD and SELF.
+/// The match header, called HEAD in web/src/core.js.
 pub const HEAD: usize = 94;
 /// A contest over somebody caught, the last of the fields that are always there.
 pub const CONTEST: usize = 7;
+/// Header and viewer (HEAD and SELF), up to the optional close-up of a task.
 pub const FIXED_FIELDS: usize = HEAD + 54 + CONTEST;
 
 pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
@@ -29,7 +29,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     };
     let over = sim.outcome != Outcome::Playing;
 
-    // The dead look over the shoulders of whoever is left, and see what they could.
+    // A dead miner keeps their own view as well as those of the living crew.
     let eyes: Vec<V2> = if hive || me.alive {
         vec![me.pos]
     } else {
@@ -438,7 +438,7 @@ fn held_by(sim: &Sim, a: &Actor) -> (f32, f32, f32) {
     }
 }
 
-/// The parts of a match that never change, for drawing it. The browser builds these from the seed.
+/// The scenery tables. In a server match the browser builds these from the seed and plan.
 pub fn props(map: &Map) -> Vec<f32> {
     map.props.iter().flat_map(|p| [p.kind as f32, p.tint as f32, p.pos.x, p.pos.z, p.yaw]).collect()
 }
