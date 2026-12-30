@@ -33,9 +33,17 @@ test('two browsers play the same match', async () => {
   const moved = await me(a);
   const seen = await b.evaluate((slot) => { const p = mh.game.view.actors.get(slot); return { x: p.x, z: p.z }; }, moved.slot);
   assert.ok(Math.hypot(seen.x - moved.x, seen.z - moved.z) < 0.15, `one sees ${JSON.stringify(seen)}, the other is at ${moved.x}, ${moved.z}`);
-  const light = (page) => page.evaluate(() => { const v = mh.game.view, p = v.actors.get(v.snap.slot), at = v.harm.at; return at && { off: Math.max(Math.abs(at.x - p.x), Math.abs(at.z - p.z)), lit: v.harm.shown.some((n) => n > 0) }; });
+  const light = (page) => page.evaluate(() => {
+    const v = mh.game.view, p = v.actors.get(v.snap.slot), { at, told, shown } = v.harm;
+    return at && {
+      off: Math.max(Math.abs(at.x - p.x), Math.abs(at.z - p.z)),
+      lit: told.some((n) => n > 0), drawn: shown.some((n) => n > 0),
+    };
+  });
   assert.equal(await light(a), null, 'a miner is told nothing about the light');
   const told = await light(b);
-  assert.ok(told.lit && told.off < 12, `the hunter has the light around it: ${JSON.stringify(told)}`);
+  assert.ok(told && told.off < 12, `the hunter has the map around it: ${JSON.stringify(told)}`);
+  // The whole square can be dark. Where the server sent light it must reach the screen.
+  if (told.lit) assert.ok(told.drawn, 'the light in the map is on screen');
   await Promise.all([a.close(), b.close()]);
 });
