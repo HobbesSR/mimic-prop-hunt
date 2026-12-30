@@ -2,7 +2,8 @@
 //!
 //! Each role has a few places, and taking one is like taking a key off a hook: a miner who finds none
 //! left knows that somebody has it, and is never told who. They guess from arrows on the plan, tools
-//! beside names, the feed and nearby work. The minder guess also checks what a distant pair is doing.
+//! beside names and the feed. Only work and loads in view or within three metres should count.
+//! Known fault. The minder guess reads the work of a distant pair out of sight.
 //! A person takes no key, but the crew watches them and fits in around them.
 use super::*;
 
@@ -84,7 +85,7 @@ impl Sim {
                 let s = &mut mate.shown[role as usize];
                 *s = (*s + STEP * ROLE_SHOWS).min(ROLE_SURE);
             }
-            // Two arrows side by side, and only one of them with anything to do there.
+            // Known fault. looks_like reads both miners' work and loads even when only their arrows are visible.
             let idle = a.free_miner() && self.looks_like(a).is_none();
             if idle && self.mates(j).any(|(k, o)| k != i && o.pos.dist(a.pos) < 5.0 && (self.looks_like(o).is_some() && o.pos.dist(LIFT) > 12.0)) {
                 let s = &mut mate.shown[Role::Minder as usize];
