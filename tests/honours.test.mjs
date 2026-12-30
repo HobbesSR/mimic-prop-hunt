@@ -276,6 +276,25 @@ test('a finished match always has titles, each given once and no more than two t
   }
 });
 
+test('equal waits in the same barrel credit each meal to the right stay', () => {
+  const hides = [0, 30, 60].map((from) => ({
+    slot: 3, kind: 1, from, to: from + 4, end: END.sprang, passes: [], fooled: 0,
+  }));
+  const barrel = { by: 3, kind: 1, native: false, waited: 4, how: END.sprang };
+  const fates = [barrel, barrel, { by: 3, kind: 0, native: true, waited: 0, how: END.left }];
+  const beats = [
+    { time: 7, what: 'grapple', a: 2, b: 3 },
+    { time: 9, what: 'freed', a: 2, b: 0 },
+    { time: 51, what: 'eaten', a: 1, b: 3 },
+    { time: 81, what: 'eaten', a: 0, b: 3 },
+    { time: 104, what: 'eaten', a: 2, b: 3 }, // Caught on foot after the rescue.
+  ];
+  const places = hidingPlaces({ hides, fates, beats }).sort((a, b) => a.from - b.from);
+  assert.deepEqual(places.map((h) => tell(h, name)), [
+    '0:04 as a barrel', '0:04 as a barrel, took N1', '0:04 as a barrel, took N0',
+  ]);
+});
+
 test('a hiding place that caught someone names the one it caught', () => {
   let caught = 0;
   // About one match in four has an ambush, so go on until there has been one.
