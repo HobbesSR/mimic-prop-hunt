@@ -11,7 +11,7 @@ import { describe, facts, spoken } from '../web/src/card.js';
 import { readings } from '../web/src/dashboard.js';
 import { cause, reaches, sprayOrder, stoppage } from '../web/src/spray-line.js';
 import { TOP, arrange, hang, toolWork, waymarks } from '../web/src/waymarks.js';
-import { NEEDS, bayPrompt, fault, gear, has } from '../web/src/workshop.js';
+import { NEEDS, bayPrompt, fault, gear, has, oreRoom } from '../web/src/workshop.js';
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
 const mine = (s) => ({ ...s.actors.find((a) => a.slot === s.slot) });
@@ -361,6 +361,24 @@ test('a tool with nothing to do says so, and lights nothing', () => {
   // Every machine starts broken, and the pump is the one that everybody's spray comes from.
   const [first] = toolWork(s, scenery, { ...me, kit: KIT.wrench }).spots;
   assert.equal(first.at, scenery.stations[find(STATION.machine, 5)]);
+  game.free();
+});
+
+test('the cell card and the harness mark agree with how much the core lets a miner load', () => {
+  const { game, scenery, at, find } = bench();
+  const vise = scenery.stations[find(STATION.bench)];
+  const cell = { x: vise.x + 2, z: vise.z };
+  for (const load of [{}, { ore: ORE_CAP }, { ore: ORE_CAP + 1 }, { cells: 1 }, { cells: 1, ore: 1 }, { cells: 2 }, { parts: true }]) {
+    const s = at(vise, KIT.harness, load), why = JSON.stringify(load);
+    // Ask for more than fits. The core stops at the last lump the hooks will take.
+    const full = at(vise, KIT.harness, { ...load, ore: 99 });
+    const room = full.me.ore - s.me.ore;
+    assert.equal(oreRoom(s.me), room, why);
+    const me = mine(s), card = describe(cell, s, scenery, me, 'cell');
+    const marked = toolWork({ ...s, loose: [cell] }, scenery, me).spots.some((p) => p.at === cell);
+    assert.equal(card.needs[0].have, room >= ORE_CAP, why);
+    assert.equal(marked, card.needs[0].have, why);
+  }
   game.free();
 });
 
