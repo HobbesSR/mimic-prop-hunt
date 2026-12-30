@@ -71,6 +71,8 @@ shelf(setup => {
 });
 let back = 'home';
 function show(id) {
+  // A menu can take the Tab release while play is stopped.
+  hud.closeMap();
   if (overview.open) overview.close();
   $('#menu').hidden = !id;
   for (const s of screens) s.hidden = s.id !== id;
@@ -106,7 +108,6 @@ function enter(session, mode, down = null) {
     audio.quiet();
     input.keys.clear();
     input.taps = input.mouse = 0;
-    hud.mapOn = false;
   }
   game.session?.close();
   Object.assign(game, { session, mode, view: null, paused: false, ended: 0, pull: null, stage: null, down, veil: down ? 1 : 0, watch: null, report: null, seats: new Set() });
@@ -240,7 +241,6 @@ function pause() {
     input.keys.clear();
     input.mouse = input.taps = 0;
     input.guide(null);
-    hud.mapOn = false;
     $('#coach').hidden = true;
   }
   if (training || game.mode === 'solo') audio.quiet();
@@ -429,8 +429,8 @@ bind('#name', 'name', (v) => send({ t: 'name', name: v }));
 input.onKey = (code, down) => {
   if (screening.active) { if (down) screening.key(code); return; }
   if (game.mode === 'menu' || game.paused) return;
+  if (input.active && code === 'Tab') hud.mapOn = down;
   if (game.mode === 'practice') {
-    if (!coach.film && code === 'Tab') hud.mapOn = down;
     if (!down) return;
     if (code === 'KeyH') $('#show-tip').click();
     else if (coach.film) {
@@ -442,7 +442,6 @@ input.onKey = (code, down) => {
     else if (code === 'Escape' && !input.locked) pause();
     return;
   }
-  if (code === 'Tab') hud.mapOn = down;
   if (game.stage) { if (down && (code === 'Space' || code === 'Enter')) skip(); return; }
   const me = game.view?.actors.get(game.view.snap.slot);
   if (down && me && !me.alive && !game.ended && (code === 'Digit1' || code === 'Digit2')) {
@@ -450,6 +449,7 @@ input.onKey = (code, down) => {
     if (game.mode === 'solo') aimAsActor(game.session);
   }
 };
+addEventListener('blur', () => { if (input.active) hud.closeMap(); });
 $('#quality').addEventListener('input', () => { settings.chosen = true; remember(); });
 addEventListener('resize', () => renderer?.resize());
 
