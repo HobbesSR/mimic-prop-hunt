@@ -396,6 +396,57 @@ test('a link brings back the same view, and dials left behind go back to the gam
   assert.deepEqual(await turned(), [1, 1, 1, 1]);
 });
 
+test('a damaged link leaves the scene, eye, quality and dials alone, and the next link works', async () => {
+  const page = await open();
+  await start(page, 'shadows', { seed: 7, values: { shadows: 0.4 } });
+  const changed = await page.evaluate(async () => {
+    const { bench } = tb, { stage, eye } = bench, quality = bench.renderer.quality, before = tb.link();
+    const follow = (state) => new Promise((done) => {
+      addEventListener('hashchange', () => requestAnimationFrame(() => done()), { once: true });
+      location.hash = encodeURIComponent(JSON.stringify(state));
+    });
+    const next = { scene: 'shadows', seed: 21, level: 'low', values: { shadows: 0.7 } };
+    for (const bad of [
+      { things: [null] }, { things: [[1, 2]] }, { things: [[1, 2, 'north']] },
+      { values: { shadows: 'test' } }, { values: { shadows: null } }, { values: { shadows: 2 } },
+      { scene: 'blackout', values: { headlamps: 1 } }, { scene: 'bodies', values: { shell: 0.5 } },
+      { seed: -1 }, { region: 0 }, { level: 'medum' }, { view: 'constructor' },
+      { yaw: null }, { pitch: [] }, { orbit: { x: 'east' } }, { orbit: { dist: 0 } },
+    ]) {
+      await follow({ ...next, ...bad });
+      if (bench.stage !== stage || bench.eye !== eye || bench.renderer.quality !== quality || tb.link() !== before) return bad;
+    }
+    // Older links can leave out the positions, most dials and part of the camera.
+    await follow({ ...next, orbit: { yaw: 9 } });
+    return null;
+  });
+  assert.equal(changed, null);
+  await frames(page);
+  assert.deepEqual(await page.evaluate(() => {
+    const { stage, eye, level, values } = tb.bench;
+    return [eye.stage === stage, stage.seed, level, values.shadows, values.gloom, eye.orbit.yaw];
+  }), [true, 21, 'low', 0.7, 1, 9]);
+});
+
+test('a damaged initial link opens the first scene with its normal settings', async () => {
+  const page = await open();
+  await page.evaluate(() => {
+    const bad = { scene: 'shadows', seed: 21, level: 'high', values: { shadows: 'test' } };
+    history.replaceState(null, '', '#' + encodeURIComponent(JSON.stringify(bad)));
+  });
+  await page.reload();
+  await page.waitForFunction(() => globalThis.tb?.bench.view);
+  await frames(page);
+  assert.deepEqual(await page.evaluate(() => {
+    const { scene, stage, eye, level, values } = tb.bench;
+    return [scene.id, stage.seed, eye.stage === stage, level, values.shadows];
+  }), ['shadows', 7, true, 'medium', 1]);
+  // Sonar can be copied before the first pulse sets its interval.
+  await page.evaluate(() => { location.hash = encodeURIComponent(JSON.stringify({ scene: 'sonar', values: { gap: null } })); });
+  await page.waitForFunction(() => tb.bench.scene.id === 'sonar');
+  await frames(page);
+});
+
 test('whoever moves throws a shadow like the prop they wear, which goes out with the lamp and which no hunter sees', async () => {
   const page = await open();
   const seen = await page.evaluate(() => {
