@@ -1,9 +1,37 @@
 // What the light may and may not tell: never that a prop is a mimic. Where it is dark is in reading.test.mjs.
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { DISGUISED, GRIP, HELD, KINDS } from '../../web/src/core.js';
 import { browser } from './page.mjs';
 
 const { test, ready } = await browser();
+
+function diagnosis({ ordinary, copies, second }) {
+  if (!ordinary.differs && !copies.differs && second.differs) return 'possible tell, copy differs both times';
+  if (!ordinary.differs && copies.differs && !second.differs) return 'one-off in the first copy';
+  if (ordinary.differs && !copies.differs && !second.differs) return 'one-off in the first ordinary render';
+  return 'unsettled';
+}
+
+async function reportDifferences(differences) {
+  const shots = new URL('../../.shots/', import.meta.url);
+  await mkdir(shots, { recursive: true });
+  const folder = await mkdtemp(new URL('settled-', shots));
+  const lines = [];
+  for (const difference of differences) {
+    const { light, kind, first, second, ordinary, copies, pictures } = difference;
+    const prop = KINDS[kind].name;
+    for (const [which, png] of Object.entries(pictures)) {
+      await writeFile(join(folder, `${light}-${prop}-${which}.png`), Buffer.from(png, 'base64'));
+    }
+    lines.push(`${light}, ${prop} (${diagnosis(difference)}). Largest channel differences: `
+      + `first pair ${first.worst} (${first.seen} over 12), second pair ${second.worst}, `
+      + `ordinary renders ${ordinary.worst}, copies ${copies.worst}, `
+      + `first ordinary to second copy ${difference.firstToSecond}, second ordinary to first copy ${difference.secondToFirst}.`);
+  }
+  assert.fail(`${lines.join('\n')}\nPictures in ${folder}`);
+}
 
 test('a settled mimic is drawn exactly like the prop it copies, by the lamps, by your own and by a flare', async () => {
   const page = await ready('&seed=7');
@@ -49,18 +77,62 @@ test('a settled mimic is drawn exactly like the prop it copies, by the lamps, by
       });
     };
     const copies = list.map((p, i) => ({ handle: 1100 + i, kind: p.kind, tint: p.tint, used: p.open, x: p.x, z: p.z, yaw: p.yaw, tag: 0 }));
-    const apart = (a, b) => a.map((shot, i) => { let worst = 0, seen = 0; for (let k = 0; k < shot.length; k++) { const d = Math.abs(shot[k] - b[i][k]); worst = Math.max(worst, d); if (d > 12) seen++; } return { worst, seen }; });
+    const apart = (a, b) => {
+      let worst = 0, seen = 0;
+      for (let k = 0; k < a.length; k++) {
+        const d = Math.abs(a[k] - b[k]);
+        worst = Math.max(worst, d);
+        if (d > 12) seen++;
+      }
+      return { worst, seen, differs: worst > 1 };
+    };
+    const picture = pixels => {
+      const canvas = document.createElement('canvas');
+      canvas.width = gl.drawingBufferWidth;
+      canvas.height = gl.drawingBufferHeight;
+      const ctx = canvas.getContext('2d'), image = ctx.createImageData(canvas.width, canvas.height);
+      // WebGL gives us the bottom row first.
+      const row = canvas.width * 4;
+      for (let y = 0; y < canvas.height; y++) {
+        image.data.set(pixels.subarray(y * row, (y + 1) * row), (canvas.height - 1 - y) * row);
+      }
+      ctx.putImageData(image, 0, 0);
+      return canvas.toDataURL().split(',')[1];
+    };
     return ['lamps', 'own', 'flare'].map((by) => {
-      const real = shoot(scenery.props, [], by);
-      return { mimic: apart(real, shoot(away, copies, by)), missing: apart(real, shoot(away, [], by)) };
+      const real = shoot(scenery.props, [], by), disguised = shoot(away, copies, by);
+      const differences = [];
+      let again;
+      for (const [i, prop] of list.entries()) {
+        const first = apart(real[i], disguised[i]);
+        if (!first.differs) continue;
+        // The first pair has failed. Repeat both sets in order to see which picture changed.
+        again ??= { real: shoot(scenery.props, [], by), disguised: shoot(away, copies, by) };
+        const secondReal = again.real[i], secondCopy = again.disguised[i];
+        differences.push({
+          light: by === 'own' ? 'headlamp' : by, kind: prop.kind, first,
+          second: apart(secondReal, secondCopy),
+          ordinary: apart(real[i], secondReal),
+          copies: apart(disguised[i], secondCopy),
+          firstToSecond: apart(real[i], secondCopy).worst,
+          secondToFirst: apart(secondReal, disguised[i]).worst,
+          pictures: {
+            'ordinary-1': picture(real[i]), 'copy-1': picture(disguised[i]),
+            'ordinary-2': picture(secondReal), 'copy-2': picture(secondCopy),
+          },
+        });
+      }
+      const missing = shoot(away, [], by).map((shot, i) => apart(real[i], shot).seen);
+      return { differences, missing };
     });
   }, KINDS.findIndex((k) => k.name === 'cell cradle'));
-  assert.ok(found[0].mimic.length > 10, 'most kinds of prop were found');
-  const [lit, dark, loose] = found.map((f) => f.missing.map((d) => d.seen));
+  await page.close();
+  const differences = found.flatMap(f => f.differences);
+  if (differences.length) await reportDifferences(differences);
+  const [lit, dark, loose] = found.map(f => f.missing);
+  assert.ok(lit.length > 10, 'most kinds of prop were found');
   assert.ok(lit.every((n, i) => n + dark[i] > 400), `every prop is in one of its pictures: ${lit} and ${dark}`);
   assert.ok(loose.every((n) => n > 400), `and in the one by a flare: ${loose}`);
-  for (const { mimic } of found) assert.ok(mimic.every((d) => d.worst <= 1), `nothing sets a mimic apart: ${JSON.stringify(mimic)}`);
-  await page.close();
 });
 
 test('a moving lid bends a grapple the same way for a real cart, a copy and a private listing', async () => {
