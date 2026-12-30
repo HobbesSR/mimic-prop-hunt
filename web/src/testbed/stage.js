@@ -207,6 +207,12 @@ export class Stage {
   free() { this.game.free(); }
 }
 
+/** The hands and saved views use the same limits. Yaw can go round as often as we like. */
+export const EYE_PITCH = [-1.45, 1.45];
+export const ORBIT_LIMITS = {
+  x: [0, SIZE.width], z: [0, SIZE.depth], y: [0.1, 3.5], pitch: [-1.5, 0.35], dist: [0.9, 18],
+};
+
 /** Where we look from: the eyes of whoever is looking, or a camera that goes round a point. */
 export class Eye {
   constructor(stage, { view, orbit, yaw = stage.me.yaw, pitch = 0 }) {
@@ -219,11 +225,11 @@ export class Eye {
   turn(dx, dy) {
     if (this.view === 'eyes') {
       this.yaw = wrap(this.yaw - dx * 0.0032);
-      this.pitch = clamp(this.pitch - dy * 0.0032, -1.45, 1.45);
+      this.pitch = clamp(this.pitch - dy * 0.0032, ...EYE_PITCH);
     } else {
       // The scene follows the pointer round, so the camera goes the other way.
       this.orbit.yaw -= dx * 0.0055;
-      this.orbit.pitch = clamp(this.orbit.pitch - dy * 0.0045, -1.5, 0.35);
+      this.orbit.pitch = clamp(this.orbit.pitch - dy * 0.0045, ...ORBIT_LIMITS.pitch);
     }
   }
   move(dx, dy) {
@@ -243,11 +249,11 @@ export class Eye {
     if (!ahead && !right && !up) return;
     const eyes = this.view === 'eyes', yaw = eyes ? this.yaw : this.orbit.yaw, k = (eyes ? 4.2 : 1.5 + 0.6 * this.orbit.dist) * dt / (Math.hypot(ahead, right) || 1);
     this.#go((-Math.sin(yaw) * ahead + Math.cos(yaw) * right) * k, (-Math.cos(yaw) * ahead - Math.sin(yaw) * right) * k);
-    if (!eyes) this.orbit.y = clamp(this.orbit.y + up * 1.6 * dt, 0.1, 3.5);
+    if (!eyes) this.orbit.y = clamp(this.orbit.y + up * 1.6 * dt, ...ORBIT_LIMITS.y);
   }
   zoom(amount) {
     if (this.view === 'eyes') this.move(0, amount * 0.4);
-    else this.orbit.dist = clamp(this.orbit.dist * Math.exp(amount * 0.0016), 0.9, 18);
+    else this.orbit.dist = clamp(this.orbit.dist * Math.exp(amount * 0.0016), ...ORBIT_LIMITS.dist);
   }
 
   /** The renderer's `look`. */

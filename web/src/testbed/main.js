@@ -5,6 +5,7 @@ import { Audio } from '../audio.js';
 import { JOB, KINDS, TOOL, loadCore } from '../core.js';
 import { Dashboard } from '../dashboard.js';
 import { loadModels } from '../gfx/models.js';
+import { QUALITY } from '../gfx/quality.js';
 import { Renderer } from '../gfx/renderer.js';
 import { loadSurfaces, shared } from '../gfx/shaders.js';
 import { Input } from '../input.js';
@@ -12,13 +13,13 @@ import { Mechanism } from '../mechanism.js';
 import { clamp } from '../session.js';
 import { Hands } from './hands.js';
 import { DIALS, PLACES, SCENES } from './scenes.js';
-import { Eye, Stage } from './stage.js';
+import { EYE_PITCH, Eye, ORBIT_LIMITS, Stage } from './stage.js';
 
 applyPalette();
 
 const $ = (s) => document.querySelector(s);
 const VIEWS = { eyes: 'Their own eyes', round: 'Round a point' };
-const LEVELS = ['low', 'laptop', 'medium', 'high'];
+const LEVELS = Object.keys(QUALITY);
 const STEP = 0.01;
 const dash = new Dashboard($('#top')), audio = new Audio();
 /** The game's own hands, close-up and prompt, for a scene that is played. */
@@ -204,14 +205,52 @@ function link() {
   };
   return `${location.href.split('#')[0]}#${encodeURIComponent(JSON.stringify(state))}`;
 }
+
+const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const within = (v, low, high) => Number.isFinite(v) && v >= low && v <= high;
+// Yaw may go round many times but must fit in the core's floats.
+const validYaw = (v) => typeof v === 'number' && Number.isFinite(Math.fround(v));
+
+function validDial(scene, key, value) {
+  if (!Object.hasOwn(scene.dials, key)) return false;
+  if (value === null) return scene.dials[key] === null; // Sonar waits for the first pulse.
+  const dial = DIALS[key];
+  if (dial.max === undefined) return typeof value === 'boolean';
+  return within(value, dial.min ?? 0, dial.max) && (dial.step !== 1 || Number.isInteger(value));
+}
+
+function validOrbit(orbit) {
+  return isRecord(orbit) && Object.entries(orbit).every(([key, value]) => {
+    if (key === 'yaw') return validYaw(value);
+    return Object.hasOwn(ORBIT_LIMITS, key) && within(value, ...ORBIT_LIMITS[key]);
+  });
+}
+
+/** Older links can omit fields. Check what is present before start clears the stage. */
+function validLink(scene, { seed, region, level, view, yaw, pitch, values = {}, orbit = {}, things = [] }) {
+  if (seed !== undefined && (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)) return false;
+  if (region !== undefined) {
+    const allowed = scene.region === undefined ? region === 0 : PLACES.some((p) => p.region === region);
+    if (!allowed) return false;
+  }
+  if (level !== undefined && !LEVELS.includes(level)) return false;
+  if (view !== undefined && (typeof view !== 'string' || !Object.hasOwn(VIEWS, view))) return false;
+  if (yaw !== undefined && !validYaw(yaw)) return false;
+  if (pitch !== undefined && !within(pitch, ...EYE_PITCH)) return false;
+  if (!validOrbit(orbit)) return false;
+  if (!isRecord(values) || !Object.entries(values).every(([key, value]) => validDial(scene, key, value))) return false;
+  return Array.isArray(things) && things.every((t) => Array.isArray(t) && t.length === 3
+    && within(t[0], ...ORBIT_LIMITS.x) && within(t[1], ...ORBIT_LIMITS.z) && validYaw(t[2]));
+}
+
 function follow() {
-  try {
-    const state = JSON.parse(decodeURIComponent(location.hash.slice(1))), scene = SCENES.find((s) => s.id === state.scene);
-    if (!scene) return false;
-    if (LEVELS.includes(state.level)) bench.renderer.setQuality(bench.level = state.level);
-    start(scene, state);
-    return true;
-  } catch { return false; }
+  let state;
+  try { state = JSON.parse(decodeURIComponent(location.hash.slice(1))); } catch { return false; }
+  const scene = SCENES.find((s) => s.id === state?.scene);
+  if (!scene || !validLink(scene, state)) return false;
+  if (state.level !== undefined) bench.renderer.setQuality(bench.level = state.level);
+  start(scene, state);
+  return true;
 }
 
 /** How long this view takes to draw, waiting for the graphics card each time. */
