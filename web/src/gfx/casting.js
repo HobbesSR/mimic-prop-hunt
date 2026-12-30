@@ -297,8 +297,4 @@ export class Casting {
     }
     this.round.texture.needsUpdate = true;
   }
-
-  dispose() {
-    for (const t of [this.raw, this.soft, this.spots, this.round.texture, this.flat]) t.dispose();
-  }
 }

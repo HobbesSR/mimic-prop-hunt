@@ -108,7 +108,9 @@ test('the moving back reaches each holdfast on the shell', () => {
     body.update(1 / 60, 0.45, { ...pose, kind, vx: 2.4 }, view);
     skin.forEach((p, i) => p.fromBufferAttribute(body.colony.vertices, start + i));
     const { joints, form } = body.molt;
+    assert.equal(joints.length, body.molt.baseShell.parts.length, name);
     for (const part of joints) {
+      assert.ok(part.pads.length, `${name} plate needs a holdfast`);
       for (const pad of part.pads) {
         assert.ok(!part.rest.hinge?.getX(part.index.getX(pad.i)), name);
         onPlate(point, pad, part, form.seam);
@@ -121,7 +123,7 @@ test('the moving back reaches each holdfast on the shell', () => {
 
 test('each foot pulls on the cable drum as the hunter runs', () => {
   const body = new MimicBody(props);
-  const runner = { ...pose, kind: 13, vz: 3.4 };
+  const runner = { ...pose, kind: KINDS.findIndex(k => k.name === 'cable drum'), vz: 3.4 };
   const travel = new Map();
   for (let step = 0; step < 75; step++) {
     runner.z += runner.vz / 60;
@@ -139,6 +141,8 @@ test('each foot pulls on the cable drum as the hunter runs', () => {
       data.span = Math.max(data.span, hip.distanceTo(data.rest));
     }
   }
+  const sites = props[runner.kind].userData.limbs.map(limb => limb.site);
+  assert.deepEqual(new Set(travel.keys()), new Set(sites), 'every socket has a moving leg');
   for (const [site, { span }] of travel) {
     assert.ok(span > 0.01 && span < 0.09, `hip ${site} moved ${span} m`);
   }
