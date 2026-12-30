@@ -9,6 +9,7 @@ import { fateLine } from './honours.js';
 import { dispatchLine, radioCue, unfound, welcome } from './dispatch.js';
 import { MACHINES, SECTORS, banks, lastLegs, list, sectorAt } from './regions.js';
 import { ease } from './session.js';
+import { aboard } from './stage.js';
 import { Dashboard } from './dashboard.js';
 import { drawMap } from './map.js';
 import { Mechanism } from './mechanism.js';
@@ -23,7 +24,6 @@ import { NEEDS, PIPE_REPAIR_GEAR, REPAIR_GEAR, bayPrompt, condition, fault, foun
 const CRADLE = KINDS.findIndex((k) => k.name === 'cell cradle');
 const $ = (s) => document.querySelector(s);
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
-const aboard = (a) => Math.abs(a.x - LIFT.x) < LIFT.half && Math.abs(a.z - LIFT.z) < LIFT.half;
 const holding = (a) => a.grip === GRIP.snare || a.grip === GRIP.grapple;
 const sprays = (n) => `${n} spray${n === 1 ? '' : 's'}`;
 const shelf = (n) => (n ? `The tank holds ${sprays(n)}` : 'The tank is dry');
