@@ -424,8 +424,8 @@ export class Renderer {
   }
 
   /**
-   * A small plate at eye height over the console beside each machine and above each valve: what is wrong and what to bring,
-   * or what it gives while it runs. Both sides can read it, and it says no more than the plan does.
+   * The plate at a machine, valve or cell cradle shows a fault and what to bring.
+   * Machines and valves also show what they supply. Either side can read what the plan already says.
    */
   #servicePlates() {
     this.plateArt = new Map();

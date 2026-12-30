@@ -255,7 +255,6 @@ export class MinerBody {
     /** How far a pull has dragged this suit off its knees, in the world and then in its own frame. */
     this.haul = new THREE.Vector3();
     this.hauled = new THREE.Vector3();
-    this.swung = 0;
     this.neck = 0;
     // What the suit's weight adds to a walk, a stop and a turn.
     this.start = new Trail(62, 9.5);
