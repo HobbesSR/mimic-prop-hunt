@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Box3, Mesh, PerspectiveCamera, Quaternion, Raycaster, Vector3 } from 'three';
 import '../tools/load-models.mjs';
-import { BLOWS, GAS, HELD, JOB, KIT, QUARTERS, STATION, TICK, TOOL } from '../web/src/core.js';
+import { BLOWS, GAS, HELD, JOB, KINDS, KIT, QUARTERS, STATION, TICK, TOOL } from '../web/src/core.js';
 import { MinerBody } from '../web/src/gfx/creatures.js';
 import { CRADLE, Transfers } from '../web/src/gfx/cell.js';
 import { atHandle } from '../web/src/gfx/crew.js';
@@ -19,6 +19,23 @@ const miner = {
   slot: 1, name: 1, alive: true, x: 0, z: 0, vx: 0, vz: 0, pitch: 0, yaw: 0,
   held: 0, job: JOB.none, jobT: 0, tool: TOOL.hands, cells: 0,
 };
+
+test('crew spacing follows the same moving lid for ordinary and disguised props', () => {
+  const locker = { x: 0, z: 0, yaw: 0, kind: KINDS.findIndex(({ name }) => name === 'locker'), handle: 42, used: true };
+  function positions(disguised, opening) {
+    const crew = new CrewSpacing(propGeometry());
+    const a = { ...miner, x: 0.15, z: 0.9, yaw: Math.PI / 2 }, b = { ...a, slot: 2 };
+    const view = { actors: new Map([[1, a], [2, b]]), snap: { disguised: disguised ? [locker] : [] } };
+    const scenery = { props: disguised ? [] : [locker] };
+    const shells = new Map([[locker.handle, opening]]);
+    for (let i = 0; i < 30; i++) crew.place(TICK, view, scenery, [opening], shells);
+    return [crew.position(1), crew.position(2)];
+  }
+  const partial = positions(false, 0.5), open = positions(false, 1);
+  assert.ok(partial.some((position, i) => position.distanceTo(open[i]) > 0.05), 'the moving door affects spacing');
+  const disguised = positions(true, 0.5);
+  for (let i = 0; i < partial.length; i++) assert.ok(partial[i].distanceTo(disguised[i]) < 1e-6);
+});
 
 test('two miners can work from the same spot and a catch stays at its real position', () => {
   const crew = new CrewSpacing(propGeometry());

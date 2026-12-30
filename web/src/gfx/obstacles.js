@@ -186,7 +186,7 @@ export class GripSpace {
     return this.count > 0 || !!this.rock;
   }
 
-  prepare(hunter, suit, scenery, snap, opened, fold) {
+  prepare(hunter, suit, scenery, snap, opened, fold, shells) {
     this.count = 0;
     this.rise = 0;
     this.rock = null;
@@ -198,8 +198,9 @@ export class GripSpace {
     const span = hypot(x - hunter.x, z - hunter.z);
     const reach = span + 2.6;
     if (scenery.sdf && wallDistance(scenery.sdf, x, z) < span + 1.32) this.rock = scenery.sdf;
-    const include = (prop, fraction) => {
+    const include = (prop, lid) => {
       if ((x - prop.x) ** 2 + (z - prop.z) ** 2 > reach * reach) return;
+      const fraction = lid * lid * (3 - 2 * lid);
       for (const part of panels(this.shapes[prop.kind])) {
         const box = this.panels[this.count] ??= new Panel();
         if (!box.pose(prop, part, fraction)) continue;
@@ -210,10 +211,9 @@ export class GripSpace {
       }
     };
     for (let i = 0; i < scenery.props.length; i++) {
-      const lid = opened ? opened[i] : snap.used[i];
-      include(scenery.props[i], lid * lid * (3 - 2 * lid));
+      include(scenery.props[i], opened ? opened[i] : snap.used[i]);
     }
-    for (const prop of snap.disguised) include(prop, prop.used ? 1 : 0);
+    for (const prop of snap.disguised) include(prop, shells?.get(prop.handle) ?? (prop.used ? 1 : 0));
   }
 
   clear(p, radius, shoulder = 0.14, owner) {

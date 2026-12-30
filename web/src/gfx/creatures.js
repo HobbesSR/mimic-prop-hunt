@@ -93,7 +93,7 @@ export class MimicBody {
     this.arch = 0;
   }
 
-  update(dt, time, pose, { prey, watch, cutaway, wasSet, scenery, snap, opened, sprayer }) {
+  update(dt, time, pose, { prey, watch, cutaway, wasSet, scenery, snap, opened, shells, sprayer }) {
     // Let the last pressure on the glass carry into the swallow.
     const swallow = this.grasp.advanceMeal(dt, pose);
     const focus = prey ?? swallow?.target;
@@ -128,7 +128,7 @@ export class MimicBody {
     const room = focus ? Math.hypot(focus.x - pose.x, focus.z - pose.z) - hz : 0;
     const lunge = focus ? clamp((room - 0.55) / 0.48, 0, 1) : 0;
     const { space } = this.grasp;
-    space.prepare(pose, focus, scenery, snap, opened, this.fold);
+    space.prepare(pose, focus, scenery, snap, opened, this.fold, shells);
     const rise = space.rise * (0.42 + 0.58 * lunge) * (swallow?.hold ?? 1);
     this.arch += (rise - this.arch) * ease(15, dt);
     this.tilt.lerp(new THREE.Vector2(ahead * 0.03 + lunge * 0.1, across * 0.032), ease(8, dt));
