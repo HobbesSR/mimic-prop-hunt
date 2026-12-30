@@ -3,9 +3,8 @@ use mimic_core::workshop::Kit;
 
 #[derive(Default)]
 pub(super) struct Gas {
-    grid_lost: bool,
+    failure_before_call: Option<f32>,
     bare: bool,
-    grid_time: f32,
     early_call: Option<(f32, f32)>,
     emergency_call: bool,
     exposure_seconds: f32,
@@ -107,10 +106,13 @@ impl Sample {
 
     pub(super) fn observe(&mut self, sim: &Sim, e: &Event, stats: &mut Gas) {
         match e.what {
-            What::GridLost => { stats.grid_lost = true; stats.grid_time = sim.time; stats.bare = e.a == 1.0; }
+            What::GridLost => {
+                stats.bare = e.a == 1.0;
+                stats.failure_before_call = stats.early_call.is_none().then_some(sim.time);
+            }
             What::Shorted => stats.shorts += 1,
             What::CutOff => stats.cut += 1,
-            What::LiftCalled if stats.grid_lost => stats.emergency_call = true,
+            What::LiftCalled if stats.failure_before_call.is_some() => stats.emergency_call = true,
             What::LiftCalled => stats.early_call = Some((sim.time, sim.grid)),
             What::Planted => {
                 stats.planted += 1;
@@ -148,14 +150,42 @@ impl Sample {
     }
 }
 
+#[test]
+fn a_blackout_only_counts_against_the_call_if_it_comes_first() {
+    let mut sim = Sim::new(7, 2, 1);
+    sim.time = 30.0;
+    let mut sample = Sample::new(2);
+    // Even on the same tick, the order of the events decides which happened first.
+    let mut record = |stats: &mut Gas, what| {
+        sim.emit(what, To::All, 1.0, 0.0, LIFT);
+        sample.observe(&sim, sim.events.last().unwrap(), stats);
+    };
+
+    let mut early = Gas::default();
+    record(&mut early, What::LiftCalled);
+    record(&mut early, What::GridLost);
+    assert!(early.early_call.is_some() && !early.emergency_call);
+    assert_eq!(early.failure_before_call, None);
+    assert!(early.bare, "the whole shift still lost its grid for want of cradles");
+
+    let mut late = Gas::default();
+    record(&mut late, What::GridLost);
+    assert_eq!(late.failure_before_call, Some(30.0));
+    assert!(late.early_call.is_none() && !late.emergency_call);
+    record(&mut late, What::LiftCalled);
+    assert!(late.early_call.is_none() && late.emergency_call);
+    assert_eq!(late.failure_before_call, Some(30.0));
+}
+
 pub(super) fn report(all: &[Match]) {
     let sum = |f: fn(&Gas) -> usize| all.iter().map(|m| f(&m.gas)).sum::<usize>();
-    let lost = sum(|s| s.grid_lost as usize);
+    let failures: Vec<_> = all.iter().filter_map(|m| m.gas.failure_before_call).collect();
+    let lost = failures.len();
     let emergency = sum(|s| s.emergency_call as usize);
     let wins = all.iter().filter(|m| m.gas.emergency_call && m.outcome == Outcome::Escaped).count();
     let calls: Vec<_> = all.iter().filter_map(|m| m.gas.early_call).collect();
     let mean = |values: Vec<f32>| if values.is_empty() { 0.0 } else { values.iter().sum::<f32>() / values.len() as f32 };
-    println!("gas grid failed before call {lost}/{} matches, mean failure time {:.1}s ({} failures)", all.len(), mean(all.iter().filter(|m| m.gas.grid_lost).map(|m| m.gas.grid_time).collect()), lost);
+    println!("gas grid failed before call {lost}/{} matches, mean failure time {:.1}s ({lost} failures)", all.len(), mean(failures));
     println!("gas early calls {}, mean call time {:.1}s, grid steady {:.2}; emergency calls {emergency}/{lost} failures, escaped {wins}/{emergency} emergency calls", calls.len(), mean(calls.iter().map(|c| c.0).collect()), mean(calls.iter().map(|c| c.1).collect()));
     println!("gas equipped miner exposure {:.1}s, dose-weighted {:.1}s (sampled every 6 ticks); breaks {} (each recovered to repair queue), all kit rebuilds {}", all.iter().map(|m| m.gas.exposure_seconds).sum::<f32>(), all.iter().map(|m| m.gas.dose_seconds).sum::<f32>(), sum(|s| s.breaks), sum(|s| s.rebuilds));
     println!("gas spores planted {}, reaching mature {}, spray uses {}, spore hits {}, kills {}", sum(|s| s.planted), sum(|s| s.mature), sum(|s| s.sprays), sum(|s| s.hits), sum(|s| s.kills));
