@@ -48,7 +48,8 @@ const suites = {
   identity: node('identity'),
   server: node('server'),
 };
-const args = process.argv.slice(2), wanted = args.filter((a) => a !== '--built' && a !== '--no-wait'), unknown = wanted.filter((name) => !suites[name]);
+const args = process.argv.slice(2), wanted = args.filter((a) => a !== '--built' && a !== '--no-wait');
+const unknown = wanted.filter((name) => !Object.hasOwn(suites, name));
 if (unknown.length) {
   console.error(`There is no suite called ${unknown.join(' or ')}. There are: ${Object.keys(suites).join(' ')}`);
   process.exit(1);

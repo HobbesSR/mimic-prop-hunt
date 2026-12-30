@@ -172,6 +172,17 @@ test('the hooks can be imported from a command line', () => {
   }
 });
 
+test('the runner refuses an unknown suite before starting any of the others', () => {
+  const check = path.join(HOOKS, '..', 'check.mjs');
+  for (const args of [['constructor'], ['licences', 'constructor'], ['__proto__'], ['no-such-test']]) {
+    const run = spawnSync(process.execPath, [check, ...args], { encoding: 'utf8' });
+    assert.equal(run.status, 1, args.join(' '));
+    assert.equal(run.stdout, '');
+    assert.ok(run.stderr.startsWith(`There is no suite called ${args.at(-1)}. There are:`), run.stderr);
+    assert.match(run.stderr, /\blicences\b/);
+  }
+});
+
 test('a light suite on its own neither builds nor waits', () => {
   // Give the child no cargo or inherited place. Fail on the first lock probe even on a free machine.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(path|ci|machine_lock_held|forgejo_actions)$/i.test(key)));

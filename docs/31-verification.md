@@ -8,7 +8,7 @@
 
 `npm test` builds the game and runs the suites side by side. The server suite follows so real-time socket input has the CPU to itself. The browser suite skips only when none of the paths in `tools/browser.mjs` exists. A startup failure fails the suite. Set `CHROME` to the path of a compatible executable if necessary.
 
-Name suites to run only those, as in `npm test -- core docs`. Any selection of `docs`, `licences` and `identity` alone skips both the build and the [wait for a place on the computer](34-forgejo-workflow.md#sharing-the-computer). For other suites, `npm test -- --built core` uses the last game build and `--no-wait` fails if all places are taken.
+Name suites to run only those, as in `npm test -- core docs`. If any name is unknown, the runner lists the suites and stops before building or running any of them. Any selection of `docs`, `licences` and `identity` alone skips both the build and the [wait for a place on the computer](34-forgejo-workflow.md#sharing-the-computer). For other suites, `npm test -- --built core` uses the last game build and `--no-wait` fails if all places are taken.
 
 ## While working
 
