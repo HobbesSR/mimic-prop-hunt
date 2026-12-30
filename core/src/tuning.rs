@@ -86,8 +86,8 @@ pub const CLOUD_REACH: f32 = 13.0;
 pub const CLOUD_CLEAR: f32 = 5.0;
 /// How many metres of dense gas block recognition for miners.
 pub const GAS_SIGHT: f32 = 7.5;
-/// A suit seals out the gas. The tool on it wears out in this many seconds
-/// in the centre of a fully grown cloud. The wrench never does.
+/// With tool wear awake, seconds a tool on a suit lasts in a full cloud before the clock adds strain.
+/// The wrench never wears out.
 pub const KIT_LIFE: f32 = 31.0;
 /// The earliest a freshly folded shell shivers. It has by `SHIVER_MOST` at the latest.
 pub const SHIVER_SOONEST: f32 = 1.0;
@@ -179,7 +179,7 @@ pub const VEINS: usize = 9;
 pub const LIFT_CELLS: [usize; 9] = [6, 6, 6, 6, 6, 8, 8, 8, 8];
 /// Regions still lit when the shift starts, from the nearest outwards. Each is lit by a cell that the lift also wants.
 pub const LIT_BY_CREW: [usize; 9] = [2, 2, 2, 3, 3, 4, 4, 5, 5];
-/// Cells the crew has to find under lids before the lift will move. The last shift had already brought in the rest.
+/// Cells the crew must find under lids. The rest start in the lift or lighting a region.
 pub const FOUND_BY_CREW: [usize; 9] = [2, 2, 2, 2, 3, 3, 3, 3, 3];
 /// Containers still shut in each region outside the Shaft, each with something in it, and the ones left open.
 pub const LIDS: usize = 3;
@@ -610,8 +610,8 @@ pub const SPRING_REACTION: (f32, f32) = (0.06, 0.20);
 pub const SPRING_MISS: f32 = 0.6;
 /// Time to take a step after spray breaks a grip, before another lunge can land.
 pub const BREAKAWAY: f32 = 0.50;
-/// Spray wears off in stages. The jet throws the hunter, then its legs run backwards for all of
-/// `SPRAY_REEL`. Next they obey but stagger, and last comes a haze with its powers back.
+/// The jet throws the hunter for the start of `SPRAY_REEL`. Then its legs run backwards.
+/// Next they obey but stagger, and last comes a haze with its powers back.
 pub const SPRAY_SHOVE: f32 = 0.24;
 pub const SPRAY_REEL: f32 = 8.0;
 pub const SPRAY_STUMBLE: f32 = 3.0;

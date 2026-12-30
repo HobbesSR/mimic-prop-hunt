@@ -13,7 +13,7 @@ use mimic_core::workshop::Kit;
 const FATE: usize = 9;
 use mimic_core::snapshot::CONTEST;
 
-/// A match with everyone but the named slots parked far away and driven by hand.
+/// Drive everyone by hand. Return the first miner and the only hunter.
 fn stage() -> (Sim, usize, usize) {
     let mut sim = Sim::new(42, 3, 1);
     for a in &mut sim.actors {
@@ -162,11 +162,10 @@ fn every_region_hangs_from_one_trunk_with_its_cell_by_its_machine() {
         assert!(map.sd(LIFT - v2(0.0, LIFT_HALF + 0.5)) < 0.0);
         assert_eq!(map.doors.iter().filter(|d| (d.1 - LIFT_DOORS[0].1).abs() < 1.0 && (d.0 - LIFT.x).abs() < 14.0).count(), 1);
         linked += !map.cross.is_empty() as i32;
-        shapes.push(map.mouths.map(|m| (m.x, m.z)));
+        assert!(!shapes.contains(&map.mouths), "seed {seed} repeats an earlier layout");
+        shapes.push(map.mouths);
     }
     assert!((25..60).contains(&linked), "{linked} of 60 mines join two regions behind the trunk");
-    shapes.dedup();
-    assert_eq!(shapes.len(), 60, "every mine is its own");
 }
 
 #[test]
@@ -470,13 +469,18 @@ fn crew_have_room_to_step_off_the_lift() {
 }
 
 #[test]
-fn a_seed_replays_exactly() {
-    let play = || {
-        let mut sim = Sim::new(7, 4, 2);
-        run(&mut sim, 60.0);
-        sim.actors.iter().map(|a| (a.pos.x.to_bits(), a.pos.z.to_bits())).collect::<Vec<_>>()
-    };
-    assert_eq!(play(), play());
+fn a_seed_replays_the_same_positions_on_every_step() {
+    let mut first = Sim::new(7, 4, 2);
+    let mut second = Sim::new(7, 4, 2);
+    let position = |a: &Actor| (a.pos.x.to_bits(), a.pos.z.to_bits());
+    for _ in 0..(60.0 / DT) as usize {
+        first.step();
+        second.step();
+        assert_eq!(first.actors.len(), second.actors.len());
+        for (slot, (a, b)) in first.actors.iter().zip(&second.actors).enumerate() {
+            assert_eq!(position(a), position(b), "tick {}, slot {slot}", first.tick);
+        }
+    }
 }
 
 #[test]
@@ -2228,7 +2232,7 @@ fn a_bot_on_the_door_sill_keeps_backing_into_the_lift() {
 }
 
 #[test]
-fn the_lift_leaves_with_whoever_is_aboard() {
+fn the_lift_leaves_with_whoever_is_free_and_aboard() {
     let (mut sim, a, _) = stage();
     load_lift(&mut sim, 0);
     assert!(sim.can_call());
@@ -2238,7 +2242,18 @@ fn the_lift_leaves_with_whoever_is_aboard() {
     sim.actors[a].pos = LIFT;
     run(&mut sim, LIFT_HOLD + 0.5);
     assert_eq!(sim.outcome, Outcome::Escaped);
+    assert!(sim.actors[a].escaped);
     assert_eq!(sim.actors.iter().filter(|a| a.escaped).count(), 1);
+
+    // A miner inside the cage but in a hunter's arms cannot take the crew out.
+    let (mut sim, a, m) = stage();
+    sim.actors[a].pos = LIFT;
+    sim.actors[m].pos = LIFT + v2(0.0, HAUL_GAP);
+    sim.grapple(m, a, false);
+    sim.lift = Lift::Open(DT);
+    sim.step();
+    assert_eq!(sim.outcome, Outcome::Abandoned);
+    assert!(!sim.actors[a].escaped && sim.stowaway);
 }
 
 #[test]
@@ -2431,7 +2446,7 @@ fn a_hunter_on_foot_leaves_no_hiding_place_behind() {
 }
 
 #[test]
-fn the_report_waits_for_the_end_and_watching_changes_nothing() {
+fn watching_a_shift_records_its_story_without_changing_the_result() {
     let mut watched = Sim::new(33, 4, 3);
     let mut blind = Sim::new(33, 4, 3);
     while watched.outcome == Outcome::Playing {
@@ -2439,6 +2454,7 @@ fn the_report_waits_for_the_end_and_watching_changes_nothing() {
         blind.chronicle = Default::default();
         blind.step();
         assert_eq!(watched.event_seq, blind.event_seq);
+        assert_eq!(watched.outcome, blind.outcome);
     }
     for (a, b) in watched.actors.iter().zip(&blind.actors) {
         assert_eq!((a.pos, a.stats, a.alive), (b.pos, b.stats, b.alive));

@@ -26,7 +26,7 @@ pub struct Pose {
 }
 
 impl Sim {
-    /// `tick` is only what a failing lamp stutters by.
+    /// Set the tick for lamp stutter, dips in the grid and travelling sonar.
     pub fn testbed_clear(&mut self, tick: u32) {
         self.tick = tick;
         self.actors.iter_mut().for_each(|a| a.alive = false);
@@ -94,7 +94,8 @@ impl Sim {
         self.ore = lumps;
     }
 
-    /// Hand a miner a tool, and something to carry: 1 for a cell, 2 for a repair kit, and from 3 on lumps of richium.
+    /// Give a miner a tool and the load packed by `Game.gear` in web/src/core.js.
+    /// Bits 0–1 count cells, bit 2 adds a repair kit, bit 3 tears the harness and the rest count richium.
     pub fn testbed_gear(&mut self, slot: usize, kit: Kit, load: i32) {
         let Some(miner) = self.actors.get_mut(slot).filter(|a| a.free_miner()) else { return };
         miner.tool = Tool::Hands;

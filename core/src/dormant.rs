@@ -1,5 +1,5 @@
-//! Rules that are built, tested and asleep. A shift deals none of them, and any of them can be woken
-//! for a test, for the simulator (`--wake flares`) or for one match in the browser (`?wake=flares`).
+//! Rules outside the ordinary shift. Wake one for a test, the simulator (`--wake flares`) or a local
+//! match (`?wake=flares`). A hosted room can play the recovery trial (`?wake=salvage`).
 //! Why each went to sleep, and what to look at before waking it for good, is in docs/14.9-dormant.md.
 use crate::map::Station;
 
@@ -8,7 +8,7 @@ use crate::map::Station;
 pub struct Awake(pub u32);
 
 impl Awake {
-    /// Gas eats the tools on people's suits, and they go to the repair bench. Only a hunter tears a harness otherwise.
+    /// Gas wears out tools too. A loaded harness already wears as its owner runs and tears when pinned.
     pub const TOOL_WEAR: Self = Self(1);
     /// Excavation's bulbs hang from a board of their own, which gas and claws can break.
     pub const LIGHT_BOARD: Self = Self(2);

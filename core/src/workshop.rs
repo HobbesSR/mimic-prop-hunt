@@ -1,5 +1,5 @@
 //! Tools, repair kits, and everything in the mine that breaks and is mended with them.
-//! A tool occupies one peg, one suit or one place in the repair queue.
+//! A tool hangs on a peg, sits under a lid, lies on the floor, rides on a suit or waits in the repair queue.
 use crate::dormant::Awake;
 use crate::map::{BASE, Loot, MAINTENANCE, Map, PROCESSING, QUARTERS, REFINERY, SECTORS, Station};
 use crate::math::{Rng, V2};
@@ -354,7 +354,7 @@ impl Sim {
         }
     }
 
-    /// How many of a tool are still out there under a lid. Every shift hides the same number.
+    /// How many copies of this find remain under shut lids.
     pub fn hidden_away(&self, tool: Loot) -> usize {
         self.map.props.iter().filter(|p| p.loot == tool && !p.used).count()
     }

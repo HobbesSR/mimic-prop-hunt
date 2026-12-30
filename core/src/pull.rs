@@ -10,7 +10,7 @@ use crate::math::*;
 use crate::sim::*;
 use crate::tuning::*;
 
-/// The state of one contest. It lives on the hunter, for as long as somebody has hold of its victim.
+/// The contest lives on the hunter. After the last rescuer lets go it lasts until the grip recovers.
 #[derive(Clone, Copy, Debug)]
 pub struct Tug {
     /// 1 with the hunter's arms shut, 0 once the victim is out of them.

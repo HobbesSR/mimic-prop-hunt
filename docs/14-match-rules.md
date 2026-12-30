@@ -17,4 +17,4 @@ A guide. Each child owns one topic. **Numbers are not repeated here**: rules nam
 
 ## The match in five lines
 
-Miners bring power cells and a quota of richium to the lift, call it, and survive until it comes. The same cells light the mine. Mending the pump gives them spray to do it with. Mimics eat them, gas the mine faster than they can mend it, or make them miss the lift. Mimics can be driven off but not killed. The mine gets darker as time passes and as the miners succeed. Nobody sits out after dying.
+Miners bring power cells and a quota of richium to the lift, call it, and survive until it comes. The same cells light the mine. Mending the pump gives them spray to do it with. Mimics eat them, gas the mine faster than they can mend it, or make them miss the lift. Mimics can be driven off but not killed. Pulling cells darkens the regions, and a short can bring down the grid. Nobody sits out after dying.

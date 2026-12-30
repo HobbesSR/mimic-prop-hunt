@@ -26,7 +26,7 @@ pub enum End {
     Sprang = 2,
     /// A miner reached into it.
     Opened = 3,
-    /// Light or spray took the disguise away.
+    /// A jet or mist took the disguise away.
     Stripped = 4,
 }
 
