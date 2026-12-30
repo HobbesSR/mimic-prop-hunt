@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{PI, TAU};
 
-use crate::map::{Map, TILE, TX};
+use crate::map::{Map, Prop, TILE, TX};
 use crate::math::*;
 use crate::sim::*;
 use crate::tuning::*;
@@ -122,6 +122,11 @@ impl Eyes {
 /// One prop as a player is told of it: its number, kind, tint, lid, place, turn and tag.
 pub type Row = [f32; 8];
 
+/// The caller chooses the number and turn a viewer may see. Both views use the same field order.
+pub(crate) fn prop_row(number: f32, p: &Prop, yaw: f32, tag: f32) -> Row {
+    [number, p.kind as f32, p.tint as f32, p.used as u8 as f32, p.pos.x, p.pos.z, yaw, tag]
+}
+
 /// What one player in a private match may be told at this moment.
 pub struct View<'a> {
     sim: &'a Sim,
@@ -159,9 +164,7 @@ impl<'a> View<'a> {
             let view = views.entry((Map::tile(*at), self.miner)).or_insert_with(|| map.props.iter().map(|p| eyes.see(map, p.pos)).collect());
             for (s, v) in seen.iter_mut().zip(view) { *s |= *v; }
         }
-        let row = |h: usize, p: &crate::map::Prop, tag: f32| {
-            [self.name(h), p.kind as f32, p.tint as f32, p.used as u8 as f32, p.pos.x, p.pos.z, wrap_angle(p.yaw), tag]
-        };
+        let row = |h: usize, p: &Prop, tag: f32| prop_row(self.name(h), p, wrap_angle(p.yaw), tag);
         let mut rows: Vec<Row> = (fixed..map.props.len()).filter(|&h| seen[h]).map(|h| row(h, &map.props[h], 0.0)).collect();
         rows.extend(self.sim.actors.iter().enumerate()
             .filter(|(_, a)| a.hidden() && (!self.miner || a.tag > 0.0 || self.sees(a.pos)))
