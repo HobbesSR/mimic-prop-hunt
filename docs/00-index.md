@@ -32,7 +32,8 @@ Written for agents first. A fresh session should reach the one or two documents 
 | Look into a VR version | [17.4](17.4-vr.md) |
 | Have the designer judge a look | [31.1.3](31.1.3-test-bed.md) |
 | Decide which checks to run | [31](31-verification.md) |
-| Review the foundation pass or its follow-ups | [42.4](42.4-foundation.md) |
+| Take part in a foundation pass | [33.1](33.1-foundation-pass.md), then the ledger issue on Forgejo |
+| Look up what an earlier foundation pass found | [42.4](42.4-foundation.md) |
 | Write something down | [33](33-maintenance.md) |
 | Start a branch, open a pull request or hand work over | [34](34-forgejo-workflow.md) |
 | Review a pull request | [34.2](34.2-reviewing.md) |
