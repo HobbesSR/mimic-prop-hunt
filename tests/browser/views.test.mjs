@@ -1,7 +1,7 @@
 // What each side is shown, checked a frame at a time.
 import assert from 'node:assert/strict';
 import { browser } from './page.mjs';
-import { FOCUS, JOB, KINDS, KIT, LIFT_STATE, LOOT, decode } from '../../web/src/core.js';
+import { FOCUS, HELD, JOB, KINDS, KIT, LIFT_STATE, LOOT, TOOL, decode } from '../../web/src/core.js';
 
 const { test, ready } = await browser();
 
@@ -427,6 +427,7 @@ test('a tag on an open disguise disappears on expiry, including when a rescue st
     Object.assign(crew, { x: 49.1, z: 28, held: 2, lamp: false });
     const look = { free: { x: 48, y: 1.56, z: 32.2, yaw: 0, pitch: -0.146, fov: 51 } };
     const gl = renderer.gl.getContext();
+    const warm = new Set(renderer.gl.info.programs.map(p => p.cacheKey));
     const capture = () => {
       renderer.draw(0, view, look);
       const pixels = new Uint8Array(260 * 240 * 4);
@@ -442,11 +443,13 @@ test('a tag on an open disguise disappears on expiry, including when a rescue st
     prop.tag = 0;
     const expired = changes();
     crew.held = 0;
-    return { tagged, expired, freed: changes() };
+    const freed = changes();
+    return { tagged, expired, freed, warm: renderer.gl.info.programs.every(p => warm.has(p.cacheKey)) };
   });
   assert.ok(result.tagged > 100);
   assert.equal(result.expired, 0);
   assert.ok(result.freed > 100);
+  assert.ok(result.warm, 'both kinds of outline used the precompiled mask');
   await page.close();
 });
 
@@ -497,23 +500,36 @@ test('replaying the same mine releases the previous scene', async () => {
   assert.deepEqual(after, before);
 });
 
-test('every shader is built with the mine, so nothing stalls the first time it is seen', async () => {
+test('the mine has the shaders for tools and growing shells ready before their first use', async () => {
   const page = await ready('&seed=33');
-  const late = await page.evaluate(() => {
+  const result = await page.evaluate(({ job, held, tool }) => {
     mh.solo('mimic', 33);
     const { session } = mh.game, { gl } = mh.renderer, known = new Set(gl.info.programs.map((p) => p.cacheKey));
-    // Follow whoever is doing something: every tool, both kinds of outline, and a disguise growing.
-    const busy = [(a) => a.job === 5, (a) => a.mimic && a.tag > 0, (a) => a.held === 2, (a) => a.tool === 2, (a) => a.tool === 0, () => true];
+    const late = new Set(), tools = new Set();
+    let growing = false;
+    const busy = [
+      a => a.mimic && a.tag > 0, a => a.held === held.grappled,
+      a => !a.mimic && a.tool === tool.pick, a => !a.mimic && a.tool === tool.spray,
+      a => !a.mimic && a.tool === tool.hands, () => true,
+    ];
     for (let i = 0; i < 260 && !session.now.outcome; i++) {
       for (let k = 0; k < 40; k++) session.step(mh.input.sample());
-      const who = session.now.actors.find((a) => a.alive && busy[i % busy.length](a));
+      // A copy takes only a few samples. Follow it whenever one turns up.
+      const live = session.now.actors.filter(a => a.alive);
+      const who = live.find(a => a.job === job.morph) ?? live.find(busy[i % busy.length]);
       if (who) session.slot = who.slot;
       mh.tick(1 / 60);
+      const { snap, actors } = mh.game.view, me = actors.get(snap.slot);
+      if (me?.morph) growing = true;
+      if (me?.alive && !me.mimic) tools.add(me.tool);
+      for (const p of gl.info.programs) if (!known.has(p.cacheKey)) late.add(p.cacheKey.slice(-80));
     }
-    return { late: gl.info.programs.filter((p) => !known.has(p.cacheKey)).map((p) => p.cacheKey.slice(-80)), tick: session.now.tick };
-  });
-  assert.ok(late.tick > 5000);
-  assert.deepEqual(late.late, []);
+    return { late: [...late], growing, tools: [...tools], tick: session.now.tick };
+  }, { job: JOB, held: HELD, tool: TOOL });
+  assert.ok(result.tick > 5000);
+  assert.ok(result.growing, 'watched a copy in progress');
+  assert.deepEqual(new Set(result.tools), new Set(Object.values(TOOL)));
+  assert.deepEqual(result.late, []);
   await page.close();
 });
 
@@ -521,19 +537,30 @@ test('the dark opens a roaming hunter\'s eyes by degrees, and never a miner\'s',
   const page = await ready('&seed=7');
   const seen = await page.evaluate(() => {
     const { uNight, uEcho } = mh.renderer.post.lens.material.uniforms;
-    const settle = (side, change = {}, own = {}) => {
+    const settle = (side, change = {}) => {
       mh.solo(side, 7);
       const view = mh.game.session.frame(1 / 60, mh.input), me = view.actors.get(view.snap.slot);
-      Object.assign(me, change); Object.assign(view.snap.me, change, own); view.events = [];
+      Object.assign(me, change); Object.assign(view.snap.me, change); view.events = [];
       mh.game.session.frame = () => view;
-      for (let i = 0; i < 150; i++) mh.tick(1 / 60);
-      return [uNight.value, uEcho.value, document.querySelector('#dark').hidden];
+      for (let i = 0; i < 12; i++) mh.tick(1 / 60);
+      const opening = uNight.value;
+      for (let i = 12; i < 150; i++) mh.tick(1 / 60);
+      return { opening, night: uNight.value, echo: uEcho.value, hidden: document.querySelector('#dark').hidden };
     };
     const hunter = (exposure, more) => settle('mimic', { exposure, set: 0, ...more });
-    return { dark: hunter(0), dim: hunter(0.35), lit: hunter(1), set: hunter(0, { set: 1 }), miner: settle('miner', { exposure: 0 }) };
+    const dark = hunter(0);
+    // Bring the light back on the same hunter for as long as the opening sample.
+    const { actors, snap } = mh.game.view;
+    actors.get(snap.slot).exposure = snap.me.exposure = 1;
+    for (let i = 0; i < 12; i++) mh.tick(1 / 60);
+    const closing = uNight.value;
+    return { dark, closing, dim: hunter(0.35), lit: hunter(1), set: hunter(0, { set: 1 }), miner: settle('miner', { exposure: 0 }) };
   });
-  const { dark, dim, lit, set, miner } = seen;
-  assert.ok(dark[0] > 0.95 && dim[0] > 0.3 && dim[0] < 0.7 && lit[0] < 0.02, JSON.stringify(seen));
-  assert.deepEqual([dark[2], set[1], set[2]], [false, 1, true], 'folded away, it hears instead');
-  assert.equal(miner[0], 0);
+  const { dark, closing, dim, lit, set, miner } = seen;
+  assert.ok(dark.night > 0.95 && dim.night > 0.3 && dim.night < 0.7 && lit.night < 0.02, JSON.stringify(seen));
+  assert.ok(dark.opening > 0 && dark.opening < dark.night, 'sight builds gradually');
+  assert.ok(closing > 0 && dark.night - closing > dark.opening, 'light closes the eyes faster than dark opens them');
+  assert.deepEqual([dark.hidden, set.echo, set.hidden], [false, 1, true], 'folded away, it hears instead');
+  assert.equal(miner.opening, 0);
+  assert.equal(miner.night, 0);
 });

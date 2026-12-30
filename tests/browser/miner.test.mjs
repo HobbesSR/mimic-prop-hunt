@@ -96,8 +96,18 @@ test('the tool you wear is on a plate and in your hand, and a tool on the floor 
   }, STATION.wrench);
   await page.waitForFunction(() => /Swap your wrench for the rock drill/.test(document.querySelector('#prompt').textContent));
   assert.equal((await plate())[1], 'Line wrench');
+  // The hand and the floor use the same fitted geometry for each tool.
+  const pair = (hand) => page.evaluate(key => {
+    const { hands, tools } = mh.renderer;
+    const held = hands[key];
+    return [hands.visible && held.visible && held.geometry.uuid, tools.find(t => t.visible)?.geometry.uuid];
+  }, hand);
+  const [wrench, drill] = await pair('wrench');
+  assert.ok(wrench && drill && wrench !== drill);
   await page.keyboard.press('KeyE');
   await page.waitForFunction(() => document.querySelector('#specialist').textContent === 'Rock drill');
+  await page.waitForFunction(() => mh.renderer.hands.pick.visible);
+  assert.deepEqual(await pair('pick'), [drill, wrench]);
   assert.deepEqual(await page.evaluate(() => mh.game.view.snap.tools.map((t) => t.kit)), [KIT.wrench], 'the old one stays where the new one lay');
   await page.close();
 });
