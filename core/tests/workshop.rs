@@ -45,16 +45,9 @@ fn work_at(sim: &mut Sim, i: usize, target: Focus) {
     sim.steer(i, aim);
     sim.step();
     let mut begun = false;
-    let ore = sim.actors[i].ore;
     for _ in 0..900 {
         let a = &sim.actors[i];
         if begun && a.job == Job::None { break; }
-        // Holding E across two layers starts the second cut immediately.
-        if matches!(target, Focus::Vein(_)) && a.ore != ore {
-            sim.steer(i, aim);
-            sim.step();
-            break;
-        }
         begun |= a.job != Job::None;
         let notch = a.work.track.get(a.work.stop + 1).copied().unwrap_or_default();
         let motion = match a.job {
@@ -711,6 +704,7 @@ fn a_pick_gets_the_loose_lumps_and_leaves_the_rest_for_the_drill() {
     let seam = Focus::Vein(0);
     // One long go at it, until nothing more comes.
     work_at(&mut sim, 0, seam);
+    assert_eq!(sim.actors[0].ore, 0, "the lumps land on the floor");
     assert_eq!(sim.heaps.iter().map(|h| h.1).sum::<i32>(), LOOSE);
     assert_eq!(sim.map.veins[0].left, ORE_CAP - LOOSE);
     assert_eq!(sim.offer(0, seam), None, "the rest is too deep");
@@ -936,6 +930,15 @@ fn repair_tools_cover_each_broken_fixture() {
         }
         sim.testbed_works(s, false, 0.0);
     }
+
+    // Even during the wait in the dark the crew can still mend the pump.
+    sim.lift = Lift::Called(LIFT_ETA);
+    sim.grid = 0.0;
+    let pump = machine(&sim, EXCAVATION);
+    sim.testbed_break(pump);
+    (sim.actors[0].kit, sim.actors[0].parts) = (Kit::Wrench, true);
+    work_at(&mut sim, 0, Focus::Station(pump));
+    assert!(sim.running(EXCAVATION) && !sim.actors[0].parts);
 }
 
 #[test]
@@ -1294,9 +1297,11 @@ fn a_shift_deals_none_of_the_dormant_rules() {
 fn waking_a_rule_changes_nothing_else_about_the_mine() {
     for seed in 0..6 {
         let (asleep, awake) = (Sim::new(seed, 4, 3), Sim::waking(seed, 4, 3, Awake::ALL));
-        let at = |sim: &Sim| sim.map.props.iter().map(|p| (p.kind, p.pos.x.to_bits(), p.pos.z.to_bits())).collect::<Vec<_>>();
+        let at = |sim: &Sim| sim.map.props.iter()
+            .map(|p| (p.kind, p.tint, p.pos.x.to_bits(), p.pos.z.to_bits(), p.yaw.to_bits())).collect::<Vec<_>>();
         assert_eq!(at(&asleep), at(&awake));
-        let hung = |sim: &Sim| sim.map.stations.iter().filter(|s| Awake::PLAYED.hangs(s.what)).map(|s| (s.what as u8, s.pos.x.to_bits())).collect::<Vec<_>>();
+        let hung = |sim: &Sim| sim.map.stations.iter().filter(|s| Awake::PLAYED.hangs(s.what))
+            .map(|s| (s.what, s.sector, s.pos.x.to_bits(), s.pos.z.to_bits(), s.yaw.to_bits())).collect::<Vec<_>>();
         assert_eq!(hung(&asleep), hung(&awake));
         assert_eq!(awake.map.stations.len(), asleep.map.stations.len() + 1);
         assert!(awake.map.props.iter().any(|p| p.loot == Loot::Can) && awake.actors[0].flares == 2);

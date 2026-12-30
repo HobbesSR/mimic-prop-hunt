@@ -240,7 +240,11 @@ fn a_dead_grid_leaves_the_crew_in_the_dark_with_the_same_work_to_do() {
     let s = (1..SECTORS).find(|&s| !sim.dark[s]).unwrap();
     sim.testbed_break(sim.map.receptacle(s).unwrap());
     run(&mut sim, SHORT_OUT + 1.0);
-    assert!((0..SECTORS).all(|s| !sim.lamps_fed(s)) && sim.power.iter().enumerate().all(|(c, &p)| c == mimic_core::light::EMERGENCY || p == 0.0), "every lamp but the red ones is out");
+    assert!((0..SECTORS).all(|s| !sim.lamps_fed(s)));
+    for (channel, power) in sim.power.into_iter().enumerate() {
+        let expected = if channel == mimic_core::light::EMERGENCY { 1.0 } else { 0.0 };
+        assert_eq!(power, expected, "lamp circuit {channel} after a short");
+    }
     run(&mut sim, LIFT_ETA + 5.0);
     assert_eq!((sim.lift, sim.outcome), (Lift::Waiting, Outcome::Playing), "nothing comes down for them");
     // A machine needs no grid, and lights nothing.

@@ -147,21 +147,29 @@ fn a_hunter_wrenches_its_catch_away_from_the_pull() {
 
 #[test]
 fn whoever_wins_the_pull_gets_the_credit_and_the_hunter_is_not_sprayed() {
-    let (mut sim, m, v) = stage();
-    tap(&mut sim, 0);
-    set(&mut sim, m, 0.5);
-    swing(&mut sim, 0, 0.5);
-    sim.actors[m].tug.as_mut().unwrap().hold = 0.001;
-    let from = sim.event_seq;
-    sim.step();
-    assert_eq!((sim.actors[v].held, sim.actors[m].grip), (Held::No, Grip::Open));
-    assert!(sim.actors[m].tug.is_none() && sim.actors[v].breakaway(sim.tick) > 0.0);
-    assert!(sim.events.iter().any(|e| e.seq > from && e.what == What::Freed && (e.a, e.b) == (v as f32, 0.0)));
-    assert_eq!(sim.actors[0].stats[2], 1.0);
-    assert_eq!(sim.actors[m].repelled, 0.0);
-    assert!(sim.actors[m].cooldown > 0.0);
-    sim.step();
-    assert_eq!(sim.actors[0].job, Job::None);
+    for (pullers, winner) in [(1, 0), (2, 0), (2, 1)] {
+        let (mut sim, m, v) = stage();
+        for i in 0..pullers { tap(&mut sim, i); }
+        set(&mut sim, m, 0.5);
+        // Only the winner is dead centre on the deciding step.
+        for i in 0..pullers {
+            assert_eq!(sim.actors[i].job, Job::Pull(v));
+            swing(&mut sim, i, if i == winner { 0.5 } else { 0.4 });
+        }
+        sim.actors[m].tug.as_mut().unwrap().hold = 0.001;
+        let from = sim.event_seq;
+        sim.step();
+        assert_eq!((sim.actors[v].held, sim.actors[m].grip), (Held::No, Grip::Open));
+        assert!(sim.actors[m].tug.is_none() && sim.actors[v].breakaway(sim.tick) > 0.0);
+        let freed = sim.events.iter().find(|e| e.seq > from && e.what == What::Freed).unwrap();
+        assert_eq!((freed.a, freed.b), (v as f32, winner as f32));
+        assert_eq!(sim.actors[winner].stats[2], 1.0);
+        assert_eq!(sim.actors[1 - winner].stats[2], 0.0);
+        assert_eq!(sim.actors[m].repelled, 0.0);
+        assert!(sim.actors[m].cooldown > 0.0);
+        sim.step();
+        assert!(sim.actors[..pullers].iter().all(|a| a.job == Job::None));
+    }
 }
 
 #[test]

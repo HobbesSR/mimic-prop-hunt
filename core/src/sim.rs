@@ -18,7 +18,7 @@ use crate::workshop::{Kit, LeftTool, Works, Workshop};
 
 pub const DT: f32 = 1.0 / 60.0;
 
-/// Input bits. web/src/input.js mirrors these.
+/// Input bits. `BTN` in web/src/core.js mirrors these.
 pub mod btn {
     pub const SPRINT: u32 = 1;
     pub const CROUCH: u32 = 2;
@@ -298,7 +298,7 @@ pub enum What {
     CutOff,
     /// For the searcher alone. Fuel added, or a flare if the tin would spill.
     Provisioned,
-    /// Back on the rack. Only the crimper makes a new kit.
+    /// A miner put a kit back on the rack.
     KitReturned,
 }
 
@@ -560,19 +560,19 @@ pub enum Lift {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Outcome {
     Playing = 0,
-    /// At least one miner rode the lift up.
+    /// At least one free miner rode the lift up.
     Escaped = 1,
     /// Every miner was eaten.
     Eaten = 2,
     /// The crew missed the lift in the dark. No rule ends a shift this way now, but its ending is still here.
     Dark = 3,
-    /// The lift left empty.
+    /// The lift left without a free miner aboard.
     Abandoned = 4,
 }
 
 pub struct Sim {
     pub seed: u32,
-    /// The dormant rules this match plays by. None, in a real shift.
+    /// Rules switched on for this shift, including any trial in a hosted room.
     pub awake: Awake,
     pub map: Map,
     pub light: Light,
@@ -582,7 +582,7 @@ pub struct Sim {
     pub time: f32,
     /// What is left of the shift before nothing about it gets any worse. The acts go by it.
     pub clock: f32,
-    /// How steady the grid is, from 1 down to 0, when every lamp goes out for good.
+    /// How steady the grid is, from 1 down to 0. The red lamps have their own circuit.
     pub grid: f32,
     pub act: usize,
     pub ambient: f32,
@@ -606,7 +606,7 @@ pub struct Sim {
     pub ore: i32,
     pub quota: i32,
     pub shop: Workshop,
-    /// Seconds since the grid died with the lift still up. The hive grows bolder on them.
+    /// Seconds since the grid died. The hive grows bolder on them.
     pub night: f32,
     /// Wear on each of the map's stations, in their order.
     pub works: Vec<Works>,
@@ -867,7 +867,7 @@ impl Sim {
 
     // ---- Seats ----
 
-    /// Put a person in a seat a bot is keeping warm. A full side gets one more mimic, up to four.
+    /// Take over a bot. A full hive can hatch one more hunter, up to four.
     pub fn join(&mut self, team: Team) -> Option<usize> {
         let seat = self.actors.iter().position(|a| a.team == team && a.alive && !a.human && a.free());
         let seat = seat.or_else(|| {
@@ -1169,7 +1169,7 @@ impl Sim {
         self.check_over();
     }
 
-    /// The grid has failed, and every lamp with it.
+    /// The grid has failed. The red lamps and the lift's own light draw power elsewhere.
     pub fn blackout(&self) -> bool {
         self.grid <= 0.0
     }
@@ -1330,7 +1330,7 @@ impl Sim {
             a.fear = clamp(a.fear + d * dt, 0.0, 100.0);
             a.beat -= dt;
             let fear = a.fear;
-            // Fear is audible, but only to them.
+            // Only the hive hears the heartbeat.
             if fear > FEAR_HEARTBEAT && a.beat <= 0.0 {
                 a.beat = 1.25 - fear * 0.006;
                 self.emit(What::Heartbeat, To::Mimics, i as f32, fear, pos);
@@ -1627,7 +1627,7 @@ impl Sim {
         let held = self.actors[i].held;
         let rack = self.at_rack(i, down(btn::USE), hit(btn::USE));
 
-        // Held fast. Only a teammate gets anyone out of this, with a spray or with both hands.
+        // Held fast. Rescue by hand and spray from a can or a pipe are handled elsewhere.
         if let Held::Grappled(m) = held {
             let pos = self.actors[i].pos;
             if pos.dist(self.actors[m].pos) > HAUL_GAP {
@@ -1775,8 +1775,7 @@ impl Sim {
             Job::Repair(s) | Job::Rebuild(s, _) | Job::Assemble(s) => {
                 self.actors[i].tool = Tool::Hands;
                 let pattern = s + self.seed as usize % 6 + self.shop.broken.len() + self.shop.kits as usize;
-                // At the vise a wrench bridges all three leads, and a harness that has only been shaken about needs no
-                // more than one. Out in the mine nothing does.
+                // At the vise a wrench bridges the whole panel. A worn but intact harness also takes one lead.
                 let a = &self.actors[i];
                 let quick = matches!(job, Job::Rebuild(_, _)) && (wrench || a.harnessed());
                 self.actors[i].work = Work::splice(pattern, quick);
@@ -2744,7 +2743,7 @@ impl Sim {
         let hunter = &self.actors[m];
         let mut shell = hunter.disguise().solid();
         shell.c = self.map.fit_shell(shell, &self.solids(m).walls, SET_SHIFT * (1.0 - hunter.set))?;
-        // The crew must be able to see and pick up a dropped power cell.
+        // Leave room to pick up anything on the floor.
         if self.cores.iter().chain(&self.parts).chain(self.heaps.iter().map(|h| &h.0)).chain(self.tools.iter().map(|t| &t.at)).any(|&cell| shell.push(cell).0 < FIXTURE_RADIUS) {
             return None;
         }
