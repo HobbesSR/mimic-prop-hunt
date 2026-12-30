@@ -4,6 +4,7 @@ import { after, test } from 'node:test';
 import { WebSocket } from 'ws';
 import { portFrom, serve } from '../server/index.mjs';
 import { EventEmitter, once } from 'node:events';
+import fs from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -228,6 +229,46 @@ test('invalid rows are skipped and extreme input leaves the match playable', asy
   await lost.open;
   lost.send({ t: 'join', code: '0000' });
   assert.match((await lost.told('refused')).why, /No game/);
+});
+
+test('a file lost between stat and open gets the usual 404 and the room keeps playing', { timeout: 10000 }, async (t) => {
+  const [player] = await match(['miner']);
+  t.after(() => player.socket.close());
+  const { open } = fs;
+  t.mock.method(fs, 'open', (file, ...args) => open(file + '.gone', ...args), { times: 1 });
+  const head = await fetch(http, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
+  const lost = await fetch(http);
+  assert.equal(lost.status, 404);
+  assert.equal(lost.headers.get('content-type'), 'text/plain');
+  assert.equal(await lost.text(), 'Not found');
+  const retry = await fetch(http);
+  assert.equal(retry.status, 200);
+  assert.equal(retry.headers.get('content-type'), 'text/html; charset=utf-8');
+  assert.equal((await retry.arrayBuffer()).byteLength, Number(head.headers.get('content-length')));
+  await player.forward(0, 2);
+});
+
+for (const fault of ['read error', 'early EOF']) test(`${fault} after the first byte cuts off only that response`, { timeout: 5000 }, async (t) => {
+  const [player] = await match(['miner']);
+  t.after(() => player.socket.close());
+  // Send one byte, then hold the next read until the client has the headers.
+  const { read } = fs;
+  const waiting = Promise.withResolvers();
+  const reads = t.mock.method(fs, 'read').mock;
+  reads.mockImplementationOnce((fd, buffer, offset, length, position, done) => read(fd, buffer, offset, 1, position, done));
+  reads.mockImplementationOnce((fd, buffer, offset, length, position, done) => waiting.resolve(done), 1);
+  const partial = await fetch(http);
+  assert.equal(partial.status, 200);
+  const finish = await waiting.promise;
+  if (fault === 'read error') finish(new Error('interrupted read'));
+  else finish(null, 0);
+  await assert.rejects(partial.arrayBuffer());
+  const retry = await fetch(http);
+  assert.equal(retry.status, 200);
+  assert.equal((await retry.arrayBuffer()).byteLength, Number(retry.headers.get('content-length')));
+  await player.forward(0, 2);
 });
 
 test('only the built game is served and a page on another host is refused', async () => {

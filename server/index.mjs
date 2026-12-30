@@ -27,10 +27,30 @@ export async function serve({ port = 8080, lan = false, log = console.log, ride 
     let file;
     try { file = path.join(dist, path.normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname))); } catch { res.writeHead(400).end(); return; }
     if (file.endsWith(path.sep)) file += 'index.html';
+    const notFound = () => res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found');
     const info = file.startsWith(dist) && await stat(file).catch(() => null);
-    if (!info?.isFile() || (req.method !== 'GET' && req.method !== 'HEAD')) { res.writeHead(404, { 'content-type': 'text/plain' }).end('Not found'); return; }
-    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'content-length': info.size, 'cache-control': 'no-cache' });
-    if (req.method === 'HEAD') res.end(); else createReadStream(file).pipe(res);
+    if (res.destroyed) return;
+    if (!info?.isFile() || (req.method !== 'GET' && req.method !== 'HEAD')) return notFound();
+    const headers = { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'content-length': info.size, 'cache-control': 'no-cache' };
+    if (req.method === 'HEAD') return res.writeHead(200, headers).end();
+
+    // A rebuild can remove the file after stat. Wait for open before promising it.
+    const source = createReadStream(file);
+    res.once('close', () => source.destroy());
+    source.once('error', () => {
+      if (res.headersSent) res.destroy();
+      else if (!res.destroyed) notFound();
+    });
+    source.once('open', () => {
+      if (res.destroyed) return;
+      res.writeHead(200, headers);
+      source.pipe(res, { end: false });
+    });
+    source.once('end', () => {
+      // A file truncated during a copy can end early without a read error.
+      if (source.bytesRead !== info.size) res.destroy();
+      else res.end();
+    });
   });
   await new Promise((done, fail) => http.once('error', fail).listen(port, lan ? '0.0.0.0' : '127.0.0.1', done));
   const at = http.address().port;
