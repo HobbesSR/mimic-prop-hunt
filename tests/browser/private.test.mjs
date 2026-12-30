@@ -45,21 +45,22 @@ for (const [who, slot, seed] of [['miner', 0, 11], ['hunter', 4, 12]]) {
       new Float32Array(wasm.memory.buffer, at, plan.length).set(plan);
       const game = Object.assign(new old.constructor(wasm, wasm.game_outline(seed, 4, 3, 0, at, plan.length), seed, 4, 3), { outline: true });
       const scenery = game.scenery();
-      const film = (whole) => {
+      const film = (whole, readFrom = 0) => {
         let r = 1;
         Math.random = () => (r = (r * 16807) % 2147483647) / 2147483647;
         renderer.load(scenery, game);
         renderer.time = 0;
-        return frames.map(({ snap, me, rest }) => {
+        return frames.map(({ snap, me, rest }, i) => {
           const view = { snap: whole ? { ...snap, disguised: [...snap.disguised, ...rest] } : snap, actors: new Map([[me.slot, { ...me }]]), events: [] };
           renderer.draw(1 / 30, view, { yaw: me.yaw, pitch: me.pitch });
+          if (i < readFrom) return;
           const px = new Uint8Array(width * height * 4);
           gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, px);
           return px;
         });
       };
-      // The first showing only warms the shaders up.
-      film(false);
+      // Warm every frame. One read at the end waits for the GPU before the comparison.
+      film(false, frames.length - 1);
       const [told, whole] = [film(false), film(true)];
       game.free();
       return told.map((px, i) => {

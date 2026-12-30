@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { AWAKE, BLOWS, BTN, CRADLES_LEAST, DISGUISED, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LOOSE, ORE_CAP, PULLS, PULL_ARC, QUARTERS, SEAR, SIZE, STATION, TICK, WHAT, decode, isReport, loadCore, readReport, waking } from '../web/src/core.js';
+import { AWAKE, BLOWS, BTN, CART_ROLL, CRADLES_LEAST, DISGUISED, EMERGENCY, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LOOSE, ORE_CAP, PULLS, PULL_ARC, QUARTERS, SEAR, SIZE, STATION, TICK, WHAT, decode, isReport, loadCore, readReport, waking } from '../web/src/core.js';
 import { shared } from '../web/src/gfx/shaders.js';
 import { Harm, isHarm } from '../web/src/harm.js';
 import { LocalSession, NetSession } from '../web/src/session.js';
@@ -84,6 +84,18 @@ test('a visible copy stays tied to the chosen prop when the hunter looks elsewhe
   }
 });
 
+test('one core step takes the tick used by the client and server', () => {
+  const game = core.newGame(7, 4, 3);
+  try {
+    game.step();
+    const { tick, time } = decode(game.snapshot(0));
+    assert.equal(tick, 1);
+    assert.equal(time, Math.fround(TICK));
+  } finally {
+    game.free();
+  }
+});
+
 test('names and numbers copied from Rust still match it', async () => {
   const sim = await rust('sim.rs');
   assert.match(sim, new RegExp(`DISGUISED: usize = ${DISGUISED};`));
@@ -118,8 +130,27 @@ test('names and numbers copied from Rust still match it', async () => {
   assert.deepEqual(rows, KINDS.map((k) => [k.hx, k.hz, k.h]));
   const work = await rust('work.rs');
   for (const [name, value] of Object.entries({ BLOWS, PULLS, QUARTERS })) assert.ok(work.includes(`const ${name}: usize = ${value};`), name);
-  const tuning = await rust('tuning.rs');
-  for (const [name, value] of Object.entries({ CRADLES_LEAST, KIT_RACK, LOOSE, ORE_CAP, PULL_ARC, SEAR })) assert.equal(+tuning.match(new RegExp(`const ${name}: \\w+ = ([\\d.]+);`))[1], value, name);
+  const check = (source, values) => {
+    for (const [name, value] of Object.entries(values)) {
+      const match = source.match(new RegExp(`const ${name}: \\w+ = ([\\d.]+);`));
+      assert.ok(match, name);
+      assert.equal(Number(match[1]), value, name);
+    }
+  };
+  check(await rust('tuning.rs'), { CRADLES_LEAST, KIT_RACK, LOOSE, ORE_CAP, PULL_ARC, SEAR });
+  check(await rust('light.rs'), { EMERGENCY, VY: SIZE.ty, LAYER: SIZE.layer, PEAK: SIZE.peak });
+  check(map, { WIDTH: SIZE.width, DEPTH: SIZE.depth, CELL: SIZE.width / SIZE.gx, TILE: SIZE.width / SIZE.tx, LIFT_HALF: LIFT.half });
+  assert.equal(SIZE.width / SIZE.gx, SIZE.depth / SIZE.gz);
+  assert.equal(SIZE.width / SIZE.tx, SIZE.depth / SIZE.tz);
+  const lift = map.match(/const LIFT: V2 = v2\(([\d.]+), ([\d.]+)\);/);
+  assert.ok(lift, 'LIFT');
+  assert.deepEqual(lift.slice(1).map(Number), [LIFT.x, LIFT.z]);
+  const cartZ = (name) => {
+    const offset = map.match(new RegExp(`const ${name}: V2 = v2\\([^,]+, LIFT\\.z ([+-]) ([\\d.]+)\\);`));
+    assert.ok(offset, name);
+    return Number(offset[1] + offset[2]);
+  };
+  assert.equal(cartZ('CART_RIDES') - cartZ('CART_WAITS'), CART_ROLL);
 });
 
 for (const awake of [0, AWAKE.salvage]) test(`a snapshot decodes to exactly its own length, whoever it is for (awake ${awake})`, () => {

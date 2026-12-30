@@ -1,7 +1,7 @@
 // One short card for every place in the mine: what it is, what it belongs to, how it is doing, and what it wants. The
 // marks open it when you look at them and the prompt when you stand there, always in that order and in the same signs.
 import { INK } from './palette.js';
-import { KIT_RACK, STATION, yields } from './core.js';
+import { KIT_RACK, ORE_CAP, STATION, yields } from './core.js';
 import { BROKEN, markup, svg } from './glyphs.js';
 import { MACHINES, SECTORS, SECTOR_PAINT, placeName, sectorAt } from './regions.js';
 import { reaches, stoppage, valveNumber } from './spray-line.js';
@@ -39,7 +39,7 @@ export function describe(at, s, scenery, me, kind) {
     const left = s.veins[scenery.veins.indexOf(at)], deep = !yields(left, false);
     return card('seam', ORE, 'Richium', [region(sectorAt(scenery, at.x + Math.sin(at.yaw), at.z + Math.cos(at.yaw)))], idle(lumps(left)), deep ? [need('drill')] : []);
   }
-  if (kind === 'cell') return card('cell', CELL, 'Power cell', [LIFT_OF], idle('Loose'), [need('hand', { have: m.harnessed ? oreRoom(m) >= 4 : !m.laden })]);
+  if (kind === 'cell') return card('cell', CELL, 'Power cell', [LIFT_OF], idle('Loose'), [need('hand', { have: m.harnessed ? oreRoom(m) >= ORE_CAP : !m.laden })]);
   if (kind === 'heap') return card('heap', '#ffd27a', 'Cut richium', [LIFT_OF], idle(lumps(at.lumps)), [need('hand', { have: oreRoom(m) > 0 })]);
   if (kind === 'kit') return card('kit', NEEDS.kit.ink, 'Repair kit', [], idle('Dropped'), [need('hand')]);
   if (kind === 'tool') {
