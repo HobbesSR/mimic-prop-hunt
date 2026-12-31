@@ -149,6 +149,9 @@ test('the plate shows how worn a tool is, a break is hard to miss, and Q sets th
   await page.keyboard.press('KeyQ', { delay: 60 });
   await page.waitForFunction(() => !mh.game.view.snap.me.cells);
   assert.deepEqual(await left(), [loose + 1, []]);
+  // The script can press again before the game has seen the key up, and that is one long press.
+  const tick = await page.evaluate(() => mh.game.view.snap.tick);
+  await page.waitForFunction((t) => mh.game.view.snap.tick > t + 2, tick);
   await page.keyboard.press('KeyQ', { delay: 60 });
   await shows('No tool', ['bare'], null);
   assert.deepEqual((await left())[1], [[KIT.drill, 1]]);
