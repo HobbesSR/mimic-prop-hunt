@@ -127,13 +127,13 @@ fn a_find_for_the_crew_pays_the_searcher_once_too() {
 }
 
 #[test]
-fn every_shift_deals_the_same_finds_and_no_lid_is_empty() {
+fn every_shift_deals_the_same_crew_finds_and_no_lid_is_empty() {
     for crew in [1, 4, 8] {
         let mut dealt = vec![];
         for seed in 0..12 {
             let sim = Sim::new(seed, crew, 1);
             let lids: Vec<_> = sim.map.props.iter().enumerate().filter(|(_, p)| p.can_be_case()).collect();
-            assert_eq!(lids.len(), LIDS * (SECTORS - 1) + 2 * SPARE_PAIRS);
+            assert_eq!(lids.len(), LIDS * (SECTORS - 1) + 2 * SPARE_PAIRS + sim.hidden_away(Loot::Boost));
             let mut finds: Vec<_> = lids.iter().map(|(_, p)| p.loot as u8).collect();
             finds.sort_unstable();
             assert!(!finds.contains(&(Loot::Empty as u8)));
@@ -142,6 +142,7 @@ fn every_shift_deals_the_same_finds_and_no_lid_is_empty() {
             for (h, p) in lids {
                 assert_eq!(sim.shop.cases.contains(&h), matches!(p.loot, Loot::Core | Loot::Drill));
             }
+            finds.retain(|&f| f != Loot::Boost as u8);
             dealt.push(finds);
         }
         dealt.dedup();
@@ -216,6 +217,8 @@ fn gas_eats_every_tool_but_the_wrench_and_bare_hands_mend_them() {
     for _ in 0..12 { sim.step(); }
     assert_eq!(sim.shop.broken, [Kit::Drill, Kit::Crimper]);
     assert!(sim.actors[1].torn(), "a harness stays on their back");
+    let losses: Vec<_> = sim.events.iter().filter(|e| e.what == What::KitLost).map(|e| e.loss).collect();
+    assert_eq!(losses, [Some(KitLoss::Gas); 3]);
     assert!(sim.actors[..4].iter().all(|a| a.alive));
     assert_eq!(sim.actors[0].kit, Kit::Wrench, "whatever else is broken, the wrench starts the way back");
     sim.gas.spores.clear();
@@ -307,6 +310,7 @@ fn running_with_a_load_shakes_a_harness_apart_and_walking_does_not() {
     pace_about(&mut sim, 0, btn::SPRINT, HARNESS_RUN * 0.5);
     let a = &sim.actors[0];
     assert!(a.torn() && !a.hauling() && a.kit == Kit::Harness);
+    assert!(sim.events.iter().any(|e| e.loss == Some(KitLoss::Sprint)));
     assert_eq!((sim.cores.len(), sim.heaps.len()), (1, 1));
     // From here on it is only something to wear.
     sim.actors[0].cells = 1;
@@ -320,20 +324,22 @@ fn whoever_is_caught_in_a_harness_has_it_torn_and_the_bench_puts_it_back() {
     let bench = Focus::Station(station(&sim, Station::Bench));
     assert_eq!(sim.offer(0, bench), None, "nothing wrong with it");
     // Shaken about, it needs one lead. Anybody can do it.
-    sim.actors[0].wear = HARNESS_SLACK + 0.1;
+    sim.actors[0].wear = HARNESS_SLACK;
+    (sim.actors[0].cells, sim.actors[0].ore) = (1, 3);
     let aim = aim_at(&mut sim, 0, bench);
     sim.steer(0, Input { buttons: btn::USE, ..aim });
     sim.step();
     let quick = sim.actors[0].work.last;
+    assert!(quick > 0, "both hooks can stay full while tightening the harness");
     sim.steer(0, aim);
     sim.step();
-    (sim.actors[0].cells, sim.actors[0].ore) = (1, 3);
     let hunter = (3..sim.actors.len()).next().unwrap();
     sim.snare(hunter, 0);
     assert!(sim.actors[0].harnessed() && sim.actors[0].hauling(), "a loose hold is not enough");
     sim.grapple(hunter, 0, false);
     let a = &sim.actors[0];
     assert!(a.torn() && !a.hauling());
+    assert!(sim.events.iter().any(|e| e.loss == Some(KitLoss::Pin)));
     assert_eq!((sim.cores.len(), sim.heaps[0].1), (1, 3));
     sim.actors[0].held = Held::No;
     sim.actors[hunter].grip = Grip::Open;
@@ -659,8 +665,35 @@ fn an_armful_weighs_what_a_cell_does_and_a_drill_cuts_one_in_a_breath() {
     sim.steer(0, Input { buttons: btn::USE, ..aim });
     for _ in 0..(DRILL * ORE_CAP as f32 / DT) as usize + 8 { sim.step(); }
     assert_eq!(sim.map.veins[vein].left, 0);
+    assert_eq!(sim.actors[0].wear, ORE_CAP as f32 / DRILL_LIFE);
     assert_eq!(sim.heaps.iter().map(|h| h.1).collect::<Vec<_>>(), [ORE_CAP], "one seam, one armful");
     assert_eq!(sim.offer(0, Focus::Vein(vein)), None);
+}
+
+#[test]
+fn the_last_cut_pays_out_once_and_sends_the_drill_to_the_bench() {
+    let mut sim = stage(3);
+    equip(&mut sim, 0, Station::Drill);
+    let aim = aim_at(&mut sim, 0, Focus::Vein(0));
+    let holding = Input { buttons: btn::USE, ..aim };
+    sim.steer(0, holding);
+    for _ in 0..(DRILL / DT / 2.0) as usize { sim.step(); }
+    sim.steer(0, aim);
+    sim.step();
+    assert_eq!(sim.actors[0].wear, 0.0, "letting go before the cut costs nothing");
+    sim.actors[0].wear = 1.0 - 1.0 / DRILL_LIFE;
+    sim.steer(0, holding);
+    for _ in 0..(DRILL * 2.0 / DT) as usize { sim.step(); }
+    assert_eq!(sim.map.veins[0].left, ORE_CAP - 1);
+    assert_eq!(sim.heaps[0].1, 1);
+    assert_eq!((sim.actors[0].kit, sim.actors[0].job), (Kit::None, Job::None));
+    assert_eq!(sim.shop.broken, [Kit::Drill]);
+    assert!(sim.events.iter().any(|e| e.what == What::KitLost && e.loss == Some(KitLoss::Cut)));
+    let bench = station(&sim, Station::Bench);
+    work_at(&mut sim, 0, Focus::Station(bench));
+    assert!(sim.shop.broken.is_empty());
+    equip(&mut sim, 0, Station::Drill);
+    assert_eq!(sim.actors[0].wear, 0.0);
 }
 
 #[test]
@@ -722,6 +755,21 @@ fn the_drill_grinds_a_stage_at_a_time_without_a_spray() {
     }
     assert!(sim.gas.living(id).is_none());
     assert_eq!(sim.actors[0].charges, sprays);
+}
+
+#[test]
+fn a_worn_bit_can_finish_one_root_stage_without_starting_the_next() {
+    let mut sim = stage(3);
+    let (id, aim) = at_a_root(&mut sim);
+    sim.steer(0, Input { buttons: btn::USE, ..aim });
+    for _ in 0..((UPROOT_SETUP + UPROOT_STAGE) / DT) as usize - 4 { sim.step(); }
+    assert_eq!(sim.gas.living(id).unwrap().stage, 3);
+    sim.actors[0].wear = 1.0 - 1.0 / DRILL_LIFE;
+    for _ in 0..(UPROOT_STAGE / DT) as usize + 10 { sim.step(); }
+    assert_eq!(sim.gas.living(id).unwrap().stage, 2);
+    assert_eq!(sim.shop.broken, [Kit::Drill]);
+    assert!(sim.events.iter().any(|e| e.what == What::KitLost && e.loss == Some(KitLoss::Cut)));
+    assert_eq!(sim.actors[0].job, Job::None);
 }
 
 #[test]
@@ -974,6 +1022,9 @@ fn a_real_return_and_an_imitation_give_the_miner_identical_snapshots() {
         assert!(sweep.bearing.is_some());
         assert_eq!(sweep.source, Some(if copy { DISGUISED + 3 } else { h }));
         assert_eq!(sim.actors[3].answered > 0, copy);
+        assert!(!sim.events.iter().any(|e| e.what == What::TagAnswered));
+        let answers: Vec<_> = sim.chronicle.beats.iter().filter(|e| e.what == What::TagAnswered).map(|e| (e.a, e.b)).collect();
+        assert_eq!(answers, if copy { vec![(0.0, 3.0)] } else { vec![] });
         assert_eq!(sim.actors[0].fuel, FUEL_MAX);
         let mut snapshot = vec![];
         mimic_core::snapshot::write(&sim, 0, 0, &mut snapshot);
@@ -1071,28 +1122,28 @@ fn a_lure_needs_concentration_and_only_the_tag_that_answered_gets_a_reply() {
 fn extra_lids_are_reachable_and_keep_every_crew_find_in_place() {
     for crew in [1, 4, 8] {
         for seed in 0..12 {
+            let previous = Sim::waking(seed, crew, 1, Awake::TOOL_WEAR);
             let ordinary = Sim::new(seed, crew, 1);
-            let trial = Sim::waking(seed, crew, 1, Awake::SALVAGE);
-            assert_eq!(ordinary.shop.cases, trial.shop.cases);
-            assert_eq!(ordinary.map.props.len(), trial.map.props.len());
+            assert_eq!(previous.shop.cases, ordinary.shop.cases);
+            assert_eq!(previous.map.props.len(), ordinary.map.props.len());
             let mut personal = [0; SECTORS];
-            for (old, new) in ordinary.map.props.iter().zip(&trial.map.props) {
+            for (old, new) in previous.map.props.iter().zip(&ordinary.map.props) {
                 assert_eq!((old.kind, old.pos), (new.kind, new.pos));
                 if old.used == new.used {
                     assert_eq!(old.loot, new.loot);
                     continue;
                 }
                 assert!(old.used && new.can_be_case() && new.loot == Loot::Boost);
-                assert_ne!(trial.map.sector_at(new.pos), BASE);
+                assert_ne!(ordinary.map.sector_at(new.pos), BASE);
                 let front = new.front(0.6);
-                let stand = trial.nav.nearest(front);
-                assert!(trial.nav.is_free(stand) && stand.dist(front) < 0.8 && trial.map.sees(stand, new.pos));
-                personal[trial.map.sector_at(new.pos)] += 1;
+                let stand = ordinary.nav.nearest(front);
+                assert!(ordinary.nav.is_free(stand) && stand.dist(front) < 0.8 && ordinary.map.sees(stand, new.pos));
+                personal[ordinary.map.sector_at(new.pos)] += 1;
             }
             assert!(personal.iter().all(|&n| n <= BOOSTS_PER_SECTOR));
             let added = personal.iter().sum::<usize>();
             assert!(added > 0);
-            assert_eq!(trial.hidden_away(Loot::Boost), added);
+            assert_eq!(ordinary.hidden_away(Loot::Boost), added);
         }
     }
 }
@@ -1235,9 +1286,12 @@ fn the_kit_maker_gives_back_the_kit_it_cost() {
 }
 
 #[test]
-fn a_shift_deals_none_of_the_dormant_rules() {
+fn ordinary_shifts_enable_gear_search_and_gas_wear_only() {
+    assert_eq!(Awake::PLAYED.0, Awake::SALVAGE.0 | Awake::TOOL_WEAR.0);
     for seed in 0..12 {
         let sim = Sim::new(seed, 4, 3);
+        assert_eq!(sim.awake, Awake::PLAYED);
+        assert!(sim.hidden_away(Loot::Boost) > 0);
         assert!(sim.map.stations.iter().all(|s| s.what != Station::Strings));
         assert!(sim.map.props.iter().all(|p| p.loot != Loot::Can));
         assert!(sim.actors.iter().all(|a| a.flares == 0));
@@ -1255,7 +1309,9 @@ fn a_shift_deals_none_of_the_dormant_rules() {
     bloom(&mut sim, pos);
     for a in &mut sim.actors[..3] { a.pos = pos; }
     for _ in 0..600 { sim.step(); }
-    assert!(sim.actors[..3].iter().all(|a| a.wear == 0.0 && a.kit != Kit::None) && sim.shop.broken.is_empty());
+    assert!(sim.actors[0].wear > 0.0 && sim.actors[1].wear > 0.0);
+    assert_eq!(sim.actors[2].wear, 0.0, "the wrench survives gas");
+    assert!(sim.actors[..3].iter().all(|a| a.kit != Kit::None) && sim.shop.broken.is_empty());
 }
 
 #[test]

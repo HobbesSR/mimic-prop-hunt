@@ -1,5 +1,6 @@
 // What a shift was like for each person in it, worked out from the core's report. No page needed.
-import { END, KINDS, OUTCOME } from './core.js';
+import { END, KINDS, KIT, OUTCOME } from './core.js';
+import { gear } from './workshop.js';
 import { propPicture } from './illustrations.js';
 import { aboard } from './stage.js';
 import { crewState } from './cast.js';
@@ -136,6 +137,10 @@ export function moments(report, name) {
     freed: (b) => (b.a === b.b ? `${name(b.a)} gets loose` : `${name(b.b)} gets ${name(b.a)} free`),
     bluffed: (b) => `${name(b.a)} scans ${name(b.b)} and reads it as clear`,
     scanMimic: (b) => `${name(b.a)} finds ${name(b.b)} with the scanner`,
+    tagAnswered: (b) => `${name(b.b)} answers ${name(b.a)}’s gear sweep with a fake tag`,
+    salvaged: (b) => `${name(b.a)} finds a servo boost`,
+    kitLost: (b) => `${name(b.a)}’s ${gear[b.b].short.toLowerCase()} ${b.b === KIT.harness ? 'tears' : 'breaks'}`,
+    rebuilt: (b) => `${name(b.a)} mends a ${gear[b.b].short.toLowerCase()} at the repair bench`,
     act: (b) => (b.a === 1 ? 'The hive grows bolder' : 'The gas gets into everything'),
     liftCalled: () => 'The lift is called', liftHere: () => 'The lift is here', liftGone: () => 'The lift leaves',
   };

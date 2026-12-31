@@ -170,10 +170,10 @@ test('a quick delivery can share the cut with the rescue that made it possible',
 });
 
 test('the featured shifts still deliver the moments on their posters after tuning', async () => {
-  const [scans, debt, tickets, doors, pair, seconds] = await Promise.all(features.map(async ({ seed, miners, mimics, cover, preview, recording }) => {
+  const [cart, scans, debt, tickets, doors, pair, seconds] = await Promise.all(features.map(async ({ seed, miners, mimics, awake, cover, preview, recording }) => {
     const bytes = gunzipSync(await readFile(new URL('../web/dist/' + recording, import.meta.url)));
     const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-    const game = core.newGame(seed, miners, mimics);
+    const game = core.recordedGame(seed, miners, mimics, awake);
     const { report, finalFrame, takes } = readFilm(data, game);
     assert.throws(() => readFilm(data.slice(0, -4), game), /incomplete/);
     game.free();
@@ -214,10 +214,15 @@ test('the featured shifts still deliver the moments on their posters after tunin
     for (const item of preview) assert.ok(depicted.has(item), 'Revisit the poster for ' + seed + ' · ' + item);
     return cuts;
   }));
+  const [sweep, tag, reading, grip, rescue] = cart[0].cues;
+  assert.deepEqual([sweep.subject, tag.subject, reading.subject, grip.subject, rescue.subject], ['scan', 'target', 'trusted', 'grip', 'freed']);
+  assert.ok(cart[0].from < tag.time && tag.time < reading.time && reading.time < grip.time && grip.time < rescue.time);
+  assert.match(grip.text, /Skitter sent the signal.*Okafor/);
+  assert.match(rescue.text, /Vance frees Okafor/);
   const clear = scans.filter(c => c.reading?.result === 'clear');
   assert.equal(clear.length, 2);
   assert.match(clear[0].result, /Hush fools.*Vance/);
-  assert.equal(clear[1], scans[features[0].cover]);
+  assert.equal(clear[1], scans[features[1].cover]);
   assert.match(clear[1].lead, /Vance.*toolbox.*Hush/);
   assert.match(clear[1].result, /Okafor frees Vance/);
   assert.match(debt.map(c => c.result).join(' '), /Vance frees Ruiz.*Ruiz frees Vance.*Vance loads a cell/);

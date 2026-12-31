@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 48;
+export const VERSION = 49;
 export const TICK = 1 / 60;
 /** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
 export const RIDE = 7.2;
@@ -13,7 +13,7 @@ export const LIFT = { x: 48, z: 8.5, half: 2.3 };
 /** How far the ore cart rolls to get aboard: `CART_RIDES` less `CART_WAITS` in core/src/map.rs. */
 export const CART_ROLL = -4.65;
 
-/** Rules that are built but asleep: `Awake` in core/src/dormant.rs. */
+/** Rule bits stored in a room’s start message and in films. See Awake in core/src/dormant.rs. */
 export const AWAKE = { toolWear: 1, lightBoard: 2, flares: 4, spareCans: 8, fullWall: 32, salvage: 64 };
 /** The bits for a list such as "flares,light-board", or "all". */
 export function waking(list) {
@@ -28,7 +28,7 @@ export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanSt
   'snare', 'grapple', 'eaten', 'freed', 'rummage', 'loot', 'pick', 'ore', 'coreTaken', 'coreFed', 'oreBanked', 'blackout', 'relight',
   'act', 'liftCalled', 'liftHere', 'liftGone', 'flareThrown', 'twitch', 'phantom', 'heartbeat', 'resupplied', 'sabotage', 'over',
   'morph', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'seared', 'recovered', 'misted', 'draw', 'ready', 'mirage', 'made',
-  'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared', 'tookHold', 'strike', 'oreTaken', 'oreDropped', 'shorted', 'cutOff', 'provisioned', 'kitReturned'];
+  'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared', 'tookHold', 'strike', 'oreTaken', 'oreDropped', 'shorted', 'cutOff', 'provisioned', 'kitReturned', 'tagAnswered'];
 export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, deposit: 6, callLift: 7, spray: 8, draw: 9, sabotage: 10, morph: 11, seat: 12, shed: 14, spring: 15,
   equip: 16, repair: 17, rebuild: 18, seal: 19, assemble: 20, kit: 21, fit: 22, pull: 23, uproot: 24 };
 export const changingShape = (job) => job === JOB.morph || job === JOB.shed;
@@ -43,7 +43,7 @@ export const LOOT = { empty: 0, core: 1, collar: 2, wrench: 3, harness: 4, drill
 export const GRIP = { open: 0, snare: 1, grapple: 2, digest: 3 };
 export const HELD = { no: 0, snared: 1, grappled: 2 };
 /** Numbers from core/src/tuning.rs that the HUD has to speak of: a full armful, light that sears, hooks for repair kits, lumps loose enough for a pick. */
-export const ORE_CAP = 4, SEAR = 0.6, KIT_RACK = 3, CRADLES_LEAST = 2, LOOSE = 2, PULL_ARC = 0.55;
+export const ORE_CAP = 4, SEAR = 0.6, KIT_RACK = 3, CRADLES_LEAST = 2, LOOSE = 2, HARNESS_SLACK = 0.2, PULL_ARC = 0.55;
 /** The light channel of the red lamps. Nothing dims them. */
 export const EMERGENCY = 6;
 /** Numbers from core/src/work.rs: pulls to a lock, blows to a lump, and quarter turns to shut a valve. */
@@ -85,6 +85,8 @@ export async function loadCore(bytes) {
   const known = (ptr, ...of) => (ptr ? new Game(wasm, ptr, ...of) : null);
   return {
     newGame: (seed, miners, mimics, awake = 0) => known(wasm.game_new(seed >>> 0, miners, mimics, awake), seed, miners, mimics),
+    /** Restore a saved shift with its original fixtures and rule bits. */
+    recordedGame: (seed, miners, mimics, awake) => known(wasm.game_recorded(seed >>> 0, miners, mimics, awake), seed, miners, mimics),
     /** A match for a server. `secret` is four random words that no client may be told. `null` if this seed will not do. */
     privateGame: (seed, miners, mimics, secret, awake = 0) => known(wasm.game_private(seed >>> 0, miners, mimics, awake, ...secret), seed, miners, mimics),
     /** What a client of that server draws and predicts with: its `plan()`, and the rock from the seed. */
@@ -102,7 +104,7 @@ export async function loadCore(bytes) {
 export class Game {
   constructor(wasm, ptr, seed, miners, mimics) {
     Object.assign(this, { wasm, ptr, seed, miners, mimics });
-    // Any dormant rules it plays by after all, in bits of `AWAKE`.
+    // Rules for this particular shift, in bits of AWAKE.
     this.awake = wasm.game_awake(this.ptr);
   }
   free() {
@@ -164,9 +166,9 @@ export class Game {
   cell(handle, full) { this.wasm.testbed_cell(this.ptr, handle, full ? 1 : 0); }
   /** Say how many lumps are in the lift's cart. */
   load(lumps) { this.wasm.testbed_ore(this.ptr, lumps); }
-  /** Hand a miner a tool, with cells, a repair kit or some lumps of richium. A harness can be `torn`. */
-  gear(slot, kit, { core = false, cells = +core, parts = false, ore = 0, torn = false } = {}) {
-    this.wasm.testbed_gear(this.ptr, slot, kit, cells | parts << 2 | torn << 3 | ore << 4);
+  /** A torn harness stays on the miner. A broken drill or crimper goes to the repair bench. */
+  gear(slot, kit, { core = false, cells = +core, parts = false, ore = 0, torn = false, broken = torn } = {}) {
+    this.wasm.testbed_gear(this.ptr, slot, kit, cells | parts << 2 | broken << 3 | ore << 4);
   }
   /** Leave one heap of richium on the floor, and no other. */
   heap(x, z, lumps) { this.wasm.testbed_heap(this.ptr, x, z, lumps); }

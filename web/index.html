@@ -299,9 +299,9 @@
             <p>Face a suspect prop and hold <kbd>Right mouse</kbd> to <strong>scan</strong>. It takes at least a practised search’s worth of time and costs fuel. You keep your eyes up.</p>
             <p>A pulse reveals a mimic. A steady hand on the other side can <strong>bluff</strong> a clear trace. If the trace shivers, it might be that, or only your nerves. Only you see a clear reading. Everyone sees the outline of an exposed hunter.</p>
             <p>A fresh disguise can shiver. Fear can trick your eyes too. Keep a spray ready even after a clear reading.</p>
-            <p class="salvage-only">To look for gear through rock, tap <kbd>V</kbd>. A sweep can lead you straight to a hunter.</p>
+            <p>To look for gear through rock, tap <kbd>V</kbd>. A sweep can lead you straight to a hunter.</p>
           </article>
-          <article class="salvage-only" data-film="sweep" data-mark="servo" data-scenes="sweep servo" hidden>
+          <article data-film="sweep" data-mark="servo" data-scenes="sweep servo" hidden>
             <h3>Follow a gear tag</h3>
             <p>Tap <kbd>V</kbd> to get a bearing on the nearest tagged cell or drill in range. A hunter can fake the signal. Each sweep costs a charge, even if nothing answers. Charges refill over time.</p>
             <p>Hold <kbd>Tab</kbd> to see the search area. The wedge stays where you swept. Move across the room and try again for another angle.</p>
@@ -328,7 +328,7 @@
           <article data-film="search" data-mark="flare" data-scenes="search find" hidden>
             <h3>What pays for the risk?</h3>
             <p><strong>Every real closed lid pays.</strong> Near the trunk, expect pipe collars. Search deeper for cells. Side workings hide drills, harnesses, spare wrenches and crimpers. An open lid is empty.</p>
-            <p class="salvage-only">More lids are shut this shift. Even a quiet one can hold a <i data-sign="servo"></i> <strong>servo boost</strong> for whoever opens it.</p>
+            <p>Even a quiet lid can hold a <i data-sign="servo"></i> <strong>servo boost</strong> for whoever opens it.</p>
             <p>Find a tool or collar and you also get a <strong>fuel tin</strong>. If the full tin won’t fit, you pocket a <i data-sign="flare"></i> <strong>flare</strong> instead. Press <kbd>G</kbd> to throw it.</p>
             <p>A tool you can’t wear stays at your feet. Call a partner over with <kbd>T</kbd>.</p>
           </article>
@@ -347,20 +347,26 @@
           <article data-film="ore" data-mark="seam" data-scenes="ore pick" hidden>
             <h3>Cut the gold, then pick it up</h3>
             <p>Follow a <i data-sign="seam"></i> <strong>seam</strong> sign. Hold <kbd>E</kbd> and guide the pick over each gold crystal. The pick strikes when your aim settles.</p>
-            <p>A pick reaches the two loose lumps. The <i data-sign="drill"></i> <strong>rock drill</strong> cuts all four. With the drill, hold <kbd>E</kbd> and keep watch while the bit works.</p>
+            <p>A pick reaches the two loose lumps. The <i data-sign="drill"></i> <strong>rock drill</strong> cuts all four. Hold <kbd>E</kbd> and keep watch. Each lump or root stage you cut wears the bit. Check the percentage by your drill.</p>
             <p>Look down and tap <kbd>E</kbd> to lift a heap. <kbd>Q</kbd> leaves it for another miner. Four lumps fill your arms. Small loads move faster.</p>
           </article>
           <article data-film="ore" data-mark="cart" data-scenes="heap cart" hidden>
             <h3>Give the hauler room</h3>
             <p>Walk a load of <strong>richium</strong> home. Hold <kbd>E</kbd> at the yellow cart to unload. One miner can keep cutting while another carries.</p>
             <p>A <i data-sign="harness"></i> <strong>haul harness</strong> carries two loads at full speed and leaves both hands free. Pass cells and heaps to its wearer.</p>
-            <p>Running wears loaded straps. A pin tears them and spills everything. Wear the harness to the <i data-sign="bench"></i> <strong>repair bench</strong> and join the leads. This repair takes no kit.</p>
+            <p>Sprinting wears loaded straps twice as fast with both hooks full. Walk to spare them. A pin tears the straps and spills both loads. Mend them at the <i data-sign="bench"></i> <strong>repair bench</strong>.</p>
           </article>
           <article data-film="kit" data-mark="wrench" data-scenes="wall kit" hidden>
             <h3>Read the tool wall</h3>
             <p>Tap <kbd>E</kbd> with hands and harness empty to take one tool in the <strong>Shaft</strong>. A <i data-sign="wrench"></i> <strong>wrench</strong> mends every broken fixture. A <i data-sign="crimper"></i> <strong>crimper</strong> makes kits. Its only repair is a sealed pipe.</p>
-            <p>A solid sign means <strong>in stock</strong>. A <i data-sign="box"></i> box on an empty hook means one is still under a lid. If you wear a tool, a new find lands at your feet. Empty your hands and harness to swap. A dead miner’s tool returns to the wall.</p>
+            <p>A solid sign means <strong>in stock</strong>. A <i data-sign="box"></i> box means one is still under a lid. Already wearing a tool? Look at your feet for the new one. A dead miner’s tool returns to the wall.</p>
             <p>Aim at a machine or look up at its sign. A <i data-sign="broken"></i> <strong>triangle</strong> means broken. An outline shows what you need. A solid sign means you have it. Signs never point out a suspect box.</p>
+          </article>
+          <article data-film="bench" data-mark="bench" data-scenes="vise mend" hidden>
+            <h3>Put a drill back on the wall</h3>
+            <p>Each cut wears the drill. Gas eats drills, crimpers and harnesses. The wrench holds up. A broken drill or crimper goes straight to the <i data-sign="bench"></i> <strong>repair bench</strong>, across the tunnel from the kit bench.</p>
+            <p>Free your hands and put away your crimper. Hold <kbd>E</kbd> and join the leads. The tool returns to the <strong>Shaft</strong> wall. A wrench or a sound harness cuts the job to one lead.</p>
+            <p>Worn straps come first. Tighten them at 80% condition or less, even with both hooks full. A tear takes every lead. The bench needs no repair kit.</p>
           </article>
           <article data-film="repair" data-mark="pump" data-scenes="wire pump" hidden>
             <h3>Keep spray in the tank</h3>
@@ -420,7 +426,7 @@
             <p>Miners hear the pulse and your shell shivers. Turn to check for echoes behind you.</p>
             <p>A closed lid gets hands. An open one gets passed over. <kbd>F</kbd> changes yours with an audible click and starts the shiver again.</p>
           </article>
-          <article class="salvage-only" data-film="lure" data-mark="box" data-scenes="lure reply" hidden>
+          <article data-film="lure" data-mark="box" data-scenes="lure reply" hidden>
             <h3>Fake a gear tag</h3>
             <p>Outside the Shaft, copy a searchable and shut its lid with <kbd>F</kbd> if it’s open. Tap <kbd>Space</kbd> to fold. Once your legs are tucked away, tap <kbd>E</kbd> and stay folded while the bar fills.</p>
             <p>The nearest armed tag answers a miner’s sweep automatically. A <strong>private ping</strong> means yours answered. Listen for the turn. Let them open you or spring when their back is turned.</p>
@@ -448,7 +454,7 @@
             <h3>Grow a second threat</h3>
             <p>Stay folded. The <strong>bud</strong> under your shell beats faster as it ripens. Standing up loses it. Aim at clear floor and press <kbd>G</kbd> when it opens. Look down to plant closer.</p>
             <p>The root stays after you leave. Keep waiting for another bud. Spread roots along different routes.</p>
-            <p>Gas eats cradles, machines, pipes and benches faster as the shift wears on. A miner must spend <strong>spray or drilling time</strong> to stop it.</p>
+            <p>Gas eats cradles, machines, pipes, benches and tools on miners faster as the shift wears on. A miner must spend <strong>spray or drilling time</strong> to stop it.</p>
           </article>
           <article data-film="short" data-mark="kitBench" data-scenes="short pump" hidden>
             <h3>Send the wrench back</h3>
@@ -496,7 +502,7 @@
         <dt>Hold C</dt><dd data-picture="quiet">Creep silently</dd>
         <dt>E</dt><dd data-picture="hand">Take, swap or rescue</dd>
         <dt>Hold right mouse</dt><dd data-picture="scan">Scan a prop</dd>
-        <dt class="salvage-only">V</dt><dd class="salvage-only" data-picture="scan">Sweep for gear</dd>
+        <dt>V</dt><dd data-picture="scan">Sweep for gear</dd>
         <dt>E + mouse</dt><dd data-picture="bolt">Work a lock or machine</dd>
         <dt>A or D</dt><dd data-picture="pinned">Pull a friend free</dd>
         <dt>R</dt><dd data-picture="spray">Draw repellent</dd>
@@ -512,7 +518,7 @@
         <dt>Mouse</dt><dd data-picture="target">Look and aim</dd>
         <dt>Hold C</dt><dd data-picture="quiet">Creep silently</dd>
         <dt>E</dt><dd data-picture="shell">Copy a prop</dd>
-        <dt class="salvage-only">E</dt><dd class="salvage-only" data-picture="scan">Fake a tag or go quiet while folded</dd>
+        <dt>E</dt><dd data-picture="scan">Fake a tag or go quiet while folded</dd>
         <dt>Space</dt><dd data-picture="case">Fold up or get up</dd>
         <dt>R</dt><dd data-picture="mimic">Shed your shell</dd>
         <dt>F</dt><dd data-picture="box">Open or shut the lid</dd>
@@ -640,7 +646,10 @@
   </header>
   <p id="projecting" role="status"><i data-sign="projector"></i> <span></span><progress max="1"></progress></p>
   <section id="story-controls" hidden>
-    <div id="story-trace" class="scanner" hidden><canvas width="260" height="70"></canvas><p></p></div>
+    <div id="story-instruments">
+      <div id="story-trace" class="scanner" hidden><canvas width="260" height="70"></canvas><p></p></div>
+      <p id="story-signal" hidden></p>
+    </div>
     <canvas id="story-work" hidden aria-label="The miner’s hands at work"></canvas>
     <div class="story-caption" aria-live="polite" aria-atomic="true">
       <span id="story-cue" class="subject" aria-hidden="true"></span>

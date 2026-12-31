@@ -1,5 +1,5 @@
 use super::*;
-use mimic_core::workshop::Kit;
+use mimic_core::workshop::{Kit, TOOLS};
 
 #[derive(Default)]
 pub(super) struct Gas {
@@ -9,8 +9,11 @@ pub(super) struct Gas {
     emergency_call: bool,
     exposure_seconds: f32,
     dose_seconds: f32,
-    breaks: usize,
-    rebuilds: usize,
+    corroded: [usize; TOOLS + 1],
+    cut_breaks: usize,
+    sprint_tears: usize,
+    pin_tears: usize,
+    rebuilds: [usize; TOOLS + 1],
     planted: usize,
     mature: usize,
     sprays: usize,
@@ -138,8 +141,13 @@ impl Sample {
                 }
             }
             What::SporeHit => { stats.hits += 1; stats.kills += (e.b == 0.0) as usize; }
-            What::KitLost => stats.breaks += 1,
-            What::Rebuilt => stats.rebuilds += 1,
+            What::KitLost => match e.loss.expect("a tool loss has a cause") {
+                KitLoss::Gas => stats.corroded[e.b as usize] += 1,
+                KitLoss::Cut => stats.cut_breaks += 1,
+                KitLoss::Sprint => stats.sprint_tears += 1,
+                KitLoss::Pin => stats.pin_tears += 1,
+            },
+            What::Rebuilt => stats.rebuilds[e.b as usize] += 1,
             _ => {}
         }
     }
@@ -187,7 +195,15 @@ pub(super) fn report(all: &[Match]) {
     let mean = |values: Vec<f32>| if values.is_empty() { 0.0 } else { values.iter().sum::<f32>() / values.len() as f32 };
     println!("gas grid failed before call {lost}/{} matches, mean failure time {:.1}s ({lost} failures)", all.len(), mean(failures));
     println!("gas early calls {}, mean call time {:.1}s, grid steady {:.2}; emergency calls {emergency}/{lost} failures, escaped {wins}/{emergency} emergency calls", calls.len(), mean(calls.iter().map(|c| c.0).collect()), mean(calls.iter().map(|c| c.1).collect()));
-    println!("gas equipped miner exposure {:.1}s, dose-weighted {:.1}s (sampled every 6 ticks); breaks {} (each recovered to repair queue), all kit rebuilds {}", all.iter().map(|m| m.gas.exposure_seconds).sum::<f32>(), all.iter().map(|m| m.gas.dose_seconds).sum::<f32>(), sum(|s| s.breaks), sum(|s| s.rebuilds));
+    println!("gas equipped miner exposure {:.1}s, dose-weighted {:.1}s (sampled every 6 ticks)", all.iter().map(|m| m.gas.exposure_seconds).sum::<f32>(), all.iter().map(|m| m.gas.dose_seconds).sum::<f32>());
+    let corroded = |kit: Kit| all.iter().map(|m| m.gas.corroded[kit as usize]).sum::<usize>();
+    let rebuilt = |kit: Kit| all.iter().map(|m| m.gas.rebuilds[kit as usize]).sum::<usize>();
+    let drill_shifts = all.iter().filter(|m| m.gas.cut_breaks + m.gas.corroded[Kit::Drill as usize] > 0).count();
+    println!("drills sent to the bench in {drill_shifts}/{} shifts, last damage from gas {}, cutting {}, rebuilt {}",
+        all.len(), corroded(Kit::Drill), sum(|s| s.cut_breaks), rebuilt(Kit::Drill));
+    println!("crimpers sent to the bench by gas {}, rebuilt {}", corroded(Kit::Crimper), rebuilt(Kit::Crimper));
+    println!("harness tears from gas {}, loaded sprint {}, pin {}, mended on the wearer {}",
+        corroded(Kit::Harness), sum(|s| s.sprint_tears), sum(|s| s.pin_tears), rebuilt(Kit::Harness));
     println!("gas spores planted {}, reaching mature {}, spray uses {}, spore hits {}, kills {}", sum(|s| s.planted), sum(|s| s.mature), sum(|s| s.sprays), sum(|s| s.hits), sum(|s| s.kills));
     println!("burst pipe hits {}, same hunter hit again within 30s {}", sum(|s| s.pipe_hits), sum(|s| s.pipe_returns));
     let longest = all.iter().filter_map(|m| m.gas.longest_pipe_run.map(|run| (m.seed, run)))

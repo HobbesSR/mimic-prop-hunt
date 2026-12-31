@@ -1,31 +1,36 @@
 [
   {
-    "seed": 3382592944, "miners": 4, "mimics": 3, "cover": 2,
+    "seed": 3349768689, "miners": 4, "mimics": 3, "awake": 65, "cover": 0, "before": 6.3,
+    "title": "The cart that called", "preview": ["target", "wagon", "trusted"],
+    "hook": "A gear tag leads Okafor to a mine cart. Who sent the signal?"
+  },
+  {
+    "seed": 3382592944, "miners": 4, "mimics": 3, "awake": 0, "cover": 2,
     "title": "Two clear scans", "preview": ["scan", "trusted", "box"],
     "hook": "Vance scans. Hush holds still. Would you open it?"
   },
   {
-    "seed": 3391866093, "miners": 3, "mimics": 3, "cover": 1,
+    "seed": 3391866093, "miners": 3, "mimics": 3, "awake": 0, "cover": 1,
     "title": "I owe you one", "preview": ["grip", "freed", "cell"],
     "hook": "Vance saves Ruiz. Ruiz returns the favour."
   },
   {
-    "seed": 3402034089, "miners": 6, "mimics": 4, "cover": 4,
+    "seed": 3402034089, "miners": 6, "mimics": 4, "awake": 0, "cover": 4,
     "title": "Six tickets up", "preview": ["case", "desk", "lift"],
     "hook": "Three crates and a desk bite back. Who gets out?"
   },
   {
-    "seed": 4122267139, "miners": 3, "mimics": 3, "cover": 4,
+    "seed": 4122267139, "miners": 3, "mimics": 3, "awake": 0, "cover": 4,
     "title": "One by one", "preview": ["mimic", "grip", "lost"],
     "hook": "Three doorways. Follow Skitter through the mine."
   },
   {
-    "seed": 4122306734, "miners": 5, "mimics": 3, "cover": 3, "before": 0.12,
+    "seed": 4122306734, "miners": 5, "mimics": 3, "awake": 0, "cover": 3, "before": 0.12,
     "title": "Two at once", "preview": ["grip", "freed", "lift"],
     "hook": "Two miners in trouble. Watch Ruiz at the gate."
   },
   {
-    "seed": 4122370086, "miners": 7, "mimics": 4, "cover": 3,
+    "seed": 4122370086, "miners": 7, "mimics": 4, "awake": 0, "cover": 3,
     "title": "One second left", "preview": ["box", "grip", "wait"],
     "hook": "Vance reaches Okafor. Can either make the lift?"
   }

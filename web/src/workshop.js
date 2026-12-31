@@ -4,7 +4,7 @@
 // The two sides see the same field call. Everything about its presentation
 // comes from the snapshot position and time, never the identity of the source.
 import { INK } from './palette.js';
-import { JOB, KIT, KIT_RACK, LOOT, ORE_CAP, STATION } from './core.js';
+import { HARNESS_SLACK, JOB, KIT, KIT_RACK, LOOT, ORE_CAP, STATION } from './core.js';
 
 /** Each tool: its sign in glyphs.js, the colour it is painted, and the signs of what it is for. */
 export const gear = {
@@ -77,11 +77,16 @@ export function haul({ cells, ore }) {
   return [cells === 1 ? 'a cell' : cells ? `${cells} cells` : '', ore ? `${ore} richium` : ''].filter(Boolean).join(' and ');
 }
 
+/** A harness on the wearer takes priority over the first tool in the vise. */
+export function benchTool(shop, kit, wear) {
+  return kit === KIT.harness && wear >= HARNESS_SLACK ? KIT.harness : shop.bench;
+}
+
 /** How a harness is holding up, from its wear. */
 export const condition = (wear) => (wear >= 1 ? 'Torn' : `${Math.ceil((1 - wear) * 100)}%`);
 
 /**
- * `wear` is what running has done to this miner's own harness, and `ready` whether the bench would take it.
+ * The server decides whether the miner can start a repair.
  * After the key, the words and the progress comes what the signs under them should say.
  */
 export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
@@ -92,11 +97,13 @@ export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
   };
   if (what === STATION.bench) {
     if (shop.vise.broken) return mend('Repair bench');
-    if (kit === KIT.harness && ready) return ['E', wear >= 1 ? 'Hold to put your harness back together' : `Hold to tighten your harness · ${condition(wear)}`, 0];
-    if (kit === KIT.harness && wear >= 1) return ['', 'Empty your hands to mend your harness', 0];
+    if (benchTool(shop, kit, wear) === KIT.harness) {
+      if (!ready) return ['', 'Empty your hands to mend your harness', 0];
+      return ['E', wear >= 1 ? 'Hold to put your harness back together' : `Hold to tighten your harness · ${condition(wear)}`, 0];
+    }
     if (shop.bench && kit === KIT.crimper) return ['', 'Swap to a wrench or put the crimper back to mend the tool', 0];
     if (shop.bench) return parts ? ['', 'Put down the repair kit first', 0] : ['E', `Mend the ${gear[shop.bench].name.toLowerCase()} · Returns to wall`, 0];
-    return ['', kit === KIT.harness ? 'Repair bench · Your harness is sound' : 'Repair bench · For whoever wears the harness', 0];
+    return ['', kit === KIT.harness ? 'Repair bench · Your harness is sound' : 'Repair bench · Worn harnesses and broken tools', 0];
   }
   if (what === STATION.kitBench) {
     if (shop.press.broken) return mend('Kit bench');
@@ -117,6 +124,14 @@ export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
   }
   const from = emptyHook(id, shop);
   return ['', `${item.name} · ${from.hint}`, 0, { uses: id, from: from.picture }];
+}
+
+// Only the compass turns. Both the suit and the film keep the original bearing.
+const directions = ['Ahead', 'Ahead right', 'Right', 'Back right', 'Behind', 'Back left', 'Left', 'Ahead left'];
+export function sweepLabel(sweep, yaw) {
+  if (sweep.bearing === null) return 'No gear tag in range';
+  const index = Math.round((yaw - sweep.bearing) * 4 / Math.PI);
+  return `Gear tag · ${directions[(index % 8 + 8) % 8]}`;
 }
 
 // The suit plays a private response once per reading, even if the server repeats the frame.

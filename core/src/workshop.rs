@@ -4,7 +4,7 @@ use crate::dormant::Awake;
 use crate::map::{BASE, Loot, MAINTENANCE, Map, PROCESSING, QUARTERS, REFINERY, SECTORS, Station};
 use crate::math::{Rng, V2};
 use crate::nav::Nav;
-use crate::sim::{DISGUISED, DT, Job, Lift, Sim, To, What};
+use crate::sim::{DISGUISED, DT, Job, KitLoss, Lift, Sim, To, What};
 use crate::tuning::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -113,7 +113,7 @@ impl Workshop {
             }
         }
         cases.sort_unstable();
-        // Keep the same tools and cells in the same mine when comparing the trial with a quiet shift.
+        // Deal the extra lids last so older recordings keep the same tools and cells.
         if awake.has(Awake::SALVAGE) {
             rolls.shuffle(bonus_lids);
             let mut personal = [0; SECTORS];
@@ -160,7 +160,7 @@ impl Workshop {
         (bay, next)
     }
 
-    /// A tool that gas has eaten through goes to the bench.
+    /// A worn-out tool goes to the bench.
     pub fn snap(&mut self, kit: Kit) {
         if kit != Kit::None {
             self.broken.push(kit);
@@ -175,6 +175,26 @@ impl Workshop {
 }
 
 impl Sim {
+    /// Corrosion and drilling share the same wear, including any left by the last owner.
+    pub(crate) fn wear_tool(&mut self, i: usize, amount: f32, cause: KitLoss) {
+        let a = &mut self.actors[i];
+        if !self.awake.has(Awake::TOOL_WEAR) || matches!(a.kit, Kit::None | Kit::Wrench) || a.torn() { return; }
+        a.wear += amount;
+        if a.wear < 1.0 { return; }
+        if a.kit == Kit::Harness {
+            return self.tear(i, cause);
+        }
+        // A held drill must not switch to a pick or start another stage when the bit goes.
+        if matches!(a.job, Job::Mine(_) | Job::Uproot(_)) && a.kit == Kit::Drill {
+            a.job = Job::None;
+            a.wait_release = true;
+        }
+        let kit = std::mem::take(&mut a.kit);
+        a.wear = 0.0;
+        self.shop.snap(kit);
+        self.kit_lost(i, kit, cause);
+    }
+
     /// A shut container can imitate a gear tag anywhere one could really be.
     pub fn can_signal(&self, slot: usize) -> bool {
         let a = &self.actors[slot];

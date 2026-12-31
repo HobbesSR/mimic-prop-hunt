@@ -1,18 +1,12 @@
 //! Native side of tools/replay.mjs. A length-prefixed snapshot per slot, in tick order.
-use mimic_core::dormant::Awake;
+mod rules;
 use mimic_core::sim::{Outcome, Sim};
 use mimic_core::snapshot;
 use std::io::{self, Write};
 
 fn main() -> io::Result<()> {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let awake = if args.len() >= 2 && args[args.len() - 2] == "--wake" {
-        let names = args.pop().unwrap();
-        args.pop();
-        Awake::named(&names).map_err(io::Error::other)?
-    } else {
-        Awake::PLAYED
-    };
+    let (awake, _) = rules::take(&mut args).map_err(io::Error::other)?;
     let args: Result<Vec<u32>, _> = args.iter().map(|s| s.parse()).collect();
     let Ok([seed, miners @ 1..=8, mimics @ 1..=4, target @ 1..=72000, slots @ ..]) = args.as_deref() else {
         return Err(io::Error::other("use node tools/replay.mjs with the index, roster, tick and slots"));

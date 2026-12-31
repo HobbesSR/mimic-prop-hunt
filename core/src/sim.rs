@@ -302,6 +302,8 @@ pub enum What {
     Provisioned,
     /// A miner put a kit back on the rack.
     KitReturned,
+    /// Report only. This miner's sweep picked up this mimic's tag.
+    TagAnswered,
 }
 
 /// Who gets to know.
@@ -312,6 +314,14 @@ pub enum To {
     One(usize),
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KitLoss {
+    Gas,
+    Cut,
+    Sprint,
+    Pin,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Event {
     pub seq: u32,
@@ -320,6 +330,8 @@ pub struct Event {
     pub a: f32,
     pub b: f32,
     pub pos: V2,
+    /// Native reports use the cause of the final damage. Snapshots carry the slot and tool only.
+    pub loss: Option<KitLoss>,
 }
 
 #[derive(Clone, Debug)]
@@ -574,7 +586,7 @@ pub enum Outcome {
 
 pub struct Sim {
     pub seed: u32,
-    /// Rules switched on for this shift, including any trial in a hosted room.
+    /// Rules for this shift, including any local variants.
     pub awake: Awake,
     pub map: Map,
     pub light: Light,
@@ -636,7 +648,7 @@ impl Sim {
         Self::waking(seed, miners, mimics, Awake::PLAYED)
     }
 
-    /// A shift that also plays by some of the dormant rules, in the same mine.
+    /// Rebuild a particular set of rules, including the mine in an older recording.
     pub fn waking(seed: u32, miners: usize, mimics: usize, awake: Awake) -> Sim {
         let mut rng = Rng::new(seed);
         let (map, _) = Map::with_nav(&mut rng, Self::sockets_for(miners));
@@ -904,8 +916,16 @@ impl Sim {
     }
 
     pub fn emit(&mut self, what: What, to: To, a: f32, b: f32, pos: V2) {
+        self.emit_with_loss(what, to, a, b, pos, None);
+    }
+
+    pub(crate) fn kit_lost(&mut self, i: usize, kit: Kit, cause: KitLoss) {
+        self.emit_with_loss(What::KitLost, To::All, i as f32, kit as u8 as f32, self.actors[i].pos, Some(cause));
+    }
+
+    fn emit_with_loss(&mut self, what: What, to: To, a: f32, b: f32, pos: V2, loss: Option<KitLoss>) {
         self.event_seq += 1;
-        self.events.push(Event { seq: self.event_seq, what, to, a, b, pos });
+        self.events.push(Event { seq: self.event_seq, what, to, a, b, pos, loss });
         self.overhear(what, to, b, pos);
         self.credit(what, a, b);
     }
@@ -2044,7 +2064,7 @@ impl Sim {
         self.drop_kit(v);
         // Four arms pull at whatever they can get hold of, and a harness is all straps.
         if self.actors[v].harnessed() {
-            self.tear(v);
+            self.tear(v, KitLoss::Pin);
         }
         self.drop_all(v);
         let len = self.tune().eat;
@@ -2061,10 +2081,10 @@ impl Sim {
     }
 
     /// A harness comes apart, and whatever was on it falls. It is only so much webbing until it has been to the repair bench.
-    pub(crate) fn tear(&mut self, i: usize) {
+    pub(crate) fn tear(&mut self, i: usize, cause: KitLoss) {
         self.drop_all(i);
         self.actors[i].wear = 1.0;
-        self.emit(What::KitLost, To::All, i as f32, Kit::Harness as u8 as f32, self.actors[i].pos);
+        self.kit_lost(i, Kit::Harness, cause);
     }
 
     fn step_grip(&mut self, m: usize) {

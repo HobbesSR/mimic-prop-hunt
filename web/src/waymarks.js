@@ -41,7 +41,7 @@ export function toolWork(s, scenery, me) {
       const kit = s.me.parts ? '' : ' · Needs a kit';
       if (st.what === STATION.bench) {
         if (s.shop.vise.broken) add(0, st, 'Mend the repair bench');
-        else if (s.shop.bench) add(3, st, `Mend the ${gear[s.shop.bench].short.toLowerCase()} · Half the work`);
+        else if (s.shop.bench) add(3, st, `Mend the ${gear[s.shop.bench].short.toLowerCase()} · One lead`);
       } else if (st.what === STATION.kitBench && s.shop.press.broken) add(0, st, 'Mend the kit bench');
       else if (st.what === STATION.machine) {
         // Nobody gets far without spray, so the pump comes before the rest.

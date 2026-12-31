@@ -31,7 +31,7 @@ use sim::*;
 use workshop::Kit;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 48;
+pub const VERSION: u32 = 49;
 
 pub struct Game {
     sim: Sim,
@@ -48,15 +48,21 @@ pub extern "C" fn version() -> u32 {
     VERSION
 }
 
-/// `awake` is any more of the dormant rules this match should play by, as the bits of `dormant::Awake`.
+/// New matches always include the standard rules, even for a link from an earlier build.
 #[unsafe(no_mangle)]
 pub extern "C" fn game_new(seed: u32, miners: u32, mimics: u32, awake: u32) -> *mut Game {
-    let (miners, mimics, awake) = seats(miners, mimics, awake);
-    game_of(Sim::waking(seed, miners, mimics, awake))
+    game_recorded(seed, miners, mimics, dormant::Awake(awake).with_defaults().0)
 }
 
-fn seats(miners: u32, mimics: u32, awake: u32) -> (usize, usize, dormant::Awake) {
-    (miners.clamp(1, 8) as usize, mimics.clamp(1, 4) as usize, dormant::Awake(awake | dormant::Awake::PLAYED.0))
+/// A film needs precisely its recorded fixtures, even if the default rules have changed.
+#[unsafe(no_mangle)]
+pub extern "C" fn game_recorded(seed: u32, miners: u32, mimics: u32, awake: u32) -> *mut Game {
+    let (miners, mimics) = seats(miners, mimics);
+    game_of(Sim::waking(seed, miners, mimics, dormant::Awake(awake)))
+}
+
+fn seats(miners: u32, mimics: u32) -> (usize, usize) {
+    (miners.clamp(1, 8) as usize, mimics.clamp(1, 4) as usize)
 }
 
 fn game_of(sim: Sim) -> *mut Game {
@@ -68,7 +74,8 @@ fn game_of(sim: Sim) -> *mut Game {
 /// digs a mine that cannot be furnished.
 #[unsafe(no_mangle)]
 pub extern "C" fn game_private(seed: u32, miners: u32, mimics: u32, awake: u32, a: u32, b: u32, c: u32, d: u32) -> *mut Game {
-    let (miners, mimics, awake) = seats(miners, mimics, awake);
+    let (miners, mimics) = seats(miners, mimics);
+    let awake = dormant::Awake(awake).with_defaults();
     let word = |high: u32, low: u32| (high as u64) << 32 | low as u64;
     Sim::private(seed, [word(a, b), word(c, d)], miners, mimics, awake).map_or(std::ptr::null_mut(), game_of)
 }
@@ -86,8 +93,8 @@ pub extern "C" fn plan_new(length: usize) -> *mut f32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn game_outline(seed: u32, miners: u32, mimics: u32, awake: u32, plan: *mut f32, length: usize) -> *mut Game {
     let plan = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(plan, length)) };
-    let (miners, mimics, awake) = seats(miners, mimics, awake);
-    Sim::outline(seed, &plan, miners, mimics, awake).map_or(std::ptr::null_mut(), game_of)
+    let (miners, mimics) = seats(miners, mimics);
+    Sim::outline(seed, &plan, miners, mimics, dormant::Awake(awake).with_defaults()).map_or(std::ptr::null_mut(), game_of)
 }
 
 /// # Safety
@@ -97,7 +104,7 @@ pub unsafe extern "C" fn game_free(game: *mut Game) {
     drop(unsafe { Box::from_raw(game) });
 }
 
-/// Each game pointer must be a non-null result of `game_new`, `game_private` or `game_outline`,
+/// Each game pointer must be a non-null result of `game_new`, `game_recorded`, `game_private` or `game_outline`,
 /// still live and exclusively held for this call.
 macro_rules! game {
     ($p:expr) => {
@@ -105,7 +112,7 @@ macro_rules! game {
     };
 }
 
-/// The dormant rules that this match plays by.
+/// The rules that this match plays by.
 ///
 /// # Safety
 /// See `game!`.
@@ -372,7 +379,7 @@ pub unsafe extern "C" fn testbed_ore(game: *mut Game, lumps: u32) {
     game!(game).sim.testbed_ore(lumps as i32);
 }
 
-/// `load` packs cells into bits 0–1, a repair kit into bit 2, a torn harness into bit 3 and ore from bit 4.
+/// `load` packs cells into bits 0–1, a repair kit into bit 2, a broken tool into bit 3 and ore from bit 4.
 ///
 /// # Safety
 /// See `game!`.

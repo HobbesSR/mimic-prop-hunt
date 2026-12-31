@@ -1,14 +1,13 @@
-//! Rules outside the ordinary shift. Wake one for a test, the simulator (`--wake flares`) or a local
-//! match (`?wake=flares`). A hosted room can play the recovery trial (`?wake=salvage`).
-//! Why each went to sleep, and what to look at before waking it for good, is in docs/14.9-dormant.md.
+//! Match rules and the flags stored in films. See docs/14.9-dormant.md for opt-in rules.
+//! Older recordings still need the exact set that determined the fixtures and the loot.
 use crate::map::Station;
 
-/// The dormant rules that one match plays by after all.
+/// The rules in one match, with stable bit numbers across recordings.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Awake(pub u32);
 
 impl Awake {
-    /// Gas wears out tools too. A loaded harness already wears as its owner runs and tears when pinned.
+    /// Gas wears out tools and each cut wears the drill. Loaded straps also wear on a run.
     pub const TOOL_WEAR: Self = Self(1);
     /// Excavation's bulbs hang from a board of their own, which gas and claws can break.
     pub const LIGHT_BOARD: Self = Self(2);
@@ -22,8 +21,8 @@ impl Awake {
     /// A charged recovery scanner, tags a settled hunter can fake and personal caches.
     pub const SALVAGE: Self = Self(64);
     pub const ALL: Self = Self(111);
-    /// The ones that every shift is played with. To bring a rule back for good, put it here.
-    pub const PLAYED: Self = Self(0);
+    /// New shifts in the game, on a server and in the simulator.
+    pub const PLAYED: Self = Self(Self::SALVAGE.0 | Self::TOOL_WEAR.0);
 
     const NAMES: [(&str, Self); 7] = [
         ("tool-wear", Self::TOOL_WEAR), ("light-board", Self::LIGHT_BOARD), ("flares", Self::FLARES), ("spare-cans", Self::SPARE_CANS),
@@ -34,11 +33,16 @@ impl Awake {
         self.0 & rule.0 == rule.0
     }
 
+    /// Older links and command lines can still ask to add rules to the current shift.
+    pub fn with_defaults(self) -> Self {
+        Self(Self::PLAYED.0 | (self.0 & Self::ALL.0))
+    }
+
     /// Names joined by commas, as the simulator takes them.
     pub fn named(list: &str) -> Result<Self, String> {
         list.split(',').try_fold(Self(0), |sum, name| {
             let (_, rule) = Self::NAMES.iter().find(|(n, _)| *n == name)
-                .ok_or_else(|| format!("no dormant rule called {name}. There are {}", Self::NAMES.map(|(n, _)| n).join(", ")))?;
+                .ok_or_else(|| format!("no rule called {name}. There are {}", Self::NAMES.map(|(n, _)| n).join(", ")))?;
             Ok(Self(sum.0 | rule.0))
         })
     }

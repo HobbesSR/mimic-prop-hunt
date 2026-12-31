@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { AWAKE, BLOWS, BTN, CART_ROLL, CRADLES_LEAST, DISGUISED, EMERGENCY, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LOOSE, ORE_CAP, PULLS, PULL_ARC, QUARTERS, SEAR, SIZE, STATION, TICK, WHAT, decode, isReport, loadCore, readReport, waking } from '../web/src/core.js';
+import { AWAKE, BLOWS, BTN, CART_ROLL, CRADLES_LEAST, DISGUISED, EMERGENCY, GAS, GRIP, HARNESS_SLACK, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LOOSE, ORE_CAP, PULLS, PULL_ARC, QUARTERS, SEAR, SIZE, STATION, TICK, WHAT, decode, isReport, loadCore, readReport, waking } from '../web/src/core.js';
 import { shared } from '../web/src/gfx/shaders.js';
 import { Harm, isHarm } from '../web/src/harm.js';
 import { LocalSession, NetSession } from '../web/src/session.js';
@@ -137,7 +137,7 @@ test('names and numbers copied from Rust still match it', async () => {
       assert.equal(Number(match[1]), value, name);
     }
   };
-  check(await rust('tuning.rs'), { CRADLES_LEAST, KIT_RACK, LOOSE, ORE_CAP, PULL_ARC, SEAR });
+  check(await rust('tuning.rs'), { CRADLES_LEAST, HARNESS_SLACK, KIT_RACK, LOOSE, ORE_CAP, PULL_ARC, SEAR });
   check(await rust('light.rs'), { EMERGENCY, VY: SIZE.ty, LAYER: SIZE.layer, PEAK: SIZE.peak });
   check(map, { WIDTH: SIZE.width, DEPTH: SIZE.depth, CELL: SIZE.width / SIZE.gx, TILE: SIZE.width / SIZE.tx, LIFT_HALF: LIFT.half });
   assert.equal(SIZE.width / SIZE.gx, SIZE.depth / SIZE.gz);
@@ -153,8 +153,16 @@ test('names and numbers copied from Rust still match it', async () => {
   assert.equal(cartZ('CART_RIDES') - cartZ('CART_WAITS'), CART_ROLL);
 });
 
-for (const awake of [0, AWAKE.salvage]) test(`a snapshot decodes to exactly its own length, whoever it is for (awake ${awake})`, () => {
-  const game = core.newGame(11, 4, 3, awake);
+const standard = AWAKE.salvage | AWAKE.toolWear;
+test('solo links add optional rules to this shift and ignore retired flags', () => {
+  const game = core.newGame(11, 4, 3, AWAKE.flares | 16);
+  assert.equal(game.awake, standard | AWAKE.flares);
+  game.free();
+});
+
+for (const awake of [0, AWAKE.salvage, standard, waking('all')]) test(`a snapshot decodes to exactly its own length, whoever it is for (awake ${awake})`, () => {
+  const game = awake === standard ? core.newGame(11, 4, 3) : core.recordedGame(11, 4, 3, awake);
+  assert.equal(game.awake, awake);
   for (let i = 0; i < 3000; i++) game.step();
   for (let slot = 0; slot < 7; slot++) {
     const flat = game.snapshot(slot), s = decode(flat);
@@ -165,8 +173,8 @@ for (const awake of [0, AWAKE.salvage]) test(`a snapshot decodes to exactly its 
     assert.ok(s.actors.every((a) => a.x > 0 && a.x < SIZE.width && a.z > 0 && a.z < SIZE.depth));
     const work = s.me.work ? 4 + s.me.work.track.length * 2 : 0;
     const floats = 160 + work + s.actors.length * 30 + s.disguised.length * 8 + s.loose.length * 2 + s.kits.length * 2 + s.heaps.length * 3 + s.tools.length * 4 + s.flares.length * 5 + s.mists.length * 4 + s.cleared.length * 2 + s.clouds.length * 6 + s.events.length * 6 + Math.ceil(s.used.length / 24) + s.veins.length + s.sonarPrints.length * 14;
-    assert.equal(!!s.me.sweep, !!awake && slot < 4);
-    assert.equal(!!s.me.lure, !!awake && slot >= 4);
+    assert.equal(!!s.me.sweep, !!(awake & AWAKE.salvage) && slot < 4);
+    assert.equal(!!s.me.lure, !!(awake & AWAKE.salvage) && slot >= 4);
     assert.equal(flat.length, floats + 1 + (s.me.sweep ? 12 : s.me.lure ? 3 : 0));
   }
   game.free();
@@ -260,7 +268,9 @@ test('the crew sees the plume, hunters see the repelling floor and old films kee
     air.update({ ...now, tick: now.tick + 1, clouds: [{ kind: GAS.pipe, x, z, level: now.burstBite }] }, true);
     assert.ok(data.every(v => v === 0), 'a harmless leak has no warning line');
 
-    air.update(decode(frame.subarray(0, -6)));
+    // A version 44 frame ends at the veins, before the pipe fields and the viewer's gear scanner.
+    const recovery = now.me.sweep ? 13 : 1;
+    air.update(decode(frame.subarray(0, -5 - recovery)));
     assert.equal(data[pixel + 1], crew[pixel], 'the old spray reached as far as the root');
   } finally {
     game.free();

@@ -13,7 +13,7 @@ export class Practice extends LocalSession {
   constructor(core, lesson) {
     const miners = lesson.cast.filter(a => !a.mimic).length;
     const team = lesson.cast[0].mimic ? 'mimic' : 'miner';
-    super(core, { seed: 1, miners, mimics: lesson.cast.length - miners, team, awake: lesson.awake });
+    super(core, { seed: 1, miners, mimics: lesson.cast.length - miners, team });
     this.lesson = lesson;
     this.team = team;
     this.index = this.elapsed = this.since = 0;
