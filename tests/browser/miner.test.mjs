@@ -112,6 +112,40 @@ test('the tool you wear is on a plate and in your hand, and a tool on the floor 
   await page.close();
 });
 
+test('the plate shows how worn a tool is, and keeps a broken one until it is mended or replaced', async () => {
+  const page = await ready('&seed=4');
+  await page.click('[data-play=miner]');
+  await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view?.snap.time > 0.5);
+  await page.evaluate(() => {
+    const { session } = mh.game, read = session.frame.bind(session);
+    session.frame = (dt, input) => { const view = read(dt, input); if (window.worn !== undefined) view.snap.me.wear = window.worn; return view; };
+  });
+  const wear = (kit, worn, load = {}) => page.evaluate(([kit, worn, load]) => { const { session, view } = mh.game; window.worn = worn; session.game.gear(view.snap.slot, kit, load); }, [kit, worn, load]);
+  const event = (what) => page.evaluate(([what, b]) => { const { session, view } = mh.game; session.events.push({ what, a: view.snap.slot, b, x: 0, z: 0, seq: 1e9 }); }, [what, KIT.drill]);
+  const shows = (words, state, left) => page.waitForFunction(([words, state, left]) => {
+    const plate = document.querySelector('#worn'), bar = document.querySelector('#wear');
+    return document.querySelector('#specialist').textContent === words && state.every((name) => plate.classList.contains(name))
+      && (left === null ? bar.hidden : !bar.hidden && Math.abs(bar.firstChild.getBoundingClientRect().width / bar.clientWidth - left) < 0.02);
+  }, [words, state, left], { timeout: 8000 });
+  await wear(KIT.wrench);
+  await shows('Line wrench', [], null);
+  await wear(KIT.drill, 0.5);
+  await shows('Rock drill · 50%', [], 0.5);
+  await wear(KIT.drill, 0.875);
+  await shows('Rock drill · 13%', ['low'], 0.125);
+  const snap = async () => { await wear(KIT.drill, undefined, { broken: true }); await event('kitLost'); await shows('Rock drill · Broken', ['torn'], 0); };
+  await snap();
+  assert.match(await page.textContent('#tool-use'), /repair bench/);
+  await event('rebuilt');
+  await shows('No tool', ['bare'], null);
+  await snap();
+  await wear(KIT.wrench);
+  await shows('Line wrench', [], null);
+  await wear(KIT.harness, undefined, { torn: true });
+  await shows('Haul harness · Torn', ['torn'], 0);
+  await page.close();
+});
+
 test('what comes out of a box turns over in the middle of the screen, with its name, until something needs you more', async () => {
   const page = await ready('&seed=4');
   await page.click('[data-play=miner]');

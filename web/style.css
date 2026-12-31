@@ -1225,6 +1225,15 @@ body.calm #found.on { animation: none; }
 #plate .glyph { width: 2.6rem; height: 2.6rem; }
 #worn.bare #plate { color: #cfc6b199; background: #09090c80; box-shadow: inset 0 0 0 2px #cfc6b140; }
 #worn.torn #plate { color: var(--ink); background: #1a0d08; box-shadow: inset 0 0 0 2px var(--ink); }
+/* How much of it is left: a bar beside the plate, and a crack that starts at half and runs right through when it breaks. */
+#wear { width: 10.7rem; height: 7px; margin: .28rem 0 .3rem; border-radius: 2px; background: #38343bc9; overflow: hidden; }
+#wear i { display: block; height: 100%; background: var(--ink); transform-origin: left; scale: calc(1 - var(--wear, 0)) 1; transition: scale .3s; }
+#worn.low #wear i { background: var(--raw); }
+#worn.torn #wear { box-shadow: inset 0 0 0 1px var(--ink); }
+#plate .crack { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #14110c; stroke-width: 2.6; stroke-dasharray: 1 2; stroke-dashoffset: calc(1 - max(0, var(--wear, 0) * 2 - 1)); opacity: min(1, max(0, (var(--wear, 0) - .5) * 100)); transition: stroke-dashoffset .3s; filter: drop-shadow(1.6px 0 var(--ink)); }
+#worn.torn .crack { stroke: var(--ink); filter: drop-shadow(1.6px 0 #1a0d08); }
+body:not(.calm) #worn.torn #plate { animation: snapped .5s ease-out; }
+@keyframes snapped { 0% { scale: 1.45; filter: brightness(2.4); } 25% { translate: -.4rem 0; } 45% { translate: .3rem 0; } 65% { translate: -.15rem 0; } }
 /* What hangs from a harness, over the corner of its plate. */
 #plate i { position: absolute; bottom: -0.35rem; width: 1.45rem; height: 1.45rem; display: grid; place-items: center; border-radius: 50%; background: #0f1113; color: #6f6a5e; box-shadow: 0 0 0 2px var(--ink); --back: #0f1113; }
 #plate i:nth-of-type(1) { left: 0.2rem; } #plate i:nth-of-type(2) { right: 0.2rem; }

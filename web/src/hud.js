@@ -29,6 +29,8 @@ const sprays = (n) => `${n} spray${n === 1 ? '' : 's'}`;
 const shelf = (n) => (n ? `The tank holds ${sprays(n)}` : 'The tank is dry');
 const away = (p, me) => Math.hypot(p.x - me.x, p.z - me.z);
 /** What is in this miner's arms, in a word. */
+/** It grows down the plate as the tool on it wears. */
+const CRACK = '<svg class="crack" viewBox="0 0 56 56" aria-hidden="true"><path pathLength="1" d="M35 0 30 11 37 19 25 29 31 38 20 46 23 56"/></svg>';
 const cargo = (m) => (m.parts ? 'kit' : m.core ? 'cell' : 'richium');
 /** Light on a hunter, from 0 to 1, that is enough to mention. Past `SEAR` it is enough to shout about. */
 const DIM = 0.25;
@@ -139,6 +141,7 @@ export class Hud {
     this.found = this.before = undefined;
     this.foundLoose = false;
     this.lampWas = this.litOnce = false;
+    this.lost = null;
     this.box = scenery.stations.find((st) => st.what === STATION.lift);
     this.cart = scenery.stations.find((st) => st.what === STATION.cart);
     this.banks = banks(scenery);
@@ -320,6 +323,7 @@ export class Hud {
       case 'oreTaken': if (!hive) this.feed(`${subject} carrying ${e.b} richium`, you ? 'good' : '', `${subject} · ${e.b}`, 'heap'); break;
       case 'oreDropped': if (!hive) this.feed(`${subject} put down ${e.b} richium`, '', `${subject} · ${e.b}`, 'heap', 'drop'); break;
       case 'rebuilt':
+        if (e.b === this.lost?.kit) this.lost = null;
         if (e.b !== KIT.harness) this.feed(`${gear[e.b].name} ready at the tool wall`, 'good', 'Ready', 'hook', gear[e.b].icon);
         else if (!hive) this.feed(`${subject} mended the harness`, 'good', subject, 'harness', 'clear');
         break;
@@ -338,6 +342,8 @@ export class Hud {
         if (!line) this.feed(`${subject} shut the valve in ${SECTORS[e.b]}`, relief, SECTORS[e.b], tapPicture(this.scenery, e.b), 'clear');
         break;
       case 'kitLost':
+        // Torn straps stay on the suit. Anything else leaves it for the bench, so the plate remembers what broke.
+        if (you && e.b !== KIT.harness) this.lost = { kit: e.b, time: snap.time };
         if (!hive && !line) this.feed(`${subject} · ${gear[e.b].short} ${e.b === KIT.harness ? 'torn' : 'broken'} · Repair bench`, 'bad', subject, gear[e.b].icon, 'bench');
         break;
       case 'sporeHit':
@@ -585,16 +591,20 @@ export class Hud {
 
   /** The tool on your suit, big enough to know it from the corner of your eye. */
   #worn(s, m, me, wears) {
-    const item = gear[me.kit], root = me.kit === KIT.drill && aimedRoot(s);
-    const work = root ? { icon: 'spore', line: root.drilling ? 'Keep the bit turning' : 'Aim at the foot' }
+    if (me.kit || s.time < this.lost?.time) this.lost = null;
+    const item = gear[me.kit], broken = gear[this.lost?.kit], gauge = item && (wears || me.kit === KIT.harness && m.wear > 0.01), root = me.kit === KIT.drill && aimedRoot(s);
+    const work = broken ? { icon: 'bench', line: 'At the repair bench' } : root ? { icon: 'spore', line: root.drilling ? 'Keep the bit turning' : 'Aim at the foot' }
       : item && !m.held && !m.contest && s.lift === LIFT_STATE.waiting && toolWork(s, this.scenery, me);
     const hooks = m.harnessed ? [...Array(m.cells).fill('cell'), ...Array(Math.ceil(m.ore / ORE_CAP)).fill('heap'), 'hook', 'hook'].slice(0, 2) : [];
-    this.#say('#plate', svg(item?.icon ?? 'hook') + hooks.map((what) => `<i class="${what}">${svg(what)}</i>`).join(''), true);
-    this.#say('#specialist', item ? `${item.name}${wears || me.kit === KIT.harness && m.wear > 0.01 ? ` · ${condition(m.wear)}` : ''}` : 'No tool');
+    this.#say('#plate', svg((item ?? broken)?.icon ?? 'hook') + CRACK + hooks.map((what) => `<i class="${what}">${svg(what)}</i>`).join(''), true);
+    this.#say('#specialist', broken ? `${broken.name} · Broken` : item ? `${item.name}${gauge ? ` · ${condition(m.wear)}` : ''}` : 'No tool');
+    $('#wear').hidden = !gauge && !broken;
     this.#say('#tool-use', work ? (work.icon ? svg(work.icon) : '') + work.line : '', true);
-    this.#class('#worn', 'bare', !item);
-    this.#class('#worn', 'torn', !!me.torn);
-    $('#worn').style.setProperty('--ink', me.torn ? '#ff8a5c' : item?.ink ?? '#cfc6b1');
+    this.#class('#worn', 'bare', !item && !broken);
+    this.#class('#worn', 'torn', me.torn || broken);
+    this.#class('#worn', 'low', gauge && m.wear >= 0.75);
+    $('#worn').style.setProperty('--ink', me.torn || broken ? '#ff8a5c' : item?.ink ?? '#cfc6b1');
+    $('#worn').style.setProperty('--wear', broken ? 1 : gauge ? Math.min(m.wear, 1).toFixed(3) : 0);
     if (this.wore !== me.kit) {
       this.#class('#worn', 'fresh', false);
       void $('#worn').offsetWidth;
