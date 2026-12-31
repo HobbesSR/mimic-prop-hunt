@@ -6,7 +6,7 @@ import { BROKEN, markup, svg } from './glyphs.js';
 import { MACHINES, SECTORS, SECTOR_PAINT, placeName, sectorAt } from './regions.js';
 import { reaches, stoppage, valveNumber } from './spray-line.js';
 import { valveTag } from './illustrations.js';
-import { NEEDS, benchTool, fault, gear, has, oreRoom } from './workshop.js';
+import { NEEDS, benchTool, condition, fault, gear, has, oreRoom, soundTool } from './workshop.js';
 
 export const SPRAY = INK.mist;
 const CELL = INK.cell, ORE = INK.amber, LIFT_INK = INK.lift;
@@ -30,7 +30,7 @@ export function culprit(stop) {
  */
 export function describe(at, s, scenery, me, kind) {
   const m = s.me, r = s.regions[at.sector], wrong = kind ? null : fault(at, s);
-  const need = (icon, more) => ({ icon, ...NEEDS[icon], have: has(icon, me.kit, m), ...more });
+  const need = (icon, more) => ({ icon, ...NEEDS[icon], have: has(icon, soundTool(me), m), ...more });
   const card = (icon, ink, name, of, state, needs = []) => ({ icon, ink, name, of, state: wrong ? bad(wrong.state) : state, needs: wrong ? wrong.needs.map((n) => need(n)) : needs, broken: !!wrong });
   const cells = s.coresNeeded - s.cores, ore = Math.max(0, s.quota - s.ore);
   const wantsCells = cells > 0 ? [{ icon: 'cell', name: cells === 1 ? 'Cell' : 'Cells', ink: CELL, count: cells, have: m.cells > 0 }] : [], wantsOre = ore ? [{ icon: 'heap', name: 'Richium', ink: ORE, count: ore, have: m.ore > 0 }] : [];
@@ -44,7 +44,7 @@ export function describe(at, s, scenery, me, kind) {
   if (kind === 'kit') return card('kit', NEEDS.kit.ink, 'Repair kit', [], idle('Dropped'), [need('hand')]);
   if (kind === 'tool') {
     const { icon, ink, name, uses } = gear[at.kit];
-    return card(icon, ink, name, uses.map(([sign, text]) => ({ icon: sign, text, ink })), at.wear >= 1 ? bad('Torn') : idle('Nobody’s'));
+    return card(icon, ink, name, uses.map(([sign, text]) => ({ icon: sign, text, ink })), at.wear >= 1 ? bad(condition(at.kit, 1)) : idle('Nobody’s'));
   }
   switch (at.what) {
     case STATION.lift: return card('lift', LIFT_INK, 'Lift', [], s.canCall ? good('Ready to call') : s.lift ? good('On its way') : idle('Waiting'), [...wantsCells, ...wantsOre]);
@@ -58,9 +58,9 @@ export function describe(at, s, scenery, me, kind) {
       return card('hook', '#cfd6d9', 'Tool wall', [], free ? good(`${free} to take`) : idle('Empty'));
     }
     case STATION.bench: {
-      const tool = gear[benchTool(s.shop, me.kit, m.wear)];
+      const tool = gear[benchTool(me.kit, m.wear)];
       const of = tool ? [{ icon: tool.icon, text: tool.short, ink: tool.ink }] : [];
-      return card('bench', NEEDS.harness.ink, 'Repair bench', of, tool ? good('Ready to mend') : idle('No repairs'));
+      return card('bench', NEEDS.harness.ink, 'Repair bench', of, tool ? good('Can mend yours') : idle('For broken tools'));
     }
     case STATION.kitBench: return card('kitBench', NEEDS.kit.ink, 'Kit bench', [gives('kit')], s.shop.kits ? good(`${s.shop.kits} of ${KIT_RACK}`) : idle('None left'), s.shop.kits ? [] : [need('crimper')]);
     case STATION.machine: {

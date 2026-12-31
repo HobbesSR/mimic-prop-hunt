@@ -461,20 +461,19 @@ const workshop = [
     end: 'Your crimper can use that kit on a sealed pipe. For a broken machine, set the kit down with Q and bring a wrench.',
   },
   {
-    id: 'bench', title: 'Back to the wall', skill: 'Rebuild tools',
-    intro: 'Your harness is torn. A broken drill waits in the vise. Mend both at the repair bench with your hands free. Leave the repair kits on the rack.',
+    id: 'bench', title: 'Back in one piece', skill: 'Mend a tool',
+    intro: 'Your drill is broken. It stays on you, but it won’t cut. Bring it to the repair bench with your hands free. Leave the repair kits on the rack.',
     cast: [repairBench], shot: [38.94, 1.64, 30.62, 40.98, 1.16, 29.25],
     prepare(r) {
       r.game.gear(r.slot, KIT.drill, { broken: true });
-      r.game.gear(r.slot, KIT.harness, { torn: true });
     },
     steps: [
-      { ...pull('Mend the straps', 'Your harness comes first. Hold E and match every pair. Tighten it before it tears and one lead will do.',
-        r => r.body.harnessed, vise), release: true },
-      pull('Rebuild the drill', 'Hold E again. Your mended harness lets you bridge the panel with one lead. A wrench works too.',
-        r => r.now.shop.rack[KIT.drill - 1] > 0, vise),
+      { ...pull('Mend the drill', 'Hold E and match every pair. The bench mends drills, crimpers and harnesses.',
+        r => r.body.kit === KIT.drill && !r.body.broken, vise), release: true },
+      { key: 'Q', title: 'Set it down', hint: 'With empty hands, Q puts your tool on the floor. Anybody can pick it up with E.',
+        demo: BTN.drop, passed: event('toolDropped') },
     ],
-    end: 'The drill is back on the wall in the Shaft. Each cut wears it down. Gas also eats drills, crimpers and harnesses.',
+    end: 'A partner can take it from here. Each cut wears a drill down. Gas also eats drills, crimpers and harnesses.',
   },
   {
     id: 'repair', title: 'Wake the pump', skill: 'Mend the pump', opposite: 'short',
@@ -558,7 +557,7 @@ const workshop = [
       { key: 'Keep holding E', title: 'Cut through the bud', hint: 'Watch the stage count fall. If you let go, your cuts stay but the bit needs to spin up again.',
         demo: BTN.use, delay: 0, guide: lineUp, passed: r => r.now.events.some(e => e.what === 'sporeHit' && !e.b) },
     ],
-    end: 'Both sprays saved. Each root stage or lump of ore wears the drill. Gas wears it faster. Watch the percentage by the tool. A broken drill goes straight to the repair bench.',
+    end: 'Both sprays saved. Each root stage or lump of ore wears the drill. Gas wears it faster. Watch the bar by the tool. A broken drill stays with you until you mend it at the repair bench.',
   },
 ];
 

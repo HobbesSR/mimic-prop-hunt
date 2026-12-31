@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { KIT, LOOT } from '../core.js';
 import { foundTool } from '../workshop.js';
 import { model } from './models.js';
-import { kitGeometry } from './workshop.js';
+import { brokenGeometry, kitGeometry } from './workshop.js';
 
 /** Seconds it takes to arrive, how long it stays, and to go. */
 const IN = 0.3, STAY = 2.3, OUT = 0.25;
@@ -73,15 +73,16 @@ export class Find {
   }
   get on() { return this.age < FIND.seconds; }
 
-  show(loot, ink) {
-    const geometry = geometryOf(loot);
+  /** `broken` is a tool that has just gone, in place of something found. */
+  show(loot, ink, broken = 0) {
+    const geometry = broken ? brokenGeometry(broken) : geometryOf(loot);
     geometry.boundingSphere ?? geometry.computeBoundingSphere();
     const { center, radius } = geometry.boundingSphere;
     this.item.geometry = geometry;
     this.item.position.copy(center).multiplyScalar(-1);
     this.pivot.scale.setScalar(1 / radius);
     this.face.material.uniforms.uBonus.value = loot === LOOT.boost;
-    this.front = FACING[foundTool[loot]] ?? 0;
+    this.front = FACING[broken || foundTool[loot]] ?? 0;
     for (const m of [this.item.material, this.face.material]) m.uniforms.uInk.value.set(ink);
     this.age = 0;
   }

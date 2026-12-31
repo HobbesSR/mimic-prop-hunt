@@ -1,6 +1,7 @@
 //! Who mends what, where the next cell goes and where to fill a can. Everything here is something
 //! the whole crew is told: what is broken, what is on the rack and which regions are lit.
 use super::*;
+use crate::workshop::TOOLS;
 
 impl Sim {
     /// Could a shut lid in this region still be hiding a cell?
@@ -125,7 +126,7 @@ impl Sim {
     }
 
     pub(super) fn worn(&self, but: usize, kit: Kit) -> bool {
-        self.actors.iter().enumerate().any(|(j, a)| j != but && a.team == Team::Miner && a.alive && !a.escaped && a.kit == kit)
+        self.actors.iter().enumerate().any(|(j, a)| j != but && a.team == Team::Miner && a.alive && !a.escaped && a.has(kit))
     }
 
     /// How much the crew wants a broken fixture back. Zero leaves it.
@@ -137,7 +138,7 @@ impl Sim {
         match at.what {
             Station::KitBench => 96.0,
             // Nobody misses it until there is something to put on it.
-            Station::Bench => if self.shop.broken.is_empty() && !self.harness_down() { 40.0 } else { 88.0 },
+            Station::Bench => if !self.tools_down() { 40.0 } else { 88.0 },
             // While the tank covers the crew, prefer the still. A burst pipe cannot cut it off.
             Station::Machine => match at.sector {
                 EXCAVATION => if self.short_of_spray() { PUMP_URGENT } else { PUMP_SPARE },
@@ -197,12 +198,12 @@ impl Sim {
         let pick = |kits: bool| worst.clone().filter(|&(_, s)| (bare(s) || !me.parts && shorting(s)) != kits).max_by(|a, b| a.0.total_cmp(&b.0));
         let peg = |what: Station| self.map.station(what);
         let swap = |kit: Kit, what: Station| {
-            let hook = (self.shop.available(kit) > 0).then(|| Goal::Visit(peg(what)));
-            hook.or_else(|| self.tools.iter().find(|t| t.kit == kit && !b.shuns(t.at, 1.0)).map(|t| Goal::Take(t.at))).filter(|&g| !taken(g))
+            let hook = self.sound(kit).then(|| Goal::Visit(peg(what)));
+            hook.or_else(|| self.tools.iter().find(|t| t.kit == kit && t.wear < 1.0 && !b.shuns(t.at, 1.0)).map(|t| Goal::Take(t.at))).filter(|&g| !taken(g))
         };
 
         if me.parts {
-            let target = match me.kit {
+            let target = match me.working() {
                 Kit::Wrench => pick(true),
                 Kit::Crimper => worst.clone().filter(|&(_, s)| self.sealed(s)).max_by(|a, b| a.0.total_cmp(&b.0)),
                 _ => None,
@@ -215,7 +216,7 @@ impl Sim {
         }
         let (kits, hands) = (pick(true), pick(false));
         let wrench = hands.is_some_and(|(_, s)| !shorting(s)) || kits.is_some();
-        match me.kit {
+        match me.working() {
             Kit::Wrench => {
                 if let Some((_, s)) = hands { return Some(Goal::Visit(s)); }
                 kits?;
@@ -261,35 +262,41 @@ impl Sim {
     /// Whether a tool on the floor is worth this miner's while. Whoever has the only wrench or crimper keeps it.
     pub(super) fn covets(&self, i: usize, tool: &LeftTool) -> bool {
         let heavy = matches!(tool.kit, Kit::Harness | Kit::Drill);
-        self.fits(i, tool) && match self.actors[i].kit {
+        // A broken one is a job for whoever has nothing better on, while there is a bench to do it at.
+        let sound = tool.wear < 1.0 || self.actors[i].kit == Kit::None && !self.is_broken(Station::Bench);
+        sound && self.fits(i, tool) && match self.actors[i].working() {
             Kit::None => heavy || !self.worn(i, tool.kit),
             Kit::Harness | Kit::Drill => false,
             light => heavy && self.worn(i, light),
         }
     }
 
-    /// A harness hangs in pieces, on somebody's back or on the wall.
-    fn harness_down(&self) -> bool {
-        self.actors.iter().any(|a| a.alive && !a.escaped && a.torn())
-            || self.shop.available(Kit::Harness) > 0 && self.shop.next_wear(Kit::Harness as usize - 1) >= 1.0
+    /// A tool is broken, on somebody's suit or on the wall.
+    fn tools_down(&self) -> bool {
+        self.actors.iter().any(|a| a.alive && !a.escaped && a.spent())
+            || (0..TOOLS).any(|peg| self.shop.rack[peg] > 0 && self.shop.next_wear(peg) >= 1.0)
     }
 
-    /// Whether it is worth taking a harness off its hook: it works, or there is a bench to mend it on.
-    fn harness_worth(&self) -> bool {
-        self.shop.next_wear(Kit::Harness as usize - 1) < 1.0 || !self.is_broken(Station::Bench)
+    /// Whether the wall has one of these that works.
+    pub(super) fn sound(&self, kit: Kit) -> bool {
+        self.shop.available(kit) > 0 && self.shop.next_wear(kit as usize - 1) < 1.0
     }
 
-    /// Put a broken tool back together when the bench is on the way. A torn harness is worth a longer walk, while there
-    /// is anything left to haul.
+    /// Whether it is worth taking a tool off its hook: it works, or there is a bench to mend it on.
+    fn worth_taking(&self, kit: Kit) -> bool {
+        self.shop.next_wear(kit as usize - 1) < 1.0 || !self.is_broken(Station::Bench)
+    }
+
+    /// Take a broken tool to the bench, or a harness that is coming loose, while there is anything left to do with it.
     pub(super) fn tinker(&self, i: usize, me: &Actor, b: &Brain) -> Option<Goal> {
         let vise = self.map.find(Station::Bench)?;
         let (at, goal) = (self.map.stations[vise].pos, Goal::Visit(vise));
-        if me.kit == Kit::Harness && me.wear >= HARNESS_SLACK {
-            let left = self.cells_short() > 0 || self.to_haul(i) > 0;
-            return (left && !self.works[vise].broken && !b.shuns(at, 2.0) && self.map.walk(me.pos, at) < MEND_WALK * me.wear * me.wear).then_some(goal);
-        }
-        let busy = self.theirs(i, b, goal);
-        (matches!(self.offer_works(i, vise), Some(Job::Rebuild(_, _))) && !busy && !b.shuns(at, 2.0) && self.map.walk(me.pos, at) < 10.0).then_some(goal)
+        let left = match me.kit {
+            Kit::Harness => me.wear >= HARNESS_SLACK && (self.cells_short() > 0 || self.to_haul(i) > 0),
+            Kit::Drill => me.spent() && (self.to_cut(i) > 0 || self.gas.spores.iter().any(|s| s.stage > 0)),
+            _ => me.spent(),
+        };
+        (left && !self.works[vise].broken && !b.shuns(at, 2.0) && self.map.walk(me.pos, at) < MEND_WALK * me.wear * me.wear).then_some(goal)
     }
 
     /// Take a tool on the way out: somebody to mend, somebody to make the kits, then whatever
@@ -299,37 +306,39 @@ impl Sim {
         let useful = |s: usize| !b.shuns(self.map.stations[s].pos, 2.0) && !busy(s);
         let reserve = self.actors.iter().any(|a| a.alive && a.human && a.team == Team::Miner) as u8;
         let mut choices = vec![];
-        if me.kit == Kit::None {
+        if me.kit == Kit::None || me.spent() && !self.sound(me.kit) && self.is_broken(Station::Bench) {
             // The tool of the trade first, and then whatever nobody has.
             match b.role {
-                Some(Role::Loader) if self.harness_worth() => choices.extend([Station::Harness, Station::Drill]),
+                Some(Role::Loader) if self.worth_taking(Kit::Harness) => choices.extend([Station::Harness, Station::Drill]),
                 Some(Role::Sweeper) => choices.push(Station::Drill),
                 Some(Role::Minder) if !self.worn(i, Kit::Crimper) && !self.running(MAINTENANCE) => choices.push(Station::Crimper),
                 _ => {}
             }
             if !self.worn(i, Kit::Wrench) && !self.leave_to(i, b, Role::Mender) { choices.push(Station::Wrench); }
             if !self.worn(i, Kit::Crimper) && !self.running(MAINTENANCE) { choices.push(Station::Crimper); }
-            if self.harness_worth() { choices.push(Station::Harness); }
+            choices.push(Station::Harness);
             // It cuts rock, and after that it digs out roots.
             choices.push(Station::Drill);
             // Nothing else on the wall. A second wrench is better than bare hands, until something turns up.
             if self.shop.available(Kit::Drill) + self.shop.available(Kit::Harness) == 0 { choices.push(Station::Wrench); }
+        } else if me.spent() {
+            // Hang it up and take one that works.
+            if self.sound(me.kit) { choices.push([Station::Wrench, Station::Harness, Station::Drill, Station::Crimper][me.kit as usize - 1]); }
         } else if me.kit == Kit::Crimper && self.running(MAINTENANCE) && !self.worn(i, Kit::Drill) {
             // The machine makes the kits now.
             choices.push(Station::Drill);
-        } else if self.harness_worth() && match me.kit {
+        } else if match me.kit {
             // Nobody hauls, and there is nothing to mend or to make. `duty` has already looked.
             Kit::Drill => !digging && self.crew() <= CREW_PER_SET && !self.actors.iter().any(|a| a.alive && !a.escaped && a.kit == Kit::Harness),
             Kit::Wrench | Kit::Crimper => !self.actors.iter().any(|a| a.alive && !a.escaped && a.kit == Kit::Harness),
-            Kit::Harness => me.torn() && self.shop.next_wear(Kit::Harness as usize - 1) < 1.0,
-            Kit::None => false,
+            Kit::Harness | Kit::None => false,
         } {
             choices.push(Station::Harness);
         }
         // There may be only one harness. Let a person have it, but not leave it on its hook all shift.
         let choosing = self.time < AFTER_YOU && self.actors.iter().any(|a| a.alive && a.human && a.team == Team::Miner && a.kit == Kit::None);
         let kept = |w: Station| if w == Station::Harness { choosing as u8 } else { reserve };
-        choices.into_iter().filter(|&w| self.shop.available(w.kit()) > kept(w))
+        choices.into_iter().filter(|&w| self.shop.available(w.kit()) > kept(w) && self.worth_taking(w.kit()))
             .map(|w| self.map.station(w)).find(|&s| useful(s)).map(Goal::Visit)
     }
 

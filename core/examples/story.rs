@@ -87,7 +87,7 @@ impl Story {
         let a = &sim.actors[i];
         let mut s = format!("{} spray", a.charges);
         if a.carrying() { s += &format!(", carrying {}", cargo(a)); }
-        if a.kit != Kit::None { s += &format!(", {}{:?}", if a.torn() { "torn " } else { "" }, a.kit); }
+        if a.kit != Kit::None { s += &format!(", {}{:?}", if a.spent() { "torn " } else { "" }, a.kit); }
         if a.fuel < LAMP_LOW { s += ", lamp failing"; }
         s
     }

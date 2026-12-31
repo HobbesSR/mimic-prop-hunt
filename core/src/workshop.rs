@@ -65,7 +65,6 @@ pub struct Workshop {
     pub rack: [u8; TOOLS],
     /// Only worn copies need a record. Hand out the freshest first.
     returned: [Vec<f32>; TOOLS],
-    pub broken: Vec<Kit>,
     /// Repair kits on the rack, and collars that nobody has fitted yet.
     pub kits: u8,
     pub collars: u8,
@@ -125,7 +124,7 @@ impl Workshop {
                 map.props[h].loot = Loot::Boost;
             }
         }
-        Self { rack: [light, hung, hung, light], returned: Default::default(), broken: vec![], kits: KIT_START, collars: 0, cases }
+        Self { rack: [light, hung, hung, light], returned: Default::default(), kits: KIT_START, collars: 0, cases }
     }
 
     pub fn available(&self, kit: Kit) -> u8 {
@@ -159,26 +158,14 @@ impl Workshop {
         self.rack[peg] -= 1;
         (bay, next)
     }
-
-    /// A worn-out tool goes to the bench.
-    pub fn snap(&mut self, kit: Kit) {
-        if kit != Kit::None {
-            self.broken.push(kit);
-        }
-    }
-
-    pub fn rebuild(&mut self) -> Kit {
-        let kit = self.broken.remove(0);
-        self.hang(kit, 0.0);
-        kit
-    }
 }
 
 impl Sim {
-    /// Corrosion and drilling share the same wear, including any left by the last owner.
+    /// Corrosion and drilling share the same wear, including any left by the last owner. A broken tool stays on the
+    /// suit, and only its wearer can take it to the bench.
     pub(crate) fn wear_tool(&mut self, i: usize, amount: f32, cause: KitLoss) {
         let a = &mut self.actors[i];
-        if !self.awake.has(Awake::TOOL_WEAR) || matches!(a.kit, Kit::None | Kit::Wrench) || a.torn() { return; }
+        if !self.awake.has(Awake::TOOL_WEAR) || matches!(a.kit, Kit::None | Kit::Wrench) || a.spent() { return; }
         a.wear += amount;
         if a.wear < 1.0 { return; }
         if a.kit == Kit::Harness {
@@ -189,9 +176,8 @@ impl Sim {
             a.job = Job::None;
             a.wait_release = true;
         }
-        let kit = std::mem::take(&mut a.kit);
-        a.wear = 0.0;
-        self.shop.snap(kit);
+        a.wear = 1.0;
+        let kit = a.kit;
         self.kit_lost(i, kit, cause);
     }
 
@@ -319,17 +305,16 @@ impl Sim {
             if at.what == Station::Receptacle && self.shorted[at.sector] {
                 return (!a.burdened()).then_some(Job::Seal(s));
             }
-            let tool = a.kit == Kit::Wrench || at.what == Station::Valve && a.kit == Kit::Crimper;
+            let tool = a.has(Kit::Wrench) || at.what == Station::Valve && a.has(Kit::Crimper);
             let ready = tool && if bench { !a.laden() } else { a.parts };
             return ready.then_some(Job::Repair(s));
         }
         match at.what {
-            Station::Bench if a.kit == Kit::Harness && a.wear >= HARNESS_SLACK && !a.laden() => Some(Job::Rebuild(s, Kit::Harness)),
-            Station::Bench if a.kit != Kit::Crimper && !a.laden() => self.shop.broken.first().map(|&kit| Job::Rebuild(s, kit)),
+            Station::Bench if !a.laden() && (a.spent() || a.kit == Kit::Harness && a.wear >= HARNESS_SLACK) => Some(Job::Rebuild(s, a.kit)),
             // Hang a kit back up, make another while there is a hook for it, or take one away.
             Station::KitBench if a.parts => (self.shop.kits < KIT_RACK).then_some(Job::Kit(s)),
             Station::KitBench if a.burdened() => None,
-            Station::KitBench if a.kit == Kit::Crimper && self.shop.kits < KIT_RACK => Some(Job::Assemble(s)),
+            Station::KitBench if a.has(Kit::Crimper) && self.shop.kits < KIT_RACK => Some(Job::Assemble(s)),
             Station::KitBench => (self.shop.kits > 0).then_some(Job::Kit(s)),
             Station::Valve if a.laden() => None,
             Station::Valve if self.shop.collars > 0 && !self.gas.pipes[at.sector].collar => Some(Job::Fit(s)),

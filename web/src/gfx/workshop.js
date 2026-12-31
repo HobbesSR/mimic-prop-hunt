@@ -44,6 +44,34 @@ export function tornHarness() {
   return torn;
 }
 
+// Where the metal gives: everything past the line swings about a point on it.
+const SNAPS = {
+  [KIT.drill]: { past: (x, y) => y < -0.19, at: [0.02, -0.2], turn: 0.95 },
+  [KIT.crimper]: { past: (x, y) => y > 0.1 && x > 0, at: [0.03, 0.13], turn: -1.25 },
+};
+const snapped = new Map();
+/** A tool that has broken: the bit hangs off the drill, and one jaw off the crimper. */
+export function brokenGeometry(kind) {
+  if (kind === KIT.harness) return tornHarness();
+  const snap = SNAPS[kind], source = kitGeometry(kind);
+  if (!snap) return source;
+  if (snapped.has(kind)) return snapped.get(kind);
+  const geometry = source.clone(), { position, normal } = geometry.attributes, [px, py] = snap.at, c = Math.cos(snap.turn), s = Math.sin(snap.turn);
+  geometry.userData = { ...source.userData };
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i), nx = normal.getX(i), ny = normal.getY(i);
+    if (!snap.past(x, y)) continue;
+    position.setXY(i, px + (x - px) * c - (y - py) * s, py + (x - px) * s + (y - py) * c);
+    normal.setXY(i, nx * c - ny * s, nx * s + ny * c);
+  }
+  geometry.boundingBox = null;
+  geometry.computeBoundingSphere();
+  snapped.set(kind, geometry);
+  return geometry;
+}
+/** The tool as it is, whole or not. */
+export const toolGeometry = ({ kit, broken }) => (broken ? brokenGeometry(kit) : kitGeometry(kit));
+
 export function toolInHand(geometry, material) {
   const tool = cellInHand(material);
   tool.geometry = geometry;

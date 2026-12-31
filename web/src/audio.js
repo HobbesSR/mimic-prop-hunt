@@ -444,7 +444,7 @@ export class Audio {
         for (let i = 0; i <= e.b; i++) this.#noise(o, { t: i * 0.045 + r() * 0.03, dur: 0.05, from: 700 + r() * 900, q: 4, gain: down ? 0.55 : 0.35 });
         break;
       }
-      case 'kitDropped': case 'coreDropped': { const o = near(1); this.#noise(o, { dur: 0.15, type: 'lowpass', from: 700, to: 90, gain: 1, brown: true }); break; }
+      case 'kitDropped': case 'toolDropped': case 'coreDropped': { const o = near(1); this.#noise(o, { dur: 0.15, type: 'lowpass', from: 700, to: 90, gain: 1, brown: true }); break; }
       case 'coreFed': { const o = near(1.2, 0.8); this.#noise(o, { dur: 0.2, type: 'lowpass', from: 500, to: 80, gain: 1, brown: true }); this.#voice(o, { t: 0.1, dur: 1.4, type: 'triangle', from: 65, to: 196, gain: 0.4, attack: 0.2 }); break; }
       case 'oreBanked': { const o = near(1); for (let i = 0; i < 6; i++) this.#noise(o, { t: i * 0.05 + r() * 0.03, dur: 0.06, from: 900 + r() * 1600, q: 3, gain: 0.6 }); break; }
       case 'resupplied': { const o = near(0.9); this.#noise(o, { dur: 0.5, type: 'highpass', from: 5000, to: 1200, gain: 0.25 }); if (mine) chime([440, 554, 659], 0.1, 0.06); break; }

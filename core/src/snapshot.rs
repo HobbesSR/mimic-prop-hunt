@@ -133,8 +133,9 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     let clouds = sim.gas.pipes.iter().filter(|p| p.cloud.level > 0.0).count() + sim.gas.spores.len();
     let (vise, press) = (works(sim.map.find(Station::Bench)), works(sim.map.find(Station::KitBench)));
     out.extend_from_slice(&[
-        sim.shop.broken.first().map_or(0.0, |&k| k as u8 as f32),
-        sim.shop.broken.len() as f32,
+        // Two spares. Broken tools waited at the bench before they stayed on the suit.
+        0.0,
+        0.0,
         sim.hidden_away(Loot::Drill) as f32,
         sim.shop.kits as f32,
         sim.shop.collars as f32,
@@ -376,7 +377,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
 }
 
 fn equipment(a: &Actor) -> u32 {
-    a.kit as u32 | (a.parts as u32) << 3 | (a.torn() as u32) << 4 | ((a.cells > 1) as u32) << 5
+    a.kit as u32 | (a.parts as u32) << 3 | (a.spent() as u32) << 4 | ((a.cells > 1) as u32) << 5
 }
 
 /// The same public suit bits as an actor, without a slot, a name or a target.

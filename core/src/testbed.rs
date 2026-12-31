@@ -100,12 +100,7 @@ impl Sim {
         let Some(miner) = self.actors.get_mut(slot).filter(|a| a.free_miner()) else { return };
         miner.tool = Tool::Hands;
         let broken = load & 8 != 0;
-        if broken && matches!(kit, Kit::Drill | Kit::Crimper) {
-            self.shop.snap(kit);
-            (miner.kit, miner.wear) = (Kit::None, 0.0);
-        } else {
-            (miner.kit, miner.wear) = (kit, if broken && kit == Kit::Harness { 1.0 } else { 0.0 });
-        }
+        (miner.kit, miner.wear) = (kit, if broken && !matches!(kit, Kit::None | Kit::Wrench) { 1.0 } else { 0.0 });
         (miner.cells, miner.parts) = ((load & 3).min(miner.hooks()), load & 4 != 0);
         miner.ore = 0;
         miner.ore = (load >> 4).clamp(0, miner.ore_room());

@@ -34,7 +34,7 @@ export const DIALS = {
   cells: { label: 'Cells on the harness', max: 2, step: 1, turn: (v, { stage }) => { stage.me.cells = v; } },
   lumpsOn: { label: 'Richium on the harness', max: 2 * ORE_CAP, step: 1, turn: (v, { stage }) => { stage.me.ore = v; } },
   worn: { label: 'The tool on your suit', max: 4, step: 1, show: (v) => gear[v]?.name ?? 'None', turn: (v, { stage }) => { stage.me.kit = v; } },
-  torn: { label: 'Harness torn', turn: (v, { stage }) => { stage.me.torn = v; } },
+  torn: { label: 'Harness torn', turn: (v, { stage }) => { stage.me.broken = v; } },
   loot: { label: 'What was in the box', max: LOOT.boost, step: 1, show: (v) => ['Nothing', 'Power cell', 'Pipe collar', 'Line wrench', 'Haul harness', 'Rock drill', 'Crimper', 'Can of spray', 'Servo boost'][v],
     turn(v, { renderer: { find } }) {
       if (v && (find.was !== v || !find.on)) {

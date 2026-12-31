@@ -116,7 +116,7 @@ impl Sim {
     /// How likely this miner thinks it is that another has each role.
     pub fn guess(&self, b: &Brain, j: usize) -> [f32; ROLES.len()] {
         let a = &self.actors[j];
-        let worn = match a.kit {
+        let worn = match a.working() {
             Kit::Wrench => [2.0, 0.0, 0.0, 0.0],
             Kit::Crimper => [1.0, 0.0, 0.0, 0.6],
             Kit::Harness => [0.0, 1.2, 0.0, 0.0],
@@ -179,7 +179,7 @@ impl Sim {
         let mut wants: Vec<(f32, Role)> = ROLES.iter().map(|&role| {
             let places = self.places(role) as f32;
             let open = clamp(1.0 - self.covered(i, b, role) / places, 0.1, 1.0);
-            let tool = match (role, me.kit) {
+            let tool = match (role, me.working()) {
                 (Role::Mender, Kit::Wrench) | (Role::Loader, Kit::Harness) | (Role::Sweeper, Kit::Drill) => 0.3,
                 (Role::Mender, Kit::Crimper) | (Role::Loader, Kit::Drill) => 0.1,
                 _ => 0.0,
@@ -229,7 +229,7 @@ impl Sim {
     /// at the far end, where somebody was digging.
     pub(super) fn hope(&self, i: usize, at: V2) -> f32 {
         let deep = match self.map.rung(at) {
-            3 => self.to_find() > 0 || self.actors[i].kit == Kit::None && [Loot::Harness, Loot::Drill].iter().any(|&t| self.hidden_away(t) > 0),
+            3 => self.to_find() > 0 || self.actors[i].working() == Kit::None && [Loot::Harness, Loot::Drill].iter().any(|&t| self.hidden_away(t) > 0),
             rung => rung >= 2 && self.to_find() > 0,
         };
         if deep { DEEPER } else { 0.0 }
@@ -268,7 +268,7 @@ impl Sim {
             let sort = self.role_for(goal);
             for (j, guess) in &hands {
                 let a = &self.actors[*j];
-                if matches!(goal, Goal::Uproot(_)) && a.kit != Kit::Drill { continue; }
+                if matches!(goal, Goal::Uproot(_)) && !a.has(Kit::Drill) { continue; }
                 let on = if a.pos.dist(at) < 2.5 { AT_IT } else if *j == i { if b.goal == goal { HEADED } else { 0.0 } } else { HEADED * self.closing(b, *j, at) };
                 let fits = sort.map_or(0.5, |r| guess[r as usize]);
                 pairs.push((worth + THEIR_SORT * fits + on - self.map.walk(a.pos, at), *j, goal));

@@ -18,9 +18,13 @@ export const gear = {
     uses: [['kit', 'Repair kits'], ['valve', 'Pipes']] },
 };
 
+/** The tool a miner can work with. A broken one is only weight until the repair bench has had it. */
+export const soundTool = ({ kit, broken }) => (broken ? KIT.none : kit);
+
 const mending = new Set([JOB.repair, JOB.rebuild, JOB.seal, JOB.fit]);
 /** The tool a job puts to use, if this miner wears the right one. */
-export function inUse({ job, kit }) {
+export function inUse({ job, kit, broken }) {
+  if (broken) return KIT.none;
   return kit === KIT.wrench && mending.has(job) || kit === KIT.crimper && (job === JOB.assemble || job === JOB.repair) ? kit : KIT.none;
 }
 
@@ -61,7 +65,6 @@ export function has(need, kit, m) {
 export const peg = { [STATION.wrench]: KIT.wrench, [STATION.harness]: KIT.harness, [STATION.drill]: KIT.drill, [STATION.crimper]: KIT.crimper };
 /** An empty hook can point to a kind of place, never to an individual box. */
 export function emptyHook(kit, shop) {
-  if (shop.bench === kit) return { sign: 'bench', picture: 'bench', label: 'At bench', hint: 'Mend it at the bench' };
   if (shop.hidden[kit]) return { sign: 'box', picture: 'case', label: 'In boxes', hint: 'Search the diggings' };
   return { sign: 'hook', label: 'Away', hint: 'Off the wall' };
 }
@@ -77,13 +80,13 @@ export function haul({ cells, ore }) {
   return [cells === 1 ? 'a cell' : cells ? `${cells} cells` : '', ore ? `${ore} richium` : ''].filter(Boolean).join(' and ');
 }
 
-/** A harness on the wearer takes priority over the first tool in the vise. */
-export function benchTool(shop, kit, wear) {
-  return kit === KIT.harness && wear >= HARNESS_SLACK ? KIT.harness : shop.bench;
+/** The tool on this suit that the repair bench could do something for. Only its wearer can bring it. */
+export function benchTool(kit, wear) {
+  return kit && (wear >= 1 || kit === KIT.harness && wear >= HARNESS_SLACK) ? kit : KIT.none;
 }
 
-/** How a harness is holding up, from its wear. */
-export const condition = (wear) => (wear >= 1 ? 'Torn' : `${Math.ceil((1 - wear) * 100)}%`);
+/** How a tool is holding up, from its wear. */
+export const condition = (kit, wear) => (wear >= 1 ? kit === KIT.harness ? 'Torn' : 'Broken' : `${Math.ceil((1 - wear) * 100)}%`);
 
 /**
  * The server decides whether the miner can start a repair.
@@ -97,19 +100,18 @@ export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
   };
   if (what === STATION.bench) {
     if (shop.vise.broken) return mend('Repair bench');
-    if (benchTool(shop, kit, wear) === KIT.harness) {
-      if (!ready) return ['', 'Empty your hands to mend your harness', 0];
-      return ['E', wear >= 1 ? 'Hold to put your harness back together' : `Hold to tighten your harness · ${condition(wear)}`, 0];
+    if (benchTool(kit, wear)) {
+      const name = gear[kit].short.toLowerCase();
+      if (!ready) return ['', `Empty your hands to mend your ${name}`, 0];
+      return ['E', wear >= 1 ? `Hold to mend your ${name}` : `Hold to tighten your harness · ${condition(kit, wear)}`, 0];
     }
-    if (shop.bench && kit === KIT.crimper) return ['', 'Swap to a wrench or put the crimper back to mend the tool', 0];
-    if (shop.bench) return parts ? ['', 'Put down the repair kit first', 0] : ['E', `Mend the ${gear[shop.bench].name.toLowerCase()} · Returns to wall`, 0];
-    return ['', kit === KIT.harness ? 'Repair bench · Your harness is sound' : 'Repair bench · Worn harnesses and broken tools', 0];
+    return ['', kit === KIT.harness ? 'Repair bench · Your harness is sound' : 'Repair bench · Bring a broken tool here', 0];
   }
   if (what === STATION.kitBench) {
     if (shop.press.broken) return mend('Kit bench');
     const rack = (text, from, to) => ['E', text, 0, { rack: [from, to], kits: shop.kits }];
     if (parts) return shop.kits < KIT_RACK ? rack('Put the kit back', 'kit', 'kitBench') : ['', 'The rack is full', 0];
-    if (kit === KIT.crimper && shop.kits < KIT_RACK) return rack(shop.kits ? 'Tap to take · Hold to make' : 'Hold to make a repair kit', 'crimper', 'kit');
+    if (kit === KIT.crimper && wear < 1 && shop.kits < KIT_RACK) return rack(shop.kits ? 'Tap to take · Hold to make' : 'Hold to make a repair kit', 'crimper', 'kit');
     if (shop.kits) return rack('Take a repair kit', 'kitBench', 'kit');
     return ['', 'No repair kits on the rack', 0, { needs: ['crimper'] }];
   }
@@ -119,7 +121,7 @@ export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
   if (shop.rack[id - 1]) {
     const wear = shop.wear[id - 1];
     const take = `${kit ? 'Swap for the' : 'Take the'} ${item.name.toLowerCase()}`, uses = { uses: id };
-    if (id === KIT.harness && wear >= 1) return ['E', `${take} · Torn. The repair bench mends it`, 0, uses];
+    if (wear >= 1) return ['E', `${take} · ${condition(id, wear)}. The repair bench mends it`, 0, uses];
     return ['E', `${take}${wear ? ` · ${Math.ceil(100 * (1 - wear))}% left` : ''} · ${item.perk}`, 0, uses];
   }
   const from = emptyHook(id, shop);

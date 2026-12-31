@@ -77,7 +77,7 @@ impl Sim {
             for (j, t) in self.tools.iter().enumerate() {
                 offer(ball(t.at, 0.25, 0.55), Focus::Tool(j));
             }
-            if inspect || a.kit == Kit::Drill {
+            if inspect || a.has(Kit::Drill) {
                 for s in self.gas.spores.iter().filter(|s| s.stage > 0) {
                     let at = s.gas.pos;
                     let hit = ball(at, 0.25, 0.6).or_else(|| {
@@ -136,8 +136,8 @@ impl Sim {
                     a.cell_room().then_some(Job::Search(h))
                 }
             }),
-            Focus::Vein(v) => (!a.laden() && self.map.veins[v].yields(a.kit == Kit::Drill) > 0).then_some(Job::Mine(v)),
-            Focus::Root(id) => (!a.laden() && a.kit == Kit::Drill && self.gas.living(id).is_some()).then_some(Job::Uproot(id)),
+            Focus::Vein(v) => (!a.laden() && self.map.veins[v].yields(a.has(Kit::Drill)) > 0).then_some(Job::Mine(v)),
+            Focus::Root(id) => (!a.laden() && a.has(Kit::Drill) && self.gas.living(id).is_some()).then_some(Job::Uproot(id)),
             Focus::Core(_) | Focus::Kit(_) | Focus::Heap(_) | Focus::Tool(_) => None,
             Focus::Station(s) => {
                 let at = &self.map.stations[s];
@@ -165,7 +165,7 @@ impl Sim {
     /// Keep the leads out of the way of a tap, including when resuming a half-made kit.
     fn at_rack(&mut self, i: usize, using: bool, pressed: bool) -> bool {
         let a = &self.actors[i];
-        if a.rack_press == 0.0 && (!pressed || a.kit != Kit::Crimper || self.shop.kits == 0) {
+        if a.rack_press == 0.0 && (!pressed || !a.has(Kit::Crimper) || self.shop.kits == 0) {
             return false;
         }
         let time = std::mem::take(&mut self.actors[i].rack_press);
@@ -231,8 +231,9 @@ impl Sim {
         }
 
         if hit(btn::DROP) {
-            // What is in their hands first, and then what is on their back.
-            if self.actors[i].parts { self.drop_kit(i) } else { self.drop_load(i) }
+            // What is in their hands first, then what is on their back, and the tool itself last.
+            let a = &self.actors[i];
+            if a.parts { self.drop_kit(i) } else if a.hauling() { self.drop_load(i) } else { self.drop_tool(i) }
         }
         if hit(btn::RALLY) {
             self.emit(What::Rally, To::All, i as f32, 0.0, self.actors[i].pos);
@@ -301,7 +302,7 @@ impl Sim {
         // A harness is made to walk in. Running shakes it to pieces.
         let shaken = a.sprint && a.vel.len() > 2.0 && a.hauling();
         a.wear += if shaken { DT * a.loads() as f32 / HARNESS_RUN } else { 0.0 };
-        let gives = shaken && a.torn();
+        let gives = shaken && a.spent();
         if a.sprint && a.vel.len() > 2.0 {
             a.fuel -= SPRINT_FUEL * DT * if a.light < DARK { 1.1 } else { 1.0 };
             if a.fuel <= 0.0 {
@@ -336,7 +337,7 @@ impl Sim {
     }
 
     fn begin(&mut self, i: usize, job: Job) {
-        let wrench = self.actors[i].kit == Kit::Wrench;
+        let wrench = self.actors[i].has(Kit::Wrench);
         let len = match job {
             Job::Equip(s) => {
                 let bay = &self.map.stations[s];
@@ -365,7 +366,7 @@ impl Sim {
             }
             Job::Repair(s) | Job::Rebuild(s, _) | Job::Assemble(s) => {
                 self.actors[i].tool = Tool::Hands;
-                let pattern = s + self.seed as usize % 6 + self.shop.broken.len() + self.shop.kits as usize;
+                let pattern = s + self.seed as usize % 6 + self.shop.kits as usize;
                 // At the vise a wrench bridges the whole panel. A worn but intact harness also takes one lead.
                 let a = &self.actors[i];
                 let quick = matches!(job, Job::Rebuild(_, _)) && (wrench || a.harnessed());
@@ -383,7 +384,7 @@ impl Sim {
                 self.actors[i].work = bolt;
                 SEARCH
             }
-            Job::Mine(_) if self.actors[i].kit == Kit::Drill => {
+            Job::Mine(_) if self.actors[i].has(Kit::Drill) => {
                 self.actors[i].tool = Tool::Pick;
                 self.actors[i].work = Work::default();
                 DRILL
@@ -545,7 +546,7 @@ impl Sim {
             return;
         }
         // The last bite still pays out, even if it wears through the bit.
-        if a.kit == Kit::Drill && matches!(job, Job::Mine(_) | Job::Uproot(_)) {
+        if a.has(Kit::Drill) && matches!(job, Job::Mine(_) | Job::Uproot(_)) {
             self.wear_tool(i, 1.0 / DRILL_LIFE, KitLoss::Cut);
         }
         self.actors[i].job = Job::None;
@@ -572,20 +573,8 @@ impl Sim {
                 self.shop.kits = (self.shop.kits + 1).min(KIT_RACK);
                 self.emit(What::KitMade, To::All, i as f32, self.shop.kits as f32, self.map.stations[s].pos);
             }
-            Job::Rebuild(s, Kit::Harness) => {
+            Job::Rebuild(s, kit) => {
                 self.actors[i].wear = 0.0;
-                self.emit(What::Rebuilt, To::All, i as f32, Kit::Harness as u8 as f32, self.map.stations[s].pos);
-            }
-            Job::Rebuild(s, _) => {
-                let kit = self.shop.rebuild();
-                // Everyone was working on the front item, even if the next
-                // one in the vise is another tool of exactly the same kind.
-                for other in &mut self.actors {
-                    if other.job == job {
-                        other.job = Job::None;
-                        other.wait_release = true;
-                    }
-                }
                 self.emit(What::Rebuilt, To::All, i as f32, kit as u8 as f32, self.map.stations[s].pos);
             }
             Job::Mine(v) => {
@@ -601,7 +590,7 @@ impl Sim {
             }
             Job::Uproot(id) => {
                 self.emit(What::Pick, To::All, i as f32, BLOWS as f32, pos);
-                if self.drill_stage(i, id) > 0 && self.actors[i].kit == Kit::Drill {
+                if self.drill_stage(i, id) > 0 && self.actors[i].has(Kit::Drill) {
                     // The bit is seated. Releasing E or losing the root ends this run.
                     self.actors[i].job = job;
                     self.actors[i].job_len += UPROOT_STAGE;
@@ -746,6 +735,16 @@ impl Sim {
             self.parts.push(at);
             self.emit(What::KitDropped, To::All, i as f32, 0.0, at);
         }
+    }
+
+    /// Leave the tool on the floor for anybody, as worn as it is.
+    fn drop_tool(&mut self, i: usize) {
+        let a = &mut self.actors[i];
+        if a.kit == Kit::None || a.held != Held::No || a.job != Job::None { return; }
+        let (kit, wear) = (std::mem::take(&mut a.kit), std::mem::take(&mut a.wear));
+        let at = self.map.resolve(a.pos + V2::facing(a.yaw) * 0.6, 0.25, &[]);
+        self.tools.push(LeftTool { kit, at, wear });
+        self.emit(What::ToolDropped, To::All, i as f32, kit as u8 as f32, at);
     }
 
     pub(super) fn drop_all(&mut self, i: usize) {

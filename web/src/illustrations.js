@@ -127,7 +127,7 @@ export const lessonArt = {
   relight: { photo: 'empty', preview: ['cell', 'lamp'], steps: [['cell-hauler', 'socket'], ['cell', 'lamp']], why: 'Light the way for a teammate.' },
   ore: { photo: 'ore', preview: ['heap', 'cart'], steps: [['seam', 'heap'], ['heap', 'ore-hauler'], ['ore-hauler', 'cart'], ['heap', 'cart'], ['miner', 'spray']], why: 'The cart pays for your ride.' },
   kit: { photo: 'wall', preview: ['crimper', 'kit'], steps: [['hook', 'crimper'], ['crimper', 'kit'], ['kitBench', 'kit-hauler']], why: 'Hold to make a kit. Tap to take one.' },
-  bench: { photo: 'vise', preview: ['bench', 'drill'], steps: [['bench', 'harness'], ['drill', 'hook']], why: 'Fix your harness, then put a drill back on the wall.' },
+  bench: { photo: 'vise', preview: ['bench', 'drill'], steps: [['bench', 'drill'], ['drill', 'drop']], why: 'A broken tool stays with you. The bench is where it gets mended.' },
   repair: { photo: 'repair', preview: [REPAIR_GEAR, 'pump'], steps: [['kitBench', 'kit-hauler'], [REPAIR_GEAR, 'pump']], why: 'Get spray flowing to the tank.' },
   valve: { photo: 'leak', preview: ['leaking', 'valve'], steps: [['leaking', 'shut'], [['crimper', 'kit'], 'valve']], why: 'Stop the leak, then splice the pipe.' },
   isolate: { photo: 'sparks', steps: [['short', 'isolated']], why: 'One short can darken the mine.' },
@@ -164,7 +164,7 @@ export const takeaways = {
   lift: ['walker', 'W', 'aboard', 'One free miner wins'],
   relight: ['cell', 'E + mouse', 'lift', 'Take it home later'],
   kit: ['kitBench', 'E', 'kit-hauler', 'Tap to take a kit'],
-  bench: ['hook', 'E', 'drill', 'Collect it at the tool wall'],
+  bench: ['drill', 'Q', 'drop', 'Leave it for a partner'],
   repair: ['valve', 'E + mouse', 'spray', 'Refill at a full tap'],
   valve: [PIPE_REPAIR_GEAR, 'E + mouse', 'valve', 'Mend the pipe'],
   isolate: [REPAIR_GEAR, 'E + mouse', 'lamp', 'Restore the cradle'],
@@ -256,8 +256,8 @@ export const rows = {
   'vise mend': [
     ['drill', 'Hold E', 'heap', 'Each cut wears the bit'],
     ['spore', '', ['crimper', 'drill'], 'Gas eats tools too'],
-    ['bench', 'E + mouse', 'harness', 'Mend your straps first'],
-    ['bench', 'E + mouse', 'drill', 'Rebuild without a kit'],
+    ['bench', 'E + mouse', 'harness', 'Tighten worn straps'],
+    ['bench', 'E + mouse', 'drill', 'Mend it without a kit'],
     takeaways.bench,
   ],
   'wire pump': [

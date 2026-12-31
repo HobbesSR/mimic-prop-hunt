@@ -12,7 +12,7 @@ test('the harness chore works with an empty or occupied vise', async () => {
     const view = mh.game.session.frame(1 / 60, mh.input);
     mh.game.session.frame = () => view;
     const { snap } = view, miner = view.actors.get(snap.slot);
-    Object.assign(miner, { x: lift.x, z: lift.z, kit: kit.harness, torn: false });
+    Object.assign(miner, { x: lift.x, z: lift.z, kit: kit.harness, broken: false });
     Object.assign(snap.me, { wear: slack, charges: 1, ore: 0, parts: false, core: false, lowFuel: false, light: 1 });
     for (const region of snap.regions) Object.assign(region, { leaking: false, shorting: false });
     snap.shop.vise.broken = false;
@@ -20,10 +20,7 @@ test('the harness chore works with an empty or occupied vise', async () => {
       mh.tick(1 / 60);
       return document.querySelector('#task-main').textContent;
     };
-    snap.shop.bench = kit.none;
-    const empty = read();
-    snap.shop.bench = kit.drill;
-    const occupied = read();
+    const worn = read();
     snap.me.wear = slack - 0.01;
     const sound = read();
     snap.me.wear = slack;
@@ -31,20 +28,128 @@ test('the harness chore works with an empty or occupied vise', async () => {
     const broken = read();
     snap.shop.vise.broken = false;
     snap.me.wear = 1;
-    miner.torn = true;
+    miner.broken = true;
     const torn = read();
-    snap.me.wear = 0;
-    miner.torn = false;
-    miner.kit = kit.crimper;
-    const crimper = read();
-    return { empty, occupied, sound, broken, torn, crimper };
+    miner.kit = kit.drill;
+    const drill = read();
+    return { worn, sound, broken, torn, drill };
   }, { kit: KIT, lift: LIFT, slack: HARNESS_SLACK });
-  assert.equal(tasks.empty, 'Tighten your harness');
-  assert.equal(tasks.occupied, 'Tighten your harness');
-  assert.equal(tasks.sound, 'Mend the rock drill');
+  assert.equal(tasks.worn, 'Tighten your harness');
+  assert.notEqual(tasks.sound, 'Tighten your harness');
   assert.notEqual(tasks.broken, 'Tighten your harness');
   assert.equal(tasks.torn, 'Mend your harness');
-  assert.notEqual(tasks.crimper, 'Mend the rock drill');
+  assert.equal(tasks.drill, 'Mend your drill');
+  await page.close();
+});
+
+test('a broken tool is never recommended, and every tool on the floor is drawn', async () => {
+  const page = await ready('&seed=7');
+  const seen = await page.evaluate(({ kit, lift, waiting }) => {
+    mh.solo('miner', 7);
+    const view = mh.game.session.frame(1 / 60, mh.input);
+    mh.game.session.frame = () => view;
+    const { snap } = view, miner = view.actors.get(snap.slot);
+    Object.assign(miner, { x: lift.x, z: lift.z, kit: kit.none, broken: false });
+    Object.assign(snap, { time: 90, lift: waiting, grid: 1 });
+    Object.assign(snap.me, { charges: 1, ore: 0, parts: false, core: false, lowFuel: false, light: 1 });
+    for (const region of snap.regions) Object.assign(region, { leaking: false, shorting: false });
+    const tool = (id, wear, far) => ({ kit: id, wear, x: lift.x + far, z: lift.z });
+    const read = (tools, rack = 0, wear = 0) => {
+      snap.tools = tools;
+      snap.shop.rack.fill(0);
+      snap.shop.wear.fill(0);
+      snap.shop.rack[kit.drill - 1] = rack;
+      snap.shop.wear[kit.drill - 1] = wear;
+      mh.tick(1 / 60);
+      return document.querySelector('#task-main').textContent;
+    };
+    return {
+      dropped: read([tool(kit.drill, 1, 1)]),
+      both: read([tool(kit.drill, 1, 1), tool(kit.crimper, 0, 2)]),
+      spent: read([], 1, 1),
+      sound: read([], 1, 0.4),
+      drawn: (read(Array.from({ length: 14 }, (_, i) => tool(1 + i % 4, i % 2, 1 + i / 4))), mh.renderer.tools.filter((t) => t.visible).length),
+      cleared: (read([]), mh.renderer.tools.filter((t) => t.visible).length),
+    };
+  }, { kit: KIT, lift: LIFT, waiting: LIFT_STATE.waiting });
+  assert.doesNotMatch(seen.dropped, /drill/i);
+  assert.equal(seen.both, 'Dropped crimper');
+  assert.doesNotMatch(seen.spent, /drill/i);
+  assert.equal(seen.sound, 'Take the rock drill');
+  assert.equal(seen.drawn, 14);
+  assert.equal(seen.cleared, 0);
+  await page.close();
+});
+
+test('with no repair kits, the wrench is sent to a crimper that works, or to mend one that does not', async () => {
+  const page = await ready('&seed=7');
+  const seen = await page.evaluate(({ kit, lift, waiting }) => {
+    mh.solo('miner', 7);
+    const view = mh.game.session.frame(1 / 60, mh.input);
+    mh.game.session.frame = () => view;
+    const { snap } = view, miner = view.actors.get(snap.slot);
+    Object.assign(miner, { x: lift.x, z: lift.z, kit: kit.wrench, broken: false });
+    Object.assign(snap, { time: 90, lift: waiting, grid: 1, kits: [] });
+    Object.assign(snap.me, { charges: 1, ore: 0, parts: false, core: false, lowFuel: false, light: 1 });
+    for (const region of snap.regions) Object.assign(region, { leaking: false, shorting: false, burst: false, cut: false, dead: false });
+    snap.regions[5].broken = true;
+    snap.shop.kits = 0;
+    snap.shop.vise.broken = snap.shop.press.broken = false;
+    const mates = snap.actors.filter((a) => !a.mimic && a.slot !== snap.slot);
+    const peg = kit.crimper - 1;
+    const read = ({ rack = 0, wear = 0, floor = [], worn }) => {
+      snap.shop.rack[peg] = rack;
+      snap.shop.wear[peg] = wear;
+      snap.tools = floor.map((w, i) => ({ kit: kit.crimper, wear: w, x: lift.x + 10 + i, z: lift.z }));
+      for (const m of mates) Object.assign(m, { kit: kit.none, broken: false });
+      if (worn) Object.assign(mates[0], { kit: kit.crimper, broken: worn === 'broken' });
+      mh.tick(1 / 60);
+      const text = (id) => document.querySelector(id).textContent;
+      return [text('#task-main'), text('#task-note'), document.querySelector('#task-route').dataset.steps];
+    };
+    // The task is about one thing, and that has one mark.
+    const labels = () => [...document.querySelectorAll('#marks .goal')].filter((e) => !e.hidden).map((e) => e.textContent);
+    const goals = () => [document.querySelectorAll('#ways .goal').length, labels()];
+    const marks = {};
+    read({ floor: [0] });
+    marks.sound = goals();
+    read({ floor: [1] });
+    marks.broken = goals();
+    read({ worn: 'sound' });
+    marks.carrier = [labels().length, labels()[0]?.startsWith(mh.hud.name(mates[0]))];
+    Object.assign(miner, { kit: kit.none });
+    snap.regions[5].broken = false;
+    read({ floor: [0] });
+    marks.dropped = [document.querySelector('#task-main').textContent, ...goals()];
+    snap.heaps = [{ x: lift.x + 7, z: lift.z, lumps: 3 }];
+    read({});
+    marks.heap = [document.querySelector('#task-main').textContent, ...goals()];
+    snap.heaps = [];
+    miner.kit = kit.wrench;
+    snap.regions[5].broken = true;
+    return {
+      marks,
+      carrier: read({ worn: 'sound', rack: 1, wear: 1 }),
+      wall: read({ rack: 1, wear: 0.4 }),
+      floor: read({ rack: 1, wear: 1, floor: [1, 0.2] }),
+      brokenWall: read({ rack: 1, wear: 1 }),
+      brokenFloor: read({ floor: [1] }),
+      brokenWorn: read({ worn: 'broken' }),
+      none: read({}),
+    };
+  }, { kit: KIT, lift: LIFT, waiting: LIFT_STATE.waiting });
+  const mend = ['No repair kits', 'Mend a broken crimper first.', 'crimper/bench/kitBench'];
+  assert.deepEqual(seen, {
+    marks: {
+      sound: [1, []], broken: [1, []], carrier: [1, true],
+      dropped: ['Dropped crimper', 1, []], heap: ['Pick up the richium', 1, []],
+    },
+    carrier: ['No repair kits', 'Find the crimper carrier.', 'crimper/kitBench/kit'],
+    wall: ['No repair kits', 'Take the crimper.', 'hook/crimper/kitBench/kit'],
+    floor: ['No repair kits', 'Take the crimper.', 'crimper/kitBench/kit'],
+    brokenWall: mend, brokenFloor: mend, brokenWorn: mend,
+    none: ['No repair kits', 'Find a crimper.', 'case/crimper/kitBench'],
+  });
   await page.close();
 });
 
@@ -338,6 +443,23 @@ test('a trusted scan and the work that follows are visible when rewinding a feat
   await page.waitForSelector('#story-work');
   // At the same instant we need the scan, Vance's hands and the caption.
   await checkStoryLayout(page, '#story-trace', '#story-work');
+  // The panel shows the pick when the drill on the suit is broken, as it did to the miner.
+  const hands = await page.evaluate((drill) => {
+    const { renderer, screening } = mh, { mechanism } = screening, { draw } = renderer, kits = [];
+    for (const broken of [false, true]) {
+      renderer.draw = (dt, view, ...rest) => {
+        Object.assign(view.actors.get(view.snap.slot), { kit: drill, broken });
+        draw.call(renderer, dt, view, ...rest);
+      };
+      mechanism.draw = (work, name, ready, kit) => { kits.push(kit); };
+      screening.frame = null; // Paused, it draws again only when asked.
+      mh.tick(0);
+    }
+    delete renderer.draw;
+    delete mechanism.draw;
+    return kits;
+  }, KIT.drill);
+  assert.deepEqual([hands[0], hands.at(-1)], [KIT.drill, KIT.none]);
   // At the same instant Hush sees the noise of Vance opening the toolbox.
   // A frozen camera change or seek should bring the rings back in silence.
   await page.click('#story-hunter');

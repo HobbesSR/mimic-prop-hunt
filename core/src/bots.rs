@@ -772,11 +772,11 @@ impl Sim {
             Goal::Search(at) => b.lid(at).is_some_and(|p| a.cells > 0 && p.socket() && self.takes_cell(self.map.sector_at(at))
                 || (if p.cradle() { a.cell_room() } else { !a.laden() }) && p.wanted(self)),
             // Finish the armful, whatever somebody else has started on since.
-            Goal::Mine(v) => !a.laden() && self.map.veins[v].yields(a.kit == Kit::Drill) > 0 && self.to_haul(i) > self.lying() && (a.kit == Kit::Drill || self.cut_at(v) < ORE_CAP),
-            Goal::Uproot(id) => !a.laden() && a.kit == Kit::Drill && self.gas.living(id).is_some(),
+            Goal::Mine(v) => !a.laden() && self.map.veins[v].yields(a.has(Kit::Drill)) > 0 && self.to_haul(i) > self.lying() && (a.has(Kit::Drill) || self.cut_at(v) < ORE_CAP),
+            Goal::Uproot(id) => !a.laden() && a.has(Kit::Drill) && self.gas.living(id).is_some(),
             Goal::Take(p) => a.cell_room() && self.cores.iter().any(|c| c.dist(p) < 0.5)
                 || !a.carrying() && self.parts.iter().any(|c| c.dist(p) < 0.5)
-                || self.tools.iter().any(|t| t.at.dist(p) < 0.5 && self.fits(i, t) && t.kit != a.kit)
+                || self.tools.iter().any(|t| t.at.dist(p) < 0.5 && self.fits(i, t) && (t.kit != a.kit || a.spent()))
                 || a.ore_room() > 0 && self.to_haul(i) > a.ore && self.heaps.iter().any(|h| h.0.dist(p) < 0.5),
             Goal::Reach(s) => {
                 let region = self.map.stations[s].sector;
@@ -787,7 +787,7 @@ impl Sim {
             Goal::Visit(s) => match self.offer(i, Focus::Station(s)) {
                 // One crimper is enough for anybody, and two of them reaching for it is a race.
                 Some(Job::Equip(_)) => (self.map.stations[s].what.kit() != a.kit
-                    || a.torn() && self.shop.available(Kit::Harness) > 0 && self.shop.next_wear(Kit::Harness as usize - 1) < 1.0)
+                    || a.spent() && self.sound(a.kit))
                     && !(self.map.stations[s].what == Station::Crimper && self.worn(i, Kit::Crimper)),
                 // Take one to use it, or hang it up because nothing needs it.
                 Some(Job::Kit(_)) => self.duty(i, b, a) == Some(b.goal),
@@ -814,7 +814,7 @@ impl Sim {
 
     /// The seam somebody is standing at.
     fn cutting(&self, a: &Actor) -> Option<usize> {
-        let near = |v: &Vein| v.yields(a.kit == Kit::Drill) > 0 && v.pos.dist(a.pos) < 2.2;
+        let near = |v: &Vein| v.yields(a.has(Kit::Drill)) > 0 && v.pos.dist(a.pos) < 2.2;
         (a.free_miner() && !a.laden()).then(|| self.map.veins.iter().position(near)).flatten()
     }
 
@@ -839,7 +839,7 @@ impl Sim {
     fn to_cut(&self, i: usize) -> i32 {
         let coming: i32 = self.actors.iter().enumerate()
             .filter(|(j, _)| *j != i)
-            .filter_map(|(_, a)| self.cutting(a).map(|v| self.map.veins[v].yields(a.kit == Kit::Drill))).sum();
+            .filter_map(|(_, a)| self.cutting(a).map(|v| self.map.veins[v].yields(a.has(Kit::Drill)))).sum();
         let press = if self.running(PROCESSING) { (PRESS_ORE - self.pressed).min((PRESS_WAIT / PRESS_EVERY) as i32) } else { 0 };
         self.to_haul(i) - self.lying() - coming - press
     }
@@ -979,7 +979,7 @@ impl Sim {
         for (j, a) in self.actors.iter().enumerate().filter(|(j, a)| *j != i && a.laden() && a.free_miner()) {
             let escorted = self.actors.iter().enumerate().any(|(k, o)| k != i && k != j && o.free_miner() && o.pos.dist(a.pos) < 9.0);
             let needed = if a.hauling() { self.map.sector_at(a.pos) != BASE } else {
-                a.kit == Kit::Wrench && b.odds(self.heading(b, j), self.time, self.hive()) > BAD_ERRAND
+                a.has(Kit::Wrench) && b.odds(self.heading(b, j), self.time, self.hive()) > BAD_ERRAND
             };
             if !escorted && me.charges > 0 && needed {
                 consider(ESCORT - me.pos.dist(a.pos) * 1.15, Goal::Follow(j), self.theirs(i, b, Goal::Follow(j)), &mut rng);
@@ -989,13 +989,13 @@ impl Sim {
             consider(worth - self.map.walk(me.pos, self.actors[j].pos), Goal::Follow(j), self.theirs(i, b, Goal::Follow(j)), &mut rng);
         }
         if to_cut > 0 {
-            for (v, vein) in self.map.veins.iter().enumerate().filter(|(_, v)| v.yields(me.kit == Kit::Drill) > 0) {
-                let more = if me.kit == Kit::Drill { 29.0 } else { 0.0 };
+            for (v, vein) in self.map.veins.iter().enumerate().filter(|(_, v)| v.yields(me.has(Kit::Drill)) > 0) {
+                let more = if me.has(Kit::Drill) { 29.0 } else { 0.0 };
                 consider(41.0 + more - far(vein.pos) * 0.8, Goal::Mine(v), self.theirs(i, b, Goal::Mine(v)), &mut rng);
             }
         }
         // Whoever has the drill goes after the roots, the grown ones first.
-        if me.kit == Kit::Drill {
+        if me.has(Kit::Drill) {
             for s in self.gas.spores.iter().filter(|s| s.stage > 0 && s.seen) {
                 let goal = Goal::Uproot(s.id);
                 consider(ROOT_WORTH + ROOT_STAGE * s.stage as f32 - far(s.gas.pos) * 0.8, goal, self.theirs(i, b, goal), &mut rng);
@@ -1076,7 +1076,8 @@ impl Sim {
             Goal::Board => return self.board(i, b, input, me),
             Goal::Reach(s) => return self.cast_about(i, b, s, input, me),
             Goal::Drop => {
-                input.buttons |= if self.tick.is_multiple_of(2) { btn::DROP } else { 0 };
+                // Once more would put down the tool as well.
+                input.buttons |= if me.carrying() && self.tick.is_multiple_of(2) { btn::DROP } else { 0 };
                 return;
             }
             _ => return,
