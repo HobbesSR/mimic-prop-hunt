@@ -1,6 +1,6 @@
 //! Plays bot-only matches, several at a time, and reports how they went.
 //!
-//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--wake rule,rule] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--works] [--crew] [--pace] [--tension] [--passing]
+//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--wake list | --rules none|list] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--works] [--crew] [--pace] [--tension] [--passing]
 
 #[path = "balance/contact.rs"]
 mod contact;
@@ -20,6 +20,7 @@ mod tension;
 mod works;
 #[path = "balance/workshop.rs"]
 mod workshop;
+mod rules;
 
 use mimic_core::dormant::Awake;
 use mimic_core::map::LIFT;
@@ -49,7 +50,7 @@ struct Reports {
     pace: bool,
     tension: bool,
     passing: bool,
-    /// Dormant rules to play by after all.
+    /// Complete rule set for this run.
     awake: Awake,
 }
 
@@ -465,7 +466,7 @@ impl Finale {
 fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
     let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, works, crew, pace, tension, passing, .. } = reports;
     let t = Instant::now();
-    let mut sim = Sim::waking(seed * SEED_STRIDE + FIRST_SEED, miners, mimics, reports.awake.with_defaults());
+    let mut sim = Sim::waking(seed * SEED_STRIDE + FIRST_SEED, miners, mimics, reports.awake);
     let setup = t.elapsed().as_secs_f64();
     let t = Instant::now();
     let mut counts = BTreeMap::<String, usize>::new();
@@ -646,7 +647,7 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
 struct Replay {
     miners: usize,
     mimics: usize,
-    wake: Option<String>,
+    rules: Option<String>,
 }
 
 impl Replay {
@@ -656,9 +657,9 @@ impl Replay {
             command.push(' ');
             command.push_str(&slot.to_string());
         }
-        if let Some(names) = &self.wake {
-            command.push_str(" --wake ");
-            command.push_str(names);
+        if let Some(option) = &self.rules {
+            command.push(' ');
+            command.push_str(option);
         }
         command
     }
@@ -666,31 +667,38 @@ impl Replay {
 
 #[test]
 fn replay_keeps_the_selected_rules_after_the_viewer_slots() {
-    let mut replay = Replay { miners: 4, mimics: 3, wake: None };
-    assert_eq!(replay.command(1, 6488, &[2, 6]), "node tools/replay.mjs 1 4 3 6488 2 6");
-    replay.wake = Some("salvage".into());
-    assert_eq!(replay.command(531010, 35900, &[2, 4]), "node tools/replay.mjs 531010 4 3 35900 2 4 --wake salvage");
-    replay.wake = Some("flares,salvage".into());
-    assert_eq!(replay.command(9, 260, &[4]), "node tools/replay.mjs 9 4 3 260 4 --wake flares,salvage");
+    for (option, expected) in [
+        ("", Awake::PLAYED),
+        (" --wake salvage", Awake::PLAYED),
+        (" --wake flares,salvage", Awake::FLARES.with_defaults()),
+        (" --rules none", Awake(0)),
+        (" --rules salvage", Awake::SALVAGE),
+        (" --rules tool-wear,flares", Awake(Awake::TOOL_WEAR.0 | Awake::FLARES.0)),
+    ] {
+        let mut args = format!("1{option} --gas").split_whitespace().map(String::from).collect();
+        let (awake, rules) = rules::take(&mut args).unwrap();
+        assert_eq!(awake, expected);
+        assert_eq!(args, ["1", "--gas"]);
+        let replay = Replay { miners: 4, mimics: 3, rules };
+        assert_eq!(replay.command(1, 6488, &[2, 6]), format!("node tools/replay.mjs 1 4 3 6488 2 6{option}"));
+    }
+    for bad in ["--rules", "--rules typo", "--rules none,all", "--wake flares --rules none"] {
+        assert!(rules::take(&mut bad.split_whitespace().map(String::from).collect()).is_err());
+    }
 }
 
 fn main() {
-    let mut reports = Reports::default();
+    let mut args = std::env::args().skip(1).collect();
+    let (awake, rules) = rules::take(&mut args).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(2)
+    });
+    let mut reports = Reports { awake, ..Reports::default() };
     let mut verbose = false;
-    let mut wake = None;
     let mut values = Vec::new();
-    let mut args = std::env::args().skip(1);
-    while let Some(arg) = args.next() {
+    for arg in args {
         match arg.as_str() {
             "-v" => verbose = true,
-            "--wake" => {
-                let names = args.next().unwrap_or_default();
-                reports.awake = Awake::named(&names).unwrap_or_else(|e| {
-                    eprintln!("{e}");
-                    std::process::exit(2)
-                });
-                wake = Some(names);
-            },
             "--pressure" => reports.pressure = true,
             "--exposure" => reports.exposure = true,
             "--finale" => reports.finale = true,
@@ -712,7 +720,7 @@ fn main() {
     reports.encounters |= reports.hive;
     let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, works, crew, pace, tension, passing, .. } = reports;
     if values.len() > 4 {
-        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--wake rule,rule] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--works] [--crew] [--pace] [--tension] [--passing]");
+        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--wake list | --rules none|list] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--works] [--crew] [--pace] [--tension] [--passing]");
         std::process::exit(2);
     }
     let mut params = [40, 4, 2, 0];
@@ -800,7 +808,7 @@ fn main() {
             count("Teammate saves"),
         );
     }
-    let replay = Replay { miners, mimics, wake };
+    let replay = Replay { miners, mimics, rules };
     if hive {
         hive::report(&all, &replay);
     }

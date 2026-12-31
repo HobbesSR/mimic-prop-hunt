@@ -5,19 +5,19 @@ import { fileURLToPath } from 'node:url';
 import { launch } from './browser.mjs';
 
 const args = process.argv.slice(2);
-let wake;
-if (args.length >= 2 && args.at(-2) === '--wake') wake = args.splice(-2)[1];
+const selection = ['--wake', '--rules'].includes(args.at(-2)) ? args.splice(-2) : [];
+const [flag, names] = selection;
 const values = args.map(Number);
 const [index, miners, mimics, tick, ...slots] = values;
 const valid = args.length >= 5 && args.every((s) => /^\d+$/.test(s)) && values.every(Number.isSafeInteger)
   && index <= 542362 && miners >= 1 && miners <= 8 && mimics >= 1 && mimics <= 4
   && tick >= 1 && tick <= 72000 && slots.every((slot) => slot >= 0 && slot < miners + mimics);
-if (!valid) throw new Error('Usage: node tools/replay.mjs <seedIndex 0..542362> <miners 1..8> <mimics 1..4> <tick 1..72000> <slot> [...slots] [--wake rule,rule]');
+if (!valid) throw new Error('Usage: node tools/replay.mjs <seedIndex 0..542362> <miners 1..8> <mimics 1..4> <tick 1..72000> <slot> [...slots] [--wake list | --rules none|list]');
 
 // A native and a WebAssembly run of the same seed can diverge late in a match.
 // Use the same native simulation as balance, and the browser's ordinary snapshot reader.
 const seed = index * 7919 + 13;
-const run = spawnSync('cargo', ['run', '--quiet', '--release', '--manifest-path', 'core/Cargo.toml', '--example', 'replay', '--', String(seed), ...args.slice(1), ...(wake === undefined ? [] : ['--wake', wake])], {
+const run = spawnSync('cargo', ['run', '--quiet', '--release', '--manifest-path', 'core/Cargo.toml', '--example', 'replay', '--', String(seed), ...args.slice(1), ...selection], {
   maxBuffer: 64 * 1024 * 1024,
 });
 if (run.error) throw run.error;
@@ -39,10 +39,10 @@ mkdirSync(out, { recursive: true });
 const { open, problems, close } = await launch({ width: 1040, height: 640 });
 try {
   for (const [slotIndex, slot] of slots.entries()) {
-    const page = await open(wake === undefined ? '' : `&wake=${encodeURIComponent(wake)}`);
+    const page = await open(names === undefined ? '' : `&wake=${encodeURIComponent(names)}`);
     try {
       await page.waitForFunction(() => globalThis.mh?.game.view, null, { timeout: 20000 });
-      const result = await page.evaluate(async ({ seed, miners, mimics, slot, frames }) => {
+      const result = await page.evaluate(async ({ seed, miners, mimics, slot, frames, exact }) => {
         // Let the pending frame run before starting the replay. Only our calls advance it now.
         await new Promise((resolve) => {
           requestAnimationFrame(resolve);
@@ -50,7 +50,8 @@ try {
         });
         mh.settings.crew = miners;
         mh.settings.hive = mimics;
-        mh.solo('spectate', seed);
+        // An exact run needs its own fixtures and loot, just like a saved film.
+        mh.solo('spectate', seed, exact);
         const s = mh.game.session;
         s.slot = slot;
         const snapshots = frames.map((data) => Float32Array.from(data));
@@ -79,7 +80,7 @@ try {
           ? `set ${set.toFixed(2)}, grip ${grip}, prey ${prey}, guarded ${guarded}, exposure ${actor.exposure.toFixed(2)}`
           : `job ${job}, held ${held}, charges ${charges}`;
         return { tick: snap.tick, time: snap.time, clock: snap.clock, outcome: snap.outcome, at, state };
-      }, { seed, miners, mimics, slot, frames: frames[slotIndex] });
+      }, { seed, miners, mimics, slot, frames: frames[slotIndex], exact: flag === '--rules' });
       if (result.tick !== tick && !result.outcome) throw new Error(`Expected tick ${tick}, reached ${result.tick}`);
       if (result.tick < tick) console.log(`Match ended at tick ${result.tick} before requested tick ${tick}.`);
       await page.screenshot({ path: `${out}replay-${index}-${tick}-${slot}.png` });

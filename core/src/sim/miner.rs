@@ -315,7 +315,7 @@ impl Sim {
             a.winded = false;
         }
         if gives {
-            self.tear(i);
+            self.tear(i, KitLoss::Sprint);
         }
         let a = &mut self.actors[i];
         let speed = if rooted { 0.0 } else if a.crouch { CROUCH } else if a.sprint { sprint } else { walk };
@@ -546,7 +546,7 @@ impl Sim {
         }
         // The last bite still pays out, even if it wears through the bit.
         if a.kit == Kit::Drill && matches!(job, Job::Mine(_) | Job::Uproot(_)) {
-            self.wear_tool(i, 1.0 / DRILL_LIFE);
+            self.wear_tool(i, 1.0 / DRILL_LIFE, KitLoss::Cut);
         }
         self.actors[i].job = Job::None;
         match job {

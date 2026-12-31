@@ -149,10 +149,10 @@ function closeStory() {
   }
 }
 
-function solo(team, as = seed()) {
+function solo(team, as = seed(), recording = false) {
   game.team = team;
   audio.start();
-  enter(new LocalSession(core, { seed: as, miners: settings.crew, mimics: settings.hive, team, record: true, awake }), 'solo', settings.ride ? { skip: true } : null);
+  enter(new LocalSession(core, { seed: as, miners: settings.crew, mimics: settings.hive, team, record: true, awake, recording }), 'solo', settings.ride ? { skip: true } : null);
   show(null);
   input.lock();
 }

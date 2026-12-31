@@ -217,6 +217,8 @@ fn gas_eats_every_tool_but_the_wrench_and_bare_hands_mend_them() {
     for _ in 0..12 { sim.step(); }
     assert_eq!(sim.shop.broken, [Kit::Drill, Kit::Crimper]);
     assert!(sim.actors[1].torn(), "a harness stays on their back");
+    let losses: Vec<_> = sim.events.iter().filter(|e| e.what == What::KitLost).map(|e| e.loss).collect();
+    assert_eq!(losses, [Some(KitLoss::Gas); 3]);
     assert!(sim.actors[..4].iter().all(|a| a.alive));
     assert_eq!(sim.actors[0].kit, Kit::Wrench, "whatever else is broken, the wrench starts the way back");
     sim.gas.spores.clear();
@@ -308,6 +310,7 @@ fn running_with_a_load_shakes_a_harness_apart_and_walking_does_not() {
     pace_about(&mut sim, 0, btn::SPRINT, HARNESS_RUN * 0.5);
     let a = &sim.actors[0];
     assert!(a.torn() && !a.hauling() && a.kit == Kit::Harness);
+    assert!(sim.events.iter().any(|e| e.loss == Some(KitLoss::Sprint)));
     assert_eq!((sim.cores.len(), sim.heaps.len()), (1, 1));
     // From here on it is only something to wear.
     sim.actors[0].cells = 1;
@@ -336,6 +339,7 @@ fn whoever_is_caught_in_a_harness_has_it_torn_and_the_bench_puts_it_back() {
     sim.grapple(hunter, 0, false);
     let a = &sim.actors[0];
     assert!(a.torn() && !a.hauling());
+    assert!(sim.events.iter().any(|e| e.loss == Some(KitLoss::Pin)));
     assert_eq!((sim.cores.len(), sim.heaps[0].1), (1, 3));
     sim.actors[0].held = Held::No;
     sim.actors[hunter].grip = Grip::Open;
@@ -684,6 +688,7 @@ fn the_last_cut_pays_out_once_and_sends_the_drill_to_the_bench() {
     assert_eq!(sim.heaps[0].1, 1);
     assert_eq!((sim.actors[0].kit, sim.actors[0].job), (Kit::None, Job::None));
     assert_eq!(sim.shop.broken, [Kit::Drill]);
+    assert!(sim.events.iter().any(|e| e.what == What::KitLost && e.loss == Some(KitLoss::Cut)));
     let bench = station(&sim, Station::Bench);
     work_at(&mut sim, 0, Focus::Station(bench));
     assert!(sim.shop.broken.is_empty());
@@ -763,6 +768,7 @@ fn a_worn_bit_can_finish_one_root_stage_without_starting_the_next() {
     for _ in 0..(UPROOT_STAGE / DT) as usize + 10 { sim.step(); }
     assert_eq!(sim.gas.living(id).unwrap().stage, 2);
     assert_eq!(sim.shop.broken, [Kit::Drill]);
+    assert!(sim.events.iter().any(|e| e.what == What::KitLost && e.loss == Some(KitLoss::Cut)));
     assert_eq!(sim.actors[0].job, Job::None);
 }
 

@@ -1,11 +1,12 @@
 //! Tell one bot match as a story: what each side was after, and what every catch came out of.
 //!
-//!     cargo run --release --example story -- [index] [miners] [mimics] [from] [until]
+//!     cargo run --release --example story -- [index] [miners] [mimics] [from] [until] [--wake list | --rules none|list]
 //!
 //! With `--as m2` or `--as h1` after that, it follows one person: what they knew, and what was beside them.
 //! With `--clumsy m1` in front, that miner is a beginner: they stand about, and never fight a hunter off.
 //! With `--chains [matches] [miners] [mimics] [start]` it counts how often one thing led to another.
 use mimic_core::bots::{Role, ROLES};
+use mimic_core::dormant::Awake;
 use mimic_core::map::*;
 use mimic_core::math::V2;
 use mimic_core::sim::*;
@@ -15,6 +16,7 @@ use std::collections::BTreeMap;
 
 #[path = "story/witness.rs"]
 mod witness;
+mod rules;
 
 const REGIONS: [&str; 6] = ["the Shaft", "Processing", "Refinery", "Maintenance", "Quarters", "Excavation"];
 
@@ -290,8 +292,29 @@ impl Story {
             What::OreBanked | What::Sealed | What::Collared | What::KitMade | What::KitReturned | What::KitTaken | What::FlareThrown | What::Rally =>
                 self.say(sim, format!("   {} {:?} in {place}", self.who(a), e.what)),
             What::OreTaken | What::OreDropped => self.say(sim, format!("   {} {} {b} richium in {place}", self.who(a), if e.what == What::OreTaken { "picks up" } else { "drops" })),
-            What::KitLost => { self.say(sim, format!("   {}'s {:?} is torn in {place}", self.who(a), [Kit::None, Kit::Wrench, Kit::Harness, Kit::Drill, Kit::Crimper][b])); self.chain("harness torn"); }
-            What::Rebuilt => { self.say(sim, format!("   {} puts a {:?} back together", self.who(a), [Kit::None, Kit::Wrench, Kit::Harness, Kit::Drill, Kit::Crimper][b])); self.chain("harness mended"); }
+            What::KitLost => {
+                let cause = match e.loss.expect("a tool loss has a cause") {
+                    KitLoss::Gas if b == Kit::Drill as usize => "drill breaks from gas exposure",
+                    KitLoss::Gas if b == Kit::Crimper as usize => "crimper breaks from gas exposure",
+                    KitLoss::Gas => "harness tears from gas exposure",
+                    KitLoss::Cut => "drill breaks on a cut",
+                    KitLoss::Sprint => "harness tears on a loaded sprint",
+                    KitLoss::Pin => "harness tears when pinned",
+                };
+                self.say(sim, format!("   {}'s {cause} in {place}", self.who(a)));
+                self.chain(cause);
+            }
+            What::Rebuilt => {
+                let (action, chain) = if b == Kit::Harness as usize {
+                    ("mends their harness", "harness mended")
+                } else if b == Kit::Drill as usize {
+                    ("rebuilds a drill", "drill rebuilt")
+                } else {
+                    ("rebuilds a crimper", "crimper rebuilt")
+                };
+                self.say(sim, format!("   {} {action} in {place}", self.who(a)));
+                self.chain(chain);
+            }
             What::Made => self.say(sim, format!("   the machine in {} turns something out. Richium {}/{}, {} kits up", REGIONS[b], sim.ore, sim.quota, sim.shop.kits)),
             What::SetDown if a >= self.miners && self.hid[a].is_some_and(|t| now - t > 0.1) => self.say(sim, format!("   {} works its own lid: {}", self.who(a), if sim.actors[a].used { "open" } else { "shut" })),
             What::GridLost | What::Act | What::LiftCalled | What::LiftHere | What::LiftGone => {
@@ -304,10 +327,25 @@ impl Story {
 }
 
 #[test]
+fn a_drill_that_breaks_on_a_cut_and_gets_rebuilt_has_its_own_story() {
+    let sim = Sim::new(42, 1, 1);
+    let mut story = Story::new(&sim, 1);
+    let drill = Event {
+        seq: 1, what: What::KitLost, to: To::All, a: 0.0, b: Kit::Drill as u8 as f32,
+        pos: sim.actors[0].pos, loss: Some(KitLoss::Cut),
+    };
+    story.event(&sim, &drill, &[]);
+    story.event(&sim, &Event { seq: 2, what: What::Rebuilt, loss: None, ..drill }, &[]);
+    assert!(story.lines[0].contains("drill breaks on a cut"));
+    assert!(story.lines[1].contains("rebuilds a drill"));
+    assert_eq!(story.chains, BTreeMap::from([("drill breaks on a cut", 1), ("drill rebuilt", 1)]));
+}
+
+#[test]
 fn the_hunter_who_beat_the_scan_is_the_recipient_of_the_bluff() {
     let sim = Sim::new(42, 3, 2);
     let mut story = Story::new(&sim, 3);
-    let bluff = Event { what: What::Bluffed, to: To::One(4), a: 2.0, b: 0.0, seq: 1, pos: sim.actors[4].pos };
+    let bluff = Event { what: What::Bluffed, to: To::One(4), a: 2.0, b: 0.0, seq: 1, pos: sim.actors[4].pos, loss: None };
     story.event(&sim, &bluff, &[]);
     let trusted = |miner, hunter| story.context(&sim, miner, hunter, true, true).contains(&"had scanned it and trusted it");
     assert!(trusted(2, 4));
@@ -323,8 +361,8 @@ fn fumble(sim: &mut Sim, i: usize) {
     if a.human { a.input = Input { yaw: a.yaw, ..Input::default() }; }
 }
 
-fn tell(index: u32, miners: usize, mimics: usize, clumsy: Option<usize>) -> (Sim, Story) {
-    let mut sim = Sim::new(index * 7919 + 13, miners, mimics);
+fn tell(index: u32, miners: usize, mimics: usize, clumsy: Option<usize>, awake: Awake) -> (Sim, Story) {
+    let mut sim = Sim::waking(index * 7919 + 13, miners, mimics, awake);
     let mut story = Story::new(&sim, miners);
     while sim.outcome == Outcome::Playing && sim.time < 1200.0 {
         let before: Vec<(bool, bool, bool)> = sim.actors.iter().map(|a| (a.hidden(), matches!(a.job, Job::Spring { .. }), a.head_down())).collect();
@@ -337,6 +375,10 @@ fn tell(index: u32, miners: usize, mimics: usize, clumsy: Option<usize>) -> (Sim
 
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let (awake, _) = rules::take(&mut args).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(2)
+    });
     let clumsy = args.iter().position(|a| a == "--clumsy").map(|k| {
         args.remove(k);
         args.remove(k)[1..].parse::<usize>().unwrap() - 1
@@ -346,7 +388,7 @@ fn main() {
         args.remove(k);
         let get = |i: usize, d: usize| args.get(i).map_or(d, |a| a.parse().unwrap());
         let (miners, n) = (get(1, 4), name[1..].parse::<usize>().unwrap() - 1);
-        let mut sim = Sim::new(get(0, 0) as u32 * 7919 + 13, miners, get(2, 3));
+        let mut sim = Sim::waking(get(0, 0) as u32 * 7919 + 13, miners, get(2, 3), awake);
         let mut one = witness::Witness::new(&sim, if name.starts_with('h') { miners + n } else { n }, miners);
         while sim.outcome == Outcome::Playing && sim.time < 1200.0 { sim.step(); one.step(&sim); }
         println!("{:?} at {:.0} s, {} out", sim.outcome, sim.time, sim.actors.iter().filter(|a| a.escaped).count());
@@ -357,7 +399,7 @@ fn main() {
     let get = |i: usize, d: usize| args.get(i).map_or(d, |a| a.parse().unwrap());
     if !chains {
         let (from, until) = (get(3, 0) as f32, get(4, 1200) as f32);
-        let (sim, story) = tell(get(0, 0) as u32, get(1, 4), get(2, 3), clumsy);
+        let (sim, story) = tell(get(0, 0) as u32, get(1, 4), get(2, 3), clumsy, awake);
         let bodies: Vec<_> = (0..get(2, 3)).map(|k| format!("H{} is a {}", k + 1, ["Veil, a trapper", "Spindle, a chaser", "Bell, a stalker"][sim.strain(sim.actors.iter().position(|a| a.team == Team::Mimic).unwrap() + k)])).collect();
         println!("{}", bodies.join(". "));
         for line in story.lines.iter().filter(|l| l[..6].trim().parse::<f32>().is_ok_and(|t| t >= from && t <= until)) { println!("{line}"); }
@@ -372,7 +414,7 @@ fn main() {
     std::thread::scope(|s| for _ in 0..threads { s.spawn(|| loop {
         let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if k >= n { return; }
-        let (_, story) = tell((start + k) as u32, miners, mimics, clumsy);
+        let (_, story) = tell((start + k) as u32, miners, mimics, clumsy, awake);
         let mut all = total.lock().unwrap();
         all.2.extend(story.contests);
         for (name, count) in story.chains { *all.0.entry(name).or_default() += count; *all.1.entry(name).or_default() += 1; }

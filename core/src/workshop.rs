@@ -4,7 +4,7 @@ use crate::dormant::Awake;
 use crate::map::{BASE, Loot, MAINTENANCE, Map, PROCESSING, QUARTERS, REFINERY, SECTORS, Station};
 use crate::math::{Rng, V2};
 use crate::nav::Nav;
-use crate::sim::{DISGUISED, DT, Job, Lift, Sim, To, What};
+use crate::sim::{DISGUISED, DT, Job, KitLoss, Lift, Sim, To, What};
 use crate::tuning::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -176,13 +176,13 @@ impl Workshop {
 
 impl Sim {
     /// Corrosion and drilling share the same wear, including any left by the last owner.
-    pub(crate) fn wear_tool(&mut self, i: usize, amount: f32) {
+    pub(crate) fn wear_tool(&mut self, i: usize, amount: f32, cause: KitLoss) {
         let a = &mut self.actors[i];
         if !self.awake.has(Awake::TOOL_WEAR) || matches!(a.kit, Kit::None | Kit::Wrench) || a.torn() { return; }
         a.wear += amount;
         if a.wear < 1.0 { return; }
         if a.kit == Kit::Harness {
-            return self.tear(i);
+            return self.tear(i, cause);
         }
         // A held drill must not switch to a pick or start another stage when the bit goes.
         if matches!(a.job, Job::Mine(_) | Job::Uproot(_)) && a.kit == Kit::Drill {
@@ -191,9 +191,8 @@ impl Sim {
         }
         let kit = std::mem::take(&mut a.kit);
         a.wear = 0.0;
-        let at = a.pos;
         self.shop.snap(kit);
-        self.emit(What::KitLost, To::All, i as f32, kit as u8 as f32, at);
+        self.kit_lost(i, kit, cause);
     }
 
     /// A shut container can imitate a gear tag anywhere one could really be.

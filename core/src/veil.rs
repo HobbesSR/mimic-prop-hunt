@@ -399,7 +399,7 @@ mod tests {
         for i in (0..TX * TZ).step_by(37) {
             let pos = v2((i % TX) as f32, (i / TX) as f32) * TILE;
             if map.sd(pos) < 0.5 { continue; }
-            let e = Event { seq: 1, what: What::SetDown, to: To::All, a: HUNTER as f32, b: 0.0, pos };
+            let e = Event { seq: 1, what: What::SetDown, to: To::All, a: HUNTER as f32, b: 0.0, pos, loss: None };
             let Some(heard) = view.hears(&e, &[], &[]) else { assert!(pos.dist(ear) > EARSHOT); continue };
             assert_eq!(heard.a, -1.0, "nobody hears which hunter it was");
             if clear(map, ear, pos, 0.3) {

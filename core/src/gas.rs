@@ -358,7 +358,7 @@ impl Sim {
             for i in 0..self.actors.len() {
                 let a = &self.actors[i];
                 if a.team != Team::Miner || !a.alive || a.escaped { continue; }
-                self.wear_tool(i, self.gas.at(a.pos) * strain * (DT * 6.0 / KIT_LIFE));
+                self.wear_tool(i, self.gas.at(a.pos) * strain * (DT * 6.0 / KIT_LIFE), KitLoss::Gas);
             }
         }
     }
