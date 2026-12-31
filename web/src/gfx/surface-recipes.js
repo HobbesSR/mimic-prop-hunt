@@ -2,6 +2,12 @@
 // inputs here so a recipe can be adjusted without editing the rendering shader.
 export const SURFACE_BAKE_SIZE = 1024;
 
+// The route stripe. The two edges are in metres above the floor.
+export const REGION_BAND = {
+  bottom: [1.02, 1.05], top: [1.30, 1.33],
+  chip: [0.28, 0.42], strength: 0.75,
+};
+
 export const SURFACE_RECIPES = [
   { name: 'tRock', kind: 0, relief: null, normalStrength: 10.5 },
   { name: 'tPanel', kind: 1, relief: 0, normalStrength: 11.0 },

@@ -5,7 +5,7 @@
 //   - a mimic on its legs sees the dark in cold colours, and light and miners in hot ones;
 //   - and a set mimic sees none of that, only surfaces that sound has touched.
 import * as THREE from 'three';
-import { SURFACE_BAKE, SURFACE_BAKE_SIZE, SURFACE_RECIPES } from './surface-recipes.js';
+import { REGION_BAND, SURFACE_BAKE, SURFACE_BAKE_SIZE, SURFACE_RECIPES } from './surface-recipes.js';
 import { SIZE } from '../core.js';
 import { SITES } from './sockets.js';
 
@@ -220,6 +220,15 @@ in vec3 vNormal;
 out vec4 outColor;
 
 struct Surface { vec3 albedo; vec3 normal; float metal; float rough; float ao; vec3 glow; };
+
+// Follow the same band from the wall across any fitting in its path.
+vec3 regionPaint(vec3 base, float wear) {
+  float band = smoothstep(${REGION_BAND.bottom.map(f).join(', ')}, vWorld.y)
+             * (1.0 - smoothstep(${REGION_BAND.top.map(f).join(', ')}, vWorld.y));
+  float chip = smoothstep(${REGION_BAND.chip.map(f).join(', ')}, wear);
+  vec3 ink = textureLod(tSector, vWorld.xz / VOLUME.xz, 0.0).rgb;
+  return mix(base, ink * ${f(REGION_BAND.strength)}, band * chip);
+}
 
 float floorContact() {
   float ao = 1.0 - texture(tFloorAo, vWorld.xz / VOLUME.xz).r;
@@ -498,7 +507,6 @@ void main() {
   float surface = vInfo.x, rock = smoothstep(0.35, 0.65, vInfo.y);
   Surface s;
   s.glow = vec3(0.0);
-  vec3 tint = texture(tSector, vWorld.xz / VOLUME.xz).rgb;
 
   vec3 nr = N, nb = N;
   vec4 r = vec4(0.5), r2 = vec4(0.5);
@@ -523,10 +531,7 @@ void main() {
     vec4 p = triplanar(tPanel, 0.4, N, nb, 1.6);
     vec3 paint = mix(vec3(0.20, 0.205, 0.21), vec3(0.31, 0.31, 0.30), p.w);
     if (surface < 1.5) {
-      // A band in the sector's colour at hand height, for finding your way by headlamp.
-      float band = smoothstep(1.02, 1.05, vWorld.y) * (1.0 - smoothstep(1.30, 1.33, vWorld.y));
-      float chip = smoothstep(0.28, 0.42, p.w);
-      paint = mix(paint, tint * 0.75, band * chip);
+      paint = regionPaint(paint, p.w);
       paint *= mix(0.55, 1.0, smoothstep(0.0, 0.9, vWorld.y + p.w * 0.5));
     } else paint *= 0.62;
     built = paint * (0.35 + 0.75 * p.z);
