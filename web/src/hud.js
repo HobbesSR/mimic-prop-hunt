@@ -647,7 +647,8 @@ export class Hud {
 
   /** Where the next repair kit has to start: with whoever can make one, or with a crimper that works, or one to mend. */
   #crimper(s, me) {
-    if (this.actorWith(s, KIT.crimper)) return ['Find the crimper carrier.', this.press, ['crimper', 'kitBench', 'kit']];
+    const carrier = this.actorWith(s, KIT.crimper);
+    if (carrier) return ['Find the crimper carrier.', carrier, ['crimper', 'kitBench', 'kit']];
     const floor = s.tools.filter((t) => t.kit === KIT.crimper).sort((a, b) => away(a, me) - away(b, me));
     const sound = soundHook(s, KIT.crimper) ? this.wall : floor.find((t) => t.wear < 1);
     if (sound) return ['Take the crimper.', sound, [...(sound === this.wall ? ['hook'] : []), 'crimper', 'kitBench', 'kit']];
@@ -1231,8 +1232,9 @@ export class Hud {
 
   /** The mark for the task in hand. */
   #goal(target, s, me, renderer) {
-    if (!target || s.outcome || this.mapOn || (this.marked && target.slot === undefined && target !== this.gate && target.what !== undefined)) return null;
-    if (this.marked && (target.kit === true || this.banks.includes(target))) return null;
+    if (!target || s.outcome || this.mapOn) return null;
+    // Its waymark already says what it is and how far. Only a person and the gate have none.
+    if (this.marked && target.slot === undefined && target !== this.gate) return null;
     if (s.me.focus === FOCUS.station && this.scenery.stations[s.me.focusId] === target) return null;
     const dx = target.x - me.x, dz = target.z - me.z;
     const d = Math.hypot(dx, dz);
@@ -1257,10 +1259,7 @@ export class Hud {
       const { name } = MACHINES[target.sector], { broken } = s.regions[target.sector];
       label = broken ? `Mend the ${name.toLowerCase()}` : name;
       if (broken) style = ' fault';
-    } else {
-      label = 'Amber call';
-      style = ' call';
-    }
+    } else return null;
     const p = renderer.project(target.x, hang(target.y ? target.y + 0.4 : 2.3, d, target.y ? 1 : 0), target.z);
     const text = `${label}  ${Math.ceil(d)} m`;
     const edge = Math.min(86, innerWidth * 0.25);

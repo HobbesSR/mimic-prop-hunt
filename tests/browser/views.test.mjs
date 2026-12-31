@@ -100,14 +100,35 @@ test('with no repair kits, the wrench is sent to a crimper that works, or to men
     const read = ({ rack = 0, wear = 0, floor = [], worn }) => {
       snap.shop.rack[peg] = rack;
       snap.shop.wear[peg] = wear;
-      snap.tools = floor.map((w, i) => ({ kit: kit.crimper, wear: w, x: lift.x + 1 + i, z: lift.z }));
+      snap.tools = floor.map((w, i) => ({ kit: kit.crimper, wear: w, x: lift.x + 10 + i, z: lift.z }));
       for (const m of mates) Object.assign(m, { kit: kit.none, broken: false });
       if (worn) Object.assign(mates[0], { kit: kit.crimper, broken: worn === 'broken' });
       mh.tick(1 / 60);
       const text = (id) => document.querySelector(id).textContent;
       return [text('#task-main'), text('#task-note'), document.querySelector('#task-route').dataset.steps];
     };
+    // The task is about one thing, and that has one mark.
+    const labels = () => [...document.querySelectorAll('#marks .goal')].filter((e) => !e.hidden).map((e) => e.textContent);
+    const goals = () => [document.querySelectorAll('#ways .goal').length, labels()];
+    const marks = {};
+    read({ floor: [0] });
+    marks.sound = goals();
+    read({ floor: [1] });
+    marks.broken = goals();
+    read({ worn: 'sound' });
+    marks.carrier = [labels().length, labels()[0]?.startsWith(mh.hud.name(mates[0]))];
+    Object.assign(miner, { kit: kit.none });
+    snap.regions[5].broken = false;
+    read({ floor: [0] });
+    marks.dropped = [document.querySelector('#task-main').textContent, ...goals()];
+    snap.heaps = [{ x: lift.x + 7, z: lift.z, lumps: 3 }];
+    read({});
+    marks.heap = [document.querySelector('#task-main').textContent, ...goals()];
+    snap.heaps = [];
+    miner.kit = kit.wrench;
+    snap.regions[5].broken = true;
     return {
+      marks,
       carrier: read({ worn: 'sound', rack: 1, wear: 1 }),
       wall: read({ rack: 1, wear: 0.4 }),
       floor: read({ rack: 1, wear: 1, floor: [1, 0.2] }),
@@ -119,6 +140,10 @@ test('with no repair kits, the wrench is sent to a crimper that works, or to men
   }, { kit: KIT, lift: LIFT, waiting: LIFT_STATE.waiting });
   const mend = ['No repair kits', 'Mend a broken crimper first.', 'crimper/bench/kitBench'];
   assert.deepEqual(seen, {
+    marks: {
+      sound: [1, []], broken: [1, []], carrier: [1, true],
+      dropped: ['Dropped crimper', 1, []], heap: ['Pick up the richium', 1, []],
+    },
     carrier: ['No repair kits', 'Find the crimper carrier.', 'crimper/kitBench/kit'],
     wall: ['No repair kits', 'Take the crimper.', 'hook/crimper/kitBench/kit'],
     floor: ['No repair kits', 'Take the crimper.', 'crimper/kitBench/kit'],
