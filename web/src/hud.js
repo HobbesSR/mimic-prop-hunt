@@ -44,6 +44,9 @@ function servoSpeed(sweep) {
   return sweep.boostGain == null ? 'Faster movement' : `+${Math.round(sweep.boostGain * 100)}% speed`;
 }
 
+/** Whether the next tool off this hook works. Never send anybody for one that does not. */
+const soundHook = (s, kit) => s.shop.rack[kit - 1] > 0 && s.shop.wear[kit - 1] < 1;
+
 // The object turns in 3D above the caption. Point to its destination below.
 function receipt(loot, me, m, before, loose) {
   if (loot === LOOT.boost) {
@@ -491,8 +494,7 @@ export class Hud {
     const leak = this.valves.find((st) => s.regions[st.sector].leaking && away(st, me) < 14);
     if (m.parts && !leak) return this.#fit(s, me);
     const nearShaft = Math.hypot(me.x - LIFT.x, me.z - LIFT.z) < 13;
-    // Never send anybody for a tool that will not work.
-    const hung = (kit) => s.shop.rack[kit - 1] && s.shop.wear[kit - 1] < 1;
+    const hung = (kit) => soundHook(s, kit);
     if (m.ore) return ['Load the ore cart', m.harnessed ? 'Running wears the straps.' : 'Drawing spray drops the load.', this.cart, ['heap', 'Hold E', 'cart']];
     if (!this.litOnce && m.light < 0.2 && m.fuel > 0) return ['Headlamp', 'Switch off in light to save fuel.', null, ['F', 'lamp']];
     if (me.broken && !s.shop.vise.broken) return [`Mend your ${gear[me.kit].short.toLowerCase()}`, 'Use the repair bench.', this.bench, [gear[me.kit].icon, 'bench']];
@@ -643,6 +645,18 @@ export class Hud {
   #name(st) { return this.#fixture(this.scenery.stations.indexOf(st)).replace('The ', 'the '); }
   actorWith(s, kit) { return s.actors.find((a) => !a.mimic && a.alive && !a.escaped && soundTool(a) === kit && a.slot !== s.slot); }
 
+  /** Where the next repair kit has to start: with whoever can make one, or with a crimper that works, or one to mend. */
+  #crimper(s, me) {
+    if (this.actorWith(s, KIT.crimper)) return ['Find the crimper carrier.', this.press, ['crimper', 'kitBench', 'kit']];
+    const floor = s.tools.filter((t) => t.kit === KIT.crimper).sort((a, b) => away(a, me) - away(b, me));
+    const sound = soundHook(s, KIT.crimper) ? this.wall : floor.find((t) => t.wear < 1);
+    if (sound) return ['Take the crimper.', sound, [...(sound === this.wall ? ['hook'] : []), 'crimper', 'kitBench', 'kit']];
+    const worn = s.actors.some((a) => !a.mimic && a.alive && !a.escaped && a.kit === KIT.crimper);
+    const broken = s.shop.rack[KIT.crimper - 1] ? this.wall : floor[0] ?? (worn && this.bench);
+    if (broken) return ['Mend a broken crimper first.', broken, ['crimper', 'bench', 'kitBench']];
+    return ['Find a crimper.', null, ['case', 'crimper', 'kitBench']];
+  }
+
   /** What this miner's tool owes the rest of the crew. */
   #chore(s, me, nearShaft) {
     const hands = this.#urgent(s, me, false), kits = this.#urgent(s, me, true);
@@ -654,7 +668,7 @@ export class Hud {
       const rack = !s.shop.press.broken && s.shop.kits;
       if (near && (!rack || away(near, me) < away(this.press, me))) return ['Pick up the repair kit', `For ${this.#name(target)}.`, { ...near, kit: true }, ['kit', 'E', gear[me.kit].icon]];
       if (rack) return ['Take a repair kit', `Tap E at the rack for ${this.#name(target)}.`, this.press, ['kitBench', 'E', 'kit']];
-      if (soundTool(me) === KIT.wrench) return ['No repair kits', this.actorWith(s, KIT.crimper) ? 'Find the crimper carrier.' : 'Take the crimper.', this.press, ['crimper', 'kitBench', 'kit']];
+      if (soundTool(me) === KIT.wrench) return ['No repair kits', ...this.#crimper(s, me)];
     }
     if (soundTool(me) === KIT.crimper && !s.shop.press.broken && s.shop.kits < KIT_RACK && (nearShaft || kits && !s.shop.kits)) {
       return ['Make a repair kit', `${s.shop.kits} / ${KIT_RACK} on the rack.`, this.press, ['crimper', 'kitBench', 'kit']];

@@ -81,6 +81,53 @@ test('a broken tool is never recommended, and every tool on the floor is drawn',
   await page.close();
 });
 
+test('with no repair kits, the wrench is sent to a crimper that works, or to mend one that does not', async () => {
+  const page = await ready('&seed=7');
+  const seen = await page.evaluate(({ kit, lift, waiting }) => {
+    mh.solo('miner', 7);
+    const view = mh.game.session.frame(1 / 60, mh.input);
+    mh.game.session.frame = () => view;
+    const { snap } = view, miner = view.actors.get(snap.slot);
+    Object.assign(miner, { x: lift.x, z: lift.z, kit: kit.wrench, broken: false });
+    Object.assign(snap, { time: 90, lift: waiting, grid: 1, kits: [] });
+    Object.assign(snap.me, { charges: 1, ore: 0, parts: false, core: false, lowFuel: false, light: 1 });
+    for (const region of snap.regions) Object.assign(region, { leaking: false, shorting: false, burst: false, cut: false, dead: false });
+    snap.regions[5].broken = true;
+    snap.shop.kits = 0;
+    snap.shop.vise.broken = snap.shop.press.broken = false;
+    const mates = snap.actors.filter((a) => !a.mimic && a.slot !== snap.slot);
+    const peg = kit.crimper - 1;
+    const read = ({ rack = 0, wear = 0, floor = [], worn }) => {
+      snap.shop.rack[peg] = rack;
+      snap.shop.wear[peg] = wear;
+      snap.tools = floor.map((w, i) => ({ kit: kit.crimper, wear: w, x: lift.x + 1 + i, z: lift.z }));
+      for (const m of mates) Object.assign(m, { kit: kit.none, broken: false });
+      if (worn) Object.assign(mates[0], { kit: kit.crimper, broken: worn === 'broken' });
+      mh.tick(1 / 60);
+      const text = (id) => document.querySelector(id).textContent;
+      return [text('#task-main'), text('#task-note'), document.querySelector('#task-route').dataset.steps];
+    };
+    return {
+      carrier: read({ worn: 'sound', rack: 1, wear: 1 }),
+      wall: read({ rack: 1, wear: 0.4 }),
+      floor: read({ rack: 1, wear: 1, floor: [1, 0.2] }),
+      brokenWall: read({ rack: 1, wear: 1 }),
+      brokenFloor: read({ floor: [1] }),
+      brokenWorn: read({ worn: 'broken' }),
+      none: read({}),
+    };
+  }, { kit: KIT, lift: LIFT, waiting: LIFT_STATE.waiting });
+  const mend = ['No repair kits', 'Mend a broken crimper first.', 'crimper/bench/kitBench'];
+  assert.deepEqual(seen, {
+    carrier: ['No repair kits', 'Find the crimper carrier.', 'crimper/kitBench/kit'],
+    wall: ['No repair kits', 'Take the crimper.', 'hook/crimper/kitBench/kit'],
+    floor: ['No repair kits', 'Take the crimper.', 'crimper/kitBench/kit'],
+    brokenWall: mend, brokenFloor: mend, brokenWorn: mend,
+    none: ['No repair kits', 'Find a crimper.', 'case/crimper/kitBench'],
+  });
+  await page.close();
+});
+
 test('a held V spends one sweep and Tab shows the same reading after turning', async () => {
   const page = await ready('&seed=7');
   await page.evaluate(() => {
