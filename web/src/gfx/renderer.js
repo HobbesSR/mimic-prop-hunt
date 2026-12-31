@@ -223,7 +223,11 @@ export class Renderer {
     this.purchase = new Purchase();
     this.caught = null;
     this.veins = scenery.veins.map((v, i) => ({ ...v, mesh: add(model(`vein.${i}`), v.x, 0, v.z, v.yaw, objectMaterial()) }));
-    for (const d of scenery.doors) { add(model(`portal.${d.half}`), d.x, 0, d.z, d.alongX ? Math.PI / 2 : 0); this.#signs(d); }
+    const trim = objectMaterial({ banded: true });
+    for (const d of scenery.doors) {
+      const frame = add(model(`portal.${d.half}`), d.x, 0, d.z, d.alongX ? Math.PI / 2 : 0, trim);
+      this.#signs(d, frame);
+    }
 
     this.chase = new Chase(game, scenery);
 
@@ -360,15 +364,12 @@ export class Renderer {
     return m;
   }
 
-  #signs(d) {
+  #signs(d, frame) {
     for (const sign of doorSigns(this.scenery, d)) {
       const { g, texture } = this.#canvas(768, 96);
       texture.colorSpace = THREE.SRGBColorSpace;
       doorBoard(g, sign);
-      const m = this.#panel(texture, 2.32, 0.29);
-      const offset = sign.side * 0.315;
-      m.position.set(d.x + (d.alongX ? offset : 0), 2.72, d.z + (d.alongX ? 0 : offset));
-      m.rotation.y = d.alongX ? sign.side * Math.PI / 2 : sign.side > 0 ? 0 : Math.PI;
+      mount(frame, sign.side > 0 ? 'front' : 'reverse', this.#panel(texture, 1, 1));
     }
   }
 

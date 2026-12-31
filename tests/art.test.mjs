@@ -96,6 +96,24 @@ test('each repair kit rests on its own pad and clears the shelf above', () => {
   }
 });
 
+test('both destination plates face out and sit clear of the lintel on every doorway', () => {
+  for (const half of [1.25, 1.5, 2]) {
+    const frame = new Mesh(model(`portal.${half}`));
+    for (const [side, facing] of [['front', 1], ['reverse', -1]]) {
+      const { position, rotation, scale } = frame.geometry.userData.mounts[side];
+      const out = new Vector3(0, 0, 1).applyQuaternion(rotation);
+      assert.ok(out.z * facing > 0.999);
+      assert.ok(Math.abs(scale.x / scale.y - 8) < 0.001, 'the artwork keeps its proportions');
+      for (const x of [-0.5, 0, 0.5]) for (const y of [-0.5, 0.5]) {
+        const point = new Vector3(x, y, 0).multiply(scale).applyQuaternion(rotation).add(position);
+        const ray = new Raycaster(point.add(out), out.clone().negate());
+        const hit = ray.intersectObject(frame)[0];
+        assert.ok(hit && hit.distance > 1 && hit.distance < 1.015, `${half} ${side} misses the face of the lintel`);
+      }
+    }
+  }
+});
+
 test('the last pipe reaches both fittings in the Shaft', async () => {
   const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
   const game = core.newGame(14, 4, 3);
