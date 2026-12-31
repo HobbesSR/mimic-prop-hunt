@@ -4,11 +4,9 @@ The scanner says the toolbox is **Clear**. Your partner steps back and raises th
 
 **A reverse prop hunt in your browser.** The miners need what’s inside. A mimic can *be* the box. Play either side with bots or friends on a local network. Every shift digs a different mine.
 
-[![A mimic copies a toolbox and catches a miner. A teammate sprays it off. They fill the cart and the sockets, call the lift and ride up with an extra toolbox.](media/mimic-hunt.gif)][film]
+[![A mimic copies a toolbox, fakes a gear tag and grabs a miner. A teammate sprays it off. The crew rides up with an extra toolbox.](media/mimic-hunt.gif)](#the-last-pull)
 
-[Download The Last Pull · 34 seconds with sound, filmed on an earlier build · MP4, 40 MB][film]
-
-[film]: https://github.com/HobbesSR/mimic-prop-hunt/raw/refs/heads/main/media/mimic-hunt.mp4
+[**Watch The Last Pull**](#the-last-pull) · 34 seconds with sound
 
 Mimic Hunt is a multiplayer team game that pits miners against shape-changing mimics at the bottom of an asteroid mine filled with rare and valuable richium. The crew’s corporate overlords expect their full quota of ore, and nobody may call the lift until it is met. To make matters worse, the lift’s energy cells are depleted, and the crew must scavenge more from the mine’s facilities and containers. Those same cells keep the lights on, so pulling one from its cradle leaves part of the mine in the dark.
 
@@ -19,6 +17,12 @@ While disguised, mimics plant spores that grow over time and fill the area with 
 The miners aren’t completely defenseless. A gas pumped up from the deep happens to repel mimics. Loaded into a dust sprayer, it disorients them, drives them off, frees a captured friend and clears spores. But the pump starts out broken, and one burst pipe dries up everything beyond it. Keep the gas flowing, or the mine falls into disrepair and, eventually, darkness.
 
 [Play solo or host](#play-solo-or-host) · [Join a friend](#join-a-friend) · [Watch a shift](#watch-a-shift) · [Work on the game](#work-on-the-game)
+
+## The Last Pull
+
+Turn on the sound and count the clicks before the toolbox bites. [1080p MP4 · 40 MB](media/mimic-hunt.mp4)
+
+[](https://github.com/user-attachments/assets/86d33341-018b-47b7-b81e-cd60dff601fb "The Last Pull")
 
 ## One miner has to get out
 

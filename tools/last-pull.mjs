@@ -14,6 +14,8 @@ const TOOLBOX = KINDS.findIndex((k) => k.name === 'toolbox'), EYES = 1.62, LID =
 const MINES = 40;
 /** Ticks until the radio has said its piece, and the scan can start. */
 const QUIET = 480;
+/** Ask for gear during the wait before the close scan, after the copy has concentrated. */
+const SWEEP = 340;
 
 const away = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 const facing = (from, to) => Math.atan2(from.x - to.x, from.z - to.z);
@@ -65,7 +67,7 @@ function cast(pitch, scenery) {
   ];
 }
 
-function rehearse(core, seed, pitch, { after, lit }) {
+function rehearse(core, seed, pitch, { after, lit, lure }) {
   const game = core.newGame(seed, CREW, HIVE), scenery = game.scenery();
   try {
     for (let i = 0; i < CREW + HIVE; i++) game.join(i < CREW ? 0 : 1);
@@ -105,6 +107,13 @@ function rehearse(core, seed, pitch, { after, lit }) {
 
       // The hunter turns to whoever is there, and steers the needle by what its own screen says.
       const h = still(hunter.body, miner.body, 1.2), { scanned, needle } = hunter.me;
+      if (lure && t === 7) h.buttons = BTN.use;
+      if (lure && t === SWEEP) m.buttons |= BTN.sweep;
+      if (lure && t === SWEEP + 1) {
+        // A nearer real tag can take the reading. Only film a reply from this toolbox.
+        if (hunter.me.lure?.tick !== SWEEP) return null;
+        mark('sweep', SWEEP);
+      }
       if (scanned && Math.abs(needle) > 0.3) h.mx = -Math.sign(needle);
       if (scanned && Math.abs(needle) < 0.5 && hunter.me.scanT > 0.35) mark('bluff', t);
       // Time the pulse to reach the two helmets while the needle is in green.
@@ -136,15 +145,15 @@ function rehearse(core, seed, pitch, { after, lit }) {
 
 /**
  * The first mine from `seed` on where the whole scene plays through, and `after` ticks more. `lit` leaves the lamps
- * on, and `where` can turn down a place.
+ * on, `lure` requires the mimic to answer a gear sweep, and `where` can turn down a place.
  */
-export function stage(core, { seed = 1, after = 4, lit = false, where = () => true } = {}) {
+export function stage(core, { seed = 1, after = 4, lit = false, lure = false, where = () => true } = {}) {
   for (let n = seed; n < seed + MINES; n++) {
     const game = core.newGame(n, CREW, HIVE), scenery = game.scenery(), { used } = decode(game.snapshot(0));
     const found = [...pitches(game, scenery, used)].filter((p) => where(p, scenery));
     game.free();
     for (const pitch of found) {
-      const take = rehearse(core, n, pitch, { after, lit });
+      const take = rehearse(core, n, pitch, { after, lit, lure });
       if (take) return take;
     }
   }
@@ -154,7 +163,7 @@ export function stage(core, { seed = 1, after = 4, lit = false, where = () => tr
 /** Shoot the film and the stills in the same pool of working light. */
 export function toolbox(core, after = 4) {
   const bright = (p, { lamps }) => lamps.some(l => l.sector === p.sector && l.power > 0.6 && Math.hypot(l.x - p.lid.x, l.z - p.lid.z) < 3.2);
-  return stage(core, { after, lit: true, where: bright });
+  return stage(core, { after, lit: true, lure: true, where: bright });
 }
 
 // Look along the two handles. Leave room for the can to enter from the side.
