@@ -487,6 +487,12 @@ uniform vec2 uPlant;
 // How far one pixel reaches. Taken before any branch, where every graphics card agrees on it.
 vec3 stepX, stepY;
 
+// Project across both runs of wall. The slant keeps the chips out of step
+// with the vents, and both faces of a corner pick up the same paint.
+vec2 paintUV(vec3 p) {
+  return vec2(p.x + p.z, p.y + (p.x - p.z) * ${f(REGION_BAND.slant)}) / ${f(REGION_BAND.wearSpan)};
+}
+
 // A texture stores its normal in xy, its cavity in z and its wear in w.
 // Most of the mine faces one way, so leave out the projections that would add next to nothing.
 vec4 triplanar(sampler2D t, float scale, vec3 N, inout vec3 n, float bump) {
@@ -531,7 +537,10 @@ void main() {
     vec4 p = triplanar(tPanel, 0.4, N, nb, 1.6);
     vec3 paint = mix(vec3(0.20, 0.205, 0.21), vec3(0.31, 0.31, 0.30), p.w);
     if (surface < 1.5) {
-      paint = regionPaint(paint, p.w);
+      if (vWorld.y > ${f(REGION_BAND.bottom[0])} && vWorld.y < ${f(REGION_BAND.top[1])}) {
+        float wear = textureGrad(tWear, paintUV(vWorld), paintUV(stepX), paintUV(stepY)).w;
+        paint = regionPaint(paint, wear);
+      }
       paint *= mix(0.55, 1.0, smoothstep(0.0, 0.9, vWorld.y + p.w * 0.5));
     } else paint *= 0.62;
     built = paint * (0.35 + 0.75 * p.z);
