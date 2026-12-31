@@ -956,6 +956,9 @@ void main() {
   if (uTintIndex >= 0) tint *= mix(vec3(1.0), TINTS[uTintIndex], vMat.w);
 #endif
   s.albedo = vColor * tint * (0.62 + 0.55 * wear.w);
+#ifdef BANDED
+  s.albedo = regionPaint(s.albedo, wear.w);
+#endif
   float bare = smoothstep(0.62, 0.80, wear.w * wear.z) * vMat.x;
   s.albedo = mix(s.albedo, vec3(0.42, 0.40, 0.38), bare * 0.55);
   s.normal = N;
@@ -1144,7 +1147,7 @@ export function worldMaterial() {
   return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: WORLD_VERTEX, fragmentShader: WORLD_FRAGMENT, uniforms: { ...shared } });
 }
 
-export function objectMaterial({ hinged = false, instanced = false, inHand = false, twoSided = false, living = false, shell = false, deck = false, dome = false } = {}) {
+export function objectMaterial({ hinged = false, instanced = false, inHand = false, twoSided = false, living = false, shell = false, deck = false, dome = false, banded = false } = {}) {
   const defines = {};
   const uniforms = { ...shared, ...own() };
   if (hinged) defines.HINGED = '';
@@ -1152,6 +1155,7 @@ export function objectMaterial({ hinged = false, instanced = false, inHand = fal
   if (inHand) defines.IN_HAND = '';
   if (deck) defines.DECK = '';
   if (dome) defines.DOME = '';
+  if (banded) defines.BANDED = '';
   if (living || shell) uniforms.uImpact = { value: new THREE.Vector4(0, 0, 0, -1) };
   if (living) {
     defines.LIVING = '';
