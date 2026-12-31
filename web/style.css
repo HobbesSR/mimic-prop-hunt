@@ -551,21 +551,31 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #projecting { margin: auto; background: #0e151bee; padding: 1rem 1.5rem; border-left: 3px solid var(--cell); }
 #projecting .glyph { color: var(--cell); width: 1.4em; height: 1.4em; margin-right: .4em; vertical-align: -.32em; }
 #projecting progress { display: block; width: 100%; height: .6rem; margin-top: .72rem; accent-color: var(--cell); }
-#story-controls { padding: 0 3vw 1.25rem; }
+/* Leave the controls and caption their full height, including a second row of keys. */
+#story-controls {
+  flex: 1; min-height: 0; display: grid; padding: 0 3vw 1.25rem;
+  grid-template:
+    "trace work ." minmax(0, 1fr)
+    "caption caption caption" auto
+    "play play play" auto
+    "chapters chapters chapters" auto / 20% 60% 20%;
+}
+#story-trace { grid-area: trace; place-self: start; text-align: center; text-shadow: 0 1px 3px #000; }
+#story-trace canvas { width: min(17vw, 12rem); }
 #story-work {
-  position: absolute; left: 50%; top: 39%; transform: translate(-50%, -50%);
-  width: min(84vw, 87vh); filter: drop-shadow(0 1rem 2rem #000c); pointer-events: none;
+  grid-area: work; place-self: center; max-width: min(100%, 87vh); max-height: 100%;
+  filter: drop-shadow(0 1rem 2rem #000c); pointer-events: none;
 }
 .story-caption .subject, #replay-cue { flex: none; width: 3.25rem; height: 2.8rem; }
 .story-caption .subject { width: clamp(4rem, 10vh, 6rem); height: clamp(4rem, 10vh, 6rem); }
 :is(#replay-cue, #story-cue) .example { height: 100%; }
 :is(#replay-cue, #story-cue) .mini { height: 100%; min-height: 0; }
 :is(#replay-cue, #story-cue) .aboard img + img { height: 65%; }
-.story-caption { display: flex; align-items: center; gap: .8rem; position: relative; text-shadow: 0 2px 2px #000, 0 0 8px #020509; text-wrap: balance; }
+.story-caption { grid-area: caption; display: flex; align-items: center; gap: .8rem; position: relative; text-shadow: 0 2px 2px #000, 0 0 8px #020509; text-wrap: balance; }
 .story-caption h2 { font-size: clamp(1.5rem, 3.2vw, 2.9rem); color: var(--amber); line-height: 1.15; margin: .14em 0; }
 .story-caption p { font-size: clamp(1rem, 1.5vw, 1.4rem); font-weight: 600; }
 .story-transport, #story-index { display: flex; gap: .5rem; align-items: center; font-variant-numeric: tabular-nums; }
-.story-transport { margin-top: .95rem; }
+.story-transport { grid-area: play; margin-top: .95rem; }
 .story-scrub { position: relative; flex: 1; min-width: 3rem; }
 #story-time { width: 100%; height: 2rem; display: block; accent-color: var(--amber); cursor: pointer; }
 #story-events { pointer-events: none; position: absolute; inset: 0 .5rem; }
@@ -588,7 +598,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #story-clock { min-width: 3.5rem; text-align: center; }
 #screening button:disabled { opacity: .38; cursor: default; }
 #screening button:enabled:hover:not([aria-pressed=true]) { background: #314150; }
-#story-index { margin-top: .7rem; }
+#story-index { grid-area: chapters; margin-top: .7rem; }
 #story-index .route { --size: clamp(2.32rem, 3.5vw, 3.8rem); flex: none; }
 #story-index strong { font-weight: 600; }
 #story-index small { display: block; font-size: .8em; opacity: .8; }
@@ -609,7 +619,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
   #story-index button { justify-content: center; padding: .16rem; gap: .3rem; min-width: 0; }
   #story-index .route { --size: min(6.15vw, 2.62rem); }
   #story-index strong { display: none; }
-  #story-work { width: min(82vw, 77vh); top: 35%; }
+  #story-work { max-width: min(100%, 77vh); }
   .story-caption p { font-size: .94rem; }
   #story-controls { padding-bottom: .65rem; }
   #screening header { padding: .65rem 3vw; }
@@ -629,6 +639,25 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
   #story-pause { width: 5.55rem; }
   .library { flex-wrap: wrap; }
   .library button { padding: .5rem .65rem; }
+}
+@media (orientation: portrait) {
+  #story-controls { grid-template: "trace" auto "work" minmax(0, 1fr) "caption" auto "play" auto "chapters" auto / 100%; }
+  #story-work { max-width: 82vw; }
+}
+@media (max-height: 500px) {
+  #story-controls {
+    grid-template:
+      "trace work" minmax(0, 1fr)
+      "caption work" auto
+      "play play" auto
+      "chapters chapters" auto / 60% 40%;
+  }
+  #story-work { justify-self: end; max-width: 100%; }
+  #story-trace canvas { width: min(15vw, 34vh); }
+  .story-caption { gap: .4rem; }
+  .story-caption .subject { width: 2.5rem; height: 2.5rem; }
+  .story-caption h2 { font-size: 1.25rem; }
+  .story-caption p { font-size: .875rem; }
 }
 
 /* ---- The ride, and how it ends ---- */
@@ -1119,8 +1148,6 @@ body.calm #found.on { animation: none; }
 #bearing.quiet { color: var(--dust); }
 #bearing.quiet g { display: none; }
 #hud:has(#map.on) #bearing { visibility: hidden; }
-#story-trace { position: absolute; top: 5.5rem; left: 3vw; text-align: center; text-shadow: 0 1px 3px #000; }
-#story-trace canvas { width: min(20vw, 12rem); }
 .scanner .glyph { width: 1.2em; height: 1.2em; vertical-align: -.23em; margin-right: .4em; }
 .scanner canvas { display: block; width: min(260px, 32vh, 46vw); background: rgb(2 14 12 / 0.82); border: 1px solid #7dffb058; border-radius: 4px; }
 .scanner.found canvas { border-color: #ff67488a; }
