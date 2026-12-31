@@ -244,6 +244,21 @@ test('a trusted scan and the work that follows are visible when rewinding a feat
   assert.equal(await page.isVisible('#story-work'), false);
   await page.click('#story-camera');
   await page.waitForSelector('#story-work');
+  for (const [width, height] of [[480, 320], [568, 320], [640, 360], [640, 463], [720, 360], [760, 400], [781, 320], [800, 450], [812, 375], [844, 390], [568, 466], [480, 500]]) {
+    await page.setViewportSize({ width, height });
+    const layout = await page.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const work = rect('#story-work'), trace = rect('#story-trace'), caption = rect('.story-caption');
+      const controls = [...document.querySelectorAll('.story-transport button, #story-time, #story-index button')].map(button => button.getBoundingClientRect());
+      return {
+        collision: overlaps(work, caption) || overlaps(trace, caption) || overlaps(work, trace) || controls.some(control => overlaps(work, control) || overlaps(trace, control)),
+        inView: controls.every(control => control.left >= 0 && control.top >= 0 && control.right <= innerWidth && control.bottom <= innerHeight),
+      };
+    });
+    assert.deepEqual(layout, { collision: false, inView: true }, `${width}x${height}`);
+  }
+  await page.setViewportSize({ width: 1600, height: 900 });
   // At the same instant Hush sees the noise of Vance opening the toolbox.
   // A frozen camera change or seek should bring the rings back in silence.
   await page.click('#story-hunter');

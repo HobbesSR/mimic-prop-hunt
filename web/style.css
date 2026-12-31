@@ -1121,6 +1121,15 @@ body.calm #found.on { animation: none; }
 #hud:has(#map.on) #bearing { visibility: hidden; }
 #story-trace { position: absolute; top: 5.5rem; left: 3vw; text-align: center; text-shadow: 0 1px 3px #000; }
 #story-trace canvas { width: min(20vw, 12rem); }
+@media (max-width: 1130px) and (max-height: 500px) {
+  #story-work { left: auto; right: 3vw; top: 4rem; transform: none; width: min(35vw, 70vh); }
+  #story-trace { top: 4rem; }
+  #story-trace canvas { width: 15vw; }
+  .story-caption { max-width: 60%; gap: .4rem; }
+  .story-caption .subject { width: 2.5rem; height: 2.5rem; }
+  .story-caption h2 { font-size: 1.25rem; }
+  .story-caption p { font-size: .875rem; }
+}
 .scanner .glyph { width: 1.2em; height: 1.2em; vertical-align: -.23em; margin-right: .4em; }
 .scanner canvas { display: block; width: min(260px, 32vh, 46vw); background: rgb(2 14 12 / 0.82); border: 1px solid #7dffb058; border-radius: 4px; }
 .scanner.found canvas { border-color: #ff67488a; }
