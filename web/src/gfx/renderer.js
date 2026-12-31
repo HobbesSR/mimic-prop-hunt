@@ -19,7 +19,7 @@ import { model, propGeometry, stationGeometry } from './models.js';
 import { MACHINES, SECTOR_PAINT, banks } from '../regions.js';
 import { fault, peg } from '../workshop.js';
 import { kitGeometry, tornHarness } from './workshop.js';
-import { stringLights } from './strings.js';
+import { ceilingBounds, stringLights } from './strings.js';
 import { plumb, tankSign } from './spray-line.js';
 import { bayBoard, doorBoard, doorSigns, gatePlates, label, liftBoard, servicePlate } from './boards.js';
 import { Spinners } from './spinners.js';
@@ -241,8 +241,9 @@ export class Renderer {
     const [tube, bulb] = [model('lamp.main'), model('lamp.emergency')];
     // The diggings are lit by bulbs on a cable. Each circuit's cables make one mesh.
     const strung = Map.groupBy(scenery.lamps.filter((l) => l.dx || l.dz), (l) => lampSkin(l.sector, Math.min(1, l.power * STRING_GLOW), 0.004));
+    const ceiling = ceilingBounds(scenery.mesh);
     for (const [skin, spans] of strung) {
-      const mesh = add(stringLights(spans, model('lamp.string'), LAMP_LIGHT[spans[0].sector]), 0, 0, 0, 0, skin);
+      const mesh = add(stringLights(spans, model('lamp.string'), LAMP_LIGHT[spans[0].sector], ceiling), 0, 0, 0, 0, skin);
       mesh.layers.disable(1);
       this.mineResources.add(mesh.geometry);
     }

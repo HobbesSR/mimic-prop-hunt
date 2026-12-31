@@ -11,6 +11,7 @@ import { anatomy, model, propGeometry, stationGeometry } from '../web/src/gfx/mo
 import { sculpt, shellParts } from '../web/src/gfx/shells.js';
 import { SITES } from '../web/src/gfx/sockets.js';
 import { plumb } from '../web/src/gfx/spray-line.js';
+import { stringLights, ceilingBounds } from '../web/src/gfx/strings.js';
 
 const props = propGeometry();
 
@@ -279,4 +280,49 @@ test('fitted plant and wall fixtures leave seeded passages clear', async () => {
       game.free();
     }
   }
+});
+test('string hanger tips reach the rendered rock across their rims', async () => {
+  const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
+  const shape = model('lamp.string'), source = shape.attributes.position;
+  let highest = -Infinity;
+  for (let i = 0; i < source.count; i++) highest = Math.max(highest, source.getY(i));
+  let contacts = 0;
+  for (const seed of [...Array.from({ length: 24 }, (_, i) => i + 1), 37, 175]) {
+    const mine = core.newGame(seed, 4, 3), scenery = mine.scenery(), rock = scenery.mesh;
+    const lamps = scenery.lamps.filter((lamp) => lamp.dx || lamp.dz);
+    const fitted = stringLights(lamps, shape, [1, 1, 1], ceilingBounds(rock)).attributes.position;
+    const original = stringLights(lamps, shape, [1, 1, 1], () => -Infinity).attributes.position;
+    const cells = new Map();
+    for (let i = 0; i < rock.length; i += 30) {
+      if (rock[i + 6] < 0.5) continue;
+      const xs = [rock[i], rock[i + 10], rock[i + 20]], zs = [rock[i + 2], rock[i + 12], rock[i + 22]];
+      for (let x = Math.floor(Math.min(...xs)); x <= Math.floor(Math.max(...xs)); x++) {
+        for (let z = Math.floor(Math.min(...zs)); z <= Math.floor(Math.max(...zs)); z++) {
+          const key = `${x},${z}`;
+          if (!cells.has(key)) cells.set(key, []);
+          cells.get(key).push(i);
+        }
+      }
+    }
+    for (let i = 0; i < fitted.count; i++) {
+      if (source.getY(i % source.count) !== highest) {
+        assert.equal(fitted.getY(i), original.getY(i));
+        continue;
+      }
+      const x = fitted.getX(i), z = fitted.getZ(i), tip = fitted.getY(i);
+      for (const j of cells.get(`${Math.floor(x)},${Math.floor(z)}`) ?? []) {
+        const ax = rock[j], az = rock[j + 2], bx = rock[j + 10], bz = rock[j + 12], cx = rock[j + 20], cz = rock[j + 22];
+        const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+        if (Math.abs(det) < 1e-12) continue;
+        const u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / det;
+        const v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / det;
+        if (u < -1e-6 || v < -1e-6 || u + v > 1 + 1e-6) continue;
+        const height = u * rock[j + 1] + v * rock[j + 11] + (1 - u - v) * rock[j + 21];
+        assert.ok(tip >= height - 1e-5, `seed ${seed}, tip ${tip}, rock ${height}`);
+        contacts++;
+      }
+    }
+    mine.free?.();
+  }
+  assert.ok(contacts > 0);
 });
