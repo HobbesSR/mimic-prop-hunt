@@ -6,6 +6,7 @@ export const SURFACE_BAKE_SIZE = 1024;
 export const REGION_BAND = {
   bottom: [1.02, 1.05], top: [1.30, 1.33],
   chip: [0.28, 0.42], strength: 0.75,
+  wearSpan: 3.2, slant: 0.37,
 };
 
 export const SURFACE_RECIPES = [
