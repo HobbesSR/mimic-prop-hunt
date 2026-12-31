@@ -487,10 +487,13 @@ uniform vec2 uPlant;
 // How far one pixel reaches. Taken before any branch, where every graphics card agrees on it.
 vec3 stepX, stepY;
 
-// Project across both runs of wall. The slant keeps the chips out of step
-// with the vents, and both faces of a corner pick up the same paint.
-vec2 paintUV(vec3 p) {
-  return vec2(p.x + p.z, p.y + (p.x - p.z) * ${f(REGION_BAND.slant)}) / ${f(REGION_BAND.wearSpan)};
+// The slant keeps the chips out of step with the vents.
+vec2 paintUV(vec3 p, float side) {
+  float z = p.z * side;
+  return vec2(p.x + z, p.y + (p.x - z) * ${f(REGION_BAND.slant)}) / ${f(REGION_BAND.wearSpan)};
+}
+float paintWear(float side) {
+  return textureGrad(tWear, paintUV(vWorld, side), paintUV(stepX, side), paintUV(stepY, side)).w;
 }
 
 // A texture stores its normal in xy, its cavity in z and its wear in w.
@@ -538,7 +541,11 @@ void main() {
     vec3 paint = mix(vec3(0.20, 0.205, 0.21), vec3(0.31, 0.31, 0.30), p.w);
     if (surface < 1.5) {
       if (vWorld.y > ${f(REGION_BAND.bottom[0])} && vWorld.y < ${f(REGION_BAND.top[1])}) {
-        float wear = textureGrad(tWear, paintUV(vWorld), paintUV(stepX), paintUV(stepY)).w;
+        // On a bend facing (1, 1), x + z stands still. Fade to the other
+        // diagonal as the wall turns, reaching it at 45 degrees.
+        float wear = paintWear(1.0);
+        float turn = N.x * N.z;
+        if (turn > 0.0) wear = mix(wear, paintWear(-1.0), smoothstep(0.0, 0.5, turn));
         paint = regionPaint(paint, wear);
       }
       paint *= mix(0.55, 1.0, smoothstep(0.0, 0.9, vWorld.y + p.w * 0.5));
