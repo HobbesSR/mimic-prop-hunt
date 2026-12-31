@@ -112,7 +112,7 @@ test('the tool you wear is on a plate and in your hand, and a tool on the floor 
   await page.close();
 });
 
-test('the plate shows how worn a tool is, and keeps a broken one until it is mended or replaced', async () => {
+test('the plate shows how worn a tool is, a break is hard to miss, and Q sets the tool down', async () => {
   const page = await ready('&seed=4');
   await page.click('[data-play=miner]');
   await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view?.snap.time > 0.5);
@@ -133,16 +133,25 @@ test('the plate shows how worn a tool is, and keeps a broken one until it is men
   await shows('Rock drill · 50%', [], 0.5);
   await wear(KIT.drill, 0.875);
   await shows('Rock drill · 13%', ['low'], 0.125);
-  const snap = async () => { await wear(KIT.drill, undefined, { broken: true }); await event('kitLost'); await shows('Rock drill · Broken', ['torn'], 0); };
-  await snap();
-  assert.match(await page.textContent('#tool-use'), /repair bench/);
-  await event('rebuilt');
-  await shows('No tool', ['bare'], null);
-  await snap();
-  await wear(KIT.wrench);
-  await shows('Line wrench', [], null);
-  await wear(KIT.harness, undefined, { torn: true });
+  await wear(KIT.drill, undefined, { broken: true });
+  await event('kitLost');
+  await shows('Rock drill · Broken', ['torn'], 0);
+  // The break takes the middle of the screen, and the tool stays on the suit.
+  await page.waitForFunction(() => /Rock drill broken/.test(document.querySelector('#found.on')?.textContent));
+  assert.match(await page.textContent('#tool-use'), /Mend your drill/);
+  await wear(KIT.harness, undefined, { broken: true });
   await shows('Haul harness · Torn', ['torn'], 0);
+  // Q puts a load down first, and then the tool itself.
+  const left = () => page.evaluate(() => { const { snap } = mh.game.view; return [snap.loose.length, snap.tools.map((t) => [t.kit, t.wear])]; });
+  await wear(KIT.drill, undefined, { cells: 1, broken: true });
+  await page.waitForFunction(() => mh.game.view.snap.me.cells === 1);
+  const [loose] = await left();
+  await page.keyboard.press('KeyQ', { delay: 60 });
+  await page.waitForFunction(() => !mh.game.view.snap.me.cells);
+  assert.deepEqual(await left(), [loose + 1, []]);
+  await page.keyboard.press('KeyQ', { delay: 60 });
+  await shows('No tool', ['bare'], null);
+  assert.deepEqual((await left())[1], [[KIT.drill, 1]]);
   await page.close();
 });
 

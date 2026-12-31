@@ -28,7 +28,7 @@ export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanSt
   'snare', 'grapple', 'eaten', 'freed', 'rummage', 'loot', 'pick', 'ore', 'coreTaken', 'coreFed', 'oreBanked', 'blackout', 'relight',
   'act', 'liftCalled', 'liftHere', 'liftGone', 'flareThrown', 'twitch', 'phantom', 'heartbeat', 'resupplied', 'sabotage', 'over',
   'morph', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'seared', 'recovered', 'misted', 'draw', 'ready', 'mirage', 'made',
-  'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared', 'tookHold', 'strike', 'oreTaken', 'oreDropped', 'shorted', 'cutOff', 'provisioned', 'kitReturned', 'tagAnswered'];
+  'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared', 'tookHold', 'strike', 'oreTaken', 'oreDropped', 'shorted', 'cutOff', 'provisioned', 'kitReturned', 'tagAnswered', 'toolDropped'];
 export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, deposit: 6, callLift: 7, spray: 8, draw: 9, sabotage: 10, morph: 11, seat: 12, shed: 14, spring: 15,
   equip: 16, repair: 17, rebuild: 18, seal: 19, assemble: 20, kit: 21, fit: 22, pull: 23, uproot: 24 };
 export const changingShape = (job) => job === JOB.morph || job === JOB.shed;
@@ -166,8 +166,8 @@ export class Game {
   cell(handle, full) { this.wasm.testbed_cell(this.ptr, handle, full ? 1 : 0); }
   /** Say how many lumps are in the lift's cart. */
   load(lumps) { this.wasm.testbed_ore(this.ptr, lumps); }
-  /** A torn harness stays on the miner. A broken drill or crimper goes to the repair bench. */
-  gear(slot, kit, { core = false, cells = +core, parts = false, ore = 0, torn = false, broken = torn } = {}) {
+  /** Give a miner a tool, whole or broken, and a load. */
+  gear(slot, kit, { core = false, cells = +core, parts = false, ore = 0, broken = false } = {}) {
     this.wasm.testbed_gear(this.ptr, slot, kit, cells | parts << 2 | broken << 3 | ore << 4);
   }
   /** Leave one heap of richium on the floor, and no other. */
@@ -242,9 +242,9 @@ export const eventSequence = f => f[34];
 
 // A miner's clothing and loads use the same bits in a live suit and a sonar impression.
 function equipment(bits) {
-  const kit = (bits >> 13) & 7, torn = !!(bits & (1 << 17));
+  const kit = (bits >> 13) & 7, broken = !!(bits & (1 << 17));
   return {
-    kit, torn, harnessed: kit === KIT.harness && !torn, parts: !!(bits & (1 << 16)),
+    kit, broken, harnessed: kit === KIT.harness && !broken, parts: !!(bits & (1 << 16)),
     cells: (bits >> 3 & 1) + (bits >> 18 & 1),
   };
 }
@@ -263,7 +263,7 @@ export function decode(f) {
       leaking: !!(b & 4), burst: !!(b & 8), collar: !!(b & 16), cut: !!(b & 32), rust: f[56 + i], tap: f[62 + i],
     })),
     shop: {
-      rack: Array.from(f.subarray(68, 72)), wear: Array.from(f.subarray(72, 76)), bench: f[76], queued: f[77],
+      rack: Array.from(f.subarray(68, 72)), wear: Array.from(f.subarray(72, 76)),
       // How many of each tool are still out there under a lid, by `KIT`.
       hidden: { [KIT.harness]: f[92], [KIT.drill]: f[78] }, kits: f[79], collars: f[80],
       vise: { broken: !!(f[81] & 1), wear: f[89] }, press: { broken: !!(f[81] & 2), wear: f[90] },

@@ -12,7 +12,7 @@ test('the harness chore works with an empty or occupied vise', async () => {
     const view = mh.game.session.frame(1 / 60, mh.input);
     mh.game.session.frame = () => view;
     const { snap } = view, miner = view.actors.get(snap.slot);
-    Object.assign(miner, { x: lift.x, z: lift.z, kit: kit.harness, torn: false });
+    Object.assign(miner, { x: lift.x, z: lift.z, kit: kit.harness, broken: false });
     Object.assign(snap.me, { wear: slack, charges: 1, ore: 0, parts: false, core: false, lowFuel: false, light: 1 });
     for (const region of snap.regions) Object.assign(region, { leaking: false, shorting: false });
     snap.shop.vise.broken = false;
@@ -20,10 +20,7 @@ test('the harness chore works with an empty or occupied vise', async () => {
       mh.tick(1 / 60);
       return document.querySelector('#task-main').textContent;
     };
-    snap.shop.bench = kit.none;
-    const empty = read();
-    snap.shop.bench = kit.drill;
-    const occupied = read();
+    const worn = read();
     snap.me.wear = slack - 0.01;
     const sound = read();
     snap.me.wear = slack;
@@ -31,20 +28,17 @@ test('the harness chore works with an empty or occupied vise', async () => {
     const broken = read();
     snap.shop.vise.broken = false;
     snap.me.wear = 1;
-    miner.torn = true;
+    miner.broken = true;
     const torn = read();
-    snap.me.wear = 0;
-    miner.torn = false;
-    miner.kit = kit.crimper;
-    const crimper = read();
-    return { empty, occupied, sound, broken, torn, crimper };
+    miner.kit = kit.drill;
+    const drill = read();
+    return { worn, sound, broken, torn, drill };
   }, { kit: KIT, lift: LIFT, slack: HARNESS_SLACK });
-  assert.equal(tasks.empty, 'Tighten your harness');
-  assert.equal(tasks.occupied, 'Tighten your harness');
-  assert.equal(tasks.sound, 'Mend the rock drill');
+  assert.equal(tasks.worn, 'Tighten your harness');
+  assert.notEqual(tasks.sound, 'Tighten your harness');
   assert.notEqual(tasks.broken, 'Tighten your harness');
   assert.equal(tasks.torn, 'Mend your harness');
-  assert.notEqual(tasks.crimper, 'Mend the rock drill');
+  assert.equal(tasks.drill, 'Mend your drill');
   await page.close();
 });
 

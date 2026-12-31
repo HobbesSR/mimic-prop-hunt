@@ -304,6 +304,8 @@ pub enum What {
     KitReturned,
     /// Report only. This miner's sweep picked up this mimic's tag.
     TagAnswered,
+    /// A miner set their tool down on purpose.
+    ToolDropped,
 }
 
 /// Who gets to know.
@@ -452,11 +454,18 @@ impl Actor {
     }
     /// Wearing a harness that works.
     pub fn harnessed(&self) -> bool {
-        self.kit == Kit::Harness && self.wear < 1.0
+        self.has(Kit::Harness)
     }
-    /// Wearing one that has come apart. It does nothing until it has been to the repair bench.
-    pub fn torn(&self) -> bool {
-        self.kit == Kit::Harness && self.wear >= 1.0
+    /// Wearing a tool that has broken. It does nothing until it has been to the repair bench.
+    pub fn spent(&self) -> bool {
+        self.kit != Kit::None && self.wear >= 1.0
+    }
+    /// The tool they can work with. A broken one is only weight.
+    pub fn working(&self) -> Kit {
+        if self.spent() { Kit::None } else { self.kit }
+    }
+    pub fn has(&self, kit: Kit) -> bool {
+        self.kit == kit && !self.spent()
     }
     /// Hauling in their arms, which is slow, and too heavy to run with.
     pub fn burdened(&self) -> bool {
@@ -508,7 +517,7 @@ impl Actor {
     }
     /// Nothing to steer in this job: they only have to hold on until it is done.
     pub fn just_holding(&self) -> bool {
-        matches!(self.job, Job::Deposit(_) | Job::Uproot(_)) || matches!(self.job, Job::Mine(_)) && self.kit == Kit::Drill
+        matches!(self.job, Job::Deposit(_) | Job::Uproot(_)) || matches!(self.job, Job::Mine(_)) && self.has(Kit::Drill)
     }
     /// Both hands and the whole visor full of a lock, a panel or a rock face. They see no more than its edges, and
     /// have nothing free to fend a hunter off with, whichever way they face.

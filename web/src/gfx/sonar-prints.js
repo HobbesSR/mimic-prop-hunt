@@ -72,7 +72,7 @@ function liveSuit(print, { snap, actors }, bodies, taken) {
     const pose = actors.get(a.slot), body = bodies.get(String(a.slot));
     if (!body?.root.visible || taken.has(body) || !pose) continue;
     if (pose.kit !== print.kit || pose.cells !== print.cells || pose.ore !== print.ore || pose.parts !== print.parts
-        || pose.torn !== print.torn || pose.tool !== print.tool || pose.job !== print.job || pose.held !== print.held
+        || pose.broken !== print.broken || pose.tool !== print.tool || pose.job !== print.job || pose.held !== print.held
         || pose.crouch !== print.crouch) continue;
     const gap = Math.hypot(a.x - print.x - print.vx * age, a.z - print.z - print.vz * age);
     if (gap < best) {

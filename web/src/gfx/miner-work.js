@@ -122,7 +122,7 @@ export class MinerWork {
       bend = 0.11 - 0.24 * back + 0.22 * this.cut;
       twist = aim - back * 0.47 + 0.3 * this.cut;
       roll = 0.04 + 0.17 * back - 0.15 * this.cut;
-      if (pose.kit === KIT.drill) {
+      if (pose.kit === KIT.drill && !pose.broken) {
         this.lift = 0;
         this.cut = 1;
         step = clamp(depth - 0.86 + low * 0.065, -0.17, 0.62);

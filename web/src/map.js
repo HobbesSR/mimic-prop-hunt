@@ -1,7 +1,7 @@
 // The Tab map uses only public fixtures, depleted veins, loose cells and the viewer's own team.
 // It leaves out cradles until one breaks. An empty one has a red ring to find it by.
 import { INK } from './palette.js';
-import { GAS, KIT, LIFT, LIFT_STATE, SIZE, STATION } from './core.js';
+import { GAS, LIFT, LIFT_STATE, SIZE, STATION } from './core.js';
 import { BROKEN, paint, svg } from './glyphs.js';
 import { MACHINES, SECTORS, SECTOR_PAINT, banks, placeName } from './regions.js';
 import { NEEDS, benchTool, gear, peg } from './workshop.js';
@@ -270,9 +270,8 @@ export function drawMap(canvas, panel, scenery, s, me, actors, name, gas, goal) 
     label(tempting ? 'Tear up the kit bench' : name, x, z, tempting ? '#d8b8ff' : color, 17, false, [st.x, st.z]);
     if (broken || me.mimic) continue;
     if (st.what === STATION.bench) {
-      const tool = benchTool(s.shop, me.kit, s.me.wear);
-      if (tool === KIT.harness) label(me.torn ? 'Mend your harness' : 'Tighten your harness', x, z - 2.2, '#ffc372', 15);
-      else if (tool) label(`Mend the ${gear[tool].short.toLowerCase()}`, x, z - 2.2, '#ffc372', 15);
+      const tool = benchTool(me.kit, s.me.wear);
+      if (tool) label(`${me.broken ? 'Mend' : 'Tighten'} your ${gear[tool].short.toLowerCase()}`, x, z - 2.2, '#ffc372', 15);
     }
   }
   // Only ring a public fixture or the lift's own bank. A job may also name

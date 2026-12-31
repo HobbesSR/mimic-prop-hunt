@@ -8,7 +8,7 @@ import { describe, facts, spoken } from './card.js';
 import { markup } from './glyphs.js';
 import { MACHINES, SECTORS, banks, lastLegs, sectorAt } from './regions.js';
 import { stoppage } from './spray-line.js';
-import { gear, haul, oreRoom } from './workshop.js';
+import { condition, gear, haul, oreRoom, soundTool } from './workshop.js';
 
 /** How worn a harness is before the bench is worth a walk. */
 const LOOSE = 0.5;
@@ -22,7 +22,7 @@ const nearest = (list, me) => list.toSorted((a, b) => away(a, me) - away(b, me))
 const allCut = (s) => s.ore + s.me.ore + s.heaps.reduce((n, h) => n + h.lumps, 0) >= s.quota;
 
 /** Seams with something in them that this tool can reach, while there is more to cut. */
-const seams = (s, scenery, me) => (allCut(s) ? [] : scenery.veins.filter((_, i) => yields(s.veins[i], me.kit === KIT.drill) > 0));
+const seams = (s, scenery, me) => (allCut(s) ? [] : scenery.veins.filter((_, i) => yields(s.veins[i], soundTool(me) === KIT.drill) > 0));
 
 /** Richium that somebody has cut or put down, while the lift still wants any. */
 const heaps = (s) => (s.ore >= s.quota ? [] : s.heaps);
@@ -34,14 +34,17 @@ const heaps = (s) => (s.ore >= s.quota ? [] : s.heaps);
 export function toolWork(s, scenery, me) {
   const spots = [], add = (rank, at, text, icon = describe(at, s, scenery, me)?.icon) => spots.push({ rank, at, text, icon });
   let idle = '';
-  if (me.kit === KIT.wrench) {
+  if (me.kit && s.me.wear >= 1) {
+    const bench = scenery.stations.find((st) => st.what === STATION.bench);
+    idle = `${condition(me.kit, 1)}, and the repair bench is broken`;
+    if (bench && !s.shop.vise.broken) add(0, bench, `Mend your ${gear[me.kit].short.toLowerCase()}`);
+  } else if (me.kit === KIT.wrench) {
     idle = 'Nothing needs the wrench';
     for (const st of scenery.stations) {
       const r = s.regions[st.sector];
       const kit = s.me.parts ? '' : ' · Needs a kit';
       if (st.what === STATION.bench) {
         if (s.shop.vise.broken) add(0, st, 'Mend the repair bench');
-        else if (s.shop.bench) add(3, st, `Mend the ${gear[s.shop.bench].short.toLowerCase()} · One lead`);
       } else if (st.what === STATION.kitBench && s.shop.press.broken) add(0, st, 'Mend the kit bench');
       else if (st.what === STATION.machine) {
         // Nobody gets far without spray, so the pump comes before the rest.
@@ -65,12 +68,10 @@ export function toolWork(s, scenery, me) {
     for (const v of seams(s, scenery, me)) add(0, v, 'Drill the seam', 'seam');
   } else if (me.kit === KIT.harness) {
     const { wear } = s.me, load = haul(s.me), bench = scenery.stations.find((st) => st.what === STATION.bench);
-    idle = wear >= 1 ? 'Torn, and the repair bench is broken' : !load ? 'Two hooks, for cells and richium' : oreRoom(s.me) >= ORE_CAP ? 'One hook free' : 'Both hooks full';
-    if (bench && !s.shop.vise.broken && wear >= LOOSE) add(wear >= 1 ? 0 : 2, bench, wear >= 1 ? 'Mend your harness' : 'Tighten your harness');
-    if (wear < 1) {
-      if (oreRoom(s.me) >= ORE_CAP) for (const c of s.loose) add(1, c, 'Carry the cell', 'cell');
-      if (oreRoom(s.me)) for (const h of heaps(s)) add(1, h, 'Carry the richium', 'heap');
-    }
+    idle = !load ? 'Two hooks, for cells and richium' : oreRoom(s.me) >= ORE_CAP ? 'One hook free' : 'Both hooks full';
+    if (bench && !s.shop.vise.broken && wear >= LOOSE) add(2, bench, 'Tighten your harness');
+    if (oreRoom(s.me) >= ORE_CAP) for (const c of s.loose) add(1, c, 'Carry the cell', 'cell');
+    if (oreRoom(s.me)) for (const h of heaps(s)) add(1, h, 'Carry the richium', 'heap');
   }
   spots.sort((a, b) => a.rank - b.rank || away(a.at, me) - away(b.at, me));
   const [first] = spots;

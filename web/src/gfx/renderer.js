@@ -18,7 +18,7 @@ import { Air, Spores } from './gas.js';
 import { model, propGeometry, stationGeometry } from './models.js';
 import { MACHINES, SECTOR_PAINT, banks } from '../regions.js';
 import { fault, peg } from '../workshop.js';
-import { kitGeometry, tornHarness } from './workshop.js';
+import { kitGeometry, toolGeometry } from './workshop.js';
 import { ceilingBounds, stringLights } from './strings.js';
 import { plumb, tankSign } from './spray-line.js';
 import { bayBoard, doorBoard, doorSigns, gatePlates, label, liftBoard, servicePlate } from './boards.js';
@@ -485,25 +485,27 @@ export class Renderer {
       const t = tools[i];
       mesh.visible = !!t;
       if (!t) return;
-      mesh.geometry = t.wear >= 1 && t.kit === KIT.harness ? tornHarness() : kitGeometry(t.kit);
+      mesh.geometry = toolGeometry({ kit: t.kit, broken: t.wear >= 1 });
       mesh.geometry.boundingBox ?? mesh.geometry.computeBoundingBox();
       mesh.rotation.set(-Math.PI / 2, 0, 2.4 * t.x + t.z);
       mesh.position.set(t.x, 0.015 - mesh.geometry.boundingBox.min.z, t.z);
     });
   }
 
-  #drawBays({ shop }) {
+  #drawBays({ shop, actors }) {
+    // Whatever is being mended lies in the vise, for as long as somebody is at it.
+    const vise = actors.find((a) => a.alive && a.job === JOB.rebuild && a.kit !== KIT.harness)?.kit ?? 0;
     for (const bay of this.bays) {
       const { kit, kits, tool, art: { g, texture } } = bay;
-      const n = kits ? shop.kits : kit ? shop.rack[kit - 1] : shop.queued;
+      const n = kits ? shop.kits : kit ? shop.rack[kit - 1] : +!!vise;
       const broken = kits ? shop.press.broken : !kit && shop.vise.broken;
       const wear = kit ? shop.wear[kit - 1] : 0;
-      const key = [n, broken, shop.bench, shop.hidden[kit], wear].join();
+      const key = [n, broken, kit || kits ? 0 : vise, shop.hidden[kit], wear].join();
       if (key === bay.key) continue;
       bay.key = key;
       if (tool) tool.visible = n > 0;
       kits?.forEach((item, i) => { item.visible = i < n; });
-      if (tool && !kit && shop.bench) tool.geometry = model(`kit.${shop.bench}`);
+      if (tool && !kit && vise) tool.geometry = model(`kit.${vise}`);
       bayBoard(g, { kit, press: !!kits, count: n, wear, broken }, shop);
       texture.needsUpdate = true;
     }

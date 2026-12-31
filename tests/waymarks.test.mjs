@@ -341,14 +341,16 @@ test('a tool with nothing to do says so, and lights nothing', () => {
     assert.equal(found.spots.length, 0);
     assert.ok(waymarks({ ...s, ...change }, scenery, { ...me, kit }).every((m) => !m.tool));
   };
-  const toolAtBench = { ...s.shop, bench: KIT.drill, vise: { broken: false } };
+  const vise = { ...s.shop, vise: { broken: false } };
   const harness = { kit: KIT.harness, ready: true };
-  assert.match(bayPrompt(STATION.bench, toolAtBench, { ...harness, wear: 0.19 })[1], /rock drill/);
-  assert.match(bayPrompt(STATION.bench, toolAtBench, { ...harness, wear: 0.2 })[1], /tighten your harness/);
-  assert.match(bayPrompt(STATION.bench, toolAtBench, { ...harness, wear: 1 })[1], /put your harness back together/);
-  assert.match(bayPrompt(STATION.bench, toolAtBench, { kit: KIT.crimper })[1], /Swap to a wrench or put the crimper back/);
-  assert.equal(bayPrompt(STATION.bench, toolAtBench, { kit: KIT.crimper })[0], '');
-  for (const kit of [KIT.none, KIT.wrench, KIT.drill]) assert.equal(bayPrompt(STATION.bench, toolAtBench, { kit })[0], 'E');
+  assert.match(bayPrompt(STATION.bench, vise, { ...harness, wear: 0.19 })[1], /harness is sound/);
+  assert.match(bayPrompt(STATION.bench, vise, { ...harness, wear: 0.2 })[1], /tighten your harness/);
+  for (const [kit, name] of [[KIT.harness, 'harness'], [KIT.drill, 'drill'], [KIT.crimper, 'crimper']]) {
+    assert.deepEqual(bayPrompt(STATION.bench, vise, { kit, ready: true, wear: 1 }).slice(0, 2), ['E', `Hold to mend your ${name}`]);
+    assert.match(bayPrompt(STATION.bench, vise, { kit, wear: 1 })[1], /Empty your hands/);
+  }
+  for (const kit of [KIT.none, KIT.wrench, KIT.drill]) assert.equal(bayPrompt(STATION.bench, vise, { kit })[0], '');
+  assert.equal(bayPrompt(STATION.kitBench, { ...s.shop, kits: 0, press: { broken: false } }, { kit: KIT.crimper, wear: 1 })[0], '', 'a broken crimper makes nothing');
   assert.match(bayPrompt(STATION.kitBench, { ...s.shop, kits: 1, press: { broken: false } }, { kit: KIT.crimper })[1], /Tap to take.*Hold to make/);
   assert.match(bayPrompt(STATION.kitBench, { ...s.shop, kits: 0, press: { broken: false } }, { kit: KIT.crimper })[1], /Hold to make/);
   assert.match(bayPrompt(STATION.kitBench, { ...s.shop, kits: KIT_RACK, press: { broken: false } }, { kit: KIT.crimper })[1], /Take/);
@@ -386,17 +388,22 @@ test('the cell card and the harness mark agree with how much the core lets a min
   game.free();
 });
 
-test('a torn harness wants the repair bench and nothing else', () => {
+test('a broken tool wants the repair bench and nothing else', () => {
   const { game, scenery, at, find } = bench();
   const vise = scenery.stations[find(STATION.bench)], floor = scenery.stations[find(STATION.cart)];
   game.heap(floor.x + 6, floor.z + 6, 3);
-  const sound = at(vise, KIT.harness), torn = at(vise, KIT.harness, { torn: true });
-  assert.ok(sound.me.harnessed && !mine(sound).torn && sound.me.offer === JOB.none);
-  assert.ok(!torn.me.harnessed && mine(torn).torn && torn.me.offer === JOB.rebuild);
+  const sound = at(vise, KIT.harness), torn = at(vise, KIT.harness, { broken: true });
+  assert.ok(sound.me.harnessed && !mine(sound).broken && sound.me.offer === JOB.none);
+  assert.ok(!torn.me.harnessed && mine(torn).broken && torn.me.offer === JOB.rebuild);
   assert.deepEqual(toolWork(torn, scenery, mine(torn)).spots.map((p) => p.at), [vise]);
   assert.ok(waymarks(torn, scenery, mine(torn)).find((m) => m.at === vise).lead);
+  for (const kit of [KIT.drill, KIT.crimper]) {
+    const s = at(vise, kit, { broken: true });
+    assert.ok(mine(s).kit === kit && mine(s).broken && s.me.wear === 1 && s.me.offer === JOB.rebuild);
+    assert.deepEqual(toolWork(s, scenery, mine(s)).spots.map((p) => p.at), [vise]);
+  }
   // One that holds has two hooks. Each takes a cell or an armful, and neither fills the hands.
-  const cell = at(vise, KIT.harness, { cells: 1, ore: ORE_CAP }), arms = at(vise, KIT.harness, { cells: 1, ore: ORE_CAP, torn: true });
+  const cell = at(vise, KIT.harness, { cells: 1, ore: ORE_CAP }), arms = at(vise, KIT.harness, { cells: 1, ore: ORE_CAP, broken: true });
   assert.deepEqual([cell.me.cells, cell.me.ore, cell.me.laden, mine(cell).cells], [1, ORE_CAP, false, 1]);
   assert.deepEqual([arms.me.cells, arms.me.ore, arms.me.laden], [1, 0, true]);
   assert.equal(mine(at(vise, KIT.harness, { cells: 2 })).cells, 2);

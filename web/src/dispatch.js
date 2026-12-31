@@ -1,7 +1,7 @@
 // Dispatch and the hive each speak from what their own side already knows.
 import { fixturePicture, searchForCell, tapPicture } from './illustrations.js';
 import { KIT, STATION } from './core.js';
-import { PIPE_REPAIR_GEAR } from './workshop.js';
+import { PIPE_REPAIR_GEAR, condition, gear } from './workshop.js';
 import { MACHINES, SECTORS, lastLegs, list } from './regions.js';
 const NUMBER = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 const count = (n) => NUMBER[n] ?? String(n);
@@ -33,11 +33,11 @@ const calls = {
   repaired: ['pump', ['pump', 'clear']],
   shorted: ['grid', ['short', 'power']],
   cutOff: ['grid', ['short', 'clear']],
-  kitLost: ['harness', ['harness', 'bench']],
   eaten: ['loss', ['lost']],
   liftCalled: ['order', ['call', 'lift']],
 };
 export function radioCue(e, snap, scenery, hive) {
+  if (e.what === 'kitLost') return ['tool', [gear[e.b].icon, 'bench']];
   if (e.what === 'rupture') return ['line', [tapPicture(scenery, e.a), 'hand']];
   if (e.what === 'sealed') return ['line', [tapPicture(scenery, e.b), PIPE_REPAIR_GEAR]];
   if (e.what === 'sabotage') {
@@ -89,8 +89,9 @@ export function dispatchLine(e, { snap, actors, stations }, name) {
       if (hive || ore || e.b <= 0 || snap.ore - e.b >= snap.quota) return null;
       return cores ? `Cart full · ${cores} more cell${cores === 1 ? '' : 's'}` : 'Call the lift!';
     case 'kitLost':
+      if (e.a === snap.slot) return `Your ${gear[e.b].short.toLowerCase()} is ${condition(e.b, 1).toLowerCase()}. Take it to the bench.`;
       if (hive || e.b !== KIT.harness || [...actors.values()].some(a => a.alive && a.harnessed)) return null;
-      return e.a === snap.slot ? 'Harness torn. Bring it to the bench.' : `${name(e.a)} tore the last harness.`;
+      return `${name(e.a)} tore the last harness.`;
     case 'eaten':
       if (e.a === snap.slot) return null;
       if (hive) return left > 1 ? `${left} left` : left ? 'Last heart. Listen.' : null;

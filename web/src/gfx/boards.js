@@ -143,8 +143,9 @@ export function bayBoard(g, { kit, press, count, wear, broken }, shop) {
     arrow(g, 223, 92, 43, Math.PI / 2, INK.bone);
     show('wrench', 264);
   } else if (!item) {
-    g.fillText(press ? `${count}/${KIT_RACK}` : count ? '×' + count : '', 128, 108);
-    show(press ? 'crimper' : gear[shop.bench]?.icon ?? 'harness', 248);
+    if (press) { g.fillText(`${count}/${KIT_RACK}`, 128, 108); show('crimper', 248); }
+    // Everything that comes here to be mended.
+    else ['drill', 'crimper', 'harness'].forEach((icon, i) => show(icon, 130 + 62 * i));
     arrow(g, 341, 92, 43, Math.PI / 2, INK.bone);
     show(press ? 'kit' : 'clear', 381);
   } else {

@@ -7,7 +7,7 @@ import { inUse } from '../workshop.js';
 import { burden, carryInView, cellInHand } from './cell.js';
 import { model } from './models.js';
 import { objectMaterial } from './shaders.js';
-import { kitGeometry, toolInHand, toolSleeves } from './workshop.js';
+import { kitGeometry, toolGeometry, toolInHand, toolSleeves } from './workshop.js';
 
 const { smoothstep } = MathUtils;
 
@@ -33,8 +33,9 @@ export class MinerKit extends Group {
     const scanning = job === JOB.scan;
     const reading = sweep?.left > 0 && !core && !work && !scanning;
     const spraying = job === JOB.spray;
-    const drill = me.kit === KIT.drill;
     const mining = job === JOB.mine || job === JOB.uproot;
+    // With a broken drill it is back to the pick.
+    const drill = me.kit === KIT.drill && !(me.broken && mining);
     const patch = inUse({ job, kit: me.kit });
     const ready = me.tool === TOOL.spray && !work;
     // With nothing else to do, the right hand carries whatever the suit wears.
@@ -88,18 +89,20 @@ export class MinerKit extends Group {
       -0.49 - 0.038 * swing - 0.040 * recover);
     this.pick.rotation.set(-0.32 - run * 0.155 * (1 - recover) - 0.12 * recover + 0.069 * swing,
       -0.51 + turn * 0.4 + 0.39 * recover, 0.42 * recover - 0.24 - 0.4 * lower - bx * 2.1);
-    this.pick.geometry = drill ? kitGeometry(KIT.drill) : model('pick.hand');
+    this.pick.geometry = drill ? toolGeometry(me) : model('pick.hand');
     for (const child of this.pick.children) child.visible = drill;
     if (drill) {
       const power = mining && !reduced ? Math.sin(time * 83) : 0;
       this.pick.position.set((mining ? 0.035 : 0.11) + bx, -0.32 - 0.38 * lower + by + power * 0.002,
         -0.59 + Math.abs(power) * 0.003 + recover * 0.012);
       this.pick.rotation.set(Math.PI / 2 + (mining ? 0.035 : -0.23), turn * 0.25 - 0.045, -0.025 + power * 0.004);
+      // A dead one hangs from the hands. The bit points away, so the lean has to say it.
+      if (me.broken) { this.pick.position.y -= 0.05; this.pick.rotation.y += 0.42; this.pick.rotation.z += 0.12; }
       toolSleeves(this.pick, body, true);
     }
     this.wrench.visible = !core && p.wrench > 0.03;
     if (this.wrench.visible) {
-      if (patch || own) this.wrench.geometry = kitGeometry(patch || me.kit);
+      if (patch || own) this.wrench.geometry = patch ? kitGeometry(patch) : toolGeometry(me);
       this.pick.visible = this.spray.visible = false;
       const at = p.use, slack = 1 - at;
       this.wrench.position.set(0.25 + 0.06 * slack + bx, -0.55 - 0.02 * slack - (1 - p.wrench) * 0.45 + by - 0.012 * swing * slack, -0.64 + 0.02 * slack - 0.034 * swing * slack);

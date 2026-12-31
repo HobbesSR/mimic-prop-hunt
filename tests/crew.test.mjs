@@ -502,7 +502,7 @@ test('a harness hangs each load on its own side of the pack, and lets go of the 
   assert.deepEqual(shown(), [0]);
   assert.equal(suit.release(true), null);
   // Torn, it holds nothing, and what they pick up is in their arms like anybody else's.
-  Object.assign(pose, { harnessed: false, torn: true, ore: 0 });
+  Object.assign(pose, { harnessed: false, broken: true, ore: 0 });
   walk(60);
   assert.deepEqual(shown(), []);
   assert.ok(suit.core.visible);

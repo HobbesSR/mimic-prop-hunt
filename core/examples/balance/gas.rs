@@ -199,9 +199,9 @@ pub(super) fn report(all: &[Match]) {
     let corroded = |kit: Kit| all.iter().map(|m| m.gas.corroded[kit as usize]).sum::<usize>();
     let rebuilt = |kit: Kit| all.iter().map(|m| m.gas.rebuilds[kit as usize]).sum::<usize>();
     let drill_shifts = all.iter().filter(|m| m.gas.cut_breaks + m.gas.corroded[Kit::Drill as usize] > 0).count();
-    println!("drills sent to the bench in {drill_shifts}/{} shifts, last damage from gas {}, cutting {}, rebuilt {}",
+    println!("drills broken in {drill_shifts}/{} shifts, last damage from gas {}, cutting {}, rebuilt {}",
         all.len(), corroded(Kit::Drill), sum(|s| s.cut_breaks), rebuilt(Kit::Drill));
-    println!("crimpers sent to the bench by gas {}, rebuilt {}", corroded(Kit::Crimper), rebuilt(Kit::Crimper));
+    println!("crimpers broken by gas {}, rebuilt {}", corroded(Kit::Crimper), rebuilt(Kit::Crimper));
     println!("harness tears from gas {}, loaded sprint {}, pin {}, mended on the wearer {}",
         corroded(Kit::Harness), sum(|s| s.sprint_tears), sum(|s| s.pin_tears), rebuilt(Kit::Harness));
     println!("gas spores planted {}, reaching mature {}, spray uses {}, spore hits {}, kills {}", sum(|s| s.planted), sum(|s| s.mature), sum(|s| s.sprays), sum(|s| s.hits), sum(|s| s.kills));

@@ -203,7 +203,7 @@ fn putting_a_worn_tool_back_does_not_clean_it() {
 }
 
 #[test]
-fn gas_eats_every_tool_but_the_wrench_and_bare_hands_mend_them() {
+fn gas_eats_every_tool_but_the_wrench_and_each_wearer_mends_their_own() {
     let mut sim = waking(4, Awake::TOOL_WEAR);
     let tools = [Station::Wrench, Station::Harness, Station::Drill, Station::Crimper];
     sim.shop.rack = [1; 4];
@@ -215,21 +215,24 @@ fn gas_eats_every_tool_but_the_wrench_and_bare_hands_mend_them() {
         a.wear = 0.9999;
     }
     for _ in 0..12 { sim.step(); }
-    assert_eq!(sim.shop.broken, [Kit::Drill, Kit::Crimper]);
-    assert!(sim.actors[1].torn(), "a harness stays on their back");
+    for (a, kit) in sim.actors[1..4].iter().zip([Kit::Harness, Kit::Drill, Kit::Crimper]) {
+        assert!(a.kit == kit && a.spent() && a.working() == Kit::None, "{kit:?} stays on their suit and does nothing");
+    }
     let losses: Vec<_> = sim.events.iter().filter(|e| e.what == What::KitLost).map(|e| e.loss).collect();
     assert_eq!(losses, [Some(KitLoss::Gas); 3]);
     assert!(sim.actors[..4].iter().all(|a| a.alive));
     assert_eq!(sim.actors[0].kit, Kit::Wrench, "whatever else is broken, the wrench starts the way back");
     sim.gas.spores.clear();
-    // Bare hands, at a bench that works.
-    let bench = station(&sim, Station::Bench);
-    assert_eq!(sim.actors[2].kit, Kit::None);
-    for _ in 0..2 { work_at(&mut sim, 2, Focus::Station(bench)); }
-    assert_eq!(sim.shop.rack, [0, 0, 1, 1]);
-    assert!(sim.shop.broken.is_empty());
-    work_at(&mut sim, 1, Focus::Station(bench));
-    assert!(sim.actors[1].harnessed());
+    let (bench, press) = (station(&sim, Station::Bench), station(&sim, Station::KitBench));
+    sim.shop.kits = 0;
+    assert_eq!(sim.offer(3, Focus::Station(press)), None, "a broken crimper makes nothing");
+    assert_eq!(sim.offer(0, Focus::Station(bench)), None, "nobody mends what another wears");
+    for i in 1..4 {
+        let kit = sim.actors[i].kit;
+        work_at(&mut sim, i, Focus::Station(bench));
+        assert!(sim.actors[i].has(kit) && sim.actors[i].wear == 0.0);
+    }
+    assert_eq!(sim.offer(3, Focus::Station(press)), Some(Job::Assemble(press)));
 }
 
 /// Down the trunk and back to the start each second, with whatever they have on.
@@ -309,7 +312,7 @@ fn running_with_a_load_shakes_a_harness_apart_and_walking_does_not() {
     // It gives, and both of them fall.
     pace_about(&mut sim, 0, btn::SPRINT, HARNESS_RUN * 0.5);
     let a = &sim.actors[0];
-    assert!(a.torn() && !a.hauling() && a.kit == Kit::Harness);
+    assert!(a.spent() && !a.hauling() && a.kit == Kit::Harness);
     assert!(sim.events.iter().any(|e| e.loss == Some(KitLoss::Sprint)));
     assert_eq!((sim.cores.len(), sim.heaps.len()), (1, 1));
     // From here on it is only something to wear.
@@ -338,7 +341,7 @@ fn whoever_is_caught_in_a_harness_has_it_torn_and_the_bench_puts_it_back() {
     assert!(sim.actors[0].harnessed() && sim.actors[0].hauling(), "a loose hold is not enough");
     sim.grapple(hunter, 0, false);
     let a = &sim.actors[0];
-    assert!(a.torn() && !a.hauling());
+    assert!(a.spent() && !a.hauling());
     assert!(sim.events.iter().any(|e| e.loss == Some(KitLoss::Pin)));
     assert_eq!((sim.cores.len(), sim.heaps[0].1), (1, 3));
     sim.actors[0].held = Held::No;
@@ -522,8 +525,8 @@ fn no_way_back_from_a_broken_bench_needs_a_kit_or_anything_but_the_wrench() {
     let (vise, bench) = (station(&sim, Station::Bench), station(&sim, Station::KitBench));
     for s in [vise, bench] { eat_through(&mut sim, s); }
     assert!(sim.works[vise].broken && sim.works[bench].broken);
-    sim.shop.snap(Kit::Crimper);
     (sim.shop.rack, sim.shop.kits) = ([1, 0, 0, 0], 0);
+    (sim.actors[1].kit, sim.actors[1].wear) = (Kit::Crimper, 1.0);
     assert_eq!(sim.offer(0, Focus::Station(vise)), None);
     equip(&mut sim, 0, Station::Wrench);
     for s in [vise, bench] {
@@ -532,7 +535,6 @@ fn no_way_back_from_a_broken_bench_needs_a_kit_or_anything_but_the_wrench() {
         assert!(!sim.works[s].broken);
     }
     work_at(&mut sim, 1, Focus::Station(vise));
-    equip(&mut sim, 1, Station::Crimper);
     work_at(&mut sim, 1, Focus::Station(bench));
     assert_eq!(sim.shop.kits, 1);
 }
@@ -671,7 +673,7 @@ fn an_armful_weighs_what_a_cell_does_and_a_drill_cuts_one_in_a_breath() {
 }
 
 #[test]
-fn the_last_cut_pays_out_once_and_sends_the_drill_to_the_bench() {
+fn the_last_cut_pays_out_once_and_leaves_a_broken_drill_on_the_suit() {
     let mut sim = stage(3);
     equip(&mut sim, 0, Station::Drill);
     let aim = aim_at(&mut sim, 0, Focus::Vein(0));
@@ -686,13 +688,12 @@ fn the_last_cut_pays_out_once_and_sends_the_drill_to_the_bench() {
     for _ in 0..(DRILL * 2.0 / DT) as usize { sim.step(); }
     assert_eq!(sim.map.veins[0].left, ORE_CAP - 1);
     assert_eq!(sim.heaps[0].1, 1);
-    assert_eq!((sim.actors[0].kit, sim.actors[0].job), (Kit::None, Job::None));
-    assert_eq!(sim.shop.broken, [Kit::Drill]);
+    assert_eq!((sim.actors[0].kit, sim.actors[0].job), (Kit::Drill, Job::None));
+    assert!(sim.actors[0].spent());
     assert!(sim.events.iter().any(|e| e.what == What::KitLost && e.loss == Some(KitLoss::Cut)));
     let bench = station(&sim, Station::Bench);
     work_at(&mut sim, 0, Focus::Station(bench));
-    assert!(sim.shop.broken.is_empty());
-    equip(&mut sim, 0, Station::Drill);
+    assert!(sim.actors[0].has(Kit::Drill));
     assert_eq!(sim.actors[0].wear, 0.0);
 }
 
@@ -767,7 +768,8 @@ fn a_worn_bit_can_finish_one_root_stage_without_starting_the_next() {
     sim.actors[0].wear = 1.0 - 1.0 / DRILL_LIFE;
     for _ in 0..(UPROOT_STAGE / DT) as usize + 10 { sim.step(); }
     assert_eq!(sim.gas.living(id).unwrap().stage, 2);
-    assert_eq!(sim.shop.broken, [Kit::Drill]);
+    assert!(sim.actors[0].spent());
+    assert_eq!(sim.offer(0, Focus::Root(id)), None, "a broken bit cuts nothing");
     assert!(sim.events.iter().any(|e| e.what == What::KitLost && e.loss == Some(KitLoss::Cut)));
     assert_eq!(sim.actors[0].job, Job::None);
 }
@@ -823,7 +825,6 @@ fn a_dead_miners_tool_is_back_on_its_peg_as_worn_as_it_was() {
     sim.step();
     assert!(!sim.actors[0].alive);
     assert_eq!(sim.actors[0].kit, Kit::None);
-    assert!(sim.shop.broken.is_empty());
     assert_eq!(sim.shop.available(Kit::Crimper), 1);
     assert_eq!(sim.shop.next_wear(Kit::Crimper as usize - 1), 0.6);
     assert_eq!(sim.parts.len(), 1, "what was in its hands lies where it fell");
@@ -862,20 +863,20 @@ fn claws_wreck_a_bench_and_then_need_time_and_only_gas_gets_into_a_machine() {
 }
 
 #[test]
-fn wrench_reduces_splice_and_dial_work() {
+fn wrench_reduces_dial_work_and_a_working_harness_its_own_repair() {
+    // Straps that still hold leave one lead to bridge. Torn ones need them all.
+    for (wear, leads) in [(HARNESS_SLACK, 1), (1.0, 4)] {
+        let mut sim = waking(3, Awake::TOOL_WEAR);
+        (sim.actors[0].kit, sim.actors[0].wear) = (Kit::Harness, wear);
+        let bench = station(&sim, Station::Bench);
+        let aim = aim_at(&mut sim, 0, Focus::Station(bench));
+        sim.steer(0, Input { buttons: btn::USE, ..aim });
+        sim.step();
+        assert_eq!(sim.actors[0].work.last, leads);
+    }
     let mut plain = waking(3, Awake::TOOL_WEAR);
     let mut equipped = waking(3, Awake::TOOL_WEAR);
     equipped.actors[0].kit = Kit::Wrench;
-    for sim in [&mut plain, &mut equipped] {
-        sim.shop.snap(Kit::Drill);
-        let bench = station(sim, Station::Bench);
-        let aim = aim_at(sim, 0, Focus::Station(bench));
-        sim.steer(0, Input { buttons: btn::USE, ..aim });
-        sim.step();
-    }
-    assert_eq!(plain.actors[0].work.last, 4);
-    assert_eq!(equipped.actors[0].work.last, 1);
-    assert!(equipped.actors[0].job_len < plain.actors[0].job_len);
     for sim in [&mut plain, &mut equipped] {
         sim.actors[0].job = Job::None;
         sim.steer(0, Input::default());
@@ -893,36 +894,67 @@ fn wrench_reduces_splice_and_dial_work() {
 }
 
 #[test]
-fn a_bot_releases_the_bench_between_identical_repairs() {
+fn the_bench_takes_whatever_is_broken_on_your_own_suit() {
     let mut sim = waking(3, Awake::TOOL_WEAR);
-    let bench = station(&sim, Station::Bench);
-    sim.shop.snap(Kit::Drill);
-    sim.shop.snap(Kit::Drill);
-    let at = &sim.map.stations[bench];
-    sim.actors[0].pos = sim.nav.nearest(at.pos - V2::facing(at.yaw) * 3.0);
-    sim.actors[0].human = false;
-    for _ in 0..1200 {
-        sim.step();
-        if sim.shop.broken.is_empty() { break; }
+    let vise = station(&sim, Station::Bench);
+    for (kit, wear, mends) in [(Kit::None, 0.0, false), (Kit::Wrench, 0.0, false), (Kit::Drill, 0.9, false), (Kit::Drill, 1.0, true),
+        (Kit::Crimper, 1.0, true), (Kit::Harness, HARNESS_SLACK - 0.01, false), (Kit::Harness, HARNESS_SLACK, true), (Kit::Harness, 1.0, true)] {
+        (sim.actors[0].kit, sim.actors[0].wear) = (kit, wear);
+        assert_eq!(sim.offer(0, Focus::Station(vise)), mends.then_some(Job::Rebuild(vise, kit)), "{kit:?} at {wear}");
     }
-    assert_eq!(sim.shop.available(Kit::Drill), 2);
-    assert!(sim.shop.broken.is_empty());
 }
 
 #[test]
-fn crimper_cannot_rebuild_tools_but_other_miners_can() {
+fn a_tool_set_down_keeps_its_wear_and_anybody_can_take_it() {
     let mut sim = waking(3, Awake::TOOL_WEAR);
-    let vise = station(&sim, Station::Bench);
-    let target = Focus::Station(vise);
-    sim.shop.snap(Kit::Drill);
-    for kit in [Kit::None, Kit::Wrench, Kit::Harness, Kit::Drill, Kit::Crimper] {
-        sim.actors[0].kit = kit;
-        let expected = if kit == Kit::Crimper { None } else { Some(Job::Rebuild(vise, Kit::Drill)) };
-        assert_eq!(sim.offer(0, target), expected, "tool {kit:?}");
+    let tap = |sim: &mut Sim, i: usize| {
+        for buttons in [btn::DROP, 0] {
+            let input = Input { buttons, ..sim.actors[i].input };
+            sim.steer(i, input);
+            sim.step();
+        }
+    };
+    (sim.actors[0].kit, sim.actors[0].wear, sim.actors[0].cells) = (Kit::Harness, 0.5, 1);
+    tap(&mut sim, 0);
+    assert!(sim.actors[0].harnessed() && sim.actors[0].cells == 0, "the load goes first");
+    for (kit, wear) in [(Kit::Harness, 0.5), (Kit::Drill, 1.0)] {
+        (sim.actors[0].kit, sim.actors[0].wear) = (kit, wear);
+        sim.tools.clear();
+        sim.actors[0].job = Job::Draw;
+        sim.actors[0].job_len = 9.0;
+        tap(&mut sim, 0);
+        assert_eq!(sim.actors[0].kit, kit, "not in the middle of something");
+        sim.actors[0].job = Job::None;
+        tap(&mut sim, 0);
+        assert_eq!((sim.actors[0].kit, sim.actors[0].wear), (Kit::None, 0.0));
+        assert_eq!(sim.tools.iter().map(|t| (t.kit, t.wear)).collect::<Vec<_>>(), [(kit, wear)]);
+        assert!(sim.events.iter().any(|e| e.what == What::ToolDropped));
+        tap(&mut sim, 0);
+        assert_eq!(sim.tools.len(), 1, "there is nothing left to put down");
     }
-    sim.actors[0].kit = Kit::Harness;
-    sim.actors[0].wear = HARNESS_SLACK;
-    assert_eq!(sim.offer(0, target), Some(Job::Rebuild(vise, Kit::Harness)));
+    // Somebody else picks it up and mends it.
+    sim.actors[1].kit = Kit::None;
+    let aim = aim_at(&mut sim, 1, Focus::Tool(0));
+    sim.steer(1, Input { buttons: btn::USE, ..aim });
+    sim.step();
+    assert!(sim.actors[1].kit == Kit::Drill && sim.actors[1].spent() && sim.tools.is_empty());
+    let vise = station(&sim, Station::Bench);
+    work_at(&mut sim, 1, Focus::Station(vise));
+    assert!(sim.actors[1].has(Kit::Drill));
+}
+
+#[test]
+fn a_bot_takes_its_broken_drill_to_the_bench_and_keeps_it() {
+    let mut sim = waking(3, Awake::TOOL_WEAR);
+    let bench = station(&sim, Station::Bench);
+    let at = &sim.map.stations[bench];
+    sim.actors[0].pos = sim.nav.nearest(at.pos - V2::facing(at.yaw) * 3.0);
+    (sim.actors[0].human, sim.actors[0].kit, sim.actors[0].wear) = (false, Kit::Drill, 1.0);
+    for _ in 0..1200 {
+        sim.step();
+        if sim.actors[0].wear < 1.0 { break; }
+    }
+    assert!(sim.actors[0].has(Kit::Drill) && sim.tools.is_empty());
 }
 
 #[test]
@@ -952,36 +984,6 @@ fn repair_tools_cover_each_broken_fixture() {
     (sim.actors[0].kit, sim.actors[0].parts) = (Kit::Wrench, true);
     work_at(&mut sim, 0, Focus::Station(pump));
     assert!(sim.running(EXCAVATION) && !sim.actors[0].parts);
-}
-
-#[test]
-fn simultaneous_bench_workers_only_rebuild_the_item_in_the_vise() {
-    let mut sim = waking(3, Awake::TOOL_WEAR);
-    sim.shop.snap(Kit::Drill);
-    sim.shop.snap(Kit::Drill);
-    let target = Focus::Station(station(&sim, Station::Bench));
-    let a = aim_at(&mut sim, 0, target);
-    let b = aim_at(&mut sim, 1, target);
-    for (i, aim) in [(0, a), (1, b)] {
-        sim.steer(i, Input { buttons: btn::USE, ..aim });
-    }
-    sim.step();
-    assert_eq!(sim.actors[0].job, Job::Rebuild(station(&sim, Station::Bench), Kit::Drill));
-    assert_eq!(sim.actors[1].job, sim.actors[0].job);
-    for _ in 0..900 {
-        for (i, aim) in [(0, a), (1, b)] {
-            let actor = &sim.actors[i];
-            let target = actor.work.track.get(actor.work.stop + 1).copied().unwrap_or_default();
-            let pull = (target - actor.work.hand).norm();
-            sim.steer(i, Input { buttons: btn::USE | btn::HAND, mx: pull.x, mz: pull.z, ..aim });
-        }
-        sim.step();
-        if sim.shop.broken.len() < 2 { break; }
-    }
-    sim.step();
-    assert_eq!(sim.shop.broken, vec![Kit::Drill]);
-    assert_eq!(sim.shop.available(Kit::Drill), 1);
-    assert!(sim.actors.iter().all(|actor| !matches!(actor.job, Job::Rebuild(_, _))));
 }
 
 fn shut_lid(sim: &mut Sim, hunter: usize, h: usize) {
@@ -1311,7 +1313,7 @@ fn ordinary_shifts_enable_gear_search_and_gas_wear_only() {
     for _ in 0..600 { sim.step(); }
     assert!(sim.actors[0].wear > 0.0 && sim.actors[1].wear > 0.0);
     assert_eq!(sim.actors[2].wear, 0.0, "the wrench survives gas");
-    assert!(sim.actors[..3].iter().all(|a| a.kit != Kit::None) && sim.shop.broken.is_empty());
+    assert!(sim.actors[..3].iter().all(|a| a.kit != Kit::None) && sim.actors[..3].iter().all(|a| !a.spent()));
 }
 
 #[test]

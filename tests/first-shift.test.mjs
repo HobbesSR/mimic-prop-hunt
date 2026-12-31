@@ -116,12 +116,10 @@ test('every lesson records a film and can be completed through live inputs', () 
       if (item.id === 'relight') assert.ok(solved.now.regions[5].lit && solved.now.regions[5].broken);
       if (item.id === 'kit') assert.ok(solved.now.me.parts && solved.now.shop.kits === 1 && solved.body.kit === KIT.crimper);
       if (item.id === 'bench') {
-        assert.equal(start.shop.bench, KIT.drill);
         assert.equal(start.me.wear, 1);
         assert.equal(solved.now.shop.kits, start.shop.kits);
-        assert.equal(solved.now.me.wear, 0);
-        assert.ok(solved.body.harnessed && !solved.now.shop.bench);
-        assert.equal(solved.now.shop.rack[KIT.drill - 1], 1);
+        assert.equal(solved.body.kit, KIT.none);
+        assert.deepEqual(solved.now.tools.map(t => [t.kit, t.wear]), [[KIT.drill, 0]], 'mended, and left for a partner');
       }
       if (item.id === 'repair') assert.ok(solved.now.regions[5].running && !solved.now.regions[5].lit && !solved.now.me.parts);
       if (item.id === 'valve') assert.ok(!solved.now.regions[1].burst && !solved.now.regions[1].leaking && !solved.now.me.parts && solved.body.kit === KIT.crimper);

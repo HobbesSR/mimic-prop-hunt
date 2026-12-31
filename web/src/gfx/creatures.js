@@ -18,7 +18,7 @@ import { Colony } from './colony.js';
 import { Grasp } from './grasp.js';
 import { curl, foldKnee, glove, gripFrame, minerParts, tuck } from './crew.js';
 import { objectMaterial } from './shaders.js';
-import { kitGeometry, tornHarness } from './workshop.js';
+import { kitGeometry, toolGeometry } from './workshop.js';
 
 const { smoothstep, lerp } = THREE.MathUtils;
 const bracePoint = new THREE.Vector3(), reach = new THREE.Vector3(), pole = new THREE.Vector3();
@@ -506,11 +506,12 @@ export class MinerBody {
   #equip(pose, lifting) {
     const draw = pose.job === JOB.draw, pinned = pose.held === HELD.grappled;
     const { work } = this;
-    const drill = pose.kit === KIT.drill;
+    // With a broken drill they are back to the pick.
+    const drill = pose.kit === KIT.drill && !(pose.broken && work.mining);
     const patch = inUse(pose);
     // Everything but the harness is carried in the hands, where everybody can see whose it is.
     const own = !!pose.kit && pose.kit !== KIT.harness && !work.active && pose.tool !== TOOL.spray && !draw && pose.job !== JOB.scan && !pose.held;
-    this.pick.geometry = drill || own ? kitGeometry(pose.kit) : this.barePick;
+    this.pick.geometry = drill || own ? toolGeometry(pose) : this.barePick;
     const pickParent = drill ? this.chest : this.arms[1].lower;
     if (this.pick.parent !== pickParent) pickParent.add(this.pick);
     this.core.visible = this.cell.loaded;
@@ -520,9 +521,9 @@ export class MinerBody {
     this.wrench.visible = !pinned && !lifting && work.active && patch > 0;
     if (this.wrench.visible) this.wrench.geometry = kitGeometry(patch);
     this.plug.visible = this.wrench.visible && work.marks.span > 0;
-    this.stowed.visible = !!pose.kit && !((drill || own) && this.pick.visible) && !this.wrench.visible;
+    this.stowed.visible = !!pose.kit && !((drill || own) && this.pick.visible) && !this.wrench.visible && !(pose.job === JOB.rebuild && pose.kit !== KIT.harness);
     if (this.stowed.visible) {
-      this.stowed.geometry = pose.torn ? tornHarness() : kitGeometry(pose.kit);
+      this.stowed.geometry = toolGeometry(pose);
       const { at, turn, scale } = STOW[pose.kit];
       this.stowed.position.set(...at);
       this.stowed.rotation.z = turn;
@@ -533,7 +534,7 @@ export class MinerBody {
 
   #work(dt, time, pose, lifting) {
     const { work } = this;
-    const drilling = pose.kit === KIT.drill && this.pick.visible;
+    const drilling = pose.kit === KIT.drill && !pose.broken && this.pick.visible;
     if (lifting) this.cell.pose(this, dt, pose);
     if (drilling) work.drill(this, pose, time, dt);
     if (this.wrench.visible) work.ratchet(this, dt);
