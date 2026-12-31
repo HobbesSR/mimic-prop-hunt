@@ -172,7 +172,7 @@ const cards = {
   save: { role: MINER, path: ['grip', 'spray', 'freed'], line: 'Free your partner.' },
   ore: { role: MINER, path: ['seam', 'heap', 'cart'], line: 'Load the cart.' },
   power: { role: MINER, path: ['cell', 'cell-hauler', 'fed'], line: 'Fill the sockets.' },
-  lift: { role: MINER, path: [['fed', 'loaded'], 'call', 'aboard'], line: 'One rider wins.' },
+  lift: { role: MINER, path: [['fed', 'loaded'], 'call', 'aboard'], line: 'One free miner wins.' },
   twist: { role: 'A reverse prop hunt', line: 'Who brought the toolbox?' },
 };
 const twins = { to: middle, high: 0.93, dist: 3.65, turn: front + off * 0.16, y: 1.2, fov: 43, side: 0.39 };
