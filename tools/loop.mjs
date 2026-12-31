@@ -167,11 +167,12 @@ const MINER = 'Play as a miner', MIMIC = 'Play as a mimic';
 // Hold each pictured instruction across the cut from an action to its consequence.
 const cards = {
   copy: { role: MIMIC, path: ['mimic', 'shell-box', 'box'], line: 'Be the toolbox.' },
+  lure: { role: MIMIC, path: ['calling-box', 'scan', 'walker'], line: 'Fake a gear tag.' },
   trap: { role: MIMIC, path: ['walker', 'box', 'grip'], line: 'Wait for the click.' },
   save: { role: MINER, path: ['grip', 'spray', 'freed'], line: 'Free your partner.' },
   ore: { role: MINER, path: ['seam', 'heap', 'cart'], line: 'Load the cart.' },
   power: { role: MINER, path: ['cell', 'cell-hauler', 'fed'], line: 'Fill the sockets.' },
-  lift: { role: MINER, path: [['fed', 'loaded'], 'call', 'aboard'], line: 'One rider wins.' },
+  lift: { role: MINER, path: [['fed', 'loaded'], 'call', 'aboard'], line: 'One free miner wins.' },
   twist: { role: 'A reverse prop hunt', line: 'Who brought the toolbox?' },
 };
 const twins = { to: middle, high: 0.93, dist: 3.65, turn: front + off * 0.16, y: 1.2, fov: 43, side: 0.39 };
@@ -180,7 +181,8 @@ const twins = { to: middle, high: 0.93, dist: 3.65, turn: front + off * 0.16, y:
  * the bearing `turn`, and `side` puts that to the right of the lettering. */
 const shots = {
   copy: { take: copy, seat: 0, frames: 61, ticks: [16, copy.marks.set + 18], card: 'copy', from: twins },
-  come: { take: bluff, seat: 3, frames: 15, delay: 6, ticks: [4, 62], card: 'trap', from: twins },
+  come: { take: bluff, seat: 3, frames: 15, delay: 6, ticks: [4, 62], card: 'lure', from: twins },
+  sweep: { take: bluff, seat: 3, frames: 18, delay: 6, ticks: [bluff.marks.sweep - 4, bluff.marks.sweep + 50], card: 'lure' },
   caught: { take: bluff, seat: 3, frames: 35, ticks: [bluff.marks.bolt - 26, bluff.marks.bolt + 52], card: 'trap',
     from: { to: reach, high: 0.85, dist: 3.3, turn: bearing(reach, 3.3, turn + off * 1.3, [pitch.wait, pitch.cover]), y: 1.1, fov: 44, side: 0.37 } },
   rescue: { take: bluff, seat: 3, frames: 34, ticks: [bluff.marks.save - 30, bluff.marks.save + 72], card: 'save',
@@ -304,10 +306,10 @@ async function prepare({ shot, title, cradle, seed, crew, hive, dt, W, H, open, 
   place();
   if (shot.from) document.querySelector('#hud').hidden = true;
   else {
-    // Through the two players' eyes. Keep the live trace and the needle,
+    // Through the two players' eyes. Keep the bearing, trace and needle,
     // large enough to read in half a page, with the control hints off.
     document.body.insertAdjacentHTML('beforeend', `<style>
-      #hud > :not(#trace, #breath), #breath :is(kbd, strong, p) { display: none !important; }
+      #hud > :not(#trace, #breath, #bearing), #breath :is(kbd, strong, p) { display: none !important; }
       #trace { scale: 1.48; transform-origin: top; transition: none; }
       #trace p { font-size: 1.4rem; }
       #breath { bottom: 22%; scale: 1.48; }
@@ -331,6 +333,9 @@ async function prepare({ shot, title, cradle, seed, crew, hive, dt, W, H, open, 
       #card .subject:has(> b) { width: calc(2.1 * var(--size)); }
       #card .subject > b { font-size: 6vh; color: var(--bone); }
       #card p { font-size: 7.85vh; line-height: 1.1; font-weight: 700; color: #fff8e8; margin: 0; max-width: 90%; }
+      #view { translate: ${shot.from ? 0 : 18}%; }
+      #hud #bearing { left: 68%; bottom: 12%; scale: 2.2; transform-origin: bottom; }
+      #hud #bearing span { display: none; }
       </style>`);
     const card = document.querySelector('#card');
     card.querySelector('strong').textContent = title.role;
