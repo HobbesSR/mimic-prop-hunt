@@ -11,10 +11,11 @@ const secret = (n) => [n, 0x9e3779b9, 41, 0xfffffff0 - n];
 const start = (seed) => core.privateGame(seed, MINERS, MIMICS, secret(seed));
 const place = (p) => `${p.x},${p.z}`;
 
-for (const awake of [0, AWAKE.salvage]) test(`a client can build the rock and the cradles, and nothing that would give the rest away (awake ${awake})`, () => {
+for (const awake of [0, AWAKE.lightBoard]) test(`a client can build the rock and the cradles, and nothing that would give the rest away (awake ${awake})`, () => {
   const [one, other] = [3, 4].map((n) => core.privateGame(11, MINERS, MIMICS, secret(n), awake));
-  const outline = core.outline({ seed: 11, miners: MINERS, mimics: MIMICS, awake, plan: one.plan() });
-  assert.equal(outline.awake, awake);
+  const outline = core.outline({ seed: 11, miners: MINERS, mimics: MIMICS, awake: one.awake, plan: one.plan() });
+  assert.equal(one.awake, AWAKE.salvage | AWAKE.toolWear | awake);
+  assert.equal(outline.awake, one.awake);
   try {
     const [real, known, elsewhere] = [one, outline, other].map((g) => g.scenery());
     assert.deepEqual(known.sdf, real.sdf);

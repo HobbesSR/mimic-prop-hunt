@@ -342,6 +342,10 @@ test('a tool with nothing to do says so, and lights nothing', () => {
     assert.ok(waymarks({ ...s, ...change }, scenery, { ...me, kit }).every((m) => !m.tool));
   };
   const toolAtBench = { ...s.shop, bench: KIT.drill, vise: { broken: false } };
+  const harness = { kit: KIT.harness, ready: true };
+  assert.match(bayPrompt(STATION.bench, toolAtBench, { ...harness, wear: 0.19 })[1], /rock drill/);
+  assert.match(bayPrompt(STATION.bench, toolAtBench, { ...harness, wear: 0.2 })[1], /tighten your harness/);
+  assert.match(bayPrompt(STATION.bench, toolAtBench, { ...harness, wear: 1 })[1], /put your harness back together/);
   assert.match(bayPrompt(STATION.bench, toolAtBench, { kit: KIT.crimper })[1], /Swap to a wrench or put the crimper back/);
   assert.equal(bayPrompt(STATION.bench, toolAtBench, { kit: KIT.crimper })[0], '');
   for (const kit of [KIT.none, KIT.wrench, KIT.drill]) assert.equal(bayPrompt(STATION.bench, toolAtBench, { kit })[0], 'E');

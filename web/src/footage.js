@@ -39,7 +39,7 @@ export async function cutFilm(core, { game, inputLog }, original, progress) {
 export async function recordCuts(core, setup, report, cuts, progress) {
   const { seed, miners, mimics, awake, inputLog, rider } = setup;
   const { time: end } = readReport(report);
-  const game = core.newGame(seed, miners, mimics, awake);
+  const game = core.recordedGame(seed, miners, mimics, awake);
   try {
     const takes = cuts.map(cut => {
       // Miner slots come first. Only encounters with a known hunter get a

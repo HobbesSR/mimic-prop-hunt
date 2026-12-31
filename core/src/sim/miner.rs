@@ -544,6 +544,10 @@ impl Sim {
         if !complete {
             return;
         }
+        // The last bite still pays out, even if it wears through the bit.
+        if a.kit == Kit::Drill && matches!(job, Job::Mine(_) | Job::Uproot(_)) {
+            self.wear_tool(i, 1.0 / DRILL_LIFE);
+        }
         self.actors[i].job = Job::None;
         match job {
             Job::Search(h) if h >= DISGUISED => {
@@ -597,7 +601,7 @@ impl Sim {
             }
             Job::Uproot(id) => {
                 self.emit(What::Pick, To::All, i as f32, BLOWS as f32, pos);
-                if self.drill_stage(i, id) > 0 {
+                if self.drill_stage(i, id) > 0 && self.actors[i].kit == Kit::Drill {
                     // The bit is seated. Releasing E or losing the root ends this run.
                     self.actors[i].job = job;
                     self.actors[i].job_len += UPROOT_STAGE;
@@ -640,7 +644,7 @@ impl Sim {
             return;
         }
         // Keep the tool up while E is held across layers of rock or consecutive loads.
-        if self.actors[i].focus == target && let Some(next) = self.offer(i, target) {
+        if !self.actors[i].wait_release && self.actors[i].focus == target && let Some(next) = self.offer(i, target) {
             self.begin(i, next);
         }
     }

@@ -33,8 +33,8 @@ export const poses = (before, after, t) => {
 
 /** A match against bots, simulated on this page. */
 export class LocalSession {
-  constructor(core, { seed, miners, mimics, team, awake, record = false }) {
-    this.game = core.newGame(seed, miners, mimics, awake);
+  constructor(core, { seed, miners, mimics, team, awake, recording, record = false }) {
+    this.game = recording ? core.recordedGame(seed, miners, mimics, awake) : core.newGame(seed, miners, mimics, awake);
     this.slot = team === 'spectate' ? 0 : this.game.join(team === 'mimic' ? 1 : 0);
     this.watching = team === 'spectate';
     // Keep only local controls for the lifetime of this solo debrief.

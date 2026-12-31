@@ -49,7 +49,7 @@ const sections = {
   ],
   'At the wall': [
     ['hook', 'Tool hook', 'wrench'], ['wrench', NEEDS.wrench.name], ['crimper', NEEDS.crimper.name, 'wrench'],
-    ['drill', NEEDS.drill.name], ['harness', NEEDS.harness.name, 'cart'], ['bench', 'Repair bench', 'cart'],
+    ['drill', NEEDS.drill.name], ['harness', NEEDS.harness.name, 'cart'], ['bench', 'Repair bench'],
     ['kitBench', 'Kit bench', 'pump'], ['kit', NEEDS.kit.name, 'pump'], ['collar', 'Pipe collar', 'valve'],
   ],
   'Keep it running': [
@@ -72,7 +72,6 @@ function signIndex() {
     group.append(heading);
     for (const [sign, label, mark = sign] of signs) {
       const button = document.createElement('button');
-      if (sign === 'servo') button.className = 'salvage-only';
       button.innerHTML = svg(sign);
       button.firstChild.style.color = SIGN_INK[sign] ?? INK.bone;
       button.insertAdjacentHTML('beforeend', `<span class="subject" aria-hidden="true">${picture(specimens[sign] ?? sign)}</span>`);
@@ -135,9 +134,8 @@ export function guide(team, canPractise) {
     $('#' + tab.getAttribute('aria-controls')).hidden = !selected;
     $(`[data-keys="${tab.dataset.guide}"]`).hidden = !selected;
   }
-  // A room can use different rules from the menu. Keep the selected topic by identity.
-  const salvage = document.body.classList.contains('salvage');
-  articles = [...document.querySelectorAll(`#how-${side} article`)].filter(card => salvage || !card.classList.contains('salvage-only'));
+  // Keep the selected topic by identity when changing sides.
+  articles = [...document.querySelectorAll(`#how-${side} article`)];
   const label = new Option('Jump to topic');
   label.disabled = true;
   $('#chapter').replaceChildren(label, ...articles.map((card, i) => new Option(`${i + 1} · ${card.querySelector('h3').textContent}`, i)));

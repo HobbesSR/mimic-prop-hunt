@@ -20,7 +20,7 @@ fn main() -> io::Result<()> {
     if slots.is_empty() || slots.iter().any(|&s| s >= miners + mimics) {
         return Err(io::Error::other("expected at least one slot in the roster"));
     }
-    let mut sim = Sim::waking(*seed, *miners as usize, *mimics as usize, awake);
+    let mut sim = Sim::waking(*seed, *miners as usize, *mimics as usize, awake.with_defaults());
     let start = target.saturating_sub(60);
     while sim.tick < start && sim.outcome == Outcome::Playing {
         sim.step();

@@ -77,10 +77,10 @@ test('the field guide compares both views, then returns from the film to the spo
   const page = await ready('&seed=7');
   await page.click('#home [data-open=how]');
   await page.click('#brief-skip');
-  const cards = page.locator('#how-miner article:not(.salvage-only)');
-  assert.equal(await page.textContent('#learned'), '0 / 21');
-  assert.equal(await page.locator('#drills [data-film-for=sweep], #drills [data-film-for=lure]').count(), 0);
-  assert.doesNotMatch(await page.textContent('#chapter'), /Follow a gear tag/);
+  const cards = page.locator('#how-miner article');
+  assert.equal(await page.textContent('#learned'), '0 / 24');
+  assert.equal(await page.locator('#drills [data-film-for=sweep], #drills [data-film-for=lure]').count(), 2);
+  assert.match(await page.textContent('#chapter'), /Follow a gear tag/);
   const index = await cards.evaluateAll(list => list.findIndex(c => c.dataset.film === 'drill'));
   assert.ok(index >= 0);
   await page.selectOption('#chapter', { index: index + 1 });
@@ -102,8 +102,8 @@ test('the field guide compares both views, then returns from the film to the spo
 });
 
 test('the recovery guide links the sweep and the fake, including the charge restored on rewind', async () => {
-  const page = await ready('&wake=salvage&seed=7');
-  assert.equal(await page.textContent('#learned'), '0 / 23');
+  const page = await ready('&seed=7');
+  assert.equal(await page.textContent('#learned'), '0 / 24');
   await page.click('#home [data-open=how]');
   await page.click('#brief-skip');
   await page.click('#guide-index');
@@ -144,7 +144,7 @@ test('the recovery guide links the sweep and the fake, including the charge rest
   await finish();
   await page.waitForFunction(() => mh.game.view?.snap.me.lure?.heard > 0);
   assert.equal(await page.getAttribute('#other-view', 'data-film-for'), 'sweep');
-  assert.equal(await page.textContent('#learned'), '0 / 23');
+  assert.equal(await page.textContent('#learned'), '0 / 24');
   await page.keyboard.press('Escape');
   await page.waitForSelector('#drills:not([hidden])');
   await page.setViewportSize({ width: 960, height: 540 });
@@ -194,9 +194,9 @@ test('signs open their card and picture instructions survive the film round trip
   await page.click('#guide-index');
   assert.equal(await page.getAttribute('#guide-index', 'aria-expanded'), 'true');
   const signs = page.locator('#signs button:visible');
-  assert.equal(await signs.count(), 37);
+  assert.equal(await signs.count(), 38);
   assert.ok(await page.getByRole('button', { name: 'Wrench or crimper' }).isVisible());
-  assert.ok(await page.locator('#signs button.salvage-only').isHidden());
+  assert.ok(await page.getByRole('button', { name: 'Servo boost', exact: true }).isVisible());
   assert.equal(await signs.locator('img.mini').count(), await signs.count());
   await signs.locator('img.mini').evaluateAll(images => Promise.all(images.map(image => image.decode())));
   await page.getByRole('button', { name: 'Power cell', exact: true }).click();
@@ -304,9 +304,9 @@ test('film controls work with a keyboard and announce held cues', async () => {
   assert.equal(await page.textContent('#drills h2'), 'Tutorials');
   const tracks = await page.locator('.courses ol').evaluateAll(lists =>
     lists.map(list => Array.from(list.querySelectorAll('button'), button => button.dataset.filmFor)));
-  assert.deepEqual(tracks.map(track => track.length), [7, 7, 7]);
-  assert.deepEqual(tracks[0], ['search', 'decoy', 'cell', 'ore', 'rescue', 'haul', 'lift']);
-  assert.equal(await page.locator('.courses button .route .subject').count(), 42);
+  assert.deepEqual(tracks.map(track => track.length), [8, 8, 8]);
+  assert.deepEqual(tracks[0], ['search', 'sweep', 'decoy', 'cell', 'ore', 'rescue', 'haul', 'lift']);
+  assert.equal(await page.locator('.courses button .route .subject').count(), tracks.flat().length * 2);
   assert.ok(await page.locator('#menu').evaluate(el => el.scrollHeight <= el.clientHeight));
   await page.focus('#drills [data-film-for="call"]');
   assert.equal(await page.getAttribute('.courses h3:has([data-sign=mimic]) img', 'src'), 'assets/guide-latch.webp');

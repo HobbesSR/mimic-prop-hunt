@@ -49,9 +49,9 @@ function signal(cue, view, icon, done) {
 
 /** A coaching card and a line to its subject, in local lessons only. */
 export class Coach {
-  constructor(storage, awake) {
+  constructor(storage) {
     this.storage = storage;
-    this.lessons = lessons.filter(l => !l.awake || l.awake & awake);
+    this.lessons = lessons;
     this.done = new Set();
     try {
       const saved = JSON.parse(storage?.getItem(key) || '[]');

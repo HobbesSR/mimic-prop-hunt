@@ -1,5 +1,5 @@
 // Menus, the frame loop, and the socket.
-import { AWAKE, HELD, LIFT_STATE, RIDE, isReport, loadCore, readReport, waking } from './core.js';
+import { HELD, LIFT_STATE, RIDE, isReport, loadCore, readReport, waking } from './core.js';
 import { isHarm } from './harm.js';
 import { LocalSession, NetSession, clamp, ease, wrap } from './session.js';
 import { Renderer } from './gfx/renderer.js';
@@ -46,7 +46,7 @@ const hud = new Hud();
 let storage;
 try { storage = localStorage; } catch { /* As above. */ }
 const record = new Record(storage);
-const coach = new Coach(storage, awake);
+const coach = new Coach(storage);
 const told = new Report();
 const screening = new Screening(audio, closeStory);
 let core, renderer;
@@ -113,7 +113,6 @@ function enter(session, mode, down = null) {
   Object.assign(game, { session, mode, view: null, paused: false, ended: 0, pull: null, stage: null, down, veil: down ? 1 : 0, watch: null, report: null, seats: new Set() });
   told.close();
   const scenery = session.game.scenery();
-  document.body.classList.toggle('salvage', !!(scenery.awake & AWAKE.salvage));
   renderer.load(scenery, session.game);
   input.active = mode !== 'menu';
   input.guide(null);
@@ -382,7 +381,7 @@ document.addEventListener('click', (e) => {
   else if (b.id === 'watch-film') watchStory();
   else if (open) show(open === 'home' ? back : open);
   else if (side) send({ t: 'side', team: side });
-  else if ('host' in b.dataset) connect({ t: 'host', awake: awake & AWAKE.salvage });
+  else if ('host' in b.dataset) connect({ t: 'host' });
   else if ('leave' in b.dataset || 'quit' in b.dataset) home();
   else if (b.id === 'begin') send({ t: 'begin' });
   else if (b.id === 'resume') resume();

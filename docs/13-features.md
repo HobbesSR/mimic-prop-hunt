@@ -11,7 +11,7 @@
 | Four arms seize a suit, both hands brace and the mouth [swallows the catch](22.4.3.1-swallow.md) | Built | [22.4.3](22.4.3-contact.md) |
 | Suits step around one another, lift cells by the handles, swing the pick into a crystal and turn the machines’ handwheels | Built | [22.4.6](22.4.6-miners.md) |
 | Face a hunter with your head up to block its lunge | Built. [The shell cracks](17.3.10-at-the-lock.md#what-it-settles) before a spring lands | [14.2](14.2-mimics.md#grabbing) |
-| A [scanner](22.4.6-miners.md#inside-the-helmet) and a repellent sprayer | Built. [Gear tags and boosts](14.9-dormant.md#recovery-tags) on trial with `salvage` | [14.1](14.1-miners.md) |
+| Scanner gear sweeps and mimic lures | Built. Search and caches standard | [14.1.1](14.1.1-recovery.md) |
 | Light sears bare skin in proportion to what lands on it: slower legs, weaker grip, slower shape changes. A finished disguise is safe | Built | [14.3](14.3-light-and-acts.md#bright-and-dark) |
 | Spray costs a charge as the jet leaves the can, sends a hunter reeling and leaves a spreading cloud | Built | [14.1](14.1-miners.md#repellent), [14.2](14.2-mimics.md#sprayed) |
 | A pump feeds the crew's tank. A burst shelters the valve and marks the danger on the floor for hunters | Built | [14.7](14.7-gas.md#the-spray-line) |
@@ -27,7 +27,8 @@
 | Repairs share tools and [kits](14.6-workshop.md#repair-kits) from the crimper or the kit maker | Built. [Played by the owner](17.3.7-after-the-foundation.md#in-play) · [Design](42.3.30-wires-and-pipes.md) | [14.6](14.6-workshop.md#mending) |
 | The lift needs cells from under lids | Built. Tools and collars come with fuel or a flare for the finder | [14.6](14.6-workshop.md#finds) |
 | Dug rooms lit by string lights | Built | [14.7](14.7-gas.md#string-lights) |
-| Starting flares, gas wear on tools, a light board to cut, spare cans and a full tool wall | Built and asleep | [14.9](14.9-dormant.md) |
+| Tool wear from gas and completed drill cuts | Built | [14.6](14.6-workshop.md#tool-wear), [14.7](14.7-gas.md#what-suffers) |
+| Light board, flares, cans and full wall | Opt-in solo or sim | [14.9](14.9-dormant.md) |
 | A dead grid leaves the crew in the dark with the same work to do, and hunters stronger by the minute | Built. [Played by the owner](17.3.7-after-the-foundation.md#in-play) · [Bot runs](42.3.31-the-dark-and-the-lift.md) | [14.7](14.7-gas.md#when-the-grid-goes) |
 | Pull a friend out by hand, swinging after the weak side of the arms. Light widens it | Built. [Played by the owner](17.3.7-after-the-foundation.md#in-play) · [Bot test](42.3.43-arms-and-far-rooms.md#swinging-not-timing) | [14.8](14.8-pulling-free.md) |
 | One trunk from the lift, rooms hung off it, dim ends, optional cuts between them and small workings at the ends | Built | [14.4](14.4-lift-and-objectives.md#finding-a-route), [22.6](22.6-mine-and-light.md#the-mine) |

@@ -19,7 +19,7 @@ import { FOOT, TOP, Waymarks, arrange, hang, toolWork, waymarks } from './waymar
 import { FIND } from './gfx/find.js';
 import { cause, stoppage } from './spray-line.js';
 import { urge } from './struggle.js';
-import { NEEDS, PIPE_REPAIR_GEAR, REPAIR_GEAR, bayPrompt, condition, fault, foundTool, gear, haul, oreRoom, peg } from './workshop.js';
+import { NEEDS, PIPE_REPAIR_GEAR, REPAIR_GEAR, bayPrompt, benchTool, condition, fault, foundTool, gear, haul, oreRoom, peg, sweepLabel } from './workshop.js';
 
 const CRADLE = KINDS.findIndex((k) => k.name === 'cell cradle');
 const $ = (s) => document.querySelector(s);
@@ -338,7 +338,7 @@ export class Hud {
         if (!line) this.feed(`${subject} shut the valve in ${SECTORS[e.b]}`, relief, SECTORS[e.b], tapPicture(this.scenery, e.b), 'clear');
         break;
       case 'kitLost':
-        if (!hive && !line) this.feed(`${subject} lost a ${gear[e.b].name.toLowerCase()}. Mend it at the bench`, 'bad', subject, gear[e.b].icon, 'bench');
+        if (!hive && !line) this.feed(`${subject} · ${gear[e.b].short} ${e.b === KIT.harness ? 'torn' : 'broken'} · Repair bench`, 'bad', subject, gear[e.b].icon, 'bench');
         break;
       case 'sporeHit':
         if (you && !(e.b && snap.me.job === JOB.uproot)) {
@@ -649,6 +649,7 @@ export class Hud {
       return ['Make a repair kit', `${s.shop.kits} / ${KIT_RACK} on the rack.`, this.press, ['crimper', 'kitBench', 'kit']];
     }
     if (nearShaft && s.shop.bench && !s.shop.vise.broken && me.kit !== KIT.crimper) {
+      if (benchTool(s.shop, me.kit, s.me.wear) === KIT.harness) return ['Tighten your harness', 'Join one lead.', this.bench, ['harness', 'bench']];
       return [`Mend the ${gear[s.shop.bench].name.toLowerCase()}`, 'Match the leads.', this.bench, ['bench', 'E + mouse', gear[s.shop.bench].icon]];
     }
     const dry = kits?.sector === 5 && s.stock < 6;
@@ -840,7 +841,7 @@ export class Hud {
     const working = alive && m.work && !s.outcome;
     this.root.className = me.mimic ? 'mimic' : !me.alive ? 'miner dead' : working ? 'miner working' : 'miner';
     this.#unveil(s, me, renderer, working);
-    if (working) this.mechanism.draw({ ...m.work, what: m.job === JOB.seal ? this.scenery.stations[m.work.id].what : undefined }, this.#workName(s), m.charges > 0 && me.tool !== TOOL.spray && !m.laden, me.kit);
+    if (working) this.mechanism.draw({ ...m.work, what: m.job === JOB.seal ? this.scenery.stations[m.work.id].what : undefined }, this.#workName(s, me), m.charges > 0 && me.tool !== TOOL.spray && !m.laden, me.kit);
 
     this.dash.draw(s, this.scenery, me.mimic);
     // A hold has that corner of the screen to itself.
@@ -936,7 +937,7 @@ export class Hud {
       this.#say('#flares', `${m.flares} · <kbd>G</kbd> Throw`, true);
       const wears = this.scenery.awake & AWAKE.toolWear && me.kit && me.kit !== KIT.wrench;
       this.#worn(s, m, me, wears);
-      this.#say('#fumes', m.gas > 0.02 ? (wears ? 'Gas corroding your tool' : 'Gas · Suit sealed') : '');
+      this.#say('#fumes', m.gas > 0.02 ? (wears && !me.torn ? 'Gas corroding your tool' : 'Gas · Suit sealed') : '');
       this.#say('#carry', m.parts ? `${svg('kit')}Carrying a repair kit` : (m.core ? svg('cell') : '') + (m.ore ? svg('heap') : '')
         + (m.harnessed ? (m.core || m.ore ? `On your harness: ${haul(m)}` : '') : m.core ? 'Power cell · Too heavy to run' : m.ore ? `${m.ore} richium · Too heavy to run` : ''), true);
       $('#carry').style.color = m.parts ? NEEDS.kit.ink : '';
@@ -965,13 +966,13 @@ export class Hud {
   /** Eyes and hands can be on different props. Both see the same disguise. */
   #prop(s, id) { return propAt(this.scenery, s, id); }
 
-  #workName(s) {
+  #workName(s, me) {
     const m = s.me;
     if (m.job === JOB.search || m.job === JOB.seat) return KINDS[this.#prop(s, m.work.id).kind].says;
     if (m.job === JOB.mine) return `Richium · ${yields(s.veins[m.work.id], false)} loose`;
     if (m.job === JOB.resupply) return 'Resupply';
     if (m.job === JOB.callLift) return 'Call lift';
-    if (m.job === JOB.rebuild) return gear[s.shop.bench]?.name ?? 'Repair bench';
+    if (m.job === JOB.rebuild) return gear[benchTool(s.shop, me.kit, m.wear)]?.name ?? 'Repair bench';
     if (m.job === JOB.assemble) return 'Repair kit';
     const st = this.scenery.stations[m.work.id];
     if (m.job === JOB.repair && st.what !== STATION.machine && st.what !== STATION.valve) return this.#fixture(m.work.id).slice(4);
@@ -1124,17 +1125,13 @@ export class Hud {
     }
     if (busy || !sweep.left) return;
     this.#class('#bearing', 'quiet', sweep.bearing === null);
+    this.#say('#bearing b', sweepLabel(sweep, yaw));
     if (sweep.bearing === null) {
-      this.#say('#bearing b', 'No gear tag in range');
       this.#say('#bearing span', 'Move and sweep again');
       return;
     }
-    // Only the compass turns. Keep the heading sampled at the original position.
     const angle = yaw - sweep.bearing;
-    const points = ['Ahead', 'Ahead right', 'Right', 'Back right', 'Behind', 'Back left', 'Left', 'Ahead left'];
-    const index = Math.round(angle * 4 / Math.PI);
     $('#bearing g').setAttribute('transform', `rotate(${angle * 180 / Math.PI})`);
-    this.#say('#bearing b', `Gear tag · ${points[(index % 8 + 8) % 8]}`);
     this.#say('#bearing span', 'Hold Tab for the search area');
   }
 

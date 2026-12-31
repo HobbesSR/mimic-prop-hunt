@@ -12,7 +12,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 - The reminder to face an attacker with idle hands appears only on a visible, unfolded hunter in front and in reach. During a scan the same advice applies to every prop.
 - Turning the graphics down must not show a miner more. Every level draws the haze, so a figure down the passage stands out equally on all of them.
 - They hear skittering, setting down, the crack of a spring and sonar, placed in space and muffled by rock.
-- A [gear sweep](14.9-dormant.md#recovery-tags) gives its user a sector or a miss. Real and false tags share every cue. Only the answering hunter gets a reply. Neither learns the other's identity or position. Boost receipts and timers are private.
+- A [gear sweep](14.1.1-recovery.md#gear-sweeps) gives its user a sector or a miss. Real and false tags share every cue. Only the answering hunter gets a reply. Neither learns the other's identity or position. Boost receipts and timers are private.
 - An exposed mimic has an amber outline through walls until its tag fades. The outline follows the shell even if the hunter changes shape or sets during the tag.
 - A grappled teammate is outlined in red and named at any distance, because rescue is the point. A miner can see both outlines when the two overlap. A free miner aiming a jet at a hunter in a snare or grapple sees the friend they could free. The cone updates as both move.
 - Only the three sides of a [pull](14.8-pulling-free.md) are told its weak side: whoever pulls, the victim and the hunter. Everybody near hears the heaves.
@@ -40,7 +40,7 @@ What each side may know. The game is about doubt, so a leak here is a bug in the
 
 ## Everyone, afterwards
 
-The report shows every hiding place and everyone's path through the mine. The core refuses to write it while the match is still being played.
+The report shows every hiding place and everyone's path through the mine. It can name the mimic that answered a sweep and the miner who found a boost. The core refuses to write it while the match is still being played.
 
 ## Bots
 

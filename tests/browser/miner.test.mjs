@@ -105,7 +105,7 @@ test('the tool you wear is on a plate and in your hand, and a tool on the floor 
   const [wrench, drill] = await pair('wrench');
   assert.ok(wrench && drill && wrench !== drill);
   await page.keyboard.press('KeyE');
-  await page.waitForFunction(() => document.querySelector('#specialist').textContent === 'Rock drill');
+  await page.waitForFunction(() => document.querySelector('#specialist').textContent === 'Rock drill · 100%');
   await page.waitForFunction(() => mh.renderer.hands.pick.visible);
   assert.deepEqual(await pair('pick'), [drill, wrench]);
   assert.deepEqual(await page.evaluate(() => mh.game.view.snap.tools.map((t) => t.kit)), [KIT.wrench], 'the old one stays where the new one lay');

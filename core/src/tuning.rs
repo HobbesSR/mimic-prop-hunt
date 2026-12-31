@@ -86,7 +86,7 @@ pub const CLOUD_REACH: f32 = 13.0;
 pub const CLOUD_CLEAR: f32 = 5.0;
 /// How many metres of dense gas block recognition for miners.
 pub const GAS_SIGHT: f32 = 7.5;
-/// With tool wear awake, seconds a tool on a suit lasts in a full cloud before the clock adds strain.
+/// Seconds an equipped tool lasts in a full cloud before the clock adds strain.
 /// The wrench never wears out.
 pub const KIT_LIFE: f32 = 31.0;
 /// The earliest a freshly folded shell shivers. It has by `SHIVER_MOST` at the latest.
@@ -125,6 +125,8 @@ pub const LEFT_OUT: u8 = 1;
 pub const SPARE_PAIRS: usize = 1;
 /// Seconds the drill takes over a lump. There is nothing to aim.
 pub const DRILL: f32 = 0.6;
+/// Completed cuts per bit in clean air. One lump or one growth stage makes a cut.
+pub const DRILL_LIFE: f32 = 16.0;
 /// Seat the bit once per hold, then cut through one growth stage at a time.
 pub const UPROOT_SETUP: f32 = 1.2;
 pub const UPROOT_STAGE: f32 = 0.9;

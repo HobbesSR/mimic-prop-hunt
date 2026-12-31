@@ -14,7 +14,7 @@ pub struct Sweep {
     pub origin: V2,
     /// One of eight sectors. Only the snapshot needs the angle in radians.
     pub bearing: Option<u8>,
-    /// For the balance report only. Neither the bots nor the wire use a source handle.
+    /// For the balance report and the finished chronicle. Bots and snapshots never get the handle.
     pub source: Option<usize>,
 }
 

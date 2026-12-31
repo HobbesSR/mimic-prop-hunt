@@ -302,6 +302,8 @@ pub enum What {
     Provisioned,
     /// A miner put a kit back on the rack.
     KitReturned,
+    /// Report only. This miner's sweep picked up this mimic's tag.
+    TagAnswered,
 }
 
 /// Who gets to know.
@@ -574,7 +576,7 @@ pub enum Outcome {
 
 pub struct Sim {
     pub seed: u32,
-    /// Rules switched on for this shift, including any trial in a hosted room.
+    /// Rules for this shift, including any local variants.
     pub awake: Awake,
     pub map: Map,
     pub light: Light,
@@ -636,7 +638,7 @@ impl Sim {
         Self::waking(seed, miners, mimics, Awake::PLAYED)
     }
 
-    /// A shift that also plays by some of the dormant rules, in the same mine.
+    /// Rebuild a particular set of rules, including the mine in an older recording.
     pub fn waking(seed: u32, miners: usize, mimics: usize, awake: Awake) -> Sim {
         let mut rng = Rng::new(seed);
         let (map, _) = Map::with_nav(&mut rng, Self::sockets_for(miners));

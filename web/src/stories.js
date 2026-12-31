@@ -33,8 +33,8 @@ function encounters(report, name, mine = new Set()) {
   const grips = new Map(), saves = new Map();
   const add = (event, type, title, lead, result, score, cast, shot = {}) => {
     const { focus = event, subject = subjects[type], reading, outcome = subject } = shot;
-    // Keep the scanner on screen before a trusted lid opens.
-    const from = Math.max(0, Math.min(focus.time - 4, (reading?.time ?? Infinity) - 2));
+    // Keep the scan or sweep on screen before a trusted lid opens.
+    const from = Math.max(0, Math.min(focus.time - 4, (reading?.time ?? Infinity) - 2, (shot.tag?.time ?? Infinity) - 1));
     const to = Math.min(report.time, event.time + 3);
     if (to <= from) return;
     if (shot.rescue?.length > 2) {
@@ -103,33 +103,53 @@ function encounters(report, name, mine = new Set()) {
         title = e === finish ? 'One miner left' : 'In the jaws';
         score = 47;
       }
+      // Both the miner and the hiding spell must match. Another hunter may have answered nearby.
+      const beforeOpening = what => report.beats.findLast(beat => beat.what === what
+        && beat.a === a && beat.b === hunter && beat.time >= Math.max(trap.from, grip.time - 8)
+        && beat.time <= grip.time);
+      const reading = lied ? beforeOpening('bluffed') : undefined;
+      const tag = trap ? beforeOpening('tagAnswered') : undefined;
       if (trap) {
         type = 'trap';
-        title = lied ? 'It read clear' : 'The last pull';
         score += lied ? 65 : 35;
-        if (lied) result = `The scan was a bluff. ${result}`;
+        // A tag gets its own reveal at the grab. Keep the rescue or loss for the last frame.
+        if (!tag) {
+          title = lied ? 'It read clear' : 'The last pull';
+          if (lied) result = `The scan was a bluff. ${result}`;
+        }
       }
-      const reading = lied ? report.beats.findLast(beat => beat.what === 'bluffed'
-        && beat.a === a && beat.b === hunter && beat.time >= Math.max(trap.from, grip.time - 8)
-        && beat.time <= grip.time) : undefined;
       const subject = trap ? propPicture(trap.kind) : subjects[type];
       const cues = [];
-      if (reading) {
+      const sweepFirst = tag && (!reading || tag.time < reading.time);
+      if (sweepFirst) {
+        cues.push({ time: 0, subject: 'scan', pair: ['scan', 'target'], title: 'A gear sweep', text: `${name(a)} looks for a cell or a drill.` });
+      } else if (reading) {
         cues.push({ time: 0, subject: 'scan', pair: [subject, 'scan'], title: 'The scan', text: `${name(a)} checks ${shape(trap)}.` });
       }
+      if (reading) {
+        cues.push({
+          time: reading.time, subject: 'trusted', pair: [subject, 'trusted'], title: tag ? 'It read clear' : undefined,
+          text: `${name(a)} reaches into ${shape(trap)}.`,
+        });
+      } else if (!tag) {
+        cues.push({ time: 0, subject, pair: trap ? [subject, 'bolt'] : ['mimic', 'walker'],
+          title: trap ? undefined : 'In reach', text: trap ? `${name(a)} reaches into ${shape(trap)}.` : lead });
+      }
+      if (tag) {
+        cues.push({
+          time: tag.time, subject: 'target', pair: ['scan', 'target'], title: 'A gear tag answers',
+          text: `${name(a)} spends a charge. There’s ${shape(trap)} on that bearing.`,
+        });
+        cues.sort((left, right) => left.time - right.time);
+      }
       cues.push({
-        time: reading?.time ?? 0, subject: reading ? 'trusted' : subject,
-        pair: trap ? [subject, reading ? 'trusted' : 'bolt'] : ['mimic', 'walker'],
-        title: trap ? undefined : 'In reach',
-        text: trap ? `${name(a)} reaches into ${shape(trap)}.` : lead,
-      });
-      cues.push({
-        time: grip.time, subject: 'grip', pair: [trap ? subject : 'mimic', 'grip'], title: trap ? undefined : 'In the grip',
-        text: trap ? `${name(hunter)} waited ${wait(trap.to - trap.from)} inside.` : `${name(hunter)} has ${name(a)}.`,
+        time: grip.time, subject: 'grip', pair: [trap ? subject : 'mimic', 'grip'], title: tag ? 'A fake tag' : trap ? undefined : 'In the grip',
+        text: tag ? `${name(hunter)} sent the signal. Now it has ${name(a)}.`
+          : trap ? `${name(hunter)} waited ${wait(trap.to - trap.from)} inside.` : `${name(hunter)} has ${name(a)}.`,
       });
       const outcome = saved ? 'freed' : 'lost';
       add(e, type, title, lead, result, score, cast, {
-        focus: grip, subject, reading, cues, outcome, after: ['grip', outcome], rescue,
+        focus: grip, subject, reading, tag, cues, outcome, after: ['grip', outcome], rescue,
       });
     } else if (e.what === 'bluffed' || e.what === 'scanMimic') {
       const lied = e.what === 'bluffed';

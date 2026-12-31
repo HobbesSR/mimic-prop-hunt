@@ -14,6 +14,7 @@ import { Reel } from './stories.js';
 import { ending } from './stage.js';
 import { cutFilm, tripod, picture } from './footage.js';
 import { loadFilm } from './film-file.js';
+import { recoveryCues, sweepLabel } from './workshop.js';
 
 const $ = s => document.querySelector(s);
 
@@ -87,6 +88,14 @@ function updateCrew(seats, snap) {
     seat.title = `${actorName(a)} · ${label}`;
     seat.setAttribute('aria-label', seat.title);
   }
+}
+
+// Read the selected seat's own instruments directly so a seek is as good as playing through.
+function signalText({ sweep, lure }, yaw) {
+  if (lure?.heard) return 'A miner heard your tag';
+  if (sweep?.left) return `${sweepLabel(sweep, yaw)}\n${Math.floor(sweep.charge)} / ${sweep.capacity} charges`;
+  if (sweep?.boost) return `Servo boost · ${Math.ceil(sweep.boost)}s`;
+  return '';
 }
 
 export class Screening {
@@ -289,6 +298,10 @@ export class Screening {
     const showing = reading && reel.time >= reading.time && reel.time < reading.time + 2.2;
     trace.hidden = hunter || (me.job !== JOB.scan && !showing);
     if (!trace.hidden) drawTrace(trace, view.snap, reading);
+    const signal = $('#story-signal');
+    const message = !wide && !me.work && !me.held ? signalText(me, look.yaw) : '';
+    signal.hidden = !message;
+    if (signal.textContent !== message) signal.textContent = message;
     this.breath.classList.toggle('on', hunter && me.scanned);
     if (hunter && me.scanned) drawBreath(this.breath, me);
     const panel = $('#story-work');
@@ -301,6 +314,7 @@ export class Screening {
       this.mechanism.draw({ ...me.work, what }, take.witness, ready, actor.kit);
     }
     this.size = renderer.size;
+    if (this.playing && !wide) recoveryCues(view, this.frame?.view.snap);
     this.frame = next;
     if (this.playing) {
       this.audio.update(dt, view, look, this.game);

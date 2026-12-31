@@ -6,7 +6,7 @@ import { BROKEN, markup, svg } from './glyphs.js';
 import { MACHINES, SECTORS, SECTOR_PAINT, placeName, sectorAt } from './regions.js';
 import { reaches, stoppage, valveNumber } from './spray-line.js';
 import { valveTag } from './illustrations.js';
-import { NEEDS, fault, gear, has, oreRoom } from './workshop.js';
+import { NEEDS, benchTool, fault, gear, has, oreRoom } from './workshop.js';
 
 export const SPRAY = INK.mist;
 const CELL = INK.cell, ORE = INK.amber, LIFT_INK = INK.lift;
@@ -57,7 +57,11 @@ export function describe(at, s, scenery, me, kind) {
       const free = s.shop.rack.filter(Boolean).length;
       return card('hook', '#cfd6d9', 'Tool wall', [], free ? good(`${free} to take`) : idle('Empty'));
     }
-    case STATION.bench: return card('bench', NEEDS.harness.ink, 'Repair bench', [{ icon: 'harness', text: 'Harness', ink: NEEDS.harness.ink }], good('Ready'));
+    case STATION.bench: {
+      const tool = gear[benchTool(s.shop, me.kit, m.wear)];
+      const of = tool ? [{ icon: tool.icon, text: tool.short, ink: tool.ink }] : [];
+      return card('bench', NEEDS.harness.ink, 'Repair bench', of, tool ? good('Ready to mend') : idle('No repairs'));
+    }
     case STATION.kitBench: return card('kitBench', NEEDS.kit.ink, 'Kit bench', [gives('kit')], s.shop.kits ? good(`${s.shop.kits} of ${KIT_RACK}`) : idle('None left'), s.shop.kits ? [] : [need('crimper')]);
     case STATION.machine: {
       const { name, sign, icon } = MACHINES[at.sector], spent = at.sector === 1 && r.done >= 1;

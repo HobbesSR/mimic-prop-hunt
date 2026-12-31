@@ -1,5 +1,5 @@
-// Capture the named entries from art/stories.json with the installed rules.
-// Run after a build: node tools/record-stories.mjs 3382592944
+// Capture the named entries from art/stories.json with their listed rules.
+// Run after a build: node tools/record-stories.mjs 3349768689
 import { readFile, writeFile } from 'node:fs/promises';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { strict as assert } from 'node:assert';
@@ -38,8 +38,9 @@ const selected = process.argv.slice(2).map(id => {
 });
 if (!selected.length) throw new Error('Supply the seed of each film to record from art/stories.json.');
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
-for (const { seed, miners, mimics, recording, cover, title } of selected) {
-  const game = core.newGame(seed, miners, mimics);
+for (const { seed, miners, mimics, awake, recording, cover, title } of selected) {
+  assert.ok(Number.isInteger(awake), `Set awake in art/stories.json for ${title}`);
+  const game = core.recordedGame(seed, miners, mimics, awake);
   try {
     const film = await cutFilm(core, { game });
     if (!film.takes[cover]) throw new Error('Choose a cover for ' + title);

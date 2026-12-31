@@ -6,7 +6,7 @@ import { FOCUS, HELD, JOB, KINDS, KIT, LIFT_STATE, LOOT, TOOL, decode } from '..
 const { test, ready } = await browser();
 
 test('a held V spends one sweep and Tab shows the same reading after turning', async () => {
-  const page = await ready('&wake=salvage&seed=7');
+  const page = await ready('&seed=7');
   await page.evaluate(() => {
     Object.assign(mh.settings, { ride: false, crew: 4, hive: 3 });
     mh.solo('miner', 7);
@@ -37,7 +37,7 @@ test('a held V spends one sweep and Tab shows the same reading after turning', a
 });
 
 test('a servo cartridge leaves a timed suit bonus after the find fades', async () => {
-  const page = await ready('&wake=salvage&seed=7');
+  const page = await ready('&seed=7');
   const seen = await page.evaluate(loot => {
     mh.solo('miner', 7);
     const { game, input, renderer, hud } = mh;
@@ -214,15 +214,64 @@ test('a radio fault has one home and repeated kit news stays off the dashboard',
   await page.close();
 });
 
+async function checkStoryLayout(page, ...instruments) {
+  const viewport = page.viewportSize();
+  for (const [width, height] of [[480, 320], [568, 320], [640, 360], [800, 450], [568, 501], [1024, 768], [390, 844], [1280, 720]]) {
+    await page.setViewportSize({ width, height });
+    const layout = await page.evaluate(instruments => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const boxes = [...instruments, '.story-caption', '#screening header', '.story-transport', '#story-index'].map(rect);
+      return {
+        collision: boxes.some((box, i) => boxes.slice(i + 1).some(other => overlaps(box, other))),
+        inView: boxes.every(r => r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight),
+      };
+    }, instruments);
+    assert.deepEqual(layout, { collision: false, inView: true }, `${width}x${height} ${instruments.join(' ')}`);
+  }
+  await page.setViewportSize(viewport);
+}
+
+test('a recorded gear sweep and the answering mimic have their own displays on the same tick', async () => {
+  const page = await ready('&seed=7');
+  await page.click('#home [data-open=stories]');
+  await page.locator('#shelf a[href="?film=3349768689"]').click();
+  await page.waitForSelector('#story-controls');
+  const seek = async offset => page.evaluate(offset => {
+    const film = mh.screening;
+    const time = film.reel.current.cues.find(cue => cue.subject === 'target').time;
+    const slider = document.querySelector('#story-time');
+    slider.value = time + offset;
+    slider.dispatchEvent(new Event('input'));
+  }, offset);
+  await seek(0.8);
+  await page.click('#story-camera');
+  await page.waitForSelector('#story-signal');
+  assert.match(await page.textContent('#story-signal'), /Gear tag.*\n0 \/ 2 charges/);
+  await checkStoryLayout(page, '#story-trace', '#story-signal');
+  const tick = await page.evaluate(() => mh.screening.frame.view.snap.me.sweep.tick);
+  await page.click('#story-hunter');
+  await page.waitForFunction(() => document.querySelector('#story-signal').textContent === 'A miner heard your tag');
+  assert.equal(await page.evaluate(() => mh.screening.frame.view.snap.me.lure.tick), tick);
+  await checkStoryLayout(page, '#story-signal', '#story-breath');
+  await seek(-0.5);
+  await page.waitForSelector('#story-signal', { state: 'hidden' });
+  await page.click('#story-wide');
+  await seek(0.5);
+  await page.waitForFunction(() => document.querySelector('#story-title').textContent === 'A gear tag answers');
+  assert.equal(await page.isVisible('#story-signal'), false);
+  await page.close();
+});
+
 test('a trusted scan and the work that follows are visible when rewinding a featured shift', async () => {
   const page = await ready('&seed=7');
   await page.click('#home [data-open=stories]');
   assert.equal(await page.locator('#shelf .route .subject').count(), 9);
   await page.click('#shelf-next');
-  assert.equal(await page.locator('#shelf-count').textContent(), '2 / 2');
-  assert.equal(await page.locator('#shelf a > b').nth(1).textContent(), 'Two at once');
+  assert.equal(await page.locator('#shelf-count').textContent(), '2 / 3');
+  assert.equal(await page.locator('#shelf a > b').last().textContent(), 'Two at once');
   await page.click('#shelf-back');
-  await page.locator('#shelf a').first().click();
+  await page.locator('#shelf a[href="?film=3382592944"]').click();
   await page.waitForSelector('#story-controls', { timeout: 45000 });
   const { index, time, caught, freed, victim } = await page.evaluate(() => {
     const cuts = mh.screening.reel.cuts;
@@ -245,22 +294,7 @@ test('a trusted scan and the work that follows are visible when rewinding a feat
   await page.click('#story-camera');
   await page.waitForSelector('#story-work');
   // At the same instant we need the scan, Vance's hands and the caption.
-  const viewport = page.viewportSize();
-  for (const [width, height] of [[480, 320], [568, 320], [640, 360], [800, 450], [568, 501], [1024, 768], [390, 844], [1280, 720]]) {
-    await page.setViewportSize({ width, height });
-    const layout = await page.evaluate(() => {
-      const rect = selector => document.querySelector(selector).getBoundingClientRect();
-      const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-      const work = rect('#story-work'), trace = rect('#story-trace'), caption = rect('.story-caption');
-      const controls = [rect('#screening header'), rect('.story-transport'), rect('#story-index')];
-      return {
-        collision: overlaps(work, trace) || [caption, ...controls].some(control => overlaps(work, control) || overlaps(trace, control)),
-        inView: [trace, work, caption, ...controls].every(r => r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight),
-      };
-    });
-    assert.deepEqual(layout, { collision: false, inView: true }, `${width}x${height}`);
-  }
-  await page.setViewportSize(viewport);
+  await checkStoryLayout(page, '#story-trace', '#story-work');
   // At the same instant Hush sees the noise of Vance opening the toolbox.
   // A frozen camera change or seek should bring the rings back in silence.
   await page.click('#story-hunter');

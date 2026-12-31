@@ -1,6 +1,6 @@
 // The player is always first in the cast. Locations are in mine 1.
 // Each instruction is passed by a visible consequence in a real local game.
-import { AWAKE, BTN, FOCUS, GRIP, JOB, KIT, LIFT, LIFT_STATE, STATION, TOOL } from '../core.js';
+import { BTN, FOCUS, GRIP, JOB, KIT, LIFT, LIFT_STATE, STATION, TOOL } from '../core.js';
 import { aboard } from '../stage.js';
 import { wrap } from '../session.js';
 import { swingTo, urge } from '../struggle.js';
@@ -25,6 +25,7 @@ const cart = { x: 49.35, z: 11.95 };
 const callBox = miner(50.74, 12.1, 0, -0.2);
 const crimper = miner(56.24, 12.1, -Math.PI / 2, -0.18);
 const kitBench = miner(56.7, 28.75, Math.PI / 2, -0.23);
+const repairBench = miner(39.66, 29.25, -Math.PI / 2, -0.29);
 const valve = { ...miner(74.75, 30.25, -Math.PI / 2, -0.34), lamp: true };
 const cutter = hunter(56.21, kitBench.z, kitBench.yaw, { native: true });
 const spare = miner(48, 14, 0, 0);
@@ -77,6 +78,7 @@ const station = (what, sector, y, offset = 0) => scene => {
 // The handwheel and the kit rack are on opposite sides of the same bench.
 const press = station(STATION.kitBench, 1, 1.56, -0.27);
 const rack = station(STATION.kitBench, 1, 1.07, 0.27);
+const vise = station(STATION.bench, 4, 1.06);
 const draw = {
   key: 'R', title: 'Draw your spray', hint: 'Let go of E. Tap R and wait for the can to come up.',
   demo: BTN.draw, passed: r => r.body.tool === TOOL.spray && r.now.me.job !== JOB.draw,
@@ -290,7 +292,7 @@ const crew = [
     end: 'The harness leaves your hands free for spray. Closed lids can hide drills, wrenches and crimpers too. If you already wear a tool, look for the new one at your feet.',
   },
   {
-    id: 'sweep', title: 'A quiet case', skill: 'Sweep for gear', opposite: 'lure', awake: AWAKE.salvage,
+    id: 'sweep', title: 'A quiet case', skill: 'Sweep for gear', opposite: 'lure',
     intro: 'The last crew tagged their cells and drills. A signal can lead you to a hunter. A quiet case can still pay off.',
     cast: [finder, { ...decoy, set: 0.999 }], shot: [70.9, 1.9, 50.4, 69.34, 0.9, 52.8],
     prepare(r) {
@@ -459,6 +461,22 @@ const workshop = [
     end: 'Your crimper can use that kit on a sealed pipe. For a broken machine, set the kit down with Q and bring a wrench.',
   },
   {
+    id: 'bench', title: 'Back to the wall', skill: 'Rebuild tools',
+    intro: 'Your harness is torn. A broken drill waits in the vise. Mend both at the repair bench with your hands free. Leave the repair kits on the rack.',
+    cast: [repairBench], shot: [38.94, 1.64, 30.62, 40.98, 1.16, 29.25],
+    prepare(r) {
+      r.game.gear(r.slot, KIT.drill, { broken: true });
+      r.game.gear(r.slot, KIT.harness, { torn: true });
+    },
+    steps: [
+      { ...pull('Mend the straps', 'Your harness comes first. Hold E and match every pair. Tighten it before it tears and one lead will do.',
+        r => r.body.harnessed, vise), release: true },
+      pull('Rebuild the drill', 'Hold E again. Your mended harness lets you bridge the panel with one lead. A wrench works too.',
+        r => r.now.shop.rack[KIT.drill - 1] > 0, vise),
+    ],
+    end: 'The drill is back on the wall in the Shaft. Each cut wears it down. Gas also eats drills, crimpers and harnesses.',
+  },
+  {
     id: 'repair', title: 'Wake the pump', skill: 'Mend the pump', opposite: 'short',
     intro: 'Nobody has to mend a machine, but the pump fills the spray line. You have the wrench. All you need is a kit from the bench.',
     cast: [kitBench], shot: [57.36, 1.6, 27.44, 55.15, 1.2, 28.82], radius: 6,
@@ -540,7 +558,7 @@ const workshop = [
       { key: 'Keep holding E', title: 'Cut through the bud', hint: 'Watch the stage count fall. If you let go, your cuts stay but the bit needs to spin up again.',
         demo: BTN.use, delay: 0, guide: lineUp, passed: r => r.now.events.some(e => e.what === 'sporeHit' && !e.b) },
     ],
-    end: 'The last cut kills the root. You kept both sprays, but the drill was loud. Check behind you before moving on.',
+    end: 'Both sprays saved. Each root stage or lump of ore wears the drill. Gas wears it faster. Watch the percentage by the tool. A broken drill goes straight to the repair bench.',
   },
 ];
 
@@ -571,7 +589,7 @@ const hive = [
     end: 'The echo stays where the wave caught the miner. Gold shows tools and cargo. Listen for the next step to tell where they went.',
   },
   {
-    id: 'lure', title: 'Call them over', skill: 'Fake a gear tag', opposite: 'sweep', awake: AWAKE.salvage,
+    id: 'lure', title: 'Call them over', skill: 'Fake a gear tag', opposite: 'sweep',
     intro: 'A miner is about to sweep. You copied a locker outside the Shaft. Your shut door can answer like a cell or a drill.',
     cast: [decoy, finder], shot: [67.9, 1.43, 50.1, 65.09, 0.95, 51.49],
     direct(r) {

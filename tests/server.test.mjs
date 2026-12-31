@@ -67,17 +67,17 @@ async function match(teams) {
   return crew;
 }
 
-test('hosted salvage rules reach every start and cannot be changed by joiners', async (t) => {
+test('hosted shifts give every seat gear search and tool wear, including late joiners', async (t) => {
   const host = client(), joiner = client();
   t.after(() => { host.socket.close(); joiner.socket.close(); });
   await Promise.all([host.open, joiner.open]);
-  host.send({ t: 'host', awake: AWAKE.salvage });
+  host.send({ t: 'host' });
   const code = (await host.told('lobby')).code;
   joiner.send({ t: 'join', code, awake: 63 });
   await joiner.told('lobby');
   host.send({ t: 'begin', awake: 63 });
   const first = await host.told('start');
-  assert.equal(first.awake, AWAKE.salvage);
+  assert.equal(first.awake, AWAKE.salvage | AWAKE.toolWear);
   assert.equal((await joiner.told('start')).awake, first.awake);
   host.start = first;
   await host.until(() => host.snaps.length, 'the first miner snapshot');
@@ -102,15 +102,15 @@ test('hosted salvage rules reach every start and cannot be changed by joiners', 
   assert.equal(host.heard.filter((m) => m.t === 'start')[1].awake, first.awake);
 });
 
-test('room creation accepts only the salvage flag', async (t) => {
-  for (const awake of [undefined, 63, 65, '64', -1]) {
+test('a host cannot override the standard rules', async (t) => {
+  for (const awake of [0, AWAKE.salvage, 63, 65, '64', -1]) {
     const host = client();
     t.after(() => host.socket.close());
     await host.open;
     host.send({ t: 'host', awake });
     await host.told('lobby');
     host.send({ t: 'begin', awake: AWAKE.salvage });
-    assert.equal((await host.told('start')).awake, 0);
+    assert.equal((await host.told('start')).awake, AWAKE.salvage | AWAKE.toolWear);
   }
 });
 

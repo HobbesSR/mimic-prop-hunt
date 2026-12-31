@@ -100,6 +100,12 @@ impl Chronicle {
             self.hear(e, sim.time, &mut ends);
         }
         for (i, a) in sim.actors.iter().enumerate() {
+            // Only the finished report can pair the two private readings. Never emit a live event.
+            if a.sweep.tick == sim.tick && let Some(h) = a.sweep.source && h >= DISGUISED {
+                self.beats.push(Beat {
+                    time: sim.time, what: What::TagAnswered, a: i as f32, b: (h - DISGUISED) as f32, pos: a.sweep.origin,
+                });
+            }
             // A lid worked while folded starts the wait again.
             if a.hidden() && let Some(h) = self.open[i] && self.hides[h].prop.used != a.used {
                 self.hides[h].end = End::Left;
@@ -158,6 +164,11 @@ impl Chronicle {
                 self.fates[a] = Some(self.fate(a, b - 100, End::Opened));
             }
             What::Repelled | What::Misted => ends[a] = End::Stripped,
+            What::Loot if a == Loot::Boost as usize => {
+                if let To::One(opener) = e.to {
+                    self.beats.push(Beat { time, what: What::Salvaged, a: opener as f32, b: e.a, pos: e.pos });
+                }
+            }
 
             What::Bluffed => {
                 let To::One(m) = e.to else { return };
@@ -172,6 +183,7 @@ impl Chronicle {
         let told = matches!(
             e.what,
             What::CoreFed | What::OreBanked | What::Grapple | What::Eaten | What::Freed | What::ScanMimic | What::Bluffed
+                | What::KitLost | What::Rebuilt
                 | What::Blackout | What::Sabotage | What::Relight | What::Act | What::LiftCalled | What::LiftHere | What::LiftGone
         );
         if told {

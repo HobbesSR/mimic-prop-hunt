@@ -10,11 +10,14 @@ import { launch } from './browser.mjs';
 import { savePlate } from './plate.mjs';
 
 const names = process.argv.slice(2);
-for (const name of names) if (!['stories', 'signs', 'portraits'].includes(name) && !Object.hasOwn(plates, name)) throw new Error('Unknown plate ' + name);
+const posters = features.filter(f => !names.length || names.includes('stories') || names.includes('story-' + f.seed));
+for (const name of names) {
+  if (['stories', 'signs', 'portraits'].includes(name) || Object.hasOwn(plates, name)) continue;
+  if (!posters.some(f => name === 'story-' + f.seed)) throw new Error('Unknown plate ' + name);
+}
 const browser = await launch({ width: 960, height: 540 });
 try {
-  // Include the optional lessons in the list. Each film starts its own fixed rules.
-  const page = await browser.open('&seed=7&wake=salvage');
+  const page = await browser.open('&seed=7');
   page.setDefaultTimeout(30_000);
   await page.waitForFunction(() => globalThis.mh?.game.view);
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -74,9 +77,7 @@ try {
       const filename = route.request().url().split('/').at(-1);
       return route.fulfill({ path: `web/assets/${filename}` });
     });
-    const ordinary = new URL(page.url());
-    ordinary.searchParams.delete('wake');
-    await page.goto(ordinary.href);
+    await page.reload();
     await page.waitForFunction(() => globalThis.mh?.game.view);
     await page.click('#home [data-open=how]');
     await page.click('#brief-skip');
@@ -91,21 +92,19 @@ try {
     await print('#signs', 'media/signs.png');
   }
   await page.close();
-  if (!names.length || names.includes('stories')) {
-    for (const { seed, cover, before = 0.5 } of features) {
-      const story = await browser.open(`&film=${seed}`);
-      await story.waitForSelector('#story-controls');
-      await story.addStyleTag({ content: '#screening { visibility: hidden; }' });
-      await story.evaluate(({ cover, before }) => {
-        const film = mh.screening;
-        film.select(cover);
-        film.play(false);
-        film.reel.seek(film.reel.current.time - before);
-        mh.tick(0);
-      }, { cover, before });
-      await savePlate(story, 'story-' + seed, [0.82, 0.5]);
-      await story.close();
-    }
+  for (const { seed, cover, before = 0.5 } of posters) {
+    const story = await browser.open(`&film=${seed}`);
+    await story.waitForSelector('#story-controls');
+    await story.addStyleTag({ content: '#screening { visibility: hidden; }' });
+    await story.evaluate(({ cover, before }) => {
+      const film = mh.screening;
+      film.select(cover);
+      film.play(false);
+      film.reel.seek(film.reel.current.time - before);
+      mh.tick(0);
+    }, { cover, before });
+    await savePlate(story, 'story-' + seed, [0.82, 0.5]);
+    await story.close();
   }
   if (browser.problems.length) throw new Error(browser.problems.join('\n'));
 } finally {

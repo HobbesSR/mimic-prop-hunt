@@ -24,9 +24,9 @@ The miners aren’t completely defenseless. A gas pumped up from the deep happen
 
 [![Seat blue cells and load gold ore. Steady the call box needle in green, then board the lift.](media/first-order.png)](media/first-order.png)
 
-Your first visit to **How to play** or **Tutorials** opens **The shift**. Play a picture or turn the page.
+New here? **How to play** and **Tutorials** open on **The shift**.
 
-Learn the way home first. Yellow signs lead back to the **Shaft**. Hold **Tab** for the map. Fill both gauges to call the lift. The klaxon brings company. Save a burst for the gate.
+Follow yellow signs to the **Shaft**. Hold **Tab** for the map. Fill both gauges to call the lift. Save a burst for the gate.
 
 | Power cells → sockets | Richium → cart |
 | --- | --- |
@@ -35,7 +35,7 @@ Learn the way home first. Yellow signs lead back to the **Shaft**. Hold **Tab** 
 
 **Go in pairs.** One carries. One draws spray with **R**. With both hands full, drawing spray drops your load.
 
-In **Tutorials → Miners**, watch a job, then choose **Try it**. The film waits at each step. Turn on **Continuous** to watch straight through. **Workshop** and **Mimics** show how to keep the mine alive or tear it apart.
+In **Tutorials**, watch either side, then choose **Try it**. The film waits at each step unless you select **Continuous**.
 
 ## Inside the toolbox
 
@@ -51,9 +51,11 @@ In **Tutorials → Miners**, watch a job, then choose **Try it**. The film waits
 | [![One leftward pull will slide the bolt open.](media/bolt.jpg)](media/bolt.jpg) | [![A partner fires green spray at the hunter wrapped around Lindqvist.](media/save.jpg)](media/save.jpg) |
 | Hold **E** and slide the bolt with the mouse. Lost sight of your partner? Release **E** to look up. The bolt waits. | The toolbox opens its arms. One **left click** from the lookout breaks the grip. |
 
-**As a miner**, face an approaching hunter to spoil its lunge. At a lock your eyes are down. Even a head-on attack can catch you. Out of spray? Tap **E** beside a pinned friend and pull with the swing.
+**V** spends a charge to find tagged cells and drills. Hold **Tab** for the search area. Quiet lids can boost your speed and restore a charge. [Gear sweeps](docs/14.1.1-recovery.md)
 
-**As a mimic**, tap **E** to copy a prop. Shut its lid with **F**. Press **Space** to fold, then listen. Wait for the last pull or spring at a turned back with **left click**. A second hunter can take the rescuer. Stop every rider to win. Stow away with a free miner and the crew still wins.
+**Miners**, face a hunter to spoil its lunge. Working a lock leaves you exposed. Out of spray? Tap **E** beside a pinned friend and pull with the swing.
+
+**Mimics**, copy with **E**, shut the lid with **F** and fold with **Space**. Outside the Shaft, tap **E** in a shut case to fake a tag. A ping means a miner heard you. Wait for the last pull or spring at a turned back with **left click**. Stop every rider to win.
 
 ## What changes on the next trip
 
@@ -62,13 +64,17 @@ In **Tutorials → Miners**, watch a job, then choose **Try it**. The film waits
 | ![A harness and a spare flare.](web/assets/guide-find.webp) | ![An orange wheel on the spray line.](web/assets/guide-leak.webp) | ![A purple crown, three drops and a drill.](web/assets/guide-crown.webp) |
 | Every real case pays. A harness frees your hands. Tools and pipe collars come with fuel or, if the tin won’t fit, a flare to throw with **G**. | Hold **Tab**. Trace the pipe to the first red ring. Match its number to the wheel. Shut the leak, then mend it with a wrench and kit. The Refinery still feeds the tank directly. | A folded mimic plants a bud with **G**. Its gas eats machinery. Spray once per stage or aim the rock drill at its foot and hold **E**. Older roots take longer. |
 
-In **How to play**, flip the picture, look up a mark in **Signs** or open **Full rules**. **Watch & practise** stops at each decision. Step back or press **H** for a tip. [Miner controls](docs/14.1-miners.md) · [Mimic tactics](docs/14.2-mimics.md) · [The way out](docs/14.4-lift-and-objectives.md)
+Each cut wears the drill. Gas eats tools too. Practise at the [repair bench](docs/14.6-workshop.md#tool-wear) in **Workshop → Rebuild tools**.
+
+In **How to play**, try **Signs**, **Full rules** or **Watch & practise**. Press **H** for a hint. [Miner controls](docs/14.1-miners.md) · [Mimic tactics](docs/14.2-mimics.md) · [The way out](docs/14.4-lift-and-objectives.md)
 
 ## Watch a shift
 
-In **Shift stories → Two clear scans**, pause as **Vance** checks the toolbox. Switch to **Hush**. See how the hunter fights to keep the trace flat. Now watch **Okafor**. There’s one burst left in that can.
+In **Shift stories → The cart that called**, pause on Okafor’s gear sweep. Switch to Skitter to see who answered.
 
-Your report opens on the **Whole shift**. Follow the trails to see where the crew split up. Choose **Highlights** to jump to an ambush or a rescue. After solo play, pick a chapter or a **hiding place** and choose **Watch in 3D** to see who walked past.
+In **Two clear scans**, switch from Vance to Hush. Watch the hunter fight to keep the trace flat.
+
+After a shift, follow the trails or jump to **Highlights**. After solo play, pick a chapter or hiding place and choose **Watch in 3D**.
 
 ## Join a friend
 

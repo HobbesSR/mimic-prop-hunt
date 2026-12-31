@@ -95,11 +95,17 @@ impl Sim {
     }
 
     /// Give a miner a tool and the load packed by `Game.gear` in web/src/core.js.
-    /// Bits 0–1 count cells, bit 2 adds a repair kit, bit 3 tears the harness and the rest count richium.
+    /// Bits 0–1 count cells, bit 2 adds a repair kit, bit 3 breaks the tool and the rest count richium.
     pub fn testbed_gear(&mut self, slot: usize, kit: Kit, load: i32) {
         let Some(miner) = self.actors.get_mut(slot).filter(|a| a.free_miner()) else { return };
         miner.tool = Tool::Hands;
-        (miner.kit, miner.wear) = (kit, if load & 8 != 0 { 1.0 } else { 0.0 });
+        let broken = load & 8 != 0;
+        if broken && matches!(kit, Kit::Drill | Kit::Crimper) {
+            self.shop.snap(kit);
+            (miner.kit, miner.wear) = (Kit::None, 0.0);
+        } else {
+            (miner.kit, miner.wear) = (kit, if broken && kit == Kit::Harness { 1.0 } else { 0.0 });
+        }
         (miner.cells, miner.parts) = ((load & 3).min(miner.hooks()), load & 4 != 0);
         miner.ore = 0;
         miner.ore = (load >> 4).clamp(0, miner.ore_room());

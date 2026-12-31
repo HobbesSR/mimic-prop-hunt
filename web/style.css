@@ -4,7 +4,6 @@
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; background: #000; color: var(--bone, #e9dfc7); font: 16px/1.45 var(--face); overflow: hidden; }
 [hidden] { display: none !important; }
-body:not(.salvage) .salvage-only { display: none !important; }
 #view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
 kbd { font: 600 0.92em var(--face); padding: 0.05em 0.45em; border: 1px solid currentColor; border-radius: 3px; }
 
@@ -560,8 +559,14 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
     "play play play" auto
     "chapters chapters chapters" auto / 20% 60% 20%;
 }
-#story-trace { grid-area: trace; place-self: start; text-align: center; text-shadow: 0 1px 3px #000; }
+#story-instruments { grid-area: trace; place-self: start; display: grid; gap: .5rem; font-size: clamp(.8rem, 1.45vw, 1.15rem); }
+#story-trace { text-align: center; text-shadow: 0 1px 3px #000; }
 #story-trace canvas { width: min(17vw, 12rem); }
+#story-signal {
+  place-self: start; padding: .45em .7em;
+  background: rgb(2 14 12 / .85); color: var(--mist); border-left: .2em solid currentColor;
+  font-weight: 600; white-space: pre-line; text-wrap: balance;
+}
 #story-work {
   grid-area: work; place-self: center; max-width: min(100%, 87vh); max-height: 100%;
   filter: drop-shadow(0 1rem 2rem #000c); pointer-events: none;
@@ -589,7 +594,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
 #story-hunter { --selected: var(--bruise); }
 .lenses [aria-pressed=true] { background: var(--selected); border-color: var(--selected); color: #080e18; }
 .lenses [aria-pressed=true] .glyph { color: #080e18; --back: var(--selected); }
-#story-breath { position: absolute; pointer-events: none; }
+#story-breath { grid-area: work; place-self: center; max-width: 100%; translate: none; pointer-events: none; }
 #story-pause { width: 6.7rem; }
 .story-transport .glyph { vertical-align: -.16em; width: 1.18em; height: 1.18em; margin-right: .38em; }
 .story-transport [data-sign=step] .glyph, .lenses > i .glyph { margin-right: 0; width: 1.32em; height: 1.32em; vertical-align: -.25em; }
@@ -645,6 +650,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
   #story-work { max-width: 82vw; }
 }
 @media (max-height: 500px) {
+  #screening header { padding-block: .3rem; }
   #story-controls {
     grid-template:
       "trace work" minmax(0, 1fr)
@@ -653,6 +659,7 @@ th, td { text-align: right; padding: 0.3rem 1.1rem 0.3rem 0; } th { color: var(-
       "chapters chapters" auto / 60% 40%;
   }
   #story-work { justify-self: end; max-width: 100%; }
+  #story-instruments { display: flex; align-items: start; }
   #story-trace canvas { width: min(15vw, 34vh); }
   .story-caption { gap: .4rem; }
   .story-caption .subject { width: 2.5rem; height: 2.5rem; }
