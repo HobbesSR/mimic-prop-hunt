@@ -1,5 +1,6 @@
 // Strings of lights in the diggings: one modelled span, bent between the hooks of every cable.
 import * as THREE from 'three';
+import { SIZE } from '../core.js';
 
 /** Where things sit along the model, in metres: the ends, five bulbs, and the height of the cable. */
 const HALF = 1.8, FIXED = [-HALF, -1.44, -0.72, 0, 0.72, 1.44, HALF], LINE = 0.12;
@@ -12,33 +13,34 @@ const hooked = ({ x, y, z, dx, dz }) => {
   return Array.from({ length: n }, (_, i) => { const k = (2 * i + 1) / n - 1; return { x: x + k * dx, y, z: z + k * dz, dx: dx / n, dz: dz / n }; });
 };
 
-/** `cables` are lamps with half their length in `dx` and `dz`. The light comes from the middle of each, and has the colour of the glass. */
+/** Build once per mine. The tip can safely finish inside the rock, so use the
+ * highest roof vertex of any triangle touching the hanger's square metres. */
 export function ceilingBounds(mesh) {
-  const cells = new Map();
+  const stride = SIZE.width + 1, cells = new Float32Array(stride * (SIZE.depth + 1));
   for (let i = 0; i < mesh.length; i += 30) {
     if (mesh[i + 6] !== 2) continue;
-    const xs = [mesh[i], mesh[i + 10], mesh[i + 20]];
-    const zs = [mesh[i + 2], mesh[i + 12], mesh[i + 22]];
+    const ax = mesh[i], bx = mesh[i + 10], cx = mesh[i + 20];
+    const az = mesh[i + 2], bz = mesh[i + 12], cz = mesh[i + 22];
     const top = Math.max(mesh[i + 1], mesh[i + 11], mesh[i + 21]);
-    // Every triangle is no higher than its highest vertex, including at cell edges.
-    for (let x = Math.floor(Math.min(...xs)); x <= Math.floor(Math.max(...xs)); x++) {
-      for (let z = Math.floor(Math.min(...zs)); z <= Math.floor(Math.max(...zs)); z++) {
-        const key = `${x},${z}`;
-        cells.set(key, Math.max(cells.get(key) ?? -Infinity, top));
+    for (let z = Math.floor(Math.min(az, bz, cz)); z <= Math.max(az, bz, cz); z++) {
+      for (let x = Math.floor(Math.min(ax, bx, cx)); x <= Math.max(ax, bx, cx); x++) {
+        const at = x + z * stride;
+        cells[at] = Math.max(cells[at], top);
       }
     }
   }
   return (x, z, radius) => {
-    let top = -Infinity;
-    for (let a = Math.floor(x - radius); a <= Math.floor(x + radius); a++) {
-      for (let b = Math.floor(z - radius); b <= Math.floor(z + radius); b++) {
-        top = Math.max(top, cells.get(`${a},${b}`) ?? -Infinity);
+    let top = 0;
+    for (let a = Math.floor(x - radius); a <= x + radius; a++) {
+      for (let b = Math.floor(z - radius); b <= z + radius; b++) {
+        top = Math.max(top, cells[a + b * stride]);
       }
     }
     return top;
   };
 }
 
+/** `cables` are lamps with half their length in `dx` and `dz`. The light comes from the middle of each, and has the colour of the glass. */
 export function stringLights(cables, shape, glass, ceiling) {
   const spans = cables.flatMap(hooked);
   const { position, normal, color, mat } = shape.attributes, n = position.count;

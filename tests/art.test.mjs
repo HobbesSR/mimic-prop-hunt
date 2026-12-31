@@ -281,12 +281,12 @@ test('fitted plant and wall fixtures leave seeded passages clear', async () => {
     }
   }
 });
+
 test('string hanger tips reach the rendered rock across their rims', async () => {
   const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
   const shape = model('lamp.string'), source = shape.attributes.position;
   let highest = -Infinity;
   for (let i = 0; i < source.count; i++) highest = Math.max(highest, source.getY(i));
-  let contacts = 0;
   for (const seed of [...Array.from({ length: 24 }, (_, i) => i + 1), 37, 175]) {
     const mine = core.newGame(seed, 4, 3), scenery = mine.scenery(), rock = scenery.mesh;
     const lamps = scenery.lamps.filter((lamp) => lamp.dx || lamp.dz);
@@ -310,6 +310,7 @@ test('string hanger tips reach the rendered rock across their rims', async () =>
         continue;
       }
       const x = fitted.getX(i), z = fitted.getZ(i), tip = fitted.getY(i);
+      let hit = false;
       for (const j of cells.get(`${Math.floor(x)},${Math.floor(z)}`) ?? []) {
         const ax = rock[j], az = rock[j + 2], bx = rock[j + 10], bz = rock[j + 12], cx = rock[j + 20], cz = rock[j + 22];
         const det = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
@@ -319,10 +320,10 @@ test('string hanger tips reach the rendered rock across their rims', async () =>
         if (u < -1e-6 || v < -1e-6 || u + v > 1 + 1e-6) continue;
         const height = u * rock[j + 1] + v * rock[j + 11] + (1 - u - v) * rock[j + 21];
         assert.ok(tip >= height - 1e-5, `seed ${seed}, tip ${tip}, rock ${height}`);
-        contacts++;
+        hit = true;
       }
+      if (!hit) assert.ok(wallDistance(scenery.sdf, x, z) < 0, `seed ${seed}, no rock over ${x}, ${z}`);
     }
-    mine.free?.();
+    mine.free();
   }
-  assert.ok(contacts > 0);
 });
