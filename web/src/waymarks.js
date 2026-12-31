@@ -110,9 +110,9 @@ export function waymarks(s, scenery, me, goal) {
   }
   for (const m of marks) m.stops = stops(m.at);
 
-  // One mark for each end of the lift's wall, or it would be a row of them.
+  // One mark per bank, just above the sockets so the open card clears the sign on the wall.
   const empty = s.coresNeeded - s.cores;
-  for (const b of banks(scenery)) add(b, home && empty > 0 && (s.me.core || b.x < LIFT.x === me.x < LIFT.x), 1.9, 'bank');
+  for (const b of banks(scenery)) add(b, home && empty > 0 && (s.me.core || b.x < LIFT.x === me.x < LIFT.x), 1.4, 'bank');
   // One for each region's seams, or a rock face would be a row of them.
   const left = seams(s, scenery, me);
   for (let i = 0; i < SECTORS.length; i++) {

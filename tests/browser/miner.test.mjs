@@ -222,6 +222,36 @@ test('a cradle shows its fault plate only while broken and in ordinary sight', a
   for (const frame of pictures[2]) assert.deepEqual(frame, [null, null, null, null], 'folded sight hides every plate');
 });
 
+test('a longer socket row leaves both lift signs in place and the open cards below them', async () => {
+  const page = await ready('&seed=7');
+  const banks = await page.evaluate(() => {
+    const { game, input, renderer, settings } = mh;
+    return [4, 8].map((crew) => {
+      settings.crew = crew;
+      mh.solo('miner', 7);
+      const { game: sim, slot } = game.session;
+      const signs = [-1, 1].map((side) => {
+        const x = 48 + side * 4.75, yaw = -side * 0.045;
+        sim.wasm.testbed_put(sim.ptr, slot, x, 9.6, 0, 0, yaw, 0, 0, 100 << 20);
+        Object.assign(input, { yaw, pitch: 0 });
+        for (let i = 0; i < 6; i++) mh.tick(1 / 60);
+        const sign = renderer.panels.find(({ position: p }) => Math.abs(p.x - x) < 1 && p.z < 7 && p.z > 6);
+        const p = sign.position, bottom = renderer.project(p.x, p.y - sign.geometry.parameters.height / 2, p.z);
+        const card = document.querySelector('#ways .open:not([hidden]) .card');
+        return { x: p.x, name: card?.querySelector('strong').textContent, gap: card?.getBoundingClientRect().top - bottom.y };
+      });
+      return { sockets: renderer.scenery.sockets.length, signs };
+    });
+  });
+  await page.close();
+  assert.deepEqual(banks.map((bank) => bank.sockets), [6, 8]);
+  assert.deepEqual(banks[0].signs.map((s) => s.x), banks[1].signs.map((s) => s.x));
+  for (const { signs } of banks) for (const { name, gap } of signs) {
+    assert.equal(name, 'Lift sockets');
+    assert.ok(gap > 0, 'the card clears the lettering');
+  }
+});
+
 test('places are marked by their signs and open when you look at them, a tool marks its work, and the plan and the hive go without', async () => {
   const page = await ready('&seed=21');
   await page.click('[data-play=miner]');

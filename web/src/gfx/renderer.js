@@ -515,8 +515,11 @@ export class Renderer {
     const call = this.stations.find((s) => s.what === STATION.lift), art = sign(gatePlates.call);
     this.#bothSides(call.mesh, art);
     const power = sign(gatePlates.bank);
-    // Clear of the pipes, which come down beside the far one.
-    for (const { x, z } of banks(this.scenery)) this.#panel(power, 1.3, 0.3).position.set(x + 0.42 * Math.sign(LIFT.x - x), 2.05, z - 0.3);
+    // The row grows outwards with the crew. Keep the sign over the inner pair, clear of the pipe.
+    for (const { row, z } of banks(this.scenery)) {
+      const [inner, next = inner] = row;
+      this.#panel(power, 1.3, 0.3).position.set((inner.x + next.x) / 2, 2.45, z - 0.3);
+    }
   }
 
   /** The board over the lift gate: what the company still wants before it will bring you up. */
