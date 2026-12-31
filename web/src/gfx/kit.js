@@ -36,7 +36,7 @@ export class MinerKit extends Group {
     const mining = job === JOB.mine || job === JOB.uproot;
     // With a broken drill it is back to the pick.
     const drill = me.kit === KIT.drill && !(me.broken && mining);
-    const patch = inUse({ job, kit: me.kit });
+    const patch = inUse({ job, kit: me.kit, broken: me.broken });
     const ready = me.tool === TOOL.spray && !work;
     // With nothing else to do, the right hand carries whatever the suit wears.
     const own = me.kit === KIT.wrench || me.kit === KIT.crimper;

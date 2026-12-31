@@ -296,7 +296,8 @@ export class Renderer {
     this.heaps = new Transfers(Array.from({ length: 16 }, () => add(sling(1), 0, -9, 0)), {
       rest: ({ snap }) => snap.heaps, took: 'oreTaken', dropped: 'oreDropped', from: () => null, shape: (c) => sling(c.lumps),
     });
-    this.tools = Array.from({ length: 12 }, () => add(kitGeometry(KIT.wrench), 0, -9, 0));
+    this.addTool = () => add(kitGeometry(KIT.wrench), 0, -9, 0);
+    this.tools = Array.from({ length: 12 }, this.addTool);
     this.sticks = Array.from({ length: 10 }, () => add(model('flare'), 0, -9, 0, 0, objectMaterial()));
 
     this.hands = new MinerKit();
@@ -481,6 +482,8 @@ export class Renderer {
 
   /** Tools on the floor, each flat on its back. */
   #leftTools({ tools }) {
+    // A full crew can put more down than anybody expects.
+    while (this.tools.length < tools.length) this.tools.push(this.addTool());
     this.tools.forEach((mesh, i) => {
       const t = tools[i];
       mesh.visible = !!t;

@@ -14,7 +14,7 @@ import { Reel } from './stories.js';
 import { ending } from './stage.js';
 import { cutFilm, tripod, picture } from './footage.js';
 import { loadFilm } from './film-file.js';
-import { recoveryCues, sweepLabel } from './workshop.js';
+import { recoveryCues, soundTool, sweepLabel } from './workshop.js';
 
 const $ = s => document.querySelector(s);
 
@@ -311,7 +311,7 @@ export class Screening {
       const actor = view.actors.get(slot);
       const what = me.job === JOB.seal ? renderer.scenery.stations[me.work.id].what : undefined;
       const ready = me.charges > 0 && actor.tool !== TOOL.spray && !me.laden;
-      this.mechanism.draw({ ...me.work, what }, take.witness, ready, actor.kit);
+      this.mechanism.draw({ ...me.work, what }, take.witness, ready, soundTool(actor));
     }
     this.size = renderer.size;
     if (this.playing && !wide) recoveryCues(view, this.frame?.view.snap);

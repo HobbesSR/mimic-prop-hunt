@@ -13,7 +13,7 @@ import { MinerKit } from '../web/src/gfx/kit.js';
 import { fixedShare } from '../web/src/gfx/limb.js';
 import { model, propGeometry } from '../web/src/gfx/models.js';
 import { Wrap } from '../web/src/gfx/wrap.js';
-import { kitGeometry } from '../web/src/gfx/workshop.js';
+import { kitGeometry, toolGeometry } from '../web/src/gfx/workshop.js';
 
 const miner = {
   slot: 1, name: 1, alive: true, x: 0, z: 0, vx: 0, vz: 0, pitch: 0, yaw: 0,
@@ -163,23 +163,24 @@ test('a tool on the back and a cell out front tip the ribs in opposite direction
 
 test('each tool carried at rest sits in the glove by its own grip', () => {
   const palm = new Vector3(), grip = new Vector3(), rotation = new Quaternion();
-  for (const [kit, tool] of [
+  for (const [kit, tool, broken = false] of [
     [KIT.none, TOOL.pick], [KIT.none, TOOL.spray],
     [KIT.wrench, TOOL.pick], [KIT.crimper, TOOL.pick],
     [KIT.wrench, TOOL.hands], [KIT.crimper, TOOL.hands], [KIT.drill, TOOL.hands],
+    [KIT.drill, TOOL.hands, true], [KIT.drill, TOOL.pick, true], [KIT.crimper, TOOL.hands, true],
   ]) {
     const suit = new MinerBody(1);
-    for (let i = 0; i < 90; i++) suit.update(TICK, i * TICK, { ...miner, kit, tool }, { seen: false });
+    for (let i = 0; i < 90; i++) suit.update(TICK, i * TICK, { ...miner, kit, tool, broken }, { seen: false });
     suit.root.updateMatrixWorld(true);
     const item = tool === TOOL.spray ? suit.spray : suit.pick;
     assert.ok(item.visible && !suit.stowed.visible);
-    if (kit) assert.equal(item.geometry, kitGeometry(kit));
+    if (kit) assert.equal(item.geometry, toolGeometry({ kit, broken }));
     // The shaft runs through the closed hand, a little in front of the wrist and across it.
     const arm = suit.arms[1];
     arm.hand.getWorldQuaternion(rotation).multiply(arm.grip.clone().invert());
     palm.set(-0.055, 0, -0.092).applyQuaternion(rotation).add(arm.hand.getWorldPosition(new Vector3()));
     item.localToWorld(grip.copy(item.geometry.userData.handle));
-    assert.ok(grip.distanceTo(palm) < 1e-3, `kit ${kit}, tool ${tool} misses the palm by ${grip.distanceTo(palm)} m`);
+    assert.ok(grip.distanceTo(palm) < 1e-3, `kit ${kit}, tool ${tool}, broken ${broken} misses the palm by ${grip.distanceTo(palm)} m`);
     suit.dispose();
   }
 });

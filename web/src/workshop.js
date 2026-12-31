@@ -23,7 +23,8 @@ export const soundTool = ({ kit, broken }) => (broken ? KIT.none : kit);
 
 const mending = new Set([JOB.repair, JOB.rebuild, JOB.seal, JOB.fit]);
 /** The tool a job puts to use, if this miner wears the right one. */
-export function inUse({ job, kit }) {
+export function inUse({ job, kit, broken }) {
+  if (broken) return KIT.none;
   return kit === KIT.wrench && mending.has(job) || kit === KIT.crimper && (job === JOB.assemble || job === JOB.repair) ? kit : KIT.none;
 }
 

@@ -42,6 +42,45 @@ test('the harness chore works with an empty or occupied vise', async () => {
   await page.close();
 });
 
+test('a broken tool is never recommended, and every tool on the floor is drawn', async () => {
+  const page = await ready('&seed=7');
+  const seen = await page.evaluate(({ kit, lift, waiting }) => {
+    mh.solo('miner', 7);
+    const view = mh.game.session.frame(1 / 60, mh.input);
+    mh.game.session.frame = () => view;
+    const { snap } = view, miner = view.actors.get(snap.slot);
+    Object.assign(miner, { x: lift.x, z: lift.z, kit: kit.none, broken: false });
+    Object.assign(snap, { time: 90, lift: waiting, grid: 1 });
+    Object.assign(snap.me, { charges: 1, ore: 0, parts: false, core: false, lowFuel: false, light: 1 });
+    for (const region of snap.regions) Object.assign(region, { leaking: false, shorting: false });
+    const tool = (id, wear, far) => ({ kit: id, wear, x: lift.x + far, z: lift.z });
+    const read = (tools, rack = 0, wear = 0) => {
+      snap.tools = tools;
+      snap.shop.rack.fill(0);
+      snap.shop.wear.fill(0);
+      snap.shop.rack[kit.drill - 1] = rack;
+      snap.shop.wear[kit.drill - 1] = wear;
+      mh.tick(1 / 60);
+      return document.querySelector('#task-main').textContent;
+    };
+    return {
+      dropped: read([tool(kit.drill, 1, 1)]),
+      both: read([tool(kit.drill, 1, 1), tool(kit.crimper, 0, 2)]),
+      spent: read([], 1, 1),
+      sound: read([], 1, 0.4),
+      drawn: (read(Array.from({ length: 14 }, (_, i) => tool(1 + i % 4, i % 2, 1 + i / 4))), mh.renderer.tools.filter((t) => t.visible).length),
+      cleared: (read([]), mh.renderer.tools.filter((t) => t.visible).length),
+    };
+  }, { kit: KIT, lift: LIFT, waiting: LIFT_STATE.waiting });
+  assert.doesNotMatch(seen.dropped, /drill/i);
+  assert.equal(seen.both, 'Dropped crimper');
+  assert.doesNotMatch(seen.spent, /drill/i);
+  assert.equal(seen.sound, 'Take the rock drill');
+  assert.equal(seen.drawn, 14);
+  assert.equal(seen.cleared, 0);
+  await page.close();
+});
+
 test('a held V spends one sweep and Tab shows the same reading after turning', async () => {
   const page = await ready('&seed=7');
   await page.evaluate(() => {
@@ -332,6 +371,23 @@ test('a trusted scan and the work that follows are visible when rewinding a feat
   await page.waitForSelector('#story-work');
   // At the same instant we need the scan, Vance's hands and the caption.
   await checkStoryLayout(page, '#story-trace', '#story-work');
+  // The panel shows the pick when the drill on the suit is broken, as it did to the miner.
+  const hands = await page.evaluate((drill) => {
+    const { renderer, screening } = mh, { mechanism } = screening, { draw } = renderer, kits = [];
+    for (const broken of [false, true]) {
+      renderer.draw = (dt, view, ...rest) => {
+        Object.assign(view.actors.get(view.snap.slot), { kit: drill, broken });
+        draw.call(renderer, dt, view, ...rest);
+      };
+      mechanism.draw = (work, name, ready, kit) => { kits.push(kit); };
+      screening.frame = null; // Paused, it draws again only when asked.
+      mh.tick(0);
+    }
+    delete renderer.draw;
+    delete mechanism.draw;
+    return kits;
+  }, KIT.drill);
+  assert.deepEqual([hands[0], hands.at(-1)], [KIT.drill, KIT.none]);
   // At the same instant Hush sees the noise of Vance opening the toolbox.
   // A frozen camera change or seek should bring the rings back in silence.
   await page.click('#story-hunter');

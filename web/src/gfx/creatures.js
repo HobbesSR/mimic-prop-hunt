@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GRIP, HELD, JOB, KIT, TOOL } from '../core.js';
 import { clamp, ease, wrap } from '../session.js';
 import { SUITS } from '../cast.js';
-import { inUse } from '../workshop.js';
+import { inUse, soundTool } from '../workshop.js';
 import { model } from './models.js';
 import { formOf } from './shells.js';
 import { Molt } from './morph.js';
@@ -506,8 +506,8 @@ export class MinerBody {
   #equip(pose, lifting) {
     const draw = pose.job === JOB.draw, pinned = pose.held === HELD.grappled;
     const { work } = this;
-    // With a broken drill they are back to the pick.
-    const drill = pose.kit === KIT.drill && !(pose.broken && work.mining);
+    // It takes both hands to work a drill. A broken one hangs from the right, and they mine with the pick.
+    const drill = soundTool(pose) === KIT.drill;
     const patch = inUse(pose);
     // Everything but the harness is carried in the hands, where everybody can see whose it is.
     const own = !!pose.kit && pose.kit !== KIT.harness && !work.active && pose.tool !== TOOL.spray && !draw && pose.job !== JOB.scan && !pose.held;
@@ -534,7 +534,7 @@ export class MinerBody {
 
   #work(dt, time, pose, lifting) {
     const { work } = this;
-    const drilling = pose.kit === KIT.drill && !pose.broken && this.pick.visible;
+    const drilling = soundTool(pose) === KIT.drill && this.pick.visible;
     if (lifting) this.cell.pose(this, dt, pose);
     if (drilling) work.drill(this, pose, time, dt);
     if (this.wrench.visible) work.ratchet(this, dt);

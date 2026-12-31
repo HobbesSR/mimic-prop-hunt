@@ -491,6 +491,8 @@ export class Hud {
     const leak = this.valves.find((st) => s.regions[st.sector].leaking && away(st, me) < 14);
     if (m.parts && !leak) return this.#fit(s, me);
     const nearShaft = Math.hypot(me.x - LIFT.x, me.z - LIFT.z) < 13;
+    // Never send anybody for a tool that will not work.
+    const hung = (kit) => s.shop.rack[kit - 1] && s.shop.wear[kit - 1] < 1;
     if (m.ore) return ['Load the ore cart', m.harnessed ? 'Running wears the straps.' : 'Drawing spray drops the load.', this.cart, ['heap', 'Hold E', 'cart']];
     if (!this.litOnce && m.light < 0.2 && m.fuel > 0) return ['Headlamp', 'Switch off in light to save fuel.', null, ['F', 'lamp']];
     if (me.broken && !s.shop.vise.broken) return [`Mend your ${gear[me.kit].short.toLowerCase()}`, 'Use the repair bench.', this.bench, [gear[me.kit].icon, 'bench']];
@@ -511,22 +513,22 @@ export class Hud {
       : ['Low fuel', 'Walk unlit or refill.', this.refill, ['refill', 'E + mouse', 'fuel']];
     const chore = this.#chore(s, me, nearShaft);
     if (chore) return chore;
-    if (nearShaft && s.shop.rack[KIT.harness - 1] && s.shop.wear[KIT.harness - 1] < 1 && !s.actors.some((a) => a.alive && a.harnessed) && (!me.kit || s.time > 60)) {
+    if (nearShaft && hung(KIT.harness) && !s.actors.some((a) => a.alive && a.harnessed) && (!me.kit || s.time > 60)) {
       return ['Take the harness', 'Carry two loads at a run.', this.wall, ['harness', ['cell', 'heap']]];
     }
     if (nearShaft && !me.kit && s.time < 18) {
-      const available = [KIT.crimper, KIT.wrench, KIT.drill].find(kit => s.shop.rack[kit - 1]);
+      const available = [KIT.crimper, KIT.wrench, KIT.drill].find(hung);
       if (available) {
         const tool = gear[available];
         return [`Take the ${tool.short.toLowerCase()}`, tool.perk, this.wall, ['hook', 'E', tool.icon]];
       }
     }
-    const left = !me.kit && s.tools.toSorted((a, b) => away(a, me) - away(b, me))[0];
+    const left = !me.kit && s.tools.filter((t) => t.wear < 1).sort((a, b) => away(a, me) - away(b, me))[0];
     if (left && away(left, me) < 30) return [`Dropped ${gear[left.kit].name.toLowerCase()}`, gear[left.kit].perk, left, [gear[left.kit].icon, 'E', 'miner']];
     if (nearShaft && !me.kit && s.time < 60 && !s.shop.rack[KIT.drill - 1] && !s.shop.rack[KIT.harness - 1] && s.shop.hidden[KIT.drill] && s.shop.hidden[KIT.harness]) {
       return ['Two empty hooks', 'Search the diggings.', this.wall, ['case', ['drill', 'harness']]];
     }
-    if (nearShaft && s.shop.rack[KIT.drill - 1] && s.ore < s.quota && soundTool(me) !== KIT.drill) {
+    if (nearShaft && hung(KIT.drill) && s.ore < s.quota && soundTool(me) !== KIT.drill) {
       return ['Take the rock drill', 'Cut the whole seam. Keep watch.', this.wall, ['hook', 'E', 'drill']];
     }
     const lacking = s.ore < s.quota, heap = lacking && s.heaps.toSorted((a, b) => away(a, me) - away(b, me))[0];
