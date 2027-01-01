@@ -63,6 +63,8 @@ export class Renderer {
     this.find = new Find();
     /** Less motion, by the game's own setting. It stills the view and never the mine. */
     this.calm = false;
+    /** How far a frightened miner's view shakes, in radians at full fear. Asleep: 0.004 wakes it. */
+    this.fearShake = 0;
     this.lampCamera = new THREE.PerspectiveCamera(LAMP_ANGLE, 1, 0.09, 18);
     this.lampCamera.layers.set(1);
     this.depthOnly = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
@@ -816,7 +818,7 @@ export class Renderer {
       const captor = view.actors.get(snap.me.heldBy);
       const down = snap.me.held === HELD.grappled ? 0.55 * kneel(captor, me) : 0;
       c.sink = (c.sink ?? 0) + (down - (c.sink ?? 0)) * ease(7, dt);
-      let shake = 0.004 * Math.max(0, snap.me.fear - 50) / 50;
+      let shake = this.fearShake * Math.max(0, snap.me.fear - 50) / 50;
       if (snap.me.held) {
         // Human input already includes the pull. Spectated bots steer independently.
         if (captor && !me.human) {
