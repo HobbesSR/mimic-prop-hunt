@@ -902,6 +902,7 @@ impl Sim {
             })
         })?;
         self.actors[seat].human = true;
+        self.actors[seat].brain.forget_role();
         self.actors[seat].before = u32::MAX;
         Some(seat)
     }

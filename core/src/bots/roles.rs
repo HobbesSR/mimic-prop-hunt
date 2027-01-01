@@ -30,7 +30,7 @@ pub(super) struct Mate {
 }
 
 impl Brain {
-    fn forget_role(&mut self) {
+    pub(crate) fn forget_role(&mut self) {
         self.role = None;
         self.review = 0.0;
     }
@@ -414,6 +414,16 @@ mod tests {
         sim.actors[1].brain.goal = Goal::Visit(sim.map.station(Station::KitBench));
         assert_eq!(before, (1..4).map(|j| sim.guess(&b, j)).collect::<Vec<_>>());
         assert!(before.windows(2).all(|w| w[0] == w[1]) && sim.leave_to(0, &b, Role::Mender));
+    }
+
+    #[test]
+    fn taking_over_the_only_mender_returns_the_key() {
+        let mut sim = crew();
+        sim.actors[0].brain.role = Some(Role::Mender);
+        assert!(!sim.free_place(1, Role::Mender));
+        assert_eq!(sim.join(Team::Miner), Some(0));
+        assert!(sim.free_place(1, Role::Mender));
+        assert_eq!(sim.actors[0].brain.role, None);
     }
 
     #[test]
