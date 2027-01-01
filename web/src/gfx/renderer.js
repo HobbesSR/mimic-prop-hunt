@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { ALIKE, CART_ROLL, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KIT, KIT_RACK, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, ease, lerp, wrap } from '../session.js';
 import { Purchase, bout, urge } from '../struggle.js';
-import { MimicBody, MinerBody, bitePitch, kneel } from './creatures.js';
+import { MimicBody, MinerBody, bitePitch, crowdCutaway, kneel } from './creatures.js';
 import { CrewSpacing } from './crew-spacing.js';
 import { CRADLE, Transfers, sling } from './cell.js';
 import { MinerKit } from './kit.js';
@@ -953,7 +953,7 @@ export class Renderer {
       let crowd = 0;
       if (firstPerson && a.slot !== snap.slot && a.slot !== snap.me.heldBy) {
         const gap = Math.min(Math.hypot(me.x - position.x, me.z - position.z), Math.hypot(me.x - a.x, me.z - a.z));
-        crowd = clamp((0.63 - gap) / 0.31, 0, 1);
+        crowd = crowdCutaway(gap);
       }
       if (a.mimic) {
         body.show(true);
@@ -981,6 +981,7 @@ export class Renderer {
         const hit = view.events.find(e => e.what === 'pick' && e.a === a.slot);
         body.update(dt, this.time, a, {
           cutaway: crowd, threat, sleeves, drag: bouts.get(a.slot), dragged, position, scenery: this.scenery, snap, take, hit, wheels: this.wheels,
+          pullEye: firstPerson && me.job === JOB.pull && a.slot !== snap.slot ? this.camera.position : null,
           // Rubber takes time to bend. A suit out of the picture can keep its old folds.
           seen: this.sight.intersectsSphere(this.around.set(this.around.center.set(position.x, (a.y ?? 0) + 0.9, position.z), 1.5)),
         });

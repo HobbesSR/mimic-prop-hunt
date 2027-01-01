@@ -283,8 +283,14 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
             | (variant << 13)
             | (growing << 15)
             | ((rescue as u32) << 23);
-        let (grip, squeeze, partner) = grip_on(a);
+        let (grip, squeeze, prey) = grip_on(a);
         let (held, by, _) = held_by(sim, a);
+        // Two catches can be within reach. The helper keeps the one they took hold of.
+        let partner = match a.job {
+            Job::Pull(v) => v as f32,
+            _ if grip > 0.0 => prey,
+            _ => by,
+        };
         // A hunter's own tally would tell the crew how many of their clear scans were lies.
         let stats = if view.is_some() && !hive && a.team == Team::Mimic { [0.0; 4] } else { a.stats };
         out.extend_from_slice(&[
@@ -309,7 +315,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
             a.set,
             grip,
             squeeze,
-            if grip > 0.0 { partner } else { by },
+            partner,
             a.tag,
             held,
             a.ore as f32,

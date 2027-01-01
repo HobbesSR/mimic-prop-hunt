@@ -24,7 +24,7 @@ const { smoothstep, lerp } = THREE.MathUtils;
 const bracePoint = new THREE.Vector3(), reach = new THREE.Vector3(), pole = new THREE.Vector3();
 const shank = new THREE.Quaternion(), rolled = new THREE.Euler(0, 0, 0, 'YXZ'), bent = new THREE.Quaternion();
 const across = new THREE.Vector3(1, 0, 0);
-const tow = new THREE.Vector3();
+const tow = new THREE.Vector3(), helmet = new THREE.Vector3();
 const belt = new THREE.Vector3(), waist = new THREE.Vector3();
 /** Under the ball of the foot, where the toe of a boot bends. */
 const tread = new THREE.Vector3(0, -SOLE.ankle, -SOLE.ball);
@@ -57,6 +57,8 @@ class Trail {
     return goal - this.at;
   }
 }
+
+export const crowdCutaway = gap => clamp((0.63 - gap) / 0.31, 0, 1);
 
 // The arms have to pull the boots out from under the miner before the
 // knees can give way. A cart between the two can keep them upright.
@@ -281,14 +283,12 @@ export class MinerBody {
       toe.dispose();
     }
   }
-  update(dt, time, pose, { cutaway = 0, threat, sleeves = false, seen = true, position = pose, scenery, snap, take, hit, wheels, drag, dragged }) {
+  update(dt, time, pose, { cutaway = 0, pullEye, threat, sleeves = false, seen = true, position = pose, scenery, snap, take, hit, wheels, drag, dragged }) {
     // A paused cut can land halfway through a reach. Give the fresh suit
     // one settling pass so its hands get to the work before the frame holds.
     if (this.job === undefined && dt === 0) dt = 0.25;
     this.torso.visible = this.pelvis.visible = !sleeves;
     this.legs[0].thigh.visible = this.legs[1].thigh.visible = !sleeves;
-    this.material.uniforms.uCutaway.value = cutaway;
-    this.head.material.uniforms.uCutaway.value = cutaway;
     const speed = Math.hypot(pose.vx, pose.vz);
     this.pace += (Math.min(speed / 2.6, 1) - this.pace) * ease(13, dt);
     // From a walk, through the usual hurry, to a sprint.
@@ -392,6 +392,15 @@ export class MinerBody {
     const pitch = lerp(pose.pitch, this.neck, this.fall);
     this.head.rotation.x = clamp(pitch - this.chest.rotation.x * (0.8 + 0.12 * this.free), -0.72, 0.8);
     this.head.material.uniforms.uGlow.value = pose.lamp ? 1 : 0;
+    // A rescuer can lean over somebody else's lens. The catch can also be hauled
+    // clear of it while their boots are still close enough to fade.
+    if (pullEye && (hauling || drag?.mine)) {
+      const centre = this.head.localToWorld(helmet.copy(this.head.geometry.boundingSphere.center));
+      const fade = crowdCutaway(centre.distanceTo(pullEye));
+      cutaway = hauling ? Math.max(cutaway, fade) : fade;
+    }
+    this.material.uniforms.uCutaway.value = cutaway;
+    this.head.material.uniforms.uCutaway.value = cutaway;
     this.#work(dt, time, pose, lifting);
     if (seen) this.skin();
   }

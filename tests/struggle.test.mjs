@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { GRIP, HELD, JOB, PULL_ARC } from '../web/src/core.js';
 import { wrap } from '../web/src/session.js';
+import { worksite } from '../web/src/gfx/worksite.js';
 import { Lock, Purchase, bout, grip, swingTo, swungBy, urge } from '../web/src/struggle.js';
 
 const contest = (more) => ({ hold: 0.6, hands: 1, side: 0, half: 0.3, lean: 0, pull: 0, base: 0, ...more });
@@ -55,6 +56,60 @@ test('swinging right looks right, and a catch is dragged to where a good pull lo
   // Everybody else sees the arms come open, and not which way to pull.
   const other = bout({ snap: { slot: 7, me: { contest: null, held: HELD.no } }, actors: new Map([...actors, [7, { slot: 7, x: 9, z: 9 }]]) }).get(1);
   assert.ok(Math.abs(other.hold - 0.6) < 1e-9 && Math.abs(other.x * Math.cos(0.4) - other.z * Math.sin(0.4)) < 1e-9);
+});
+
+test('two catches stay with their own hands even when the other miner is nearer', () => {
+  const left = { slot: 0, x: 0, z: 0, held: HELD.grappled };
+  const right = { slot: 1, x: 1.5, z: 0, held: HELD.grappled };
+  const helper = { slot: 2, x: 1, z: 0, job: JOB.pull, jobT: 0.25, partner: 0 };
+  const others = [
+    { slot: 3, mimic: true, partner: 0, x: -1, z: 0 },
+    { slot: 4, mimic: true, partner: 1, x: 2.5, z: 0 },
+    { slot: 5, x: 0.5, z: 0, job: JOB.none },
+  ];
+  const people = [left, right, helper, ...others];
+  const actors = new Map(people.map(a => [a.slot, a]));
+  const view = (slot, c) => ({ actors, snap: { slot, me: { contest: c, held: actors.get(slot).held }, actors: people } });
+  const own = view(2, contest({ hold: 0.75 }));
+  assert.equal(worksite(helper, {}, own.snap), left);
+  assert.equal(bout(own).get(0).mine, true);
+  assert.equal(bout(view(5, null)).has(1), false, 'the other hunter still has both arms closed');
+
+  const second = actors.get(5);
+  Object.assign(second, { job: JOB.pull, jobT: 0.625, partner: 1 });
+  assert.equal(worksite(second, {}, own.snap), right);
+  const watching = bout(view(4, null));
+  assert.equal(watching.get(0).hold, 0.75);
+  assert.equal(watching.get(1).hold, 0.375);
+  assert.equal(bout(view(3, contest())).get(0).mine, true);
+  assert.equal(bout(view(1, contest())).get(1).mine, true);
+
+  const feel = new Purchase();
+  const strike = { what: 'strike', a: helper.slot, b: 1 };
+  feel.update(1 / 60, { ...view(1, contest()), events: [strike] });
+  assert.equal(feel.tore, 0, 'the other miner cannot feel this heave');
+  feel.update(1 / 60, { ...view(0, contest()), events: [strike] });
+  assert.equal(feel.tore, 1);
+
+  left.held = HELD.no;
+  assert.equal(worksite(helper, {}, own.snap), null, 'release cannot transfer the grip');
+  helper.partner = -1;
+  assert.equal(worksite(helper, {}, own.snap), right, 'older films only have distance');
+});
+
+test('a recorded helper can face the farther of two catches', () => {
+  // Older films have the straight-ahead bearing in the helper's own view.
+  const helper = { slot: 1, x: 0, z: 0, job: JOB.pull, jobT: 0.3, partner: -1 };
+  const far = { slot: 0, x: 0, z: -1, held: HELD.grappled };
+  const near = { slot: 2, x: 0.2, z: -0.5, held: HELD.grappled };
+  const snap = {
+    slot: 1, me: { contest: contest({ base: 0 }) },
+    actors: [helper, far, near, { slot: 3, mimic: true, partner: 0, x: 0, z: -2 }, { slot: 4, mimic: true, partner: 2, x: 1, z: 0 }],
+  };
+  const actors = new Map(snap.actors.map(a => [a.slot, a]));
+  assert.equal(worksite(helper, {}, snap), far);
+  assert.equal(bout({ snap, actors }).get(0).mine, true);
+  assert.equal(worksite(helper, {}, { ...snap, slot: 4 }), near);
 });
 
 test('landing a pull shows at once, grows while you stay on it, and goes when you lose it', () => {
