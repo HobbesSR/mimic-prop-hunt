@@ -47,6 +47,7 @@ export const DIALS = {
   leak: { label: 'Green mist from the pipe', max: 1, turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.valve, region).station, v > 0, v); } },
   // The dashboard's own, which only its scene reads.
   gridLeft: { label: 'Grid', max: 1 },
+  lastCall: { label: 'Last call', max: 90, step: 1, show: (v) => v ? `${v} s` : 'Off' },
   cellsIn: { label: 'Cells in the lift', max: 8, step: 1, show: String },
   boxed: { label: 'Cells nobody has found', max: 8, step: 1, show: String },
   oreIn: { label: 'Richium in the cart', max: 16, step: 1, show: String },
@@ -345,12 +346,12 @@ export const SCENES = [
   {
     id: 'dash', title: 'The dashboard',
     ask: 'What the whole crew shares, with no words but the names of places. On the left, what the lift wants: cells, with a box for each that nobody has found, and richium. In the middle, how steady the grid is. On the right, the spray tank, and what has stopped it. Move everything about. Is anything unclear, and does it hide too much of the mine?',
-    view: 'eyes', dials: { cellsIn: 2, boxed: 3, oreIn: 3, gridLeft: 0.8, shortIn: 0, sprays: 10, stops: 0, called: 0, eight: false, hive: false, lamps: 0.7, headlamps: false },
+    view: 'eyes', dials: { cellsIn: 2, boxed: 3, oreIn: 3, gridLeft: 0.8, shortIn: 0, sprays: 10, stops: 0, called: 0, lastCall: 0, eight: false, hive: false, lamps: 0.7, headlamps: false },
     set(s) { return { things: [s.miner({ x: LIFT.x + 1.2, z: LIFT.z + 8.4 }, { yaw: Math.PI, lamp: false })], pitch: 0 }; },
-    dash({ cellsIn, boxed, oreIn, gridLeft, shortIn, sprays, stops, called, eight }) {
+    dash({ cellsIn, boxed, oreIn, gridLeft, shortIn, sprays, stops, called, lastCall, eight }) {
       const coresNeeded = eight ? 8 : 6, cores = Math.min(cellsIn, coresNeeded);
       const regions = SECTORS.map((_, i) => ({ running: i !== 5 || stops !== 5, burst: i > 0 && i < 5 && i === stops, leaking: false, shorting: i > 0 && i === shortIn, dead: i > 0 && i === shortIn }));
-      return { cores, coresNeeded, toFind: Math.min(boxed, coresNeeded - cores), ore: Math.min(oreIn, eight ? 16 : 8), quota: eight ? 16 : 8, grid: gridLeft, shorts: +!!shortIn, regions, stock: sprays, lift: called, liftT: called === 1 ? 42.3 : 9.4 };
+      return { cores, coresNeeded, toFind: Math.min(boxed, coresNeeded - cores), ore: Math.min(oreIn, eight ? 16 : 8), quota: eight ? 16 : 8, grid: gridLeft, shorts: +!!shortIn, regions, stock: sprays, lift: called, lastCall: called ? 0 : lastCall, liftT: called === 1 ? 42.3 : 9.4 };
     },
   },
   {

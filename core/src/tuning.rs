@@ -31,6 +31,10 @@ pub const ACTS: [Act; 3] = [
 // The clock is how long the shift has to run before nothing about it gets any worse. It brings on the acts and wears
 // things out. It has no say in the lamps.
 pub const CLOCK: f32 = 600.0;
+/// Surface takes the winch out of service at shift change. A trip already booked still runs.
+pub const WINCH_CUTOFF: f32 = 810.0;
+/// How long both sides see the last call counting down.
+pub const LAST_CALL: f32 = 90.0;
 pub const ACT2_AT: f32 = 445.0;
 pub const ACT3_AT: f32 = 262.0;
 /// The share of the load that brings on the second act, if the clock has not.

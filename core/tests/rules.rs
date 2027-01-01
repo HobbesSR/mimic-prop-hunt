@@ -190,6 +190,59 @@ fn a_cell_can_be_borrowed_back_from_the_lift_until_the_winch_has_hold_of_it() {
 }
 
 #[test]
+fn last_call_reaches_both_sides_and_a_loaded_lift_still_needs_the_call() {
+    let end = (WINCH_CUTOFF / DT).round() as u32;
+    let warning = (LAST_CALL / DT).round() as u32;
+    let seconds = |sim: &Sim, slot| {
+        let mut view = Vec::new();
+        mimic_core::snapshot::write(sim, slot, 0, &mut view);
+        view[11]
+    };
+    for dark in [false, true] {
+        let (mut sim, miner, hunter) = stage();
+        load_lift(&mut sim, 0);
+        if dark { sim.grid = 0.0; }
+        sim.clock = 0.0;
+        sim.tick = end - warning - 1;
+        assert_eq!(seconds(&sim, miner), 0.0);
+        sim.step();
+        assert_eq!(seconds(&sim, miner), LAST_CALL);
+        assert_eq!(seconds(&sim, hunter), LAST_CALL);
+        sim.tick = end - 2;
+        sim.step();
+        assert!(sim.can_call() && seconds(&sim, miner) > 0.0);
+        sim.step();
+        assert_eq!(sim.outcome, Outcome::Dark);
+        assert!(!sim.can_call() && sim.actors[miner].alive);
+        assert_eq!(seconds(&sim, hunter), 0.0);
+        sim.step();
+        assert_eq!(sim.events.iter().filter(|e| e.what == What::Over).count(), 1);
+    }
+}
+
+#[test]
+fn a_call_completed_on_the_last_step_gets_a_full_trip() {
+    let call_at = |tick| {
+        let (mut sim, miner, _) = stage();
+        load_lift(&mut sim, 0);
+        let call = station(&sim, Station::Lift);
+        sim.tick = tick;
+        common::drive_job(&mut sim, miner, call);
+        assert_eq!(sim.lift, Lift::Called(LIFT_ETA));
+        sim
+    };
+    // Time the same dial, then start it just early enough to finish on the bell.
+    let end = (WINCH_CUTOFF / DT).round() as u32;
+    let mut sim = call_at(end - call_at(0).tick);
+    assert_eq!(sim.tick, end);
+    run(&mut sim, LIFT_ETA + 0.2);
+    assert!(matches!(sim.lift, Lift::Open(_)));
+    sim.actors[0].pos = LIFT;
+    run(&mut sim, LIFT_HOLD + 0.2);
+    assert_eq!(sim.outcome, Outcome::Escaped);
+}
+
+#[test]
 fn the_cart_waits_by_the_gate_and_rolls_aboard_when_it_opens() {
     let (mut sim, a, _) = stage();
     let inside = |sim: &Sim, p: V2| sim.solids(a).walls.iter().any(|w| w.push(p).0 < 0.0);

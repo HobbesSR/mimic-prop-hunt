@@ -11,7 +11,7 @@ export function result(snap, me) {
   const [scene, note] = {
     [OUTCOME.escaped]: [stowaway ? 'stowaway' : 'aboard', stowaway ? 'A mimic rode up with the crew.' : ''],
     [OUTCOME.eaten]: ['emptyLift', me.mimic ? 'Nobody left.' : 'The company is already hiring.'],
-    [OUTCOME.dark]: ['lampOff', 'The lift fell past the gate.'],
+    [OUTCOME.dark]: ['lampOff', 'The winch shut down before the crew called the lift.'],
     [OUTCOME.abandoned]: ['emptyLift', 'The lift left empty.'],
   }[outcome];
   if (!me.mimic) {

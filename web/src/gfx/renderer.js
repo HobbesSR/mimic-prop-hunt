@@ -542,7 +542,7 @@ export class Renderer {
   }
   #drawBoard(s) {
     const charge = Math.ceil(s.grid * 100);
-    const key = [s.cores, s.ore, s.canCall, s.lift, Math.ceil(s.liftT), charge].join();
+    const key = [s.cores, s.ore, s.canCall, s.lift, Math.ceil(s.liftT || s.lastCall || 0), charge].join();
     if (key === this.boardKey) return;
     this.boardKey = key;
     liftBoard(this.boardArt, s, charge);
