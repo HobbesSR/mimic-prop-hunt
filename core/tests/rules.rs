@@ -1232,6 +1232,44 @@ fn a_second_hunter_cannot_set_over_a_pinned_miner() {
 }
 
 #[test]
+fn a_hunter_on_foot_can_interrupt_a_teammates_fold() {
+    let mut sim = pincer();
+    sim.actors[0].pos = sim.actors[1].pos;
+    for hunter in &mut sim.actors[2..] {
+        hunter.set = 0.0;
+        hunter.setting = false;
+        hunter.body = 0.0;
+    }
+    let landing = sim.fold_site(3).expect("clear floor");
+    sim.actors[2].pos = landing - v2(0.0, 1.2);
+    press(&mut sim, 3, btn::SET);
+    sim.step();
+    assert!(sim.actors[3].setting);
+
+    // Back into the spot while the other hunter is folding.
+    sim.steer(2, Input { mz: -1.0, ..Input::default() });
+    run(&mut sim, 0.2);
+    assert!(sim.fold_site(3).is_none());
+    assert!(!sim.actors[3].setting);
+    press(&mut sim, 2, 0);
+    sim.actors[2].vel = V2::default();
+    let teammate = sim.actors[2].pos;
+    press(&mut sim, 3, 0);
+    sim.step();
+    press(&mut sim, 3, btn::SET);
+    run(&mut sim, 1.0);
+    assert_eq!(sim.actors[2].pos, teammate);
+    assert!(!sim.actors[3].setting);
+
+    sim.steer(2, Input { mz: 1.0, ..Input::default() });
+    press(&mut sim, 3, 0);
+    run(&mut sim, 0.4);
+    press(&mut sim, 3, btn::SET);
+    run(&mut sim, 2.0);
+    assert!(sim.actors[3].hidden());
+}
+
+#[test]
 fn a_disguise_cannot_bury_a_dropped_cell() {
     let mut sim = pincer();
     let hunter = 3;

@@ -1995,8 +1995,8 @@ impl Sim {
         })
     }
 
-    /// A shell fits the furniture. Leave the miner and a teammate's
-    /// catch where they are, even if the struggle started mid-fold.
+    /// Fit the shell to the furniture and other disguises. Leave room
+    /// for everyone's feet, even if they walked in mid-fold.
     pub fn fold_site(&self, m: usize) -> Option<V2> {
         let hunter = &self.actors[m];
         let mut shell = hunter.disguise().solid();
@@ -2005,14 +2005,13 @@ impl Sim {
         if self.cores.iter().chain(&self.parts).chain(self.heaps.iter().map(|h| &h.0)).chain(self.tools.iter().map(|t| &t.at)).any(|&cell| shell.push(cell).0 < FIXTURE_RADIUS) {
             return None;
         }
-        for other in &self.actors {
-            if !other.alive || other.escaped {
+        for (i, other) in self.actors.iter().enumerate() {
+            if i == m || !other.alive || other.escaped || other.hidden() {
                 continue;
             }
             let radius = match other.team {
                 Team::Miner => WALK_RADIUS,
-                Team::Mimic if other.victim().is_some() => HUNTER_RADIUS,
-                _ => continue,
+                Team::Mimic => HUNTER_RADIUS,
             };
             if shell.push(other.pos).0 < radius {
                 return None;
