@@ -802,7 +802,11 @@ impl Sim {
             },
             Goal::Follow(j) => {
                 let other = &self.actors[j];
-                other.free_miner() && (other.human || self.last_load(other) || self.map.sector_at(other.pos) != BASE)
+                // A spare escort is for the load. Otherwise a minder who finishes a
+                // repair can turn to guard the escort and leave both waiting.
+                let escort = other.carrying() || b.role == Some(Role::Minder);
+                other.free_miner() && (other.human || self.last_load(other)
+                    || escort && self.map.sector_at(other.pos) != BASE)
             }
             _ => false,
         }
@@ -1568,6 +1572,27 @@ mod tests {
     }
 
     #[test]
+    fn a_spare_escort_moves_on_once_the_minder_has_used_the_kit() {
+        let mut sim = Sim::new(42, 3, 1);
+        let pump = sim.map.stations.iter().position(|s| s.what == Station::Machine && s.sector == EXCAVATION).unwrap();
+        sim.actors[0].pos = sim.map.stations[pump].pos;
+        sim.actors[1].pos = sim.actors[0].pos + v2(1.0, 0.0);
+        sim.actors[0].parts = true;
+        let escort = Brain { goal: Goal::Follow(0), role: Some(Role::Loader), ..Brain::default() };
+        assert!(sim.still_wants(1, &escort));
+
+        // The minder turns to watch their escort. Somebody has to lead.
+        sim.actors[0].parts = false;
+        let minder = Brain { goal: Goal::Follow(1), role: Some(Role::Minder), ..Brain::default() };
+        assert!(sim.still_wants(0, &minder));
+        assert!(!sim.still_wants(1, &escort));
+
+        // A person can still call someone along with empty hands.
+        sim.actors[0].human = true;
+        assert!(sim.still_wants(1, &escort));
+    }
+
+    #[test]
     fn one_miner_escorts_the_last_load_while_another_watches_the_route() {
         let mut sim = Sim::new(42, 3, 1);
         sim.dark.fill(true);
@@ -1586,6 +1611,7 @@ mod tests {
 
         sim.map.veins[deep].left = ORE_CAP - LOOSE + 2;
         assert_eq!(sim.choose(1, &mut b), Goal::Follow(0));
+        assert!(sim.still_wants(1, &Brain { goal: Goal::Follow(0), ..Brain::default() }));
         sim.actors[1].pos = sim.actors[0].pos + v2(1.0, 0.0);
         assert_eq!(sim.choose(2, &mut b), Goal::Board);
         let post = sim.guard_post(2, 0.0);
