@@ -2,6 +2,7 @@
 // actor's pose for this instant, and the events since the last frame.
 import { BTN, TICK, DISGUISED, LIFT_STATE, GRIP, HELD, JOB, changingShape, decode } from './core.js';
 import { Harm } from './harm.js';
+import { samePanel, workDirection } from './work.js';
 
 const TAU = Math.PI * 2;
 export const wrap = (a) => a - TAU * Math.round(a / TAU);
@@ -30,6 +31,15 @@ export const poses = (before, after, t) => {
   const was = new Map(before?.actors.map((a) => [a.slot, a]));
   return new Map(after.actors.map((a) => [a.slot, blend(was.get(a.slot), a, t)]));
 };
+
+// Draw a moving hand between simulation steps or network snapshots.
+// Contacts and new stops are immediate. Input always sees the actual track.
+function workPose(before, after, t) {
+  const work = after.me.work, old = before?.me.work;
+  if (!work || !old || before.slot !== after.slot || old.stop !== work.stop) return work;
+  if ((old.x === work.x && old.z === work.z) || !samePanel(old, work) || !workDirection(work)) return work;
+  return { ...work, x: lerp(old.x, work.x, t), z: lerp(old.z, work.z, t) };
+}
 
 /** A match against bots, simulated on this page. */
 export class LocalSession {
@@ -73,10 +83,12 @@ export class LocalSession {
       this.owed -= TICK;
       this.step(input.sample());
     }
-    const actors = poses(this.before, this.now, this.owed / TICK);
+    const fraction = this.owed / TICK;
+    const actors = poses(this.before, this.now, fraction);
+    const work = workPose(this.before, this.now, fraction);
     const events = this.events;
     this.events = [];
-    return { snap: this.now, actors, events, harm: this.harm, lead: this.owed };
+    return { snap: this.now, actors, work, events, harm: this.harm, lead: this.owed };
   }
   possess(hive) {
     const slot = this.game.possess(this.slot, hive);
@@ -192,7 +204,7 @@ export class NetSession {
     const batch = [];
     while (this.owed >= TICK) {
       this.owed -= TICK;
-      const i = { ...input.sample(), seq: ++this.seq };
+      const i = { ...input.sample(this.pending), seq: ++this.seq };
       i.pressed = i.buttons & ~this.buttons;
       this.buttons = i.buttons;
       batch.push(i);
@@ -239,7 +251,7 @@ export class NetSession {
     const events = this.events;
     this.events = [];
     // What you press now lands on the server this much after the snapshot.
-    return { snap: last, actors, events, harm: this.harm, lead: this.pending.length * TICK };
+    return { snap: last, actors, work: workPose(previous, last, fraction), events, harm: this.harm, lead: this.pending.length * TICK };
   }
   possess(hive) {
     this.socket.send(JSON.stringify({ t: 'possess', hive }));

@@ -35,7 +35,7 @@ export function gesture(name) {
     const using = face.slice(4);
     const other = using.startsWith('mouse') ? 'Mouse' : using;
     if (!faces.has(other)) return '';
-    return key('E', 'hold') + '<b aria-hidden="true">+</b>' + key(other, 'move');
+    return key('E', 'hold') + '<b aria-hidden="true">+</b>' + key(other, other === 'Mouse' ? 'move' : 'tap');
   }
   if (/^(Keep holding|Hold) /.test(face)) {
     mode = 'hold';
