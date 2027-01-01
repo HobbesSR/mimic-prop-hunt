@@ -1,7 +1,8 @@
 // A spectator sees the job and the aim on approach. The operator alone
 // knows the exact mechanism. Use the same footprint for every lookalike.
 import { Box3, Ray, Vector3 } from 'three';
-import { BLOWS, GAS, HELD, JOB, KINDS, STATION } from '../core.js';
+import { BLOWS, GAS, JOB, KINDS, STATION } from '../core.js';
+import { pullTarget } from '../struggle.js';
 import { model, stationGeometry } from './models.js';
 
 const stations = {
@@ -15,11 +16,7 @@ const box = new Box3();
 
 export function worksite(pose, scenery, snap) {
   if (!scenery) return null;
-  if (pose.job === JOB.pull) {
-    const caught = snap?.actors.filter((a) => a.held === HELD.grappled && a.slot !== pose.slot) ?? [];
-    const away = (a) => Math.hypot(a.x - pose.x, a.z - pose.z);
-    return caught.length ? caught.reduce((a, b) => (away(b) < away(a) ? b : a)) : null;
-  }
+  if (pose.job === JOB.pull) return pullTarget(pose, snap);
   const prop = pose.job === JOB.search || pose.job === JOB.seat;
   const mine = pose.job === JOB.mine;
   const root = pose.job === JOB.uproot;
