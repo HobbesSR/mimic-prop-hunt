@@ -315,6 +315,8 @@ pub enum What {
     TagAnswered,
     /// A miner set their tool down on purpose.
     ToolDropped,
+    /// Report only. This hunter first came into this miner's view.
+    FirstSight,
 }
 
 /// Who gets to know.
@@ -1203,10 +1205,11 @@ impl Sim {
             return;
         }
         self.advance();
+        // The report sees the same landing step as the first crew snapshot.
+        self.descent = self.descent.saturating_sub(1);
         let mut chronicle = std::mem::take(&mut self.chronicle);
         chronicle.observe(self);
         self.chronicle = chronicle;
-        self.descent = self.descent.saturating_sub(1);
     }
 
     fn advance(&mut self) {

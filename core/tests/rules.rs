@@ -235,6 +235,26 @@ fn the_hive_can_copy_and_set_while_the_lift_is_descending() {
 }
 
 #[test]
+fn the_report_remembers_first_sight_from_landing_even_under_a_disguise() {
+    let (mut sim, miner, hunter) = stage();
+    sim.descend(DESCENT_STEPS);
+    face_off(&mut sim, miner, hunter, 4.0);
+    sim.actors[miner].lamp = true;
+    while sim.descending() {
+        assert!(!sim.miner_sees(miner, hunter));
+        sim.step();
+    }
+    let landed = sim.time;
+    assert!(sim.actors[hunter].hidden() && sim.miner_sees(miner, hunter));
+    assert!(sim.chronicle.hides.iter().any(|h| h.slot == hunter && h.from < landed));
+    run(&mut sim, 0.5);
+    let sightings: Vec<_> = sim.chronicle.beats.iter().filter(|b| b.what == What::FirstSight)
+        .map(|b| (b.time, b.a as usize, b.b as usize)).collect();
+    assert_eq!(sightings, [(landed, hunter, miner)]);
+    assert!(!sim.events.iter().any(|e| e.what == What::FirstSight));
+}
+
+#[test]
 fn the_shaft_stays_clear_until_landing() {
     let (mut sim, _miner, hunter) = stage();
     let (x, z, _, _) = LIFT_DOORS[0];

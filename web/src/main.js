@@ -258,9 +258,10 @@ input.onLock = (locked) => { if (!locked && input.active && !game.ended) pause()
 
 function finish(view) {
   const { snap, actors } = view, all = [...actors.values()];
-  const how = results(snap, all, a => hud.name(a));
   const story = game.report ?? game.session.game.report();
-  const report = story && readReport(story), titles = !story ? [] : told.open({ report, scenery: renderer.scenery, actors: all, name: (slot) => hud.name(actors.get(slot)), mine: game.seats });
+  const report = story && readReport(story);
+  const how = results(snap, all, a => hud.name(a), report);
+  const titles = !story ? [] : told.open({ report, scenery: renderer.scenery, actors: all, name: (slot) => hud.name(actors.get(slot)), mine: game.seats });
   written(view, report, titles, how);
   $('.report').classList.toggle('untold', !story);
   $('#watch-film').hidden = !story || !game.session.inputLog || !told.cuts.length;

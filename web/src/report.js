@@ -26,7 +26,7 @@ function subject(key) {
   return icon;
 }
 
-export function results(snap, actors, name) {
+export function results(snap, actors, name, report) {
   const me = snap.actors.find(a => a.slot === snap.slot);
   const ending = result(snap, me);
   showPicture($('#over-picture'), ending.portrait);
@@ -49,11 +49,11 @@ export function results(snap, actors, name) {
     seat.setAttribute('aria-label', seat.title);
     return seat;
   }));
-  scoreboard(actors, me.slot, name);
+  scoreboard(actors, me.slot, name, report);
   return ending.how;
 }
 
-export function scoreboard(actors, me, name) {
+export function scoreboard(actors, me, name, report) {
   function header(team, stats) {
     const row = el('tr');
     row.append(el('th', team));
@@ -70,6 +70,13 @@ export function scoreboard(actors, me, name) {
   const rows = hive => actors.filter(a => a.mimic === hive).map(a => {
     const row = el('tr', '', a.slot === me ? 'you' : '');
     const person = el('td', name(a));
+    if (hive && report) {
+      const fold = report.hides.find(h => h.slot === a.slot)?.from;
+      const sight = report.beats.find(b => b.what === 'firstSight' && b.a === a.slot)?.time;
+      const when = t => t == null ? 'never' : `${t.toFixed(2)} s`;
+      person.title = `First fold ${when(fold)} · First in a miner’s view ${when(sight)}`;
+      person.setAttribute('aria-label', `${person.textContent} · ${person.title}`);
+    }
     const id = el('span', '', 'suit');
     id.style.color = hive ? MIMIC : suitInk(a);
     id.innerHTML = svg(hive ? 'mimic' : 'miner');
