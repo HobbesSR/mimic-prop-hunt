@@ -65,8 +65,10 @@ impl Sim {
         let trolley = cart(CART_WAITS);
         let parked = matches!(self.lift, Lift::Waiting | Lift::Called(_));
         b.obstacles.retain(|prop| {
-            if me.pos.dist(prop.c) > LOOK_RANGE { return false; }
-            if *prop == trolley { return parked; }
+            let near = me.pos.dist(prop.c) <= LOOK_RANGE;
+            if *prop == trolley { return parked && near; }
+            // A detour can take us out of sight of the very prop that forced it.
+            if !near { return b.bypassed.contains(&prop.c); }
             if !self.in_view(me, prop.c) { return true; }
             self.actors.iter().any(|a| a.pos == prop.c && a.hidden() && a.disguise().solid() == *prop)
         });

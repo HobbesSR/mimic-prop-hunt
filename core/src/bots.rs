@@ -73,6 +73,8 @@ pub struct Brain {
     path: Vec<V2>,
     at: usize,
     path_to: V2,
+    /// Props blocking the shorter path while we take the long way round.
+    bypassed: Vec<V2>,
     /// The remembered prop sealing the passage beyond the last waypoint.
     doorway: Option<V2>,
     repath: f32,
@@ -150,6 +152,7 @@ impl Brain {
         self.judged = None;
         self.until = until;
         self.path.clear();
+        self.bypassed.clear();
         self.doorway = None;
         self.detour = None;
         self.repath = 0.0;
@@ -349,7 +352,7 @@ impl Sim {
             let avoid: Vec<V2> = if sneaking { vec![] } else { b.avoid.iter().map(|a| a.0).chain(b.about(self.time)).collect() };
             let wary = sneaking && (self.clock == 0.0 || self.actors[i].repelled > 0.0)
                 && self.gas.pipes.iter().any(|p| p.cloud.level > BURST_BITE);
-            (b.path, b.doorway) = self
+            let route = self
                 .nav
                 .path_around(pos, to, &b.obstacles, |p| {
                     let watched: f32 = eyes
@@ -366,6 +369,9 @@ impl Sim {
                     watched + glare + spray + barrier + if avoid.iter().any(|a| a.dist(p) < 3.0) { 5.0 } else { 0.0 }
                 })
                 .unwrap_or_default();
+            b.path = route.steps;
+            b.doorway = route.doorway;
+            b.bypassed = route.bypassed;
             b.at = 0;
             if b.path.is_empty() {
                 // No way there. Searching again every step would flood the whole map each time.
@@ -1621,6 +1627,27 @@ mod tests {
         assert!(sim.nav.clear_line(miner.pos, to));
         hide_as(&mut sim.actors[miners], v2(10.0, 30.0), kind, yaw);
         (sim, to)
+    }
+
+    #[test]
+    fn a_loader_follows_the_long_way_round_a_blocked_passage() {
+        let mut sim = Sim::new(13 + 150127 * 7919, 1, 1);
+        let cart = sim.map.station(Station::Cart);
+        let prop = v2(53.778, 28.706);
+        hide_as(&mut sim.actors[1], prop, CYLINDERS, 1.217);
+        let miner = &mut sim.actors[0];
+        miner.pos = v2(70.984, 32.677);
+        miner.yaw = (prop - miner.pos).yaw();
+        miner.ore = 2;
+        miner.brain.go(Goal::Visit(cart), 40.0);
+
+        // The detour takes the cylinders out of sight. Forgetting them
+        // at that point sends the loader straight back to the passage.
+        for _ in 0..(60.0 / DT) as usize {
+            sim.step();
+            if sim.ore == 2 { break; }
+        }
+        assert_eq!(sim.ore, 2);
     }
 
     #[test]
