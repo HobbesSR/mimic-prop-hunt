@@ -343,11 +343,12 @@ impl Sim {
     }
 
     /// The nearest place with a spray to give, and how far it is on foot.
-    pub(super) fn nearest_spray(&self, me: &Actor) -> Option<(f32, usize)> {
+    pub(super) fn nearest_spray(&self, me: &Actor, b: &Brain) -> Option<(f32, usize)> {
         let cabinet = self.map.station(Station::Resupply);
         self.gas.pipes.iter().enumerate()
             .filter(|(s, p)| p.tap >= 1.0 && (*s == BASE || !self.works[p.station].broken))
             .map(|(s, p)| if s == BASE { cabinet } else { p.station })
+            .filter(|&s| !b.shuns(self.map.stations[s].pos, 2.0))
             .map(|s| (self.map.walk(me.pos, self.map.stations[s].pos), s))
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }

@@ -320,6 +320,10 @@ pub const BLOCK_WIDE: f32 = 2.5;
 /// Risk spray only after pushing towards the same nearby spot again.
 pub const BLOCK_PROBE: f32 = 0.65;
 pub const BLOCK_REACH: f32 = 1.6;
+/// How far to walk back from a door we cannot clear.
+pub const BLOCK_BACK: f32 = 7.0;
+/// How long to give another errand a chance after a failed approach.
+pub const BLOCK_RETRY: f32 = 20.0;
 /// If there is no room to run, stick with the job for a sprint instead.
 pub const FLEE_MIN: f32 = 2.0;
 pub const FLEE_FOR: f32 = 3.0;

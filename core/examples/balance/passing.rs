@@ -110,6 +110,7 @@ fn errand(goal: Goal) -> &'static str {
         Goal::Search(_) | Goal::Survey(_) => LOOKING,
         Goal::Follow(_) | Goal::Rescue(_) => "with a crewmate",
         Goal::Flee(_) | Goal::Flush(_) => "dealing with a hunter",
+        Goal::BackOff(_) => "leaving a blocked door",
         Goal::Mine(_) | Goal::Take(_) | Goal::Uproot(_) | Goal::Visit(_) | Goal::Reach(_) => "on another job",
         _ => "nothing in particular",
     }
