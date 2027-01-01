@@ -1029,6 +1029,7 @@ body:not(.calm) #hud.working #work canvas { animation: grip 125ms ease-out; }
 .lampsign .flag { left: 1.1rem; bottom: 0.72rem; }
 #top .grid .flag { left: 0.62rem; bottom: 0.6rem; }
 .lampsign .flag, #top .grid .flag { position: absolute; width: 0.92rem; height: 0.92rem; color: var(--raw); filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 2px #000); }
+#top .last-call:not(:empty) { width: fit-content; margin: 0.2rem auto 0; padding: 0.15rem 0.8rem; border-radius: 0 0 0.7rem 0.7rem; color: #191209; background: var(--amber); font-weight: 800; font-variant-numeric: tabular-nums; text-shadow: none; }
 #top .lamps { display: flex; justify-content: center; gap: 0.5rem; margin-top: 0.15rem; }
 #top .lamps span { display: flex; align-items: center; gap: 0.45rem; padding: 0.1rem 0.6rem 0.1rem 0.4rem; border-radius: 0 0 0.7rem 0.7rem; background: #2a110bcc; color: #ffc2a8; font-size: 0.9rem; font-weight: 600; white-space: nowrap; }
 body:not(.calm) #top .needle { transition: rotate 0.35s; }

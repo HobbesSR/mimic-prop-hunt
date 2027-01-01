@@ -1,9 +1,28 @@
 // Real key presses from a miner's side.
 import assert from 'node:assert/strict';
-import { KIT, LOOT, STATION, TOOL } from '../../web/src/core.js';
+import { JOB, KIT, LOOT, STATION, TOOL } from '../../web/src/core.js';
 import { browser, me } from './page.mjs';
 
 const { test, ready } = await browser();
+
+test('a movement tap before the panel opens cannot make the first pull', async () => {
+  const page = await ready('&seed=21');
+  await page.click('[data-play=miner]');
+  await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view);
+  const pulls = await page.evaluate((job) => {
+    // Put both taps in the frame the panel opens, one on each side of the first guide.
+    const key = (type, code) => window.dispatchEvent(new KeyboardEvent(type, { code }));
+    key('keydown', 'KeyE');
+    key('keydown', 'KeyD');
+    key('keyup', 'KeyD');
+    mh.input.guide({ job, id: 1, stop: 0, x: 0, z: 0, track: [{ x: 0, z: 0 }, { x: 1, z: 0 }] });
+    const before = mh.input.sample().mx;
+    key('keydown', 'KeyD');
+    key('keyup', 'KeyD');
+    return [before, mh.input.sample().mx];
+  }, JOB.repair);
+  assert.deepEqual(pulls, [0, 1]);
+});
 
 test('a miner can walk, look, search, draw and spray', async () => {
   const page = await ready('&seed=21');

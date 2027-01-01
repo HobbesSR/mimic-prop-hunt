@@ -456,3 +456,48 @@ test('a pull that lands turns the catch from amber to green, and both edges ligh
   assert.equal(right.edges[1].right, '0px');
   await page.close();
 });
+
+test('a rough swipe and brief key taps work the isolation wheel', async () => {
+  const page = await ready('&seed=7');
+  await page.click('#first-shift');
+  await page.click('#brief-skip');
+  await page.click('#drills [data-film-for="isolate"]');
+  await page.waitForFunction(() => document.body.classList.contains('watching'));
+  await page.click('#try');
+  await page.waitForFunction(() => document.body.classList.contains('training') && !document.body.classList.contains('watching'));
+  await page.keyboard.down('e');
+  await page.waitForFunction(() => mh.game.view.snap.me.work && mh.input.locked);
+  const { track, x, z } = await page.evaluate(() => mh.game.view.snap.me.work);
+  const swipe = (x, y) => page.evaluate(([movementX, movementY]) => {
+    dispatchEvent(new MouseEvent('mousemove', { movementX, movementY }));
+    return mh.game.view.snap.time;
+  }, [x, y]);
+  const dx = Math.sign(track[1].x - x), dz = Math.sign(track[1].z - z);
+  const wrong = await swipe(-36 * dx, 36 * dz);
+  await page.waitForFunction(t => mh.game.view.snap.time > t + 0.1, wrong);
+  const still = await page.evaluate(() => mh.game.view.snap.me.work);
+  assert.deepEqual([still.stop, still.x, still.z], [0, x, z]);
+
+  // The sideways component is larger than the intended pull. Give the
+  // wheel time for two turns to check that a single flick buys just one.
+  const at = await swipe(36 * dx + 39 * dz, -36 * dz + 39 * dx);
+  await page.waitForFunction(t => mh.game.view.snap.time > t + 0.65, at);
+  const turned = await page.evaluate(() => mh.game.view.snap.me.work);
+  assert.deepEqual([turned.stop, turned.x, turned.z], [1, track[1].x, track[1].z]);
+
+  const used = new Set();
+  for (let i = 2; i < track.length; i++) {
+    const x = track[i].x - track[i - 1].x, z = track[i].z - track[i - 1].z;
+    const key = x ? (x > 0 ? 'Space' : 'a') : (z > 0 ? 'w' : 's');
+    used.add(key);
+    const label = key === 'Space' ? key : key.toUpperCase();
+    assert.equal(await page.getAttribute('#gesture', 'data-gesture'), 'E + ' + label);
+    await page.keyboard.press(key);
+    await page.waitForFunction(n => !mh.game.view.snap.me.work || mh.game.view.snap.me.work.stop === n, i, { timeout: 5000 });
+  }
+  await page.keyboard.up('e');
+  await page.waitForSelector('#debrief:not([hidden])', { timeout: 10000 });
+  assert.equal(await page.textContent('#verdict'), 'Drill complete');
+  assert.deepEqual([...used].sort(), ['Space', 'a', 's', 'w']);
+  await page.close();
+});

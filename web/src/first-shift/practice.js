@@ -1,7 +1,7 @@
 import { BTN, GRIP, JOB, LIFT, LIFT_STATE, OUTCOME, TICK, TOOL, decode } from '../core.js';
 import { LocalSession } from '../session.js';
 import { ending } from '../stage.js';
-import { hand } from './hand.js';
+import { workDirection, nearestKey } from '../work.js';
 
 function control(actor, command) {
   const action = typeof command === 'number' ? { buttons: command } : command;
@@ -159,16 +159,9 @@ export class Practice extends LocalSession {
       if (step.demo === BTN.alt && !this.body.mimic) return { ...step, key: 'Release E', hint: 'Pull your hand out, then check the closed lid with the scanner.' };
       if (step.demo === BTN.sweep) return { ...step, key: 'Release E', hint: 'Let go of the bolt and tap V to sweep first.' };
       if (me.work.job === JOB.assemble && step.key === 'E') return { key: 'Release E', title: 'Let go of the leads', hint: 'Holding starts another kit. Release E, then tap it once to take a kit.' };
-      if (me.work.job === JOB.callLift && !hand(me.work).mx) {
-        return { ...step, key: 'Hold E', hint: 'Keep E down and stop steering. Let the ring fill.' };
-      }
-      if (this.recording) {
-        if ([JOB.mine, JOB.repair, JOB.rebuild, JOB.assemble].includes(me.work.job)) return { ...step, key: 'E + mouse' };
-        const { mx, mz } = hand(me.work);
-        const key = mx ? (mx > 0 ? '→' : '←') : mz ? (mz > 0 ? '↑' : '↓') : '';
-        return { ...step, key: key ? 'E + ' + key : 'Hold E' };
-      }
-      return { ...step, key: 'E + mouse or arrows' };
+      const toward = workDirection(me.work);
+      if (!toward) return { ...step, key: 'Hold E', hint: 'Keep E down while the ring fills.' };
+      return { ...step, key: 'E + ' + nearestKey(toward) };
     }
     if (me.job === JOB.draw) return { key: 'Wait', title: 'Bringing the can up', hint: 'Wait for the spray to be ready.' };
     if (step.demo === BTN.fire && !this.body.mimic && this.body.tool !== TOOL.spray) {

@@ -69,7 +69,7 @@ function verdict(snap) {
   return {
     [OUTCOME.escaped]: `${escaped} of ${snap.actors.filter(a => !a.mimic).length} miners escaped.${snap.stowaway ? ' A mimic rode up with them.' : ''}`,
     [OUTCOME.eaten]: 'The hive ate the entire crew.',
-    [OUTCOME.dark]: 'The crew ran out of time.',
+    [OUTCOME.dark]: 'The crew missed the last call for the lift.',
     [OUTCOME.abandoned]: 'The lift left empty.',
   }[snap.outcome];
 }

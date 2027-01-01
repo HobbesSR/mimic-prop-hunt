@@ -36,12 +36,16 @@ const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', imp
 const facing = (from, to) => Math.atan2(from.x - to.x, from.z - to.z), away = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 const bluff = toolbox(core, 150), { seed, pitch } = bluff;
-/** Play one seat for a while and keep what it pressed. `play` sees its snapshot and can mark a tick. */
-function rehearse(actors, slot, ticks, play, setup = []) {
+function rehearsalGame(actors) {
   const game = core.newGame(seed, CREW, HIVE);
   for (let i = 0; i < CREW + HIVE; i++) game.join(i < CREW ? 0 : 1);
   if (bluff.cradle >= 0) game.cell(bluff.cradle, true);
   game.pose({ actors, power: [] });
+  return game;
+}
+/** Play one seat for a while and keep what it pressed. `play` sees its snapshot and can mark a tick. */
+function rehearse(actors, slot, ticks, play, setup = []) {
+  const game = rehearsalGame(actors);
   for (const [command, ...args] of setup) game[command](...args);
   const script = [], marks = {};
   // Other actors keep their aim, including the lamp lighting the seam.
@@ -59,6 +63,17 @@ function rehearse(actors, slot, ticks, play, setup = []) {
 
 const game = core.newGame(seed, CREW, HIVE), scenery = game.scenery();
 const clear = (a, b) => game.reach(a.x, a.z, b.x, b.z) === 1;
+function standingSites(centre, radius) {
+  const sites = [];
+  for (let k = 0; k < 32; k++) {
+    const angle = k * Math.PI * 2 / 32;
+    const at = { x: centre.x + Math.sin(angle) * radius, z: centre.z + Math.cos(angle) * radius };
+    if (scenery.props.some(p => away(p, at) < 0.8) ||
+        ![[0.4, 0], [-0.4, 0], [0, 0.4], [0, -0.4]].every(([x, z]) => clear(at, { x: at.x + x, z: at.z + z }))) continue;
+    sites.push(at);
+  }
+  return sites;
+}
 /** Somewhere to stand by a thing, with room behind for a camera. */
 function beside(p, far, room) {
   let best = null;
@@ -212,8 +227,29 @@ if (briefing) {
   shots.bluff = { take: bluff, seat: HUNTER, ticks: [pulse + 1, bluff.marks.bluff + 21] };
 
   // Plant a real spore and let it grow until it shorts the cradle.
-  const planter = { slot: HUNTER, x: cell.p.x - 2.45, z: cell.p.z + 1.35, yaw: -Math.PI / 2, mimic: true, set: 0.999, kind: 1 };
+  // Probe the actual planting preview around the seeded cradle. A fixed offset can
+  // land the disguised actor or the projected site inside this mine's rock.
   const witness = { slot: 0, x: LIFT.x + 3.6, z: LIFT.z + 2, yaw: 0 };
+  const candidates = [];
+  for (const at of standingSites(cell.p, 3.5)) {
+    const actor = { slot: HUNTER, ...at, yaw: facing(at, cell.p), pitch: -0.53, mimic: true, set: 0.999, kind: 1 };
+    const probe = rehearsalGame([actor, witness]);
+    try {
+      // Wait for incubation, then inspect the same preview the player gets.
+      for (let t = 0; t < 4800; t++) {
+        probe.input(HUNTER, { seq: t + 1, buttons: 0, mx: 0, mz: 0, yaw: actor.yaw, pitch: actor.pitch });
+        probe.step();
+        if ((t + 1) % Math.round(1 / TICK) === 0 && decode(probe.snapshot(HUNTER)).me.incubation >= 1) break;
+      }
+      const site = decode(probe.snapshot(HUNTER)).me.site;
+      if (site) candidates.push({ actor, distance: away(site, cell.p) });
+    } finally {
+      probe.free();
+    }
+  }
+  candidates.sort((a, b) => a.distance - b.distance);
+  if (!candidates.length) throw new Error('No planting site near the cradle');
+  const planter = candidates[0].actor;
   let root;
   const fog = rehearse([planter, witness], HUNTER, 4800, (s, t, mark) => {
     if (s.clouds[0]) {
@@ -221,16 +257,19 @@ if (briefing) {
       mark('planted');
     }
     if (s.clouds[0]?.stage === 2) mark('cluster');
-    if (s.regions.some(r => r.shorting)) mark('short');
+    if (s.regions[sectorAt(scenery, cell.p.x, cell.p.z)].shorting) mark('short');
     return { buttons: s.me.site && !root ? BTN.flare : 0, pitch: -0.53 };
   });
   if (!root || !fog.marks.cluster || !fog.marks.short) throw new Error('The spore missed the cradle');
-  shots.fog = { take: fog, ticks: [fog.marks.planted + 30, fog.marks.short + 55], lapse: true, timing: [fog.marks.short, 0.8],
+  shots.fog = { take: fog, ticks: [fog.marks.planted - 20, fog.marks.short + 55], lapse: true, timing: [fog.marks.short, 0.8],
     from: { to: mid(root, cell.p), high: 0.63, dist: 2.07, turn: 1.63, y: 1.12, fov: 45 } };
 
   // Same planting, but this time a partner gets to the root in time.
   const start = fog.marks.cluster + 80;
-  const guard = { slot: 3, x: root.x + 1.45, z: root.z + 0.57, pitch: -0.72, lamp: true, fuel: 90 };
+  const guardSites = standingSites(root, 1.8).filter(at => clear(at, root));
+  guardSites.sort((a, b) => away(b, planter) - away(a, planter));
+  if (!guardSites.length) throw new Error('No clear position to spray the root');
+  const guard = { slot: 3, ...guardSites[0], pitch: -0.72, lamp: true, fuel: 90 };
   guard.yaw = facing(guard, root);
   const script = fog.script.slice(0, start + 390).map((input, t) => {
     const fire = t === start + 17 || t === start + 76;
@@ -238,7 +277,7 @@ if (briefing) {
   });
   shots.prune = { take: { actors: [...fog.actors, guard], script }, seat: guard.slot,
     ticks: [start, start + 387], timing: [start + 103, 0.68],
-    from: { to: mid(guard, root, 0.52), high: 0.85, dist: 2.61, turn: -0.24, y: 1.56, fov: 46, lamp: true } };
+    from: { to: mid(guard, root, 0.52), high: 0.85, dist: 3.4, turn: bearing(mid(guard, root, 0.52), 3.4, guard.yaw - Math.PI / 2, [guard, planter]), y: 1.56, fov: 46, lamp: true } };
 
   const pump = scenery.stations.find(s => s.what === STATION.machine && s.sector === 5);
   const worker = { slot: 0, x: pump.x, z: pump.z - 1.36, yaw: Math.PI, lamp: true, fuel: 90 };
@@ -513,8 +552,8 @@ async function photograph(name, length, images) {
     else if (clips) images.push(await page.screenshot());
     else writeFileSync(`${OUT}/${name}-${String(label).padStart(3, '0')}.png`, await page.screenshot());
   }
-  if (name === 'prune' && await page.evaluate(() => mh.game.view.snap.clouds.some(c => c.stage))) {
-    throw new Error('Spray missed the root');
+  if (name === 'prune' && await page.evaluate(sector => mh.game.view.snap.clouds.some(c => c.stage) || mh.game.view.snap.regions[sector].shorting, sectorAt(scenery, cell.p.x, cell.p.z))) {
+    throw new Error('Spray missed the root or arrived after the short');
   }
   await page.close();
 }

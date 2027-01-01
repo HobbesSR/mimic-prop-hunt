@@ -259,6 +259,24 @@ test('every place says what it is, what it belongs to, how it is and what it wan
   game.free();
 });
 
+test('both dashboards count down the last call, then show the ordinary ride', () => {
+  const { game, scenery } = bench();
+  const frame = game.snapshot(0);
+  assert.equal(readings(decode(frame), scenery).lastCall, '');
+  frame[11] = 2.25;
+  const waiting = decode(frame);
+  assert.equal(waiting.liftT, 0);
+  for (const hive of [false, true]) {
+    const r = readings(waiting, scenery, hive);
+    assert.match(r.lastCall, /Winch shuts down in 3 s/);
+    assert.ok(r.says.includes(r.lastCall));
+  }
+  frame[10] = 1;
+  const called = readings(decode(frame), scenery);
+  assert.deepEqual([called.lastCall, called.lift, called.seconds], ['', 'coming', 3]);
+  game.free();
+});
+
 test('the dashboard tells the crew what the lift wants, how the grid is and what stops the spray, and the hive less', () => {
   const { game, scenery, at, find } = bench();
   at(scenery.stations[find(STATION.cart)], KIT.none);
