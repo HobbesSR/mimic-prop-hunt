@@ -393,6 +393,8 @@ pub const LOOK_AGAIN: f32 = 2.5;
 pub const DARK_NERVE: f32 = 1.5;
 /// Metres from somebody at work where it slows to a creep, so that they hear it coming and then hear nothing.
 pub const CREEP_UP: f32 = 6.0;
+/// With this many boxes in a small working, another is too easy to spot.
+pub const AMBUSH_LIDS: usize = 3;
 /// How a bot hunts in each of the three bodies.
 pub struct Nature {
     /// The odds that it springs from cover at a back in reach: one with its head down, one with its arms full, and one

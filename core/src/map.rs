@@ -652,11 +652,16 @@ impl Map {
         })
     }
 
+    /// The small working around a point, including the props against its walls.
+    pub(crate) fn working_at(&self, p: V2) -> Option<(V2, f32)> {
+        self.scrapes.iter().map(|&(at, r)| (at, r + 0.7)).find(|&(at, radius)| p.dist(at) < radius)
+    }
+
     /// How far in a place lies: nothing for the Shaft and the trunk, 1 for a region's first room, 2 for the
     /// rooms behind it and all of the diggings, and 3 for the small workings that go nowhere.
     pub fn rung(&self, p: V2) -> usize {
         let s = self.sector_at(p);
-        if s == BASE { 0 } else if self.scrapes.iter().any(|&(at, r)| at.dist(p) < r + 0.7) { 3 }
+        if s == BASE { 0 } else if self.working_at(p).is_some() { 3 }
         else if s != EXCAVATION && self.deep[Self::tile(p)] <= 2 { 1 } else { 2 }
     }
 
