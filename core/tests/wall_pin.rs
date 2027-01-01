@@ -1,8 +1,9 @@
 use mimic_core::dormant::Awake;
 use mimic_core::map::{TILE, TX, TZ};
 use mimic_core::math::{V2, v2};
-use mimic_core::sim::{DT, Flare, Held, Input, Sim, What, btn};
-use mimic_core::tuning::{FLARE_BURN, SHOVE_RECOVERY, SHOVE_STEPS, SPRAY_CAST, WALL_ESCAPE, WALL_WINDOW};
+use mimic_core::sim::{DT, Flare, Focus, Held, Input, Job, Sim, What, btn};
+use mimic_core::tuning::{DRILL, FLARE_BURN, REACH, SHOVE_RECOVERY, SHOVE_STEPS, SPRAY_CAST, WALL_ESCAPE, WALL_WINDOW};
+use mimic_core::workshop::Kit;
 
 const VICTIM: usize = 0;
 const HUNTER: usize = 2;
@@ -108,6 +109,48 @@ fn open_floor_skids_without_making_a_wall_pin() {
     assert!(sim.actors[VICTIM].pos.dist(start) > 0.5);
     assert_eq!(sim.wall_time(VICTIM), 0.0);
     assert!(!sim.events.iter().any(|e| e.what == What::WallHit));
+}
+
+#[test]
+fn a_shove_knocks_the_drill_off_the_seam_until_a_fresh_press() {
+    for wall in [false, true] {
+        let (mut sim, axis) = stage(wall, true);
+        let yaw = (-axis).yaw() + 0.4;
+        let seam = sim.actors[VICTIM].pos + V2::facing(yaw) * if wall { 1.2 } else { 1.8 };
+        sim.map.veins[0].pos = seam;
+        let lumps = sim.map.veins[0].left;
+        sim.actors[VICTIM].kit = Kit::Drill;
+        let work = Input { yaw, pitch: -0.4, buttons: btn::USE, ..Input::default() };
+        sim.steer(VICTIM, work);
+        sim.step();
+        assert_eq!(sim.actors[VICTIM].job, Job::Mine(0));
+
+        fire(&mut sim, HUNTER, axis, btn::FIRE);
+        assert!(sim.events.iter().any(|e| e.what == What::Shoved));
+        assert_eq!(sim.actors[VICTIM].job, Job::None);
+        if !wall {
+            // Release straight away and try again before the seam leaves reach.
+            sim.steer(VICTIM, Input { buttons: 0, ..work });
+            sim.step();
+            sim.steer(VICTIM, work);
+            sim.step();
+            assert_eq!(sim.actors[VICTIM].focus, Focus::Vein(0));
+            assert_eq!(sim.actors[VICTIM].job, Job::None);
+        }
+        run(&mut sim, DRILL + SHOVE_STEPS as f32 * DT);
+        assert_eq!(sim.map.veins[0].left, lumps);
+        assert_eq!(sim.actors[VICTIM].job, Job::None);
+        if wall {
+            assert_eq!(sim.actors[VICTIM].focus, Focus::Vein(0));
+            sim.steer(VICTIM, Input { buttons: 0, ..work });
+            sim.step();
+            sim.steer(VICTIM, work);
+            sim.step();
+            assert_eq!(sim.actors[VICTIM].job, Job::Mine(0));
+        } else {
+            assert!(sim.actors[VICTIM].pos.dist(seam) > REACH);
+        }
+    }
 }
 
 #[test]

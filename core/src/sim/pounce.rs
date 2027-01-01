@@ -38,6 +38,12 @@ pub(super) struct Shove {
     footing: Footing,
 }
 
+impl Shove {
+    pub(super) fn sliding(self) -> bool {
+        matches!(self.footing, Footing::Sliding(_))
+    }
+}
+
 impl Sim {
     /// Test the light now. The usual gradual exposure and the six-step lighting
     /// sample would miss a lamp swung up just in time.
@@ -107,7 +113,13 @@ impl Sim {
             }
             Pounce::Shove => {
                 self.actors[m].cooldown = SHOVE_RECOVERY;
-                self.actors[v].shove = Some(Shove { by: m, start: self.tick, footing: Footing::Sliding(axis) });
+                let miner = &mut self.actors[v];
+                // A braced miner can still have a drill in a seam or an arm on the cart.
+                if miner.job.mechanism() != Focus::None {
+                    miner.job = Job::None;
+                    miner.wait_release = true;
+                }
+                miner.shove = Some(Shove { by: m, start: self.tick, footing: Footing::Sliding(axis) });
                 self.emit(What::Shoved, To::All, v as f32, m as f32, at);
             }
         }
