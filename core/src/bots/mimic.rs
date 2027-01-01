@@ -718,6 +718,11 @@ impl Sim {
             if !self.nav.is_free(tile) || tile.dist(spot) > 0.6 {
                 continue;
             }
+            // A partner sealed the passage. Try an ambush on this side
+            // before asking for another route to the same room.
+            if b.doorway.is_some() && (!self.nav.clear_line(me.pos, tile) || b.blocking_prop(me.pos, spot).is_some()) {
+                continue;
+            }
             // A broken valve draws repair crews. Wait outside the spray.
             if self.gas.spray_at(spot) > BURST_BITE { continue; }
             // Bait: things worth opening, and the places people stand while busy.
