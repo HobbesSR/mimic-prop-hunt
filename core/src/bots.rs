@@ -457,9 +457,9 @@ impl Sim {
 
     pub(crate) fn rally(&mut self, by: usize) {
         let at = self.actors[by].pos;
-        let mut near: Vec<(f32, usize)> = (0..self.actors.len())
-            .filter(|&j| j != by && self.actors[j].team == Team::Miner && self.actors[j].alive && !self.actors[j].human)
-            .map(|j| (self.actors[j].pos.dist(at), j))
+        let mut near: Vec<(f32, usize)> = self.mates(by)
+            .filter(|(_, a)| !a.human && !a.job.pulling())
+            .map(|(j, a)| (a.pos.dist(at), j))
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         // A bot asks for one friend, out of whoever has their hands free.
@@ -583,6 +583,14 @@ impl Sim {
                     b.flee_again = now + FLEE_FOR;
                 }
             }
+        }
+
+        // E can catch a crewmate while reaching for a cell. Once the hands are
+        // on somebody, follow that pull even if the time to get there runs out.
+        if let Job::Pull(v) = me.job && matches!(self.actors[v].held, Held::Grappled(_)) {
+            if b.goal != Goal::Rescue(v) { b.go(Goal::Rescue(v), now); }
+            self.pursue(i, b, &mut input, &me);
+            return input;
         }
 
         // Someone is being eaten. Nothing else matters with something to spray, or near enough to use both hands.
@@ -1826,6 +1834,82 @@ mod tests {
         let input = sim.think(0);
         assert!(V2::facing(input.yaw).z > 0.99);
         assert!(input.mx.abs() > 0.1);
+    }
+
+    #[test]
+    fn a_miner_reaching_for_a_cell_follows_the_pull_they_started() {
+        let mut sim = Sim::new(42, 2, 1);
+        let at = v2(10.0, 30.0);
+        let cell = at + v2(0.0, 1.0);
+        let miner = &mut sim.actors[0];
+        miner.pos = at;
+        miner.yaw = (cell - at).yaw();
+        miner.pitch = -0.9;
+        miner.charges = 0;
+        miner.brain.go(Goal::Take(cell), 26.0);
+        miner.brain.think = 1.0;
+        sim.cores.push(cell);
+        sim.actors[1].pos = at + v2(1.0, 0.0);
+        sim.actors[2].pos = at + v2(1.6, 0.0);
+        sim.grapple(2, 1, false);
+        sim.tick = 1;
+        sim.actors[0].focus = sim.aim(0, REACH);
+        assert_eq!(sim.actors[0].focus, Focus::Core(0));
+
+        sim.step();
+        assert_eq!(sim.actors[0].job, Job::Pull(1));
+        assert_eq!(sim.cores, [cell]);
+        for _ in 0..15 {
+            sim.step();
+            let miner = &sim.actors[0];
+            assert_eq!(miner.job, Job::Pull(1));
+            assert_eq!(miner.brain.goal, Goal::Rescue(1));
+            assert_eq!(miner.input.buttons & btn::USE, 0);
+            assert!(wrap_angle(miner.yaw - sim.straight(0, 2, 1)).abs() <= PULL_ARC + 0.01);
+        }
+
+        sim.let_go(2, 0);
+        sim.step();
+        assert_ne!(sim.actors[0].job, Job::Pull(1));
+        assert_ne!(sim.actors[0].brain.goal, Goal::Rescue(1));
+    }
+
+    #[test]
+    fn a_radio_call_passes_over_somebody_already_pulling() {
+        let mut sim = Sim::new(42, 4, 1);
+        let at = v2(10.0, 30.0);
+        sim.actors[0].pos = at;
+        sim.actors[1].pos = at + v2(1.0, 0.0);
+        sim.actors[2].pos = at + v2(0.0, 4.0);
+        sim.actors[3].pos = at - v2(0.0, 1.0);
+        sim.actors[4].pos = at + v2(1.6, 0.0);
+        sim.grapple(4, 1, false);
+        sim.take_hold(0, 1);
+        sim.actors[0].brain.go(Goal::Rescue(1), 9.0);
+
+        sim.rally(3);
+        assert_eq!(sim.actors[0].brain.goal, Goal::Rescue(1));
+        assert_eq!(sim.actors[2].brain.goal, Goal::Follow(3));
+    }
+
+    #[test]
+    fn a_miner_keeps_pulling_the_same_friend_past_the_approach_deadline() {
+        let mut sim = Sim::new(42, 3, 2);
+        let at = v2(10.0, 30.0);
+        sim.actors[0].pos = at;
+        sim.actors[0].charges = 0;
+        sim.actors[1].pos = at + v2(1.0, 0.0);
+        sim.actors[2].pos = at - v2(0.8, 0.0);
+        sim.actors[3].pos = at + v2(1.6, 0.0);
+        sim.actors[4].pos = at - v2(1.4, 0.0);
+        sim.grapple(3, 1, false);
+        sim.grapple(4, 2, false);
+        sim.take_hold(0, 1);
+        sim.actors[0].brain.go(Goal::Rescue(1), 0.0);
+
+        sim.step();
+        assert_eq!(sim.actors[0].job, Job::Pull(1));
+        assert_eq!(sim.actors[0].brain.goal, Goal::Rescue(1));
     }
 
     #[test]
