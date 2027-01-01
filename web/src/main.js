@@ -255,6 +255,12 @@ function resume() {
 input.onLock = (locked) => { if (!locked && input.active && !game.ended) pause(); };
 
 function finish(view) {
+  // The outcome and the chronicle travel separately. Write the shift just once, honours included.
+  if (game.mode === 'net' && !game.report) {
+    if (game.stage) Object.assign(game.stage, { t: game.stage.length, skip: false });
+    drawStage(0, { fade: 0.6, title: { main: 'Shift over', note: 'Waiting for the report.' } });
+    return;
+  }
   const { snap, actors } = view, all = [...actors.values()];
   const how = results(snap, all, a => hud.name(a));
   const story = game.report ?? game.session.game.report();
@@ -322,6 +328,8 @@ function connect(first) {
     if (m.t === 'lobby') lobby(m);
     if (m.t === 'names' && game.mode === 'net') hud.names = m.names;
     if (m.t === 'start') {
+      // A quick reader can be back in the lobby before the server opens it again.
+      lobbyControls(true);
       // Building the mine takes a moment, and the server's lift is already moving.
       const down = m.wait > 0.5 ? { until: performance.now() + m.wait * 1000 } : null;
       const session = new NetSession(core, socket, m);
@@ -336,8 +344,8 @@ function connect(first) {
 const send = (m) => { if (game.net?.readyState === 1) game.net.send(JSON.stringify(m)); };
 function lobby(m) {
   game.lobby = m;
-  // The last scene and the report are worth finishing. The button there leads to the lobby.
-  const watching = game.mode === 'net' && (game.ended || !$('#over').hidden);
+  // A background tab may receive the outcome, report and lobby before drawing a single frame.
+  const watching = game.mode === 'net' && game.session.now?.outcome;
   if (game.mode === 'net' && !watching) attract();
   if (!watching && (screens.find((s) => s.id === 'home' && !s.hidden) || $('#menu').hidden || !$('#pause').hidden)) show('lobby');
   notice('');
@@ -351,9 +359,12 @@ function lobby(m) {
       return li;
     }));
   }
-  const host = m.host === m.you;
-  $('#begin').disabled = !host || m.playing;
-  $('#begin').textContent = m.playing ? 'Match in progress' : host ? 'Start' : 'Waiting for the host';
+  lobbyControls(m.playing, m.host === m.you);
+}
+function lobbyControls(playing, host) {
+  for (const button of document.querySelectorAll('#lobby [data-side]')) button.disabled = playing;
+  $('#begin').disabled = !host || playing;
+  $('#begin').textContent = playing ? 'Waiting for the next shift' : host ? 'Start' : 'Waiting for the host';
 }
 
 // ---- Buttons ----

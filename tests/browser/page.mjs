@@ -13,6 +13,7 @@ export async function browser(options) {
   }
   after(() => chrome.close());
   return {
+    room: code => chrome.server.rooms.rooms.get(code),
     async ready(search) {
       const page = await chrome.open(search);
       await page.waitForFunction(() => globalThis.mh?.game.view, null, { timeout: 20000 });
