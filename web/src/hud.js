@@ -37,7 +37,7 @@ const DIM = 0.25;
 const showsSearch = route => route?.[1] === 'E + mouse' && route[2] === 'cell';
 const aimedRoot = s => s.clouds.find(c => c.drilling) ?? s.clouds.find(c => c.sighted);
 const provision = e => e.b
-  ? `${svg('fuel')} +${e.b}<span class="spoken"> fuel</span>`
+  ? `${svg('fuel')} +${Math.ceil(e.b)}<span class="spoken"> fuel</span>`
   : `+ ${picture('flare')}${gesture('G')}<span class="spoken">Flare · Press G to light the way</span>`;
 
 function servoSpeed(sweep) {

@@ -105,12 +105,15 @@ fn stock_scales_and_equipment_can_be_swapped_and_returned() {
 
 #[test]
 fn a_find_for_the_crew_pays_the_searcher_once_too() {
-    for (loot, fuel, flares) in [
-        (Loot::Collar, FUEL_MAX, 1),
-        (Loot::Drill, FUEL_MAX - CACHE_FUEL, 0),
-        (Loot::Core, FUEL_MAX, 0),
+    for (loot, fuel, awake, flares, paid) in [
+        (Loot::Collar, FUEL_MAX, Awake::PLAYED, 0, None),
+        (Loot::Collar, FUEL_MAX - 5.0, Awake::PLAYED, 0, Some(5.0)),
+        (Loot::Drill, FUEL_MAX - CACHE_FUEL, Awake::PLAYED, 0, Some(CACHE_FUEL)),
+        (Loot::Core, FUEL_MAX, Awake::PLAYED, 0, None),
+        (Loot::Collar, FUEL_MAX, Awake::FLARES.with_defaults(), 1, Some(0.0)),
     ] {
         let mut sim = stage(3);
+        sim.awake = awake;
         let lid = sim.map.props.iter().position(|p| p.can_be_case() && p.loot == loot).unwrap();
         sim.actors[0].kit = Kit::Wrench;
         sim.actors[0].fuel = fuel;
@@ -121,8 +124,8 @@ fn a_find_for_the_crew_pays_the_searcher_once_too() {
         assert_eq!(sim.offer(0, Focus::Prop(lid)), None);
         assert_eq!(sim.shop.collars, u8::from(loot == Loot::Collar));
         assert_eq!(sim.tools.len(), usize::from(loot == Loot::Drill));
-        let receipts: Vec<_> = sim.events.iter().filter(|e| e.what == What::Provisioned).map(|e| e.to).collect();
-        if loot == Loot::Core { assert!(receipts.is_empty()) } else { assert_eq!(receipts, [To::One(0)]) }
+        let receipts: Vec<_> = sim.events.iter().filter(|e| e.what == What::Provisioned).map(|e| (e.to, e.b)).collect();
+        assert_eq!(receipts, paid.map(|fuel| (To::One(0), fuel)).into_iter().collect::<Vec<_>>());
     }
 }
 

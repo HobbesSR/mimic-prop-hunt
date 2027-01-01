@@ -289,7 +289,7 @@ const crew = [
       pull('Slide the bolt', 'Hold E. For each bend, flick the mouse along the arrow or tap the lit key. Release E to look up before the last pull.', event('loot'), lid),
     ],
     failed: r => r.index === 0 && r.now.used[chest] ? 'You reached inside before scanning. Check the crate first, while you can still see the room.' : '',
-    end: 'The harness leaves your hands free for spray. Closed lids can hide drills, wrenches and crimpers too. If you already wear a tool, look for the new one at your feet.',
+    end: 'The drill cuts a whole seam without steering. Closed lids can hide harnesses, wrenches and crimpers too. If you already wear a tool, look for the new one at your feet.',
   },
   {
     id: 'sweep', title: 'A quiet case', skill: 'Sweep for gear', opposite: 'lure',

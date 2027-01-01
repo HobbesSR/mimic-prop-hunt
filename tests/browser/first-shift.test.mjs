@@ -194,7 +194,7 @@ test('signs open their card and picture instructions survive the film round trip
   await page.click('#guide-index');
   assert.equal(await page.getAttribute('#guide-index', 'aria-expanded'), 'true');
   const signs = page.locator('#signs button:visible');
-  assert.equal(await signs.count(), 38);
+  assert.equal(await signs.count(), 37);
   assert.ok(await page.getByRole('button', { name: 'Wrench or crimper' }).isVisible());
   assert.ok(await page.getByRole('button', { name: 'Servo boost', exact: true }).isVisible());
   assert.equal(await signs.locator('img.mini').count(), await signs.count());

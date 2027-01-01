@@ -224,7 +224,6 @@ export const rows = {
     [...searchForCell(), 'Find a cell…'],
     ['harness', '', 'fuel', '…or gear and fuel'],
     ['case', 'E + mouse', 'pipeTool', 'Find a spare wrench or crimper'],
-    ['flare', 'G', 'lamp', 'Tank full? Throw a flare'],
   ],
   'cell carry': [
     ['cell', 'E + mouse', 'cell-hauler', 'Take it. Lights out.'],
