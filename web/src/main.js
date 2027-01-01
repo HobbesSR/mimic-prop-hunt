@@ -23,6 +23,7 @@ import { applyPalette, SIGN_INK } from './palette.js';
 import { bindGuide, guide } from './guide.js';
 import { briefing } from './briefing.js';
 import { Practice } from './first-shift/practice.js';
+import { signsTrial } from './first-shift/course.js';
 import { Film } from './first-shift/film.js';
 import { Coach } from './first-shift/coach.js';
 
@@ -186,7 +187,10 @@ function drills() {
 }
 
 function practise(id, watch) {
-  const lesson = id ? coach.lessons.find(l => l.id === id) : game.session.lesson;
+  startPractice(id ? coach.lessons.find(l => l.id === id) : game.session.lesson, watch);
+}
+
+function startPractice(lesson, watch = false) {
   let session, film;
   try {
     session = new Practice(core, lesson);
@@ -201,8 +205,10 @@ function practise(id, watch) {
     return;
   }
   game.team = session.team;
-  enter(session, 'practice');
-  coach.start(session, film);
+  // The signs trial uses the ordinary solo HUD and pause menu, without a coach.
+  const guided = lesson !== signsTrial;
+  enter(session, guided ? 'practice' : 'solo');
+  if (guided) coach.start(session, film);
   input.active = !watch;
   show(null);
   if (watch) input.release();
@@ -379,6 +385,7 @@ document.addEventListener('click', (e) => {
   const { play, open, side } = b.dataset;
   if (b.dataset.guide) guide(b.dataset.guide);
   if (play) solo(play);
+  else if (b.id === 'start-trial') startPractice(signsTrial);
   else if ('briefing' in b.dataset) briefing(b.closest('section').id);
   else if (!settings.briefed && (open === 'how' || 'drills' in b.dataset) && b.closest('#home')) {
     const destination = open ?? 'drills';
@@ -739,6 +746,10 @@ function tick(dt) {
   if (!frame || coach.film.playing) audio.update(dt, view, look, session.game);
   const hive = view.actors.get(view.snap.slot)?.mimic;
   for (const e of view.events) audio.play(e, view.snap.slot, hive);
+  if (session.lesson === signsTrial) {
+    if (session.readyForDebrief) home(session.passed ? 'The pipe is holding again.' : 'The shift ended.');
+    return;
+  }
   if (training) {
     coach.update(session, frame, hud.mapOn ? null : view, renderer);
     if (!frame && session.readyForDebrief) debrief(session);
@@ -769,7 +780,7 @@ try {
   if (story) watchStory(story);
   else {
     attract();
-    show('home');
+    show(query.get('trial') === signsTrial.id ? 'field-test' : 'home');
     if (query.has('film')) notice('That film is missing from Shift stories.');
     else if (query.has('story')) notice('Choose a valid seed, 1–8 miners and 1–4 mimics.');
   }

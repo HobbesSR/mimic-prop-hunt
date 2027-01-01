@@ -1,8 +1,26 @@
 import assert from 'node:assert/strict';
 import { browser } from './page.mjs';
+import { KIT } from '../../web/src/core.js';
 import { plates } from '../../web/src/field-plates.js';
 
 const { test, ready } = await browser();
+
+test('the signs trial opens at a live leak with empty hands and no coach', async () => {
+  const page = await ready('&trial=signs');
+  await page.click('#start-trial');
+  await page.waitForFunction(() => mh.game.session.elapsed > 0);
+  const start = await page.evaluate(() => {
+    const { body, now } = mh.game.session;
+    return { kit: body.kit, parts: now.me.parts, leaking: now.regions[1].leaking, cast: now.actors.length };
+  });
+  assert.deepEqual(start, { kit: KIT.none, parts: false, leaking: true, cast: 1 });
+  assert.equal(await page.isHidden('#coach'), true);
+  await page.evaluate(() => document.exitPointerLock());
+  await page.click('#pause [data-quit]');
+  assert.equal(await page.isVisible('#home'), true);
+  assert.equal(await page.evaluate(() => localStorage.getItem('mimic-first-shift')), null);
+  await page.close();
+});
 
 test('the same introduction leads into either course and remembers a deliberate choice', async () => {
   const page = await ready('&seed=7');

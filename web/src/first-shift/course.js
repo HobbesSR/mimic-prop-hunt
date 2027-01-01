@@ -53,6 +53,19 @@ const decoy = hunter(65.09, 51.49, -1.59, { kind: 2 });
 // The one fixture of a kind in a region.
 const fixture = (r, what, sector) => r.game.scenery().stations.findIndex(s => s.what === what && s.sector === sector);
 
+function burstPipe(r, ticks) {
+  r.game.break(fixture(r, STATION.valve, 1));
+  r.rehearse(ticks, 0);
+}
+
+// An observer can stage this outside the tutorial list. Leave every tool in the mine.
+export const signsTrial = {
+  id: 'signs', cast: [{ ...miner(73.2, 27.3, -2.36, -0.12), lamp: true }],
+  radius: Infinity,
+  prepare: r => burstPipe(r, 420), // Join after the opening radio call about cells.
+  steps: [{ passed: r => !r.now.regions[1].burst }],
+};
+
 const event = what => r => r.now.events.some(e => e.what === what);
 // Slow the hand enough to follow each change of direction.
 const work = r => hand(r.now.me.work, 1 / 3);
@@ -497,8 +510,7 @@ const workshop = [
     cast: [valve], shot: [73.9, 1.6, 31.6, 75.8, 1.2, 30.25],
     prepare(r) {
       r.game.gear(r.slot, KIT.crimper, { parts: true });
-      r.game.break(fixture(r, STATION.valve, 1));
-      r.rehearse(90, 0);
+      burstPipe(r, 90);
     },
     steps: [
       { ...pull('Turn the orange wheel', 'Anyone can shut the leak. Hold E and follow the arrows. A wrench halves the turns.', event('sealed'), station(STATION.valve, 1, 1.1)), release: true },
