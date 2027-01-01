@@ -24,9 +24,9 @@ struct Seat {
 }
 
 impl Seat {
-    fn beat(&mut self, time: f32) {
+    fn beat(&mut self) {
         self.beats += (self.beats == 0 || self.calm as f32 * DT > 4.0) as u32;
-        self.first.get_or_insert(time);
+        self.first.get_or_insert(self.ticks as f32 * DT);
         self.calm = 0;
     }
 
@@ -127,9 +127,20 @@ impl Pace {
         self.catches.iter_mut().rev().find(|c| c.victim == victim && c.ended.is_none())
     }
 
-    pub fn after(&mut self, sim: &Sim) {
+    pub fn after(&mut self, sim: &Sim, crew_active: bool) {
         let count = self.miners.len();
         let (crew, hive) = sim.actors.split_at(count);
+        for (j, (seat, h)) in self.hunters.iter_mut().zip(hive).enumerate() {
+            if !h.alive { continue; }
+            seat.rest();
+            seat.spent[if h.repelled > 0.0 { 2 } else if h.hidden() { 0 } else { 1 }] += 1;
+            let slot = count + j;
+            let near = sim.contact(slot);
+            if near.prey.is_some() || near.guarded || h.seized() || sim.scan_progress(slot) > 0.0 || sim.latch_progress(slot).is_some() {
+                seat.beat();
+            }
+        }
+        if !crew_active { return; }
         if sim.act == 2 && self.last_act.is_none() {
             self.last_act = Some((crew.iter().filter(|a| a.alive).count(), (sim.cells_wanted() - sim.cells_in()).max(0) as usize));
         }
@@ -144,17 +155,7 @@ impl Pace {
             let kind = if a.held != Held::No { 2 } else if a.job != Job::None { 0 } else if a.vel.len() > 0.5 { 1 } else { 3 };
             seat.spent[kind] += 1;
             let close = hive.iter().enumerate().any(|(j, h)| h.alive && !h.hidden() && h.pos.dist(a.pos) < CLOSE && sim.miner_sees(i, count + j));
-            if a.held != Held::No || close { seat.beat(sim.time); }
-        }
-        for (j, (seat, h)) in self.hunters.iter_mut().zip(hive).enumerate() {
-            if !h.alive { continue; }
-            seat.rest();
-            seat.spent[if h.repelled > 0.0 { 2 } else if h.hidden() { 0 } else { 1 }] += 1;
-            let slot = count + j;
-            let near = sim.contact(slot);
-            if near.prey.is_some() || near.guarded || h.seized() || sim.scan_progress(slot) > 0.0 || sim.latch_progress(slot).is_some() {
-                seat.beat(sim.time);
-            }
+            if a.held != Held::No || close { seat.beat(); }
         }
     }
 
@@ -195,6 +196,26 @@ impl Pace {
 
     pub fn finish(&mut self, sim: &Sim) {
         self.out = sim.actors.iter().filter(|a| a.team == Team::Miner && a.escaped).count();
+    }
+}
+
+#[test]
+fn the_first_wait_begins_when_that_side_can_move() {
+    let mut sim = Sim::new(7, 2, 1);
+    sim.descend(3);
+    let mut pace = Pace::new(&sim, 2);
+    for _ in 0..4 {
+        let crew_active = !sim.descending();
+        pace.before(&sim);
+        sim.step();
+        pace.after(&sim, crew_active);
+    }
+    assert_eq!(sim.tick, 4);
+    assert_eq!(pace.hunters[0].ticks, 4);
+    for seat in &mut pace.miners {
+        assert_eq!(seat.ticks, 1);
+        seat.beat();
+        assert_eq!(seat.first, Some(DT));
     }
 }
 

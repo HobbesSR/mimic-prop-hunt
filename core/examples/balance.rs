@@ -504,7 +504,9 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
                 }
             }
         }
-        if pressure {
+        // The landing step finishes the ride. Only the hive could act on that step.
+        let crew_active = !sim.descending();
+        if pressure && crew_active {
             pressure_stats.sample(&sim, &mut jobs, &mut pairs);
         }
         if let Some(sample) = &mut workshop_sample {
@@ -513,12 +515,14 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
         if let Some(sample) = &mut gas_sample { sample.before(&sim, &mut gas_stats); }
         if let Some(sample) = &mut pace_sample { sample.before(&sim); }
         sim.step();
-        if let Some(sample) = &mut passing_sample { sample.after(&sim); }
-        if let Some(sample) = &mut crew_sample { sample.after(&sim); }
+        if let Some(sample) = &mut passing_sample { sample.after(&sim, crew_active); }
+        if crew_active {
+            if let Some(sample) = &mut crew_sample { sample.after(&sim); }
+            if let Some(sample) = &mut tension_sample { sample.after(&sim); }
+        }
         if let Some(sample) = &mut gas_sample { sample.after(&sim, &mut gas_stats); }
         if let Some(sample) = &mut works_sample { sample.after(&sim, &mut works_stats); }
-        if let Some(sample) = &mut pace_sample { sample.after(&sim); }
-        if let Some(sample) = &mut tension_sample { sample.after(&sim); }
+        if let Some(sample) = &mut pace_sample { sample.after(&sim, crew_active); }
         if let Some(sample) = &mut workshop_sample {
             sample.after(&sim, &mut workshop_stats);
         }
