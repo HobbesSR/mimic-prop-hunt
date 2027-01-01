@@ -1,7 +1,7 @@
 // Real key presses from a miner's side.
 import assert from 'node:assert/strict';
 import { JOB, KIT, LOOT, STATION, TOOL } from '../../web/src/core.js';
-import { browser, me } from './page.mjs';
+import { browser, me, waitForActor } from './page.mjs';
 
 const { test, ready } = await browser();
 
@@ -22,6 +22,7 @@ test('a movement tap before the panel opens cannot make the first pull', async (
     return [before, mh.input.sample().mx];
   }, JOB.repair);
   assert.deepEqual(pulls, [0, 1]);
+  await page.close();
 });
 
 test('a miner can walk, look, search, draw and spray', async () => {
@@ -30,7 +31,10 @@ test('a miner can walk, look, search, draw and spray', async () => {
   await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view);
   const from = await me(page);
   await page.keyboard.down('KeyW');
-  await page.waitForFunction(([x, z]) => { const v = mh.game.view, a = v.actors.get(v.snap.slot); return Math.hypot(a.x - x, a.z - z) > 1.5; }, [from.x, from.z], { timeout: 8000 });
+  await waitForActor(page, ([x, z]) => {
+    const v = mh.game.view, a = v.actors.get(v.snap.slot);
+    return Math.hypot(a.x - x, a.z - z) > 1.5;
+  }, [from.x, from.z], 8000);
   await page.keyboard.up('KeyW');
 
   // Start near a closed container and walk up to it, steering with the mouse's angles.
