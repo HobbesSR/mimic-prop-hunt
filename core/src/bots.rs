@@ -1727,6 +1727,46 @@ mod tests {
     }
 
     #[test]
+    fn a_cell_carrier_rounds_the_rock_to_find_the_empty_cradle() {
+        for (mine, sector, start) in [
+            // Five metres through rock, a long walk by the Shaft.
+            (520505, 2, v2(65.83, 37.13)),
+            // In the right room, but the first turn still misses the socket.
+            (520491, 4, v2(60.75, 40.75)),
+        ] {
+            let mut sim = Sim::new(13 + mine * 7919, 4, 3);
+            for a in &mut sim.actors[1..] {
+                a.human = true;
+                a.pos = LIFT;
+            }
+            // The lift is full. The spare cell can light the machine room.
+            for &h in &sim.map.sockets { sim.map.props[h].used = false; }
+            let machine = sim.map.machine(sector).unwrap();
+            let h = sim.map.cradles[sector];
+            sim.dark[sector] = true;
+            sim.map.props[h].used = true;
+            let socket = sim.map.props[h].pos;
+            let me = &mut sim.actors[0];
+            me.pos = start;
+            me.cells = 1;
+            me.yaw = (sim.map.stations[machine].pos - start).yaw();
+            me.brain.go(Goal::Reach(machine), 40.0);
+            assert!(!sim.map.sees(start, socket));
+            assert!(me.brain.lid(socket).is_none());
+
+            let mut fitting = false;
+            for _ in 0..(50.0 / DT) as usize {
+                sim.step();
+                fitting |= sim.actors[0].job == Job::Seat(h);
+                if !sim.dark[sector] { break; }
+            }
+            assert!(fitting, "mine {mine}, still looking at {:?}", sim.actors[0].pos);
+            assert!(!sim.dark[sector]);
+            assert_eq!(sim.actors[0].cells, 0);
+        }
+    }
+
+    #[test]
     fn a_tall_prop_screens_changes_behind_it() {
         let (mut sim, _) = crossing_a_passage(1, LOCKER, 0.0);
         let behind = v2(10.0, 31.0);

@@ -336,6 +336,8 @@ pub const WAIT_FOR_BOOTS: f32 = 10.0;
 pub const LOOK_RANGE: f32 = 21.0;
 pub const SWEEP_GAP: f32 = 5.8;
 pub const LOOK_AROUND: f32 = 1.45;
+/// Stand this far out from the machine to look for its empty cradle.
+pub const SOCKET_VIEW: f32 = 1.6;
 pub const SWEEP_MEMORY: f32 = 70.0;
 /// What a sign of a hunter is worth to a miner bot. `examples/signs.rs` measures these: how often one is within
 /// `SIGN_NEAR` of a place at any time, for each in the hive, and how that rises after a sign and falls again, in seconds.
