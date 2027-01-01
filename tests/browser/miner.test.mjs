@@ -1,5 +1,6 @@
 // Real key presses from a miner's side.
 import assert from 'node:assert/strict';
+import { stopFrames } from '../../tools/browser.mjs';
 import { JOB, KIT, LOOT, STATION, TOOL } from '../../web/src/core.js';
 import { browser, me } from './page.mjs';
 
@@ -246,9 +247,8 @@ test('a dry pipe says what has stopped the spray, and so does the tank', async (
 
 test('a cradle shows its fault plate only while broken and in ordinary sight', async () => {
   const page = await ready('&seed=7');
-  const pictures = await page.evaluate(async ({ receptacle, machine, valve }) => {
-    window.requestAnimationFrame = () => 0;
-    await new Promise((ok) => setTimeout(ok, 60));
+  await stopFrames(page);
+  const pictures = await page.evaluate(({ receptacle, machine, valve }) => {
     const { game, input, renderer } = mh;
     function sequence(side, set) {
       mh.solo(side, 7);

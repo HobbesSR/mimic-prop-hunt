@@ -8,7 +8,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { launch } from './browser.mjs';
+import { launch, stopFrames } from './browser.mjs';
 
 /** Runs in the page. Every sample is [rule, brightness, warmth], a list for each view. */
 function look({ side, seed, views, every, guess }) {
@@ -110,7 +110,7 @@ export function misread(views, column, gap = 0.15) {
 
 /** One match through one side's eyes, on a page that has drawn something. */
 export async function reading(page, options) {
-  await page.evaluate(async () => { window.requestAnimationFrame = () => 0; await new Promise((ok) => setTimeout(ok, 60)); });
+  await stopFrames(page);
   return page.evaluate(look, { views: 24, every: 6, ...options });
 }
 
