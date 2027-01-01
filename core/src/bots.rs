@@ -52,7 +52,7 @@ pub enum Goal {
     /// Walk away from the box at this spot.
     BackOff(V2),
     Follow(usize),
-    /// Go to a machine and look round it for something.
+    /// Go to a machine and look round it for the cradle.
     Reach(usize),
     /// Scan what stands about where a hunter ought to be.
     Flush(V2),
@@ -822,7 +822,10 @@ impl Sim {
                 || a.ore_room() > 0 && self.to_haul(i) > a.ore && self.heaps.iter().any(|h| h.0.dist(p) < 0.5),
             Goal::Reach(s) => {
                 let region = self.map.stations[s].sector;
-                a.cells > 0 && self.takes_cell(region) && !b.lids.iter().any(|l| l.socket() && !b.shuns(l.at, 1.0) && self.map.sector_at(l.at) == region)
+                let filling = a.cells > 0;
+                let needed = if filling { self.takes_cell(region) } else { a.cell_room() && self.wanted_in(region, true) };
+                needed && !b.lids.iter().any(|l| l.cradle() && l.socket() == filling
+                    && !b.shuns(l.at, 1.0) && self.map.sector_at(l.at) == region)
             }
             Goal::Flush(at) => !a.laden() && a.charges > 0 && !b.shuns(at, 3.0),
             Goal::Visit(s) => match self.offer(i, Focus::Station(s)) {
@@ -1000,13 +1003,16 @@ impl Sim {
         for (v, &p) in self.nav.survey.iter().enumerate() {
             let s = self.map.sector_at(p);
             // Find the cell in a region that can spare it, or somewhere with lids nobody has seen.
-            let machine = self.map.machine(s).map(|m| self.map.stations[m].pos);
-            let cell = need_cores > 0 && self.spare(s) && machine.is_some_and(|m| m.dist(p) < 7.0);
-            if known[s] || s == BASE || !cell && !hunt && (urgent || !self.lamps_fed(s)) { continue; }
+            let machine = self.map.machine(s).filter(|&m| need_cores > 0 && self.spare(s) && self.map.stations[m].pos.dist(p) < 7.0);
+            if known[s] || s == BASE || machine.is_none() && !hunt && (urgent || !self.lamps_fed(s)) { continue; }
             let recent = (b.visited[v] + SWEEP_MEMORY - self.time).max(0.0);
-            let goal = Goal::Survey(v);
-            let base = if cell { 54.0 } else if hunt { 40.0 + self.hope(i, p) } else { 16.0 + early };
+            let base = if machine.is_some() { 54.0 } else if hunt { 40.0 + self.hope(i, p) } else { 16.0 + early };
             let signal = if me.sweep.covers(self.tick, p) { TAG_DETOUR } else { 0.0 };
+            // The survey has already covered this ground. Look round the machine instead.
+            let goal = match machine {
+                Some(m) if !hunt && recent > 0.0 && signal == 0.0 => Goal::Reach(m),
+                _ => Goal::Survey(v),
+            };
             consider(base + signal - recent - far(p), goal, self.theirs(i, b, goal), &mut rng);
         }
         if to_haul > 0 {
@@ -1066,6 +1072,15 @@ impl Sim {
             consider(base - far(self.map.stations[pipe.station].pos), goal, self.theirs(i, b, goal), &mut rng);
         }
         self.rng = rng;
+        // A room can have no survey stop near its machine. Before waiting,
+        // look there for the cell the plan says we can spare.
+        if best.1 == Goal::Idle && need_cores > 0 && me.cell_room() {
+            let region = (1..SECTORS).filter(|&s| self.spare(s))
+                .min_by(|&s, &t| me.pos.dist(self.map.mouths[s]).total_cmp(&me.pos.dist(self.map.mouths[t])));
+            if let Some(s) = region.and_then(|s| self.map.machine(s)) {
+                return Goal::Reach(s);
+            }
+        }
         if best.1 != Goal::Idle || need_cores > 0 || to_cut > 0 {
             return best.1;
         }
@@ -1804,6 +1819,40 @@ mod tests {
         sim.actors[0].job = Job::None;
         sim.think(0);
         assert!(sim.actors[0].brain.obstacles.is_empty());
+    }
+
+    #[test]
+    fn an_unseen_cradle_cannot_leave_the_crew_waiting_for_the_last_cell() {
+        for (mine, region) in [
+            (520021, PROCESSING), // No survey stop near the machine.
+            (520007, MAINTENANCE), // The same look round misses every time.
+            (520947, PROCESSING), // Neither post in front can see round the corner.
+        ] {
+            let mut sim = Sim::new(13 + mine * 7919, 1, 0);
+            let machine = sim.map.machine(region).unwrap();
+            let cell = sim.map.props[sim.map.cradles[region]].pos;
+            // The ore is in. One room is lit and one lift socket is empty.
+            sim.clock = ACT3_AT * 0.5;
+            sim.ore = sim.quota;
+            for &h in &sim.map.sockets { sim.map.props[h].used = false; }
+            sim.map.props[sim.map.sockets[0]].used = true;
+            for s in 1..SECTORS {
+                sim.dark[s] = s != region;
+                sim.map.props[sim.map.cradles[s]].used = s != region;
+            }
+
+            let mut looking = false;
+            for _ in 0..(90.0 / DT) as usize {
+                sim.step();
+                let b = &sim.actors[0].brain;
+                if !looking && b.goal == Goal::Reach(machine) {
+                    assert!(b.lid(cell).is_none(), "mine {mine}: the plan only shows the machine");
+                    looking = true;
+                }
+                if sim.can_call() { break; }
+            }
+            assert!(looking && sim.can_call(), "mine {mine}, {:?}", sim.actors[0].brain.goal);
+        }
     }
 
     #[test]
