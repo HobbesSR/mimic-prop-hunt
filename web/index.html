@@ -52,7 +52,7 @@
       <div><b>Servo boost</b><span></span></div>
       <strong role="timer"></strong>
     </div>
-    <div id="worn"><div id="plate"></div><div><div id="specialist"></div><div id="wear" hidden><i></i></div><div id="tool-use"></div></div></div>
+    <div id="worn"><div id="plate"></div><div><div id="specialist"></div><div id="wear" hidden><i></i></div><div id="refit" hidden><i data-sign="bench"></i> Repair bench · One lead</div><div id="tool-use"></div></div></div>
     <div class="row" id="lamp"><label><em data-sign="headlamp"></em><kbd>F</kbd></label><span></span></div>
     <div class="bar" id="fuel"><label><em data-sign="fuel"></em>Fuel</label><i></i></div>
     <div class="row"><label><em data-sign="spray"></em>Spray</label><span id="charges" class="pips"></span><span id="can"></span></div>
@@ -313,14 +313,15 @@
           </article>
           <article data-film="sweep" data-mark="servo" data-scenes="sweep servo" hidden>
             <h3>Follow a gear tag</h3>
-            <p>Tap <kbd>V</kbd> to get a bearing on the nearest tagged cell or drill in range. A hunter can fake the signal. Each sweep costs a charge, even if nothing answers. Charges refill over time.</p>
-            <p>Hold <kbd>Tab</kbd> to see the search area. The wedge stays where you swept. Move across the room and try again for another angle.</p>
+            <p>Tap <kbd>V</kbd> for the direction and region of the nearest tagged <strong>cell or drill</strong> in range. A hunter can fake the signal. Each sweep spends a charge, even on a miss. Charges refill over time.</p>
+            <p>Hold <kbd>Tab</kbd> for the search area. The wedge stays where you swept. The region stays by <kbd>V</kbd> until you sweep again or open the answering lid. Look for <strong>Tag matched</strong> on the find. A false tag can catch you.</p>
             <p>Try quiet lids too. A <i data-sign="servo"></i> <strong>servo cartridge</strong> speeds up the opener and restores one sweep if there’s room. The green dial above your tool shows the speed gain and seconds left. Another cartridge restarts the timer.</p>
           </article>
           <article data-film="rescue" data-mark="spray" data-scenes="rescue spray" hidden>
             <h3>Turn at the crack</h3>
             <p>A cracking shell means <strong>turn and face it</strong>. That stops a lunge while your head is up. A miner bent over a lock is open from every side.</p>
-            <p>Press <kbd>R</kbd> to draw. Hold <kbd>Left mouse</kbd> to fire as the can clicks ready. Drawing drops a load carried in your arms.</p>
+            <p>Press <kbd>R</kbd> to draw. Hold <kbd>Left mouse</kbd> to fire as the can clicks ready. Drawing with <kbd>R</kbd> drops a load carried in your arms.</p>
+            <p>Scroll either way to cycle from scanner to spray to tool and back. The wheel waits for free hands and skips an empty can. Hold <kbd>E</kbd> to work from any position.</p>
             <p>If the arms catch you, spray before they close or put a tall locker or rock between you. Once <strong>pinned</strong>, you can’t free yourself.</p>
           </article>
           <article data-film="rescue" data-mark="pinned" data-scenes="retreat spray" hidden>
@@ -373,10 +374,10 @@
             <p>Aim at a machine or look up at its sign. A <i data-sign="broken"></i> <strong>triangle</strong> means broken. An outline shows what you need. A solid sign means you have it. Signs never point out a suspect box.</p>
           </article>
           <article data-film="bench" data-mark="bench" data-scenes="vise mend" hidden>
-            <h3>Mend what breaks</h3>
+            <h3>Keep your tools working</h3>
             <p>Each cut wears the drill. Gas eats drills, crimpers and harnesses. The wrench holds up. A broken tool stays with you and does nothing. Carry it to the <i data-sign="bench"></i> <strong>repair bench</strong>, across the tunnel from the kit bench.</p>
             <p>Free your hands. Hold <kbd>E</kbd> and join the leads, and it works again. Or set it down with <kbd>Q</kbd> for a partner to mend, and take another from the <strong>Shaft</strong> wall.</p>
-            <p>Tighten worn harness straps at 80% condition or less, even with both hooks full. That takes one lead. A tear takes every lead. The bench needs no repair kit.</p>
+            <p>At <strong>80% condition or less</strong>, join one lead to refurbish a drill or crimper, or tighten a harness with both hooks full. A broken tool takes every lead. The bench needs no repair kit.</p>
           </article>
           <article data-film="repair" data-mark="pump" data-scenes="wire pump" hidden>
             <h3>Keep spray in the tank</h3>
@@ -514,10 +515,11 @@
         <dt>Hold C</dt><dd data-picture="quiet">Creep silently</dd>
         <dt>E</dt><dd data-picture="hand">Take, swap or rescue</dd>
         <dt>Hold right mouse</dt><dd data-picture="scan">Scan a prop</dd>
-        <dt>V</dt><dd data-picture="scan">Sweep for gear</dd>
+        <dt>V</dt><dd data-picture="scan">Sweep for cells and drills</dd>
         <dt>Hold E</dt><dd data-picture="bolt">Flick the mouse or tap the lit key</dd>
         <dt>A or D</dt><dd data-picture="pinned">Pull a friend free</dd>
         <dt>R</dt><dd data-picture="spray">Draw repellent</dd>
+        <dt>Wheel</dt><dd data-picture="scan">Scanner → spray → tool</dd>
         <dt>Left mouse</dt><dd data-picture="spray">Spray when ready</dd>
         <dt>F</dt><dd data-picture="headlamp">Switch headlamp</dd>
         <dt>Q</dt><dd data-picture="drop">Put down a load, then your tool</dd>

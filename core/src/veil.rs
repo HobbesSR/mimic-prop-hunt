@@ -338,6 +338,32 @@ mod tests {
         }
         assert_eq!(answers, 2, "both sweeps found a tag");
         assert!(sims[1].actors[HUNTER].answered > 0, "and one of them was the hunter's");
+
+        // Even after the dial fades, compare the two private views on every pull.
+        // The identical region stays on the suit until this miner opens the lid.
+        for sim in &mut sims {
+            sim.actors[SCANNER].pos = spot + v2(0.0, 1.0);
+        }
+        for tick in 240..1200 {
+            for sim in &mut sims {
+                let work = sim.actors[SCANNER].work;
+                let to = (work.track[(work.stop + 1).min(work.last)] - work.hand).norm();
+                let buttons = if tick < 240 + (READING_TIME / DT) as u32 { 0 } else { btn::USE | btn::HAND };
+                sim.steer(SCANNER, Input { seq: tick, buttons, mx: to.x, mz: to.z, yaw: 0.0, pitch: -0.85 });
+                sim.step();
+            }
+            if sims[0].map.props.last().unwrap().used { break; }
+            let view = told(&sims[0], SCANNER, 0);
+            assert_eq!(view, told(&sims[1], SCANNER, 0), "step {tick}");
+            assert_eq!((view[HEAD + 5 + 35] as usize >> 11) & 7, sims[0].map.sector_at(spot) + 1);
+        }
+        assert_eq!(sims[1].actors[SCANNER].held, Held::Grappled(HUNTER));
+        for (sim, trap) in sims.iter().zip([0.0, 1.0]) {
+            let matches: Vec<_> = sim.events.iter().filter(|e| e.what == What::TagMatched).collect();
+            assert_eq!(matches.len(), 1);
+            assert_eq!((matches[0].to, matches[0].b), (To::One(SCANNER), trap));
+            assert_eq!(sim.actors[SCANNER].sweep.region(&sim.map), None);
+        }
     }
 
     #[test]

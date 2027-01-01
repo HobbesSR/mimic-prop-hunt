@@ -235,7 +235,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
             + 8.0 * flag(me.seized()) + 16.0 * flag(me.in_mist) + 32.0 * flag(no_room)
             + 64.0 * flag(sim.can_signal(slot)) + 128.0 * flag(me.calling)
             + 256.0 * flag(me.fuel < LAMP_LOW) + 512.0 * flag(me.fuel < FUEL_SPARE)
-            + 1024.0 * flag(me.still()),
+            + 1024.0 * flag(me.still())
+            + 2048.0 * me.sweep.region(&sim.map).map_or(0.0, |s| (s + 1) as f32),
         sim.latch_progress(slot).unwrap_or(-1.0),
         me.ringing,
         breakaway,

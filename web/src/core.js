@@ -23,17 +23,18 @@ export function waking(list) {
   return names.reduce((sum, name) => sum | (AWAKE[name.replace(/-(.)/g, (_, c) => c.toUpperCase())] ?? 0), 0);
 }
 /** Input bits: `btn` in core/src/sim.rs. */
-export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, lamp: 64, drop: 128, set: 256, rally: 512, hand: 1024, draw: 2048, sweep: 4096 };
+export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, lamp: 64, drop: 128, set: 256, rally: 512, hand: 1024, draw: 2048, sweep: 4096, cycle: 8192 };
+export const WHEEL_PAUSE = 0.16;
 /** Events: `What` in core/src/sim.rs, in order. */
 export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanStart', 'scanClear', 'scanMimic', 'spray', 'repelled',
   'snare', 'grapple', 'eaten', 'freed', 'rummage', 'loot', 'pick', 'ore', 'coreTaken', 'coreFed', 'oreBanked', 'blackout', 'relight',
   'act', 'liftCalled', 'liftHere', 'liftGone', 'flareThrown', 'twitch', 'phantom', 'heartbeat', 'resupplied', 'sabotage', 'over',
   'morph', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'seared', 'recovered', 'misted', 'draw', 'ready', 'mirage', 'made',
-  'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared', 'tookHold', 'strike', 'oreTaken', 'oreDropped', 'shorted', 'cutOff', 'provisioned', 'kitReturned', 'tagAnswered', 'toolDropped', 'firstSight'];
+  'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared', 'tookHold', 'strike', 'oreTaken', 'oreDropped', 'shorted', 'cutOff', 'provisioned', 'kitReturned', 'tagAnswered', 'toolDropped', 'tagMatched', 'firstSight'];
 export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, deposit: 6, callLift: 7, spray: 8, draw: 9, sabotage: 10, morph: 11, seat: 12, shed: 14, spring: 15,
   equip: 16, repair: 17, rebuild: 18, seal: 19, assemble: 20, kit: 21, fit: 22, pull: 23, uproot: 24 };
 export const changingShape = (job) => job === JOB.morph || job === JOB.shed;
-export const TOOL = { hands: 0, spray: 1, pick: 2 };
+export const TOOL = { hands: 0, spray: 1, pick: 2, scanner: 3 };
 export const FOCUS = { none: 0, prop: 1, vein: 2, station: 3, core: 4, kit: 5, heap: 6, root: 7, tool: 8 };
 export const STATION = { lift: 0, resupply: 1, machine: 2, wrench: 3, harness: 4, drill: 5, bench: 6, valve: 7, crimper: 8, kitBench: 9, strings: 10, cart: 11, receptacle: 12 };
 /** What a cloud is: the crew's spray from a burst pipe, or caustic gas from a root. */
@@ -44,7 +45,7 @@ export const LOOT = { empty: 0, core: 1, collar: 2, wrench: 3, harness: 4, drill
 export const GRIP = { open: 0, snare: 1, grapple: 2, digest: 3 };
 export const HELD = { no: 0, snared: 1, grappled: 2 };
 /** Numbers from core/src/tuning.rs that the HUD has to speak of: a full armful, light that sears, hooks for repair kits, lumps loose enough for a pick. */
-export const ORE_CAP = 4, SEAR = 0.6, KIT_RACK = 3, CRADLES_LEAST = 2, LOOSE = 2, HARNESS_SLACK = 0.2, PULL_ARC = 0.55;
+export const ORE_CAP = 4, SEAR = 0.6, KIT_RACK = 3, CRADLES_LEAST = 2, LOOSE = 2, REFIT_WEAR = 0.2, PULL_ARC = 0.55;
 /** Close work in core/src/tuning.rs. Swipe distance in pixels, times in seconds, angles as cosines. */
 export const WORK_NUDGE = 2, WORK_SWIPE = 12, WORK_PAUSE = 0.09, WORK_EARLY = 0.14, WORK_AIM = 0.5, WORK_TURN = 0.87;
 export const DIAL_SPEED = 2.8, PICK_SPEED = 2.25, PICK_RADIUS = 0.12;
@@ -358,7 +359,8 @@ export function decode(f) {
   const recovery = f[o++];
   if (recovery === 1) {
     const [charge, capacity, next, tick, left, angle, x, z, range, boost, boostDuration, boostGain] = f.subarray(o, o += 12);
-    s.me.sweep = { charge, capacity, next, tick, left, bearing: angle < 0 ? null : angle, x, z, range, boost, boostDuration, boostGain };
+    const sector = ((m[35] >> 11) & 7) - 1;
+    s.me.sweep = { charge, capacity, next, tick, left, bearing: angle < 0 ? null : angle, sector, x, z, range, boost, boostDuration, boostGain };
   } else if (recovery === 2) {
     const [focus, tick, heard] = f.subarray(o, o += 3);
     s.me.lure = { focus, tick, heard };

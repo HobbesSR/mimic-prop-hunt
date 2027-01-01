@@ -1,13 +1,14 @@
 // What each side is shown, checked a frame at a time.
 import assert from 'node:assert/strict';
 import { browser } from './page.mjs';
-import { FOCUS, HARNESS_SLACK, HELD, JOB, KINDS, KIT, LIFT, LIFT_STATE, LOOT, TOOL, decode } from '../../web/src/core.js';
+import { BTN, FOCUS, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LIFT_STATE, LOOT, REFIT_WEAR, TOOL, decode } from '../../web/src/core.js';
+import { SECTORS } from '../../web/src/regions.js';
 
 const { test, ready } = await browser();
 
-test('the harness chore works with an empty or occupied vise', async () => {
+test('the plate and the chore show when a tool needs only one lead at the vise', async () => {
   const page = await ready('&seed=7');
-  const tasks = await page.evaluate(({ kit, lift, slack }) => {
+  const tasks = await page.evaluate(({ kit, lift, slack, full }) => {
     mh.solo('miner', 7);
     const view = mh.game.session.frame(1 / 60, mh.input);
     mh.game.session.frame = () => view;
@@ -21,24 +22,40 @@ test('the harness chore works with an empty or occupied vise', async () => {
       return document.querySelector('#task-main').textContent;
     };
     const worn = read();
+    const refit = () => !document.querySelector('#refit').hidden;
+    const onPlate = [refit()];
     snap.me.wear = slack - 0.01;
     const sound = read();
+    onPlate.push(refit());
     snap.me.wear = slack;
     snap.shop.vise.broken = true;
     const broken = read();
+    onPlate.push(refit());
     snap.shop.vise.broken = false;
     snap.me.wear = 1;
     miner.broken = true;
     const torn = read();
     miner.kit = kit.drill;
     const drill = read();
-    return { worn, sound, broken, torn, drill };
-  }, { kit: KIT, lift: LIFT, slack: HARNESS_SLACK });
+    onPlate.push(refit());
+    miner.broken = false;
+    snap.me.wear = slack;
+    const bit = read();
+    onPlate.push(refit());
+    miner.kit = kit.crimper;
+    snap.shop.kits = full;
+    const jaws = read();
+    onPlate.push(refit());
+    return { worn, sound, broken, torn, drill, bit, jaws, onPlate };
+  }, { kit: KIT, lift: LIFT, slack: REFIT_WEAR, full: KIT_RACK });
   assert.equal(tasks.worn, 'Tighten your harness');
   assert.notEqual(tasks.sound, 'Tighten your harness');
   assert.notEqual(tasks.broken, 'Tighten your harness');
   assert.equal(tasks.torn, 'Mend your harness');
   assert.equal(tasks.drill, 'Mend your drill');
+  assert.equal(tasks.bit, 'Refurbish your drill');
+  assert.equal(tasks.jaws, 'Refurbish your crimper');
+  assert.deepEqual(tasks.onPlate, [true, false, false, false, true, true]);
   await page.close();
 });
 
@@ -164,15 +181,19 @@ test('a held V spends one sweep and Tab shows the same reading after turning', a
   await page.keyboard.down('v');
   await page.waitForFunction(() => !document.querySelector('#bearing').hidden);
   const read = () => page.evaluate(() => {
-    const { tick, bearing, x, z, capacity } = mh.game.view.snap.me.sweep;
+    const { tick, bearing, x, z, capacity, sector } = mh.game.view.snap.me.sweep;
     return {
-      fix: [tick, bearing, x, z], capacity,
+      fix: [tick, bearing, x, z, sector], capacity,
+      label: document.querySelector('#bearing span').textContent,
+      suit: document.querySelector('#sweep > span').textContent,
       charges: document.querySelectorAll('#sweep .pips .on').length,
       compass: document.querySelector('#bearing g').getAttribute('transform'),
     };
   });
   const first = await read();
   assert.ok(first.fix[0] > 0 && first.fix[1] !== null);
+  const region = SECTORS[first.fix[4]];
+  assert.ok(region && first.label.startsWith(region) && first.suit.includes(region));
   assert.equal(first.charges, first.capacity - 1);
   await page.evaluate(() => { mh.input.yaw += Math.PI / 2; });
   await page.keyboard.down('Tab');
@@ -182,6 +203,29 @@ test('a held V spends one sweep and Tab shows the same reading after turning', a
   assert.notEqual(second.compass, first.compass);
   await page.keyboard.up('Tab');
   await page.keyboard.up('v');
+  await page.close();
+});
+
+test('only a matching find gets the tag receipt, and a false return names the trap', async () => {
+  const page = await ready('&seed=7');
+  const seen = await page.evaluate(loot => {
+    mh.solo('miner', 7);
+    const view = mh.game.session.frame(1 / 60, mh.input);
+    mh.game.session.frame = () => view;
+    const event = (what, b) => ({ what, a: view.snap.slot, b, x: 0, z: 0 });
+    const show = (...events) => {
+      view.events = events;
+      mh.tick(1 / 60);
+      return document.querySelector('#found > span').textContent;
+    };
+    const right = show(event('tagMatched', 0), event('salvaged', loot.drill));
+    const other = show(event('salvaged', loot.drill));
+    show(event('tagMatched', 1));
+    return { right, other, feed: document.querySelector('#feed').textContent };
+  }, LOOT);
+  assert.match(seen.right, /^Tag matched/);
+  assert.doesNotMatch(seen.other, /Tag matched/);
+  assert.match(seen.feed, /False tag/);
   await page.close();
 });
 
@@ -741,10 +785,13 @@ test('replaying the same mine releases the previous scene', async () => {
 
 test('the mine has the shaders for tools and growing shells ready before their first use', async () => {
   const page = await ready('&seed=33');
-  const result = await page.evaluate(({ job, held, tool }) => {
+  const result = await page.evaluate(({ job, held, tool, cycle }) => {
     mh.solo('mimic', 33);
     const { session } = mh.game, { gl } = mh.renderer, known = new Set(gl.info.programs.map((p) => p.cacheKey));
     const late = new Set(), tools = new Set();
+    const checkPrograms = () => {
+      for (const p of gl.info.programs) if (!known.has(p.cacheKey)) late.add(p.cacheKey.slice(-80));
+    };
     let growing = false;
     const busy = [
       a => a.mimic && a.tag > 0, a => a.held === held.grappled,
@@ -761,10 +808,20 @@ test('the mine has the shaders for tools and growing shells ready before their f
       const { snap, actors } = mh.game.view, me = actors.get(snap.slot);
       if (me?.morph) growing = true;
       if (me?.alive && !me.mimic) tools.add(me.tool);
-      for (const p of gl.info.programs) if (!known.has(p.cacheKey)) late.add(p.cacheKey.slice(-80));
+      checkPrograms();
     }
-    return { late: [...late], growing, tools: [...tools], tick: session.now.tick };
-  }, { job: JOB, held: HELD, tool: TOOL });
+    const tick = session.now.tick;
+    // Only a player turns the wheel to stow both the pick and the can.
+    mh.solo('miner', 33);
+    for (let i = 0; i < 12; i++) {
+      if (i === 1 || i === 6) mh.input.taps = cycle;
+      mh.tick(0.1);
+      const { snap, actors } = mh.game.view;
+      tools.add(actors.get(snap.slot).tool);
+    }
+    checkPrograms();
+    return { late: [...late], growing, tools: [...tools], tick };
+  }, { job: JOB, held: HELD, tool: TOOL, cycle: BTN.cycle });
   assert.ok(result.tick > 5000);
   assert.ok(result.growing, 'watched a copy in progress');
   assert.deepEqual(new Set(result.tools), new Set(Object.values(TOOL)));

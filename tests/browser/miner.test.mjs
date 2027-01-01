@@ -5,6 +5,39 @@ import { browser, me, waitForActor } from './page.mjs';
 
 const { test, ready } = await browser();
 
+test('one wheel gesture selects one pair of hands, in either direction', async () => {
+  const page = await ready('&seed=21');
+  await page.click('[data-play=miner]');
+  await page.waitForFunction(() => mh.game.mode === 'solo' && mh.input.locked);
+  const settled = (tool, pick, scan, spray) => page.waitForFunction(([tool, pick, scan, spray]) => {
+    const { snap, actors } = mh.game.view, kit = mh.renderer.hands;
+    return actors.get(snap.slot).tool === tool && kit.pick.visible === pick && kit.scan.visible === scan && kit.spray.visible === spray;
+  }, [tool, pick, scan, spray]);
+  await settled(TOOL.spray, false, true, true);
+  await page.keyboard.press('v');
+  await page.waitForFunction(() => mh.game.view.snap.me.sweep.left > 0);
+  await page.mouse.wheel(0, 84);
+  await settled(TOOL.pick, true, false, false);
+  // A swipe may send dozens of smaller events, even on different steps.
+  await page.evaluate(async () => {
+    for (let i = 0; i < 8; i++) {
+      const e = new WheelEvent('wheel', { deltaY: -9 });
+      Object.defineProperty(e, 'timeStamp', { value: 100000 + i * 35 });
+      dispatchEvent(e);
+      mh.tick(1 / 30);
+    }
+  });
+  await settled(TOOL.scanner, false, true, false);
+  assert.match(await page.locator('#can').innerText(), /scroll/);
+  await page.evaluate(() => {
+    const e = new WheelEvent('wheel', { deltaY: -60 });
+    Object.defineProperty(e, 'timeStamp', { value: 101000 });
+    dispatchEvent(e);
+  });
+  await settled(TOOL.spray, false, true, true);
+  await page.close();
+});
+
 test('a movement tap before the panel opens cannot make the first pull', async () => {
   const page = await ready('&seed=21');
   await page.click('[data-play=miner]');

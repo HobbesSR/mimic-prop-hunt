@@ -4,7 +4,7 @@
 // The two sides see the same field call. Everything about its presentation
 // comes from the snapshot position and time, never the identity of the source.
 import { INK } from './palette.js';
-import { HARNESS_SLACK, JOB, KIT, KIT_RACK, LOOT, ORE_CAP, STATION } from './core.js';
+import { REFIT_WEAR, JOB, KIT, KIT_RACK, LOOT, ORE_CAP, STATION } from './core.js';
 
 /** Each tool: its sign in glyphs.js, the colour it is painted, and the signs of what it is for. */
 export const gear = {
@@ -83,7 +83,12 @@ export function haul({ cells, ore }) {
 
 /** The tool on this suit that the repair bench could do something for. Only its wearer can bring it. */
 export function benchTool(kit, wear) {
-  return kit && (wear >= 1 || kit === KIT.harness && wear >= HARNESS_SLACK) ? kit : KIT.none;
+  return kit && kit !== KIT.wrench && wear >= REFIT_WEAR ? kit : KIT.none;
+}
+
+export function benchAction(kit, wear) {
+  const verb = wear >= 1 ? 'Mend' : kit === KIT.harness ? 'Tighten' : 'Refurbish';
+  return `${verb} your ${gear[kit].short.toLowerCase()}`;
 }
 
 /** How a tool is holding up, from its wear. */
@@ -102,11 +107,11 @@ export function bayPrompt(what, shop, { kit, parts, wear = 0, ready = false }) {
   if (what === STATION.bench) {
     if (shop.vise.broken) return mend('Repair bench');
     if (benchTool(kit, wear)) {
-      const name = gear[kit].short.toLowerCase();
-      if (!ready) return ['', `Empty your hands to mend your ${name}`, 0];
-      return ['E', wear >= 1 ? `Hold to mend your ${name}` : `Hold to tighten your harness · ${condition(kit, wear)}`, 0];
+      const action = benchAction(kit, wear).toLowerCase();
+      if (!ready) return ['', `Empty your hands to ${action}`, 0];
+      return ['E', `Hold to ${action}${wear < 1 ? ' · One lead' : ''}`, 0];
     }
-    return ['', kit === KIT.harness ? 'Repair bench · Your harness is sound' : 'Repair bench · Bring a broken tool here', 0];
+    return ['', kit ? `Repair bench · Your ${gear[kit].short.toLowerCase()} is sound` : 'Repair bench · Bring a worn tool here', 0];
   }
   if (what === STATION.kitBench) {
     if (shop.press.broken) return mend('Kit bench');
