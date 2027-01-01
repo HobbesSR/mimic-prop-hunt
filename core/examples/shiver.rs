@@ -1,5 +1,6 @@
 //! How often does a folded hunter give itself away, by how long it has sat there?
 //! `cargo run --release --example shiver -- <matches> <first seed index>`
+use mimic_core::dormant::Awake;
 use mimic_core::sim::*;
 
 fn main() {
@@ -9,7 +10,7 @@ fn main() {
     let mut rows = [(0.0f32, 0u32); 7];
     let (mut waits, mut long, mut betrayed) = (0, 0, 0);
     for index in first..first + matches {
-        let mut sim = Sim::new(index * 7919 + 13, 4, 3);
+        let mut sim = Sim::shift(index * 7919 + 13, 4, 3, Awake::PLAYED);
         let mut sat = vec![0.0f32; sim.actors.len()];
         let mut late = vec![false; sat.len()];
         let mut last = 0;

@@ -1,10 +1,11 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 49;
+export const VERSION = 50;
 export const TICK = 1 / 60;
-/** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
-export const RIDE = 7.2;
+/** The hive can settle while the crew rides down. */
+export const DESCENT_STEPS = 432;
+export const RIDE = DESCENT_STEPS * TICK;
 export const DISGUISED = 1000;
 /** The most props of one kind that can be drawn in a match on a server, hunters among them. */
 export const ALIKE = 96;
@@ -114,6 +115,10 @@ export class Game {
     if (this.ptr) this.wasm.game_free(this.ptr);
     this.ptr = 0;
   }
+  descend(steps) {
+    this.descent = steps;
+    this.wasm.game_descend(this.ptr, steps);
+  }
   step() { this.wasm.game_step(this.ptr); }
   join(team) { return this.wasm.game_join(this.ptr, team); }
   leave(slot) { this.wasm.game_leave(this.ptr, slot); }
@@ -188,8 +193,8 @@ export class Game {
   collar(sector) { this.wasm.testbed_collar(this.ptr, sector); }
 
   /** Tell a predicting copy what the server says is solid. */
-  walls(gateOpen, disguised, players = []) {
-    this.wasm.walls_reset(this.ptr, gateOpen ? 1 : 0);
+  walls(gateOpen, disguised, players = [], descending = false) {
+    this.wasm.walls_reset(this.ptr, gateOpen ? 1 : 0, descending ? 1 : 0);
     for (const p of disguised) this.wasm.walls_add(this.ptr, p.kind, p.x, p.z, p.yaw);
     for (const a of players) this.wasm.walls_player(this.ptr, a.x, a.z);
   }
@@ -254,7 +259,7 @@ function equipment(bits) {
 
 export function decode(f) {
   const s = {
-    tick: f[0], time: snapshotTime(f), outcome: f[2], act: f[3], clock: f[4], ambient: f[5],
+    tick: f[0], time: snapshotTime(f), outcome: f[2], act: f[3], clock: f[4], ambient: f[5], landingIn: f[76],
     cores: f[6], coresNeeded: f[7], ore: f[8], quota: f[9], lift: f[10],
     liftT: f[10] === LIFT_STATE.waiting ? 0 : f[11], lastCall: f[10] === LIFT_STATE.waiting ? f[11] : 0,
     slot: f[12], ack: f[13], sabotage: f[14], stowaway: f[15] === 1,

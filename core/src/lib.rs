@@ -31,7 +31,7 @@ use sim::*;
 use workshop::Kit;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 49;
+pub const VERSION: u32 = 50;
 
 pub struct Game {
     sim: Sim,
@@ -119,6 +119,15 @@ macro_rules! game {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn game_awake(game: *mut Game) -> u32 {
     game!(game).sim.awake.0
+}
+
+/// Give the hive the steps of the crew's ride down, before the first step.
+///
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn game_descend(game: *mut Game, steps: u32) {
+    game!(game).sim.descend(steps);
 }
 
 /// # Safety
@@ -446,11 +455,12 @@ pub unsafe extern "C" fn testbed_root(game: *mut Game, x: f32, z: f32, level: f3
 /// # Safety
 /// See `game!`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn walls_reset(game: *mut Game, gate_open: u32) {
+pub unsafe extern "C" fn walls_reset(game: *mut Game, gate_open: u32, descending: u32) {
     let g = game!(game);
     g.solids.players.clear();
     g.solids.walls.clear();
     g.solids.walls.extend(g.sim.map.lift_walls(gate_open == 1));
+    if descending == 1 { g.solids.walls.extend(landing_gates()); }
 }
 
 /// # Safety

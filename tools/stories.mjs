@@ -1,6 +1,6 @@
 // Rank playable bot shifts with the same WebAssembly build and editor as the browser.
 import { readFile } from 'node:fs/promises';
-import { decode, loadCore, readReport } from '../web/src/core.js';
+import { DESCENT_STEPS, decode, loadCore, readReport } from '../web/src/core.js';
 import { castNames } from '../web/src/cast.js';
 import { highlights } from '../web/src/stories.js';
 import { finishBots } from '../web/src/footage.js';
@@ -18,6 +18,7 @@ for (let i = start; i < start + count; i++) {
   const seed = i * 7919 + 13;
   const game = core.newGame(seed, miners, mimics);
   try {
+    game.descend(DESCENT_STEPS);
     const data = await finishBots(game);
     if (!data) {
       console.warn(`Skipping #${i} · ${mineName(seed)} · still playing at the film limit.`);

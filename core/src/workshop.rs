@@ -184,7 +184,7 @@ impl Sim {
     /// A shut container can imitate a gear tag anywhere one could really be.
     pub fn can_signal(&self, slot: usize) -> bool {
         let a = &self.actors[slot];
-        self.awake.has(Awake::SALVAGE) && a.hidden() && a.disguise().can_be_case() && self.map.sector_at(a.pos) != BASE
+        !self.descending() && self.awake.has(Awake::SALVAGE) && a.hidden() && a.disguise().can_be_case() && self.map.sector_at(a.pos) != BASE
     }
 
     /// Whether a sweep could get an answer from this prop, real or not.

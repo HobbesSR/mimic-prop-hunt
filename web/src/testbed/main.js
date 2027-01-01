@@ -361,7 +361,7 @@ function draw(dt) {
   renderer.draw(film, bench.view, look);
   $('#hud').hidden = !scene.dash;
   $('#hud').className = 'miner';
-  if (scene.dash) dash.draw(scene.dash(values, bench.view.snap), stage.scenery, !!values.hive);
+  if (scene.dash) dash.draw(scene.dash(values, bench.view.snap), stage.scenery, values.hive ?? stage.me.what === 'mimic');
   if (!scene.sound || !audio.ctx) return;
   audio.update(film, bench.view, look, stage.game);
   for (const e of bench.view.events) audio.play(e, stage.me.slot, stage.me.what === 'mimic');

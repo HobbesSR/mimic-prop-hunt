@@ -463,7 +463,7 @@ impl Sim {
     /// Update where a mimic believes the miners are: sight while roaming, sound always.
     fn listen(&self, i: usize, b: &mut Brain, me: &Actor) {
         b.heard.resize(self.actors.len(), None);
-        if self.tick % 10 != i as u32 % 10 {
+        if self.descending() || self.tick % 10 != i as u32 % 10 {
             return;
         }
         for (j, a) in self.actors.iter().enumerate() {

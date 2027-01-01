@@ -42,6 +42,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     let shown: Vec<usize> = (0..sim.actors.len())
         .filter(|&j| {
             let a = &sim.actors[j];
+            if sim.descending() { return a.team == me.team; }
             // An exposed hunter has its outline drawn through rock, on its legs or folded up.
             hive || over || a.team == Team::Miner || !a.hidden() && a.alive && (near(a.pos) || a.tag > 0.0 || a.victim().is_some())
         })
@@ -49,11 +50,15 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     // A browser that builds the mine for itself has the real props already. In a private match it has only the
     // cradles, and the rest come in one list with the copies.
     let fixed = if sim.veil.is_some() { sim.map.fixed_props() } else { sim.map.props.len() };
-    let props: Vec<Row> = view.as_ref().map_or_else(|| {
+    let props: Vec<Row> = if sim.descending() && !hive {
+        Vec::new()
+    } else if let Some(view) = &view {
+        view.props()
+    } else {
         let row = |h: usize, p: &Prop, tag: f32| prop_row(h as f32, p, p.yaw, tag);
         let copies = sim.actors.iter().enumerate().filter(|(_, a)| a.hidden()).map(|(m, a)| row(DISGUISED + m, &a.disguise(), a.tag));
         (fixed..sim.map.props.len()).map(|h| row(h, &sim.map.props[h], 0.0)).chain(copies).collect()
-    }, View::props);
+    };
     // A reading fades with its prop out of view, or losing one would say that a hunter had got up.
     let known = |h: usize| view.is_none() || h < fixed || props.iter().any(|p| p[0] == name(h));
     let cleared: Vec<_> = sim.cleared.iter().filter(|c| c.2 == slot && known(c.0)).collect();
@@ -136,9 +141,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     let clouds = sim.gas.pipes.iter().filter(|p| p.cloud.level > 0.0).count() + sim.gas.spores.len();
     let (vise, press) = (works(sim.map.find(Station::Bench)), works(sim.map.find(Station::KitBench)));
     out.extend_from_slice(&[
-        // Two spares. Broken tools waited at the bench before they stayed on the suit.
-        0.0,
-        0.0,
+        sim.landing_in(),
+        0.0, // Spare. Broken tools waited at the bench before they stayed on the suit.
         sim.hidden_away(Loot::Drill) as f32,
         sim.shop.kits as f32,
         sim.shop.collars as f32,

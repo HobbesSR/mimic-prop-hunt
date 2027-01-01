@@ -16,6 +16,10 @@ A guide. Each child owns one topic. **Numbers are not repeated here**: rules nam
 | [14.8](14.8-pulling-free.md) | Pulling a pinned teammate out by hand |
 | [14.9](14.9-dormant.md) | Optional solo and simulation rules, with their history |
 
+## Before the crew arrives
+
+The hive gets the [ride down](22.3.1-stages.md#the-ride-down) to look around, move, copy or shed a shell, work its lid and fold. Hatching favours a prop you can copy. A shutter keeps it out of the Shaft. The dashboard counts down to the crew taking the floor. That starts the shift clock and lets both sides see and hear one another. Calls, sonar, shivers, buds, planting and hunting start then too.
+
 ## The match in five lines
 
 Miners bring power cells and a quota of richium to the lift, call it, and survive until it comes. The same cells light the mine. Mending the pump gives them spray to do it with. Mimics eat them, gas the mine faster than they can mend it, or make them miss the lift. Mimics can be driven off but not killed. Pulling cells darkens the regions, and a short can bring down the grid. Nobody sits out after dying.

@@ -466,7 +466,7 @@ impl Finale {
 fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
     let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, works, crew, pace, tension, passing, .. } = reports;
     let t = Instant::now();
-    let mut sim = Sim::waking(seed * SEED_STRIDE + FIRST_SEED, miners, mimics, reports.awake);
+    let mut sim = Sim::shift(seed * SEED_STRIDE + FIRST_SEED, miners, mimics, reports.awake);
     let setup = t.elapsed().as_secs_f64();
     let t = Instant::now();
     let mut counts = BTreeMap::<String, usize>::new();

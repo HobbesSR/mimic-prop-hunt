@@ -1,7 +1,8 @@
 // What the test bed can show. Saved links, tests and tools refer to scenes by id.
 import { KLAXON } from '../audio.js';
 import { SPIN } from '../gfx/spinners.js';
-import { KINDS, KIT, LIFT, LIFT_STATE, LOOT, ORE_CAP, STATION } from '../core.js';
+import { KINDS, KIT, LIFT, LIFT_STATE, LOOT, ORE_CAP, RIDE, STATION, TICK } from '../core.js';
+import { arrivalCues } from '../stage.js';
 import { INK } from '../palette.js';
 import { SECTORS } from '../regions.js';
 import { ease } from '../session.js';
@@ -174,6 +175,21 @@ export const SCENES = [
       const at = s.find(region, (p) => Math.min(s.room(p.x, p.z), 1.2) * 4 + s.crowd(p.x, p.z, 7)), t = s.longest(at);
       return { things: [s.miner(at, { yaw: t + Math.PI, lamp: false }), s.mimic(s.beside(at, 5, t - 0.3), { native: true, yaw: t + 0.5 }), s.mimic(s.beside(at, 8, t + 0.25), { kind: 2, yaw: t - 0.4 })], pitch: -0.1 };
     },
+  },
+  {
+    id: 'descent', title: 'While the crew rides down', sound: true,
+    ask: 'Watch from just outside the Shaft. Can you tell when the crew will be free to move? Press R to watch the countdown again.',
+    view: 'eyes', dials: { film: 1, lamps: 0.4, bare: false },
+    set(s) {
+      const { x, z } = s.scenery.doors[0];
+      return { things: [s.mimic({ x, z: z + 3.6 }, { yaw: 0 })], pitch: -0.12 };
+    },
+    play({ stage, view }) {
+      const landingIn = Math.max(0, RIDE - Math.floor(stage.time / TICK) * TICK);
+      arrivalCues({ snap: { landingIn }, events: stage.events }, view?.snap);
+    },
+    tell(snap) { snap.landingIn = Math.max(0, RIDE - snap.tick * TICK); },
+    dash: (_, snap) => snap,
   },
   {
     id: 'hurt', title: 'Where light hurts',

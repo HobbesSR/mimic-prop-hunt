@@ -1,5 +1,5 @@
 // Menus, the frame loop, and the socket.
-import { HELD, LIFT_STATE, RIDE, isReport, loadCore, readReport, waking } from './core.js';
+import { DESCENT_STEPS, HELD, LIFT_STATE, RIDE, isReport, loadCore, readReport, waking } from './core.js';
 import { isHarm } from './harm.js';
 import { LocalSession, NetSession, clamp, ease, wrap } from './session.js';
 import { Renderer } from './gfx/renderer.js';
@@ -14,7 +14,7 @@ import { hidingPlaces } from './honours.js';
 import { Report, results } from './report.js';
 import { Screening, shelf, storyFrom } from './screening.js';
 import { endingScene, reportScene } from './score.js';
-import { RideDown, ending } from './stage.js';
+import { RideDown, arrivalCues, ending } from './stage.js';
 import { recoveryCues } from './workshop.js';
 import { Lock, grip } from './struggle.js';
 import { svg } from './glyphs.js';
@@ -128,7 +128,7 @@ function aimAsActor(session) {
 function attract(as = seed()) { enter(new LocalSession(core, { seed: as, miners: 5, mimics: 3, team: 'spectate', awake }), 'menu'); }
 function watchStory(setup) {
   if (setup) {
-    enter(new LocalSession(core, { ...setup, team: 'spectate' }), 'menu');
+    enter(new LocalSession(core, { ...setup, team: 'spectate', descent: setup.recording ? 0 : DESCENT_STEPS }), 'menu');
   } else {
     told.playing = false;
     told.seek(told.t);
@@ -152,7 +152,9 @@ function closeStory() {
 function solo(team, as = seed(), recording = false) {
   game.team = team;
   audio.start();
-  enter(new LocalSession(core, { seed: as, miners: settings.crew, mimics: settings.hive, team, record: true, awake, recording }), 'solo', settings.ride ? { skip: true } : null);
+  const descent = recording ? 0 : DESCENT_STEPS;
+  const down = settings.ride && team === 'miner' ? { skip: true } : null;
+  enter(new LocalSession(core, { seed: as, miners: settings.crew, mimics: settings.hive, team, record: true, awake, recording, descent }), 'solo', down);
   show(null);
   input.lock();
 }
@@ -323,7 +325,7 @@ function connect(first) {
     if (m.t === 'names' && game.mode === 'net') hud.names = m.names;
     if (m.t === 'start') {
       // Building the mine takes a moment, and the server's lift is already moving.
-      const down = m.wait > 0.5 ? { until: performance.now() + m.wait * 1000 } : null;
+      const down = m.team === 'miner' && m.wait > 0 ? { until: performance.now() + m.wait * 1000 } : null;
       const session = new NetSession(core, socket, m);
       session.names = m.names;
       game.team = m.team;
@@ -619,7 +621,8 @@ function score() {
   const snap = game.view?.snap, hive = snap && game.view.actors.get(snap.slot)?.mimic;
   let scene = null, fade = 1.6;
   if (game.mode === 'menu') scene = 'menu';
-  else if (game.stage?.opening) scene = hive ? 'rideHive' : 'ride';
+  else if (game.stage?.opening) scene = 'ride';
+  else if (hive && snap.landingIn && (game.mode === 'net' || settings.ride)) scene = 'rideHive';
   else if (snap?.outcome) {
     scene = !$('#over').hidden ? reportScene(snap, hive) : game.stage ? endingScene(snap.outcome) : null;
     // What was in the lift with them does not wait for the end of the bar.
@@ -636,7 +639,7 @@ function score() {
 // ---- The parts nobody plays ----
 
 const reach = (...line) => game.session.game.reach(...line);
-/** The ride down holds the match at its first moment. An ending holds it at its last. */
+/** A miner sees the ride down while the hive gets ready. An ending holds the match at its last moment. */
 function stageFor(live) {
   if (game.mode === 'menu') return null;
   if (game.down) {
@@ -645,7 +648,7 @@ function stageFor(live) {
     if (until) stage.t = clamp(RIDE - (until - performance.now()) / 1000, 0, RIDE);
     Object.assign(stage, { opening: true, skip });
     game.down = null;
-    if (!live.actors.get(live.snap.slot).mimic) Object.assign(input, { yaw: stage.facing, pitch: -0.05 });
+    Object.assign(input, { yaw: stage.facing, pitch: -0.05 });
     return stage;
   }
   if (live.snap.outcome && settings.ride && !game.ended) return Object.assign(ending(live, reach, witness), { skip: true });
@@ -701,7 +704,10 @@ function tick(dt) {
   }
   drawStage(dt, view.stage);
   falseEchoes(dt, view);
-  if (!game.stage && !frame) recoveryCues(view, game.view?.snap);
+  if (!game.stage && !frame) {
+    if (game.team === 'mimic') arrivalCues(view, game.view?.snap);
+    recoveryCues(view, game.view?.snap);
+  }
   game.view = view;
   game.seats.add(view.snap.slot);
   game.time += dt;
@@ -726,7 +732,10 @@ function tick(dt) {
     if (!frame && session.readyForDebrief) debrief(session);
     return;
   }
-  if (game.stage?.opening) { if (game.stage.done) closeStage(); return; }
+  if (game.stage?.opening) {
+    if (game.mode === 'net' ? !live.snap.landingIn : game.stage.done) closeStage();
+    return;
+  }
   if (view.snap.outcome) {
     // Let the last moment play out before the results.
     game.ended += dt;

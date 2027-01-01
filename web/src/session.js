@@ -43,12 +43,19 @@ function workPose(before, after, t) {
 
 /** A match against bots, simulated on this page. */
 export class LocalSession {
-  constructor(core, { seed, miners, mimics, team, awake, recording, record = false }) {
+  constructor(core, { seed, miners, mimics, team, awake, recording, record = false, descent = 0 }) {
     this.game = recording ? core.recordedGame(seed, miners, mimics, awake) : core.newGame(seed, miners, mimics, awake);
     this.slot = team === 'spectate' ? 0 : this.game.join(team === 'mimic' ? 1 : 0);
     this.watching = team === 'spectate';
     // Keep only local controls for the lifetime of this solo debrief.
     if (record && !this.watching) this.inputLog = { team, inputs: [], possessions: [] };
+    if (descent) {
+      this.game.descend(descent);
+      // A solo miner can skip the film, but the hive always gets the same steps.
+      if (team === 'miner') {
+        for (let i = 0; i < descent; i++) this.game.step();
+      }
+    }
     this.seq = 0;
     this.seen = 0;
     this.owed = 0;
@@ -121,11 +128,6 @@ export class NetSession {
   get now() { return this.buffer.at(-1); }
   receive(bytes) {
     const s = decode(bytes);
-    // The server holds the first moment while the lift comes down, so its clock starts again after it.
-    if (this.now?.tick === 0 && s.tick > 0) {
-      this.offset = null;
-      this.buffer = [];
-    }
     const here = performance.now() / 1000 - s.time;
     // Track the least-delayed packet as the clock, easing upward so that one slow stretch heals.
     this.offset = this.offset === null || here < this.offset ? here : this.offset + (here - this.offset) * 0.01;
@@ -148,7 +150,7 @@ export class NetSession {
     let players = [];
     if (mine.mimic && mine.set < 1 && mine.grip === GRIP.open) players = s.actors.filter(freeMiner);
     else if (freeMiner(mine)) players = s.actors.filter(a => a.grip === GRIP.snare || a.grip === GRIP.grapple);
-    this.game.walls(s.lift === LIFT_STATE.open, s.disguised.filter(p => p.handle !== DISGUISED + s.slot), players);
+    this.game.walls(s.lift === LIFT_STATE.open, s.disguised.filter(p => p.handle !== DISGUISED + s.slot), players, s.landingIn > 0);
     const was = this.self;
     let at = { x: mine.x, z: mine.z, vx: mine.vx, vz: mine.vz };
     this.pending = this.pending.filter((i) => i.seq > s.ack);
@@ -200,6 +202,7 @@ export class NetSession {
     const last = this.now;
     if (!last) return null;
     const mine = last.actors.find((a) => a.slot === last.slot);
+    if (last.landingIn && !mine?.mimic) dt = 0;
     this.owed = Math.min(this.owed + dt, 0.1);
     const batch = [];
     while (this.owed >= TICK) {

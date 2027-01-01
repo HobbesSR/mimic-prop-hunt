@@ -42,6 +42,8 @@ pub const ACT2_LOADED: f32 = 0.5;
 /// An exposed hunter must stay by the live machine through the cut.
 pub const SABOTAGE_HOLD: f32 = 1.6;
 pub const SABOTAGE_REACH: f32 = 2.2;
+/// Steps while the crew rides down. The hive can look, copy, move and fold.
+pub const DESCENT_STEPS: u32 = 432;
 /// Before the hive's first chance to break something by hand, and between one break and the next.
 pub const FIRST_CUT: f32 = 25.0;
 pub const SABOTAGE_COOLDOWN: f32 = 75.0;

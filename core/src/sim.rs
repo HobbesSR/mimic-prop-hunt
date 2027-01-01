@@ -21,6 +21,14 @@ mod miner;
 const STEPS_PER_SECOND: f32 = 60.0;
 pub const DT: f32 = 1.0 / STEPS_PER_SECOND;
 
+/// The shutter across the Shaft mouth leaves the landing clear until the cage arrives.
+pub(crate) fn landing_gates() -> impl Iterator<Item = Obb> {
+    LIFT_DOORS.iter().map(|&(x, z, half, along_x)| {
+        let (hx, hz) = if along_x { (0.1, half) } else { (half, 0.1) };
+        Obb::new(v2(x, z), hx, hz, 0.0, 3.0)
+    })
+}
+
 /// Input bits. `BTN` in web/src/core.js mirrors these.
 pub mod btn {
     pub const SPRINT: u32 = 1;
@@ -604,6 +612,9 @@ pub struct Sim {
     pub rng: Rng,
     pub tick: u32,
     pub time: f32,
+    /// The film runs during the descent. The shift and the winch start on landing.
+    pub shift_tick: u32,
+    descent: u32,
     /// What is left of the shift before nothing about it gets any worse. The acts go by it.
     pub clock: f32,
     /// How steady the grid is, from 1 down to 0. The red lamps have their own circuit.
@@ -658,6 +669,13 @@ impl Sim {
         Self::waking(seed, miners, mimics, Awake::PLAYED)
     }
 
+    /// A whole bot shift, from the first step of the crew's descent.
+    pub fn shift(seed: u32, miners: usize, mimics: usize, awake: Awake) -> Sim {
+        let mut sim = Self::waking(seed, miners, mimics, awake);
+        sim.descend(DESCENT_STEPS);
+        sim
+    }
+
     /// Rebuild a particular set of rules, including the mine in an older recording.
     pub fn waking(seed: u32, miners: usize, mimics: usize, awake: Awake) -> Sim {
         let mut rng = Rng::new(seed);
@@ -704,6 +722,8 @@ impl Sim {
             nav,
             rng,
             tick: 0,
+            shift_tick: 0,
+            descent: 0,
             time: 0.0,
             clock: CLOCK,
             grid: 1.0,
@@ -845,6 +865,7 @@ impl Sim {
     fn first_model(&self, from: V2) -> (f32, Option<V2>) {
         let mut best = (0.0, None);
         self.map.near(from, MORPH_RANGE, |_, p| {
+            if !p.copyable() { return; }
             let dir = p.pos - from;
             let mut score = HATCH_COPY - (dir.len() - MORPH_RANGE * 0.5).abs();
             if !Self::tempting(p) {
@@ -914,8 +935,22 @@ impl Sim {
         }
     }
 
+    /// Only a new shift has a descent. Old films and staged scenes start on the ground.
+    pub fn descend(&mut self, steps: u32) {
+        if self.tick == 0 { self.descent = steps; }
+    }
+
+    pub fn descending(&self) -> bool {
+        self.descent > 0
+    }
+
+    pub fn landing_in(&self) -> f32 {
+        self.descent as f32 / STEPS_PER_SECOND
+    }
+
     pub fn steer(&mut self, slot: usize, input: Input) {
-        if let Some(a) = self.actors.get_mut(slot).filter(|a| a.human) {
+        let riding = self.descending();
+        if let Some(a) = self.actors.get_mut(slot).filter(|a| a.human && (!riding || a.team == Team::Mimic)) {
             a.input = input;
         }
     }
@@ -935,9 +970,15 @@ impl Sim {
     }
 
     fn emit_with_loss(&mut self, what: What, to: To, a: f32, b: f32, pos: V2, loss: Option<KitLoss>) {
+        // A crew still in the cage cannot hear a copy or a fold, even in a later packet.
+        let to = match (self.descending(), to) {
+            (true, To::All) => To::Mimics,
+            (true, To::One(j)) if self.actors[j].team == Team::Miner => return,
+            _ => to,
+        };
         self.event_seq += 1;
         self.events.push(Event { seq: self.event_seq, what, to, a, b, pos, loss });
-        self.overhear(what, to, b, pos);
+        if !self.descending() { self.overhear(what, to, b, pos); }
         self.credit(what, a, b);
     }
 
@@ -999,7 +1040,7 @@ impl Sim {
     /// Whether a miner's lamp gives light at this moment. On the last of its fuel it stutters, never
     /// more than three times in two seconds, and everybody sees it.
     pub fn shining(&self, a: &Actor) -> bool {
-        if !a.lamp || a.fuel <= 0.0 {
+        if !a.lamp || a.fuel <= 0.0 || self.descending() {
             return false;
         }
         // Not from the match's own dice, which a lamp must not disturb.
@@ -1059,7 +1100,7 @@ impl Sim {
 
     /// Seconds until shift change. Count steps so the last second and the last pull agree.
     pub(crate) fn winch_left(&self) -> f32 {
-        (WINCH_CUTOFF - self.tick as f32 / STEPS_PER_SECOND).max(0.0)
+        (WINCH_CUTOFF - self.shift_tick as f32 / STEPS_PER_SECOND).max(0.0)
     }
 
     /// A cell in every socket and the quota in the cart.
@@ -1106,7 +1147,9 @@ impl Sim {
         walls.extend(self.actors.iter().enumerate().filter(|(j, a)| *j != except && a.hidden()).map(|(_, a)| a.disguise().solid()));
         let mut players = Vec::new();
         let me = &self.actors[except];
-        if me.team == Team::Mimic && !me.hidden() && me.grip == Grip::Open {
+        if self.descending() {
+            walls.extend(landing_gates());
+        } else if me.team == Team::Mimic && !me.hidden() && me.grip == Grip::Open {
             players.extend(self.actors.iter().filter(|a| a.free_miner()).map(|a| a.pos));
         } else if me.free_miner() {
             players.extend(self.actors.iter().filter(|a| a.victim().is_some()).map(|a| a.pos));
@@ -1163,19 +1206,23 @@ impl Sim {
         let mut chronicle = std::mem::take(&mut self.chronicle);
         chronicle.observe(self);
         self.chronicle = chronicle;
+        self.descent = self.descent.saturating_sub(1);
     }
 
     fn advance(&mut self) {
         let now = self.time;
-        self.step_gas();
-        self.run_clock();
+        let riding = self.descending();
+        if !riding {
+            self.step_gas();
+            self.run_clock();
+        }
         if self.outcome != Outcome::Playing { return; }
         self.mists.retain_mut(|mist| {
             mist.age += DT;
             mist.age < MIST_LIFE
         });
         for i in 0..self.actors.len() {
-            if !self.actors[i].alive || self.actors[i].escaped {
+            if !self.actors[i].alive || self.actors[i].escaped || riding && self.actors[i].team == Team::Miner {
                 continue;
             }
             if self.tick % 6 == i as u32 % 6 {
@@ -1190,12 +1237,17 @@ impl Sim {
             match self.actors[i].team {
                 Team::Miner => self.step_miner(i),
                 Team::Mimic => {
+                    if riding {
+                        // Let the hive choose a shell and settle, without hunting or planting.
+                        self.actors[i].input.buttons &= btn::USE | btn::DRAW | btn::SET | btn::CROUCH | btn::LAMP;
+                    }
                     self.step_mimic(i);
-                    self.hear_sonar(i);
+                    if !riding { self.hear_sonar(i); }
                 }
             }
             self.actors[i].before = self.actors[i].input.buttons;
         }
+        if riding { return; }
         for i in 0..self.actors.len() {
             self.step_grip(i);
         }
@@ -1250,6 +1302,7 @@ impl Sim {
     }
 
     fn run_clock(&mut self) {
+        self.shift_tick += 1;
         self.clock = (self.clock - DT).max(0.0);
         self.run_grid();
         let failed = self.blackout();
@@ -1394,7 +1447,7 @@ impl Sim {
     /// Whether a miner has a clear, lit view of a mimic.
     pub fn miner_sees(&self, i: usize, m: usize) -> bool {
         let (a, o) = (&self.actors[i], &self.actors[m]);
-        if a.team != Team::Miner || !a.alive {
+        if self.descending() || a.team != Team::Miner || !a.alive {
             return false;
         }
         let to = o.pos - a.pos;
@@ -1717,6 +1770,7 @@ impl Sim {
 
     fn step_mimic(&mut self, i: usize) {
         let act = self.tune();
+        let riding = self.descending();
         let input = self.actors[i].input;
         let pressed = input.buttons & !self.actors[i].before;
         let down = |b: u32| input.buttons & b != 0;
@@ -1732,7 +1786,7 @@ impl Sim {
                 *t = (*t - DT).max(0.0);
             }
             a.crouch = down(btn::CROUCH) && !a.reeling();
-            if a.hidden() {
+            if !riding && a.hidden() {
                 a.incubation = (a.incubation + DT / INCUBATE).min(1.0);
             }
             if scanned {
@@ -1839,7 +1893,7 @@ impl Sim {
             a.concentration = 0.0;
             a.answered = 0;
         }
-        self.fidget(i);
+        if !riding { self.fidget(i); }
 
         // A tap commits the feet to this spot. The eyes can still follow a passer-by.
         let a = &self.actors[i];
@@ -2024,7 +2078,7 @@ impl Sim {
     pub fn contact(&self, m: usize) -> Contact {
         let hunter = &self.actors[m];
         let mut result = Contact::default();
-        if hunter.seized() || hunter.job.changing() {
+        if self.descending() || hunter.seized() || hunter.job.changing() {
             return result;
         }
         let mut nearest = GRAB;

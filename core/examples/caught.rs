@@ -1,5 +1,6 @@
 //! What was a miner doing when a hunter got them, was it dark, and how long had that hunter been waiting?
 //! `cargo run --release --example caught -- <matches> <miners> <mimics> <first seed index>`
+use mimic_core::dormant::Awake;
 use mimic_core::sim::*;
 use mimic_core::tuning::*;
 use std::sync::Mutex;
@@ -36,7 +37,7 @@ fn doing(a: &Actor) -> usize {
 }
 
 fn play(index: u32, miners: usize, mimics: usize) -> Tally {
-    let mut sim = Sim::new(index * 7919 + 13, miners, mimics);
+    let mut sim = Sim::shift(index * 7919 + 13, miners, mimics, Awake::PLAYED);
     let mut tally = Tally::default();
     let (mut last, mut was, mut held) = (0, vec![(6, 0); miners], vec![(6, 0); miners]);
     while sim.outcome == Outcome::Playing && sim.time < 1200.0 {

@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { DISGUISED, GRIP, LIFT, OUTCOME, RIDE, STATION, TICK, loadCore } from '../web/src/core.js';
 import { LocalSession } from '../web/src/session.js';
-import { RideDown, aboard, ending } from '../web/src/stage.js';
+import { RideDown, aboard, arrivalCues, ending } from '../web/src/stage.js';
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
 const still = { sample: () => ({ buttons: 0, mx: 0, mz: 0, yaw: 0, pitch: 0 }) };
@@ -17,8 +17,8 @@ const names = { mine: 'Harrow Deep', shift: 1 };
 
 test('the ride down gives the crew its order and lets everyone go where the match has them', () => {
   // Six miners start with a cell already in. The order still names the whole wall.
-  for (const [team, miners] of [['miner', 4], ['miner', 6], ['miner', 8], ['mimic', 6]]) {
-    const { session, live, reach } = open(11, team, miners);
+  for (const miners of [4, 6, 8]) {
+    const { session, live, reach } = open(11, 'miner', miners);
     const desk = session.game.scenery().stations.find((s) => s.what === STATION.lift);
     const before = structuredClone(live), ride = new RideDown(live, reach, names);
     let staged, lastNote, turned = 0, steps = 0, highest = 0;
@@ -45,17 +45,24 @@ test('the ride down gives the crew its order and lets everyone go where the matc
       assert.ok(Math.abs(b.y ?? 0) < 0.01 && !(b.set > 0.01));
       if (!a.mimic) assert.ok(Math.abs(Math.sin((a.yaw - b.yaw) / 2)) < 0.02);
     }
-    if (team === 'miner') {
-      const { coresNeeded, quota } = live.snap;
-      assert.equal(lastNote, `Fill all ${coresNeeded} sockets with power cells and load ${quota} richium.`);
-      const me = live.actors.get(live.snap.slot);
-      assert.ok(Math.abs(Math.sin((ride.facing + turned - me.yaw) / 2)) < 0.02, 'the camera hands over facing the way out');
-    }
+    const { coresNeeded, quota } = live.snap;
+    assert.equal(lastNote, `Fill all ${coresNeeded} sockets with power cells and load ${quota} richium.`);
+    const me = live.actors.get(live.snap.slot);
+    assert.ok(Math.abs(Math.sin((ride.facing + turned - me.yaw) / 2)) < 0.02, 'the camera hands over facing the way out');
     assert.ok(Math.abs(ride.t - RIDE) < 1e-6);
     // A clone forgets its classes, so compare like with like.
     assert.deepEqual(structuredClone(live), before, 'the match was not touched');
     session.close();
   }
+});
+
+test('a hunter hears the cage and gate once even when a packet crosses both cues', () => {
+  const view = { events: [], snap: { landingIn: 2 } };
+  arrivalCues(view);
+  assert.deepEqual(view.events, [], 'a late join hears only what happens next');
+  arrivalCues(view, { landingIn: 4 });
+  arrivalCues(view, view.snap);
+  assert.deepEqual(view.events.map(e => e.what), ['landed', 'gate']);
 });
 
 test('every outcome has an ending from every seat, and it ends in the dark', () => {

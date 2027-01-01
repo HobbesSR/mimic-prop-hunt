@@ -17,8 +17,8 @@ after(() => server.close());
 const http = `http://127.0.0.1:${server.port}`;
 
 /** A client that remembers what it was told. */
-function client(options = {}) {
-  const socket = new WebSocket(`ws://127.0.0.1:${server.port}/play`, options);
+function client(options = {}, port = server.port) {
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/play`, options);
   socket.binaryType = 'arraybuffer';
   const c = { socket, heard: [], snaps: [], harm: [], waiting: [] };
   const wake = () => { c.waiting = c.waiting.filter((w) => !w()); };
@@ -50,6 +50,60 @@ function client(options = {}) {
   c.open = new Promise((done, fail) => { socket.on('open', done); socket.on('error', fail); });
   return c;
 }
+
+test('the descent advances the hive while the crew waits for landing', async (t) => {
+  const riding = await serve({ port: 0, log: () => {}, ride: 3 });
+  const miner = client({}, riding.port), hive = client({}, riding.port), late = client({}, riding.port);
+  t.after(async () => {
+    for (const p of [miner, hive, late]) p.socket.close();
+    await riding.close();
+  });
+  await Promise.all([miner.open, hive.open, late.open]);
+  miner.send({ t: 'host' });
+  const code = (await miner.told('lobby')).code;
+  hive.send({ t: 'join', code });
+  await hive.told('lobby');
+  hive.send({ t: 'side', team: 'mimic' });
+  await hive.told('lobby', (m) => m.players.find((p) => p.id === m.you).team === 'mimic');
+  miner.send({ t: 'begin' });
+  miner.start = await miner.told('start');
+  hive.start = await hive.told('start');
+  assert.equal(miner.start.wait, 3);
+  assert.equal(hive.start.wait, miner.start.wait);
+  await Promise.all([miner.until(() => miner.snaps.length, 'the crew view'), hive.until(() => hive.snaps.length, 'the hive view')]);
+  const first = miner.snaps[0], hiveFirst = hive.snaps[0];
+  // These rows must neither act during the ride nor remain queued for release.
+  miner.send({ t: 'input', i: Array.from({ length: 12 }, (_, i) => [i + 1, BTN.rally | BTN.lamp, 0, 1, 1, 0]) });
+  const turn = hive.body().yaw + 1;
+  hive.send({ t: 'input', i: [[1, 0, 0, 1, turn, 0], [2, 0, 0, 1, turn, 0]] });
+  await hive.until(() => hive.snaps.at(-1).ack >= 2, 'hive input during descent');
+  await miner.until(() => miner.snaps.at(-1).landingIn < first.landingIn - 0.3, 'the lift to descend');
+  late.send({ t: 'join', code });
+  late.start = await late.told('start');
+  assert.ok(late.start.wait > 0 && late.start.wait < miner.start.wait);
+  await late.until(() => late.snaps.length, 'the late view');
+  assert.ok(late.snaps[0].landingIn <= late.start.wait + 0.001);
+  const during = miner.snaps.filter((s) => s.landingIn > 0);
+  for (const s of during) {
+    assert.equal(s.clock, first.clock);
+    assert.equal(s.act, first.act);
+    assert.equal(s.sabotage, first.sabotage);
+    assert.equal(s.ack, 0);
+    assert.ok(s.actors.every((a) => !a.mimic));
+    assert.equal(s.events.length, 0);
+  }
+  assert.ok(hive.snaps.filter((s) => s.landingIn > 0).every((s) => s.actors.every((a) => a.mimic)));
+  assert.notEqual(hive.body().yaw, hiveFirst.actors.find((a) => a.slot === hive.start.slot).yaw);
+  await miner.until(() => miner.snaps.at(-1).landingIn === 0 && miner.snaps.at(-1).tick > first.tick, 'landing');
+  assert.equal(miner.snaps.at(-1).ack, 0);
+  assert.equal(miner.snaps.flatMap((s) => s.events).some((e) => e.what === 'rally'), false);
+  await hive.until(() => hive.snaps.at(-1).landingIn === 0 && hive.snaps.at(-1).actors.some((a) => !a.mimic), 'the hive to see the crew after landing');
+  const yaw = miner.body().yaw;
+  miner.send({ t: 'input', i: [[13, 0, 0, 0, yaw + 1, 0], [14, 0, 0, 0, yaw + 1, 0]] });
+  await miner.until(() => miner.snaps.at(-1).ack >= 14, 'crew input after landing');
+  assert.notEqual(miner.body().yaw, yaw);
+});
+
 async function match(teams) {
   const crew = [];
   let code;
@@ -342,7 +396,7 @@ async function eventually(test, what) {
   assert.fail(`waited too long for ${what}`);
 }
 
-test('the match waits for the lift, and everyone gets one report once it is over', async () => {
+test('everyone gets a view on the way down and one report at the end', async () => {
   const { rooms, player } = await quickRooms({ ride: 0.4 });
   try {
     const [a, b] = [player(), player()];
@@ -354,7 +408,6 @@ test('the match waits for the lift, and everyone gets one report once it is over
     assert.equal(decode(b.got[0].f).tick, 0, 'a first look at the mine comes straight away');
     for (let i = 0; i < 200 && !(a.got.some(({ f }) => isReport(f)) && b.got.some(({ f }) => isReport(f))); i++) await new Promise((done) => setTimeout(done, 25));
     for (const p of [a, b]) {
-      assert.ok(p.got[1].at - p.got[0].at > 300, 'nothing moves until the ride is over');
       const stories = p.got.filter(({ f }) => isReport(f));
       assert.equal(stories.length, 1);
       assert.ok(readReport(stories[0].f).tracks.length >= 7);

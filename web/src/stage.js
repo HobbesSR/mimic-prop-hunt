@@ -34,7 +34,7 @@ class Stage {
     this.was = this.t;
     this.t = Math.min(this.length, this.t + dt);
     this.events = [];
-    const stage = { lift: 0, gate: 0, echo: 0, motor: 0, fade: 0, turn: 0, free: null, ear: null, title: null };
+    const stage = { lift: 0, gate: 0, echo: 0, motor: 0, fade: 0, turn: 0, free: null, title: null };
     const staged = { snap: { ...view.snap, events: [], cleared: [] }, actors: new Map(view.actors), stage };
     this.play(dt, staged, stage);
     staged.events = this.events;
@@ -65,16 +65,24 @@ class Stage {
 
 /** Where people stand on the way down. The player gets the first place, behind everyone, facing the gate. */
 const PLACES = [[0.05, -1.5], [-1.2, 0.35], [1.3, 0.1], [-0.35, 1.35], [0.8, 1.25], [-1.5, 1.45], [1.6, 1.2], [-1.55, -0.6]];
-const FALL = 7, BRAKE = 2.4, LAND = 3.9, GATE = 4.0, WALK = 4.4, CUT = 5.8;
+const FALL = 7, BRAKE = 2.4, LAND = 3.9, GATE = 4.0, WALK = 4.4;
+
+/** In play a hunter hears the same cage touch down, without leaving its own eyes. */
+export function arrivalCues({ snap, events }, before) {
+  if (!before?.landingIn) return;
+  const passed = time => before.landingIn > RIDE - time && snap.landingIn <= RIDE - time;
+  if (passed(LAND)) events.push({ what: 'landed', a: -1, b: 0, x: LIFT.x, z: LIFT.z });
+  if (passed(GATE)) events.push({ what: 'gate', a: -1, b: 0, x: LIFT.x, z: LIFT.z });
+}
 
 export class RideDown extends Stage {
   constructor(view, reach, names) {
     super(view, reach, RIDE);
     this.names = names;
     this.facing = SOUTH;
-    const crew = [...view.actors.values()].filter((a) => !a.mimic);
-    this.crew = (this.me.mimic ? crew : [this.me, ...crew.filter((a) => a !== this.me)]).map((a, i) => {
-      const [px, pz] = PLACES[(i + (this.me.mimic ? 1 : 0)) % PLACES.length];
+    const crew = [...view.actors.values()].filter((a) => !a.mimic && a !== this.me);
+    this.crew = [this.me, ...crew].map((a, i) => {
+      const [px, pz] = PLACES[i];
       const out = LIFT.half + 0.4, side = Math.sign(a.x - LIFT.x);
       const path = [{ x: px, z: pz }, { x: clamp(px * 0.55, -0.9, 0.9), z: out }, { x: a.x - LIFT.x, z: a.z - LIFT.z }];
       // The ends of a big crew start beside the cage. One end has the corner to go round, the other the desk.
@@ -91,7 +99,8 @@ export class RideDown extends Stage {
     return -0.05 * Math.exp((LAND - t) * 7) * Math.sin((t - LAND) * 26);
   }
   play(dt, { snap, actors }, stage) {
-    const { t, me } = this, hive = me.mimic;
+    const { t, me } = this;
+    snap.landingIn = RIDE - t;
     stage.lift = this.height(t);
     stage.gate = smooth((t - GATE) / 0.75);
     const falling = clamp((LAND - t) / (LAND - BRAKE), 0, 1);
@@ -112,35 +121,15 @@ export class RideDown extends Stage {
       const y = leg === 0 ? Math.max(0, stage.lift) : 0;
       this.put(dt, actors, a, x, z, { y, yaw, body: yaw, pitch: u > 0 ? 0 : 0.1 * Math.sin(t * 0.5 + c.slot), lamp: true });
     }
-    if (hive) this.#wake(actors, stage);
-    else {
-      stage.fade = 1 - smooth(t / 0.7);
-      // Look out through the gate, then come round to where the first corridor starts.
-      const turn = (at) => wrap(me.yaw - SOUTH) * smooth((at - RIDE + 1.5) / 1.4);
-      stage.turn = turn(t) - turn(Math.max(0, this.was));
-    }
-    stage.title = this.#words(t, snap, hive);
+    stage.fade = 1 - smooth(t / 0.7);
+    // Look out through the gate, then come round to where the first corridor starts.
+    const turn = (at) => wrap(me.yaw - SOUTH) * smooth((at - RIDE + 1.5) / 1.4);
+    stage.turn = turn(t) - turn(Math.max(0, this.was));
+    stage.title = this.#words(t, snap);
   }
-  /** The hive only hears them arrive. Then it opens its own eyes. */
-  #wake(actors, stage) {
-    const { t, me } = this;
-    stage.fade = Math.max(1 - smooth(t / 0.7), 1 - Math.abs(t - CUT) / 0.35);
-    if (t < CUT) {
-      const push = smooth(t / CUT);
-      const eye = { x: LIFT.x + 2.9 - push * 0.5, y: 1.15, z: LIFT.z + 8.4 - push * 0.9 };
-      stage.free = { ...eye, yaw: Math.atan2(eye.x - LIFT.x, eye.z - LIFT.z), pitch: 0.12, fov: 60 };
-      stage.ear = { x: LIFT.x + 1.6, z: LIFT.z + 4.6 };
-      stage.echo = 1;
-      return;
-    }
-    stage.echo = 1 - smooth((t - CUT) / 1.1);
-    const a = actors.get(me.slot);
-    actors.set(me.slot, { ...a, set: 0.97 * (1 - smooth((t - CUT - 0.05) / 1.2)) });
-  }
-  #words(t, snap, hive) {
-    if (t < 0.5 || t > (hive ? CUT - 0.3 : RIDE - 1.1)) return null;
+  #words(t, snap) {
+    if (t < 0.5 || t > RIDE - 1.1) return null;
     const { mine, shift } = this.names;
-    if (hive) return { main: 'They’re coming down', note: `${this.crew.length} of them, into ${mine}. Eat them or make them miss the lift.` };
     return t < 3.8 ? { main: mine, note: `Shift ${shift}. A crew of ${this.crew.length}.` }
       : { main: 'Load the lift and leave', note: `Fill all ${snap.coresNeeded} sockets with power cells and load ${snap.quota} richium.` };
   }

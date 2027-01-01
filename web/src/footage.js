@@ -37,7 +37,7 @@ export async function cutFilm(core, { game, inputLog }, original, progress) {
 /** The second pass must reproduce the chronicle, including the moments
  * outside the edit. A possession occurs between inputs, even on a long frame. */
 export async function recordCuts(core, setup, report, cuts, progress) {
-  const { seed, miners, mimics, awake, inputLog, rider } = setup;
+  const { seed, miners, mimics, awake, descent, inputLog, rider } = setup;
   const { time: end } = readReport(report);
   const game = core.recordedGame(seed, miners, mimics, awake);
   try {
@@ -50,16 +50,20 @@ export async function recordCuts(core, setup, report, cuts, progress) {
       return { cut, slot, frames: [], hunter };
     });
     let slot = inputLog ? game.join(inputLog.team === 'mimic' ? 1 : 0) : 0;
+    if (descent) game.descend(descent);
+    // A solo miner takes the controls on landing. The edit still runs from the top of the shaft.
+    const start = inputLog?.team === 'miner' && descent ? descent : 0;
     let index = 0, time = 0, seen = 0, possession = 0;
-    const ticks = inputLog?.inputs.length ?? limit;
+    const ticks = inputLog ? start + inputLog.inputs.length : limit;
     for (let tick = 0; tick < ticks; tick++) {
-      if (inputLog) {
-        while (inputLog.possessions[possession]?.tick === tick) {
+      if (inputLog && tick >= start) {
+        const command = tick - start;
+        while (inputLog.possessions[possession]?.tick === command) {
           const change = inputLog.possessions[possession++];
           slot = game.possess(slot, change.hive);
           if (slot !== change.slot) throw new Error(mismatch);
         }
-        game.input(slot, inputLog.inputs[tick]);
+        game.input(slot, inputLog.inputs[command]);
       }
       game.step();
       // The core accumulates single-precision time once per tick.

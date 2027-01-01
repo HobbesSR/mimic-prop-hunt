@@ -31,7 +31,8 @@ export function readings(s, scenery, hive = false) {
     says: stop.leaking ? leak(stop.sector) : cause(stop),
   } };
   const seconds = Math.ceil(s.liftT);
-  const lastCall = s.lastCall > 0 ? `Winch shuts down in ${Math.ceil(s.lastCall)} s` : '';
+  const lastCall = s.landingIn > 0 ? `Crew lands in ${Math.ceil(s.landingIn)} s`
+    : s.lastCall > 0 ? `Winch shuts down in ${Math.ceil(s.lastCall)} s` : '';
   return {
     cells, ore, lift, seconds, lastCall, lamps, tank, grid, shorting: shorts.length > 0,
     state: !s.grid ? 'dead' : grid < FAILING ? 'failing' : grid < UNEASY ? 'uneasy' : 'steady',
