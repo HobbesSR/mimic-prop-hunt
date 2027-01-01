@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { AWAKE, JOB, KIT, KIT_RACK, LIFT, LOOSE, ORE_CAP, STATION, decode, loadCore } from '../web/src/core.js';
 import { doorSigns } from '../web/src/gfx/boards.js';
+import { shaftReadings } from '../web/src/gfx/shaft-plan.js';
 import { GLYPHS } from '../web/src/glyphs.js';
 import { MACHINES, banks, lastLegs } from '../web/src/regions.js';
 import { describe, facts, spoken } from '../web/src/card.js';
@@ -139,6 +140,28 @@ test('a short is marked for everybody and from anywhere, and a burnt-out cradle 
   for (const sector of [1, 2]) game.works(find(STATION.receptacle, sector), true, 0);
   assert.deepEqual(lastLegs(mark(KIT.none)[0]), [3, 4]);
   assert.equal(mark(KIT.wrench)[1].card.state.text, 'Burnt out');
+  game.free();
+});
+
+test('the Shaft survey responds to public fittings and ignores the contents of the mine', () => {
+  const { game, scenery } = bench();
+  const s = decode(game.snapshot(0)), key = () => shaftReadings(scenery, s);
+  const first = key(), sockets = new Set(scenery.sockets.map(p => p.handle));
+  s.disguised = [{ x: 42, z: 14, used: true }];
+  s.used = s.used.map((used, i) => sockets.has(i) ? used : 1 - used);
+  s.stock++;
+  for (const r of s.regions) { r.wear += 0.1; r.tap++; }
+  assert.equal(key(), first, 'a disguise, a lid, wear and the amount of spray stay off the board');
+  for (const handle of sockets) {
+    s.used[handle] ^= 1;
+    assert.notEqual(key(), first, 'every socket has its own lamp');
+    s.used[handle] ^= 1;
+  }
+  for (const field of ['cell', 'dead', 'shorting', 'running', 'leaking', 'burst', 'collar']) {
+    s.regions[1][field] = !s.regions[1][field];
+    assert.notEqual(key(), first, field);
+    s.regions[1][field] = !s.regions[1][field];
+  }
   game.free();
 });
 

@@ -4,6 +4,7 @@ import { SPIN } from '../gfx/spinners.js';
 import { KINDS, KIT, LIFT, LIFT_STATE, LOOT, ORE_CAP, STATION } from '../core.js';
 import { INK } from '../palette.js';
 import { SECTORS } from '../regions.js';
+import { sprayOrder } from '../spray-line.js';
 import { ease } from '../session.js';
 import { gear } from '../workshop.js';
 import { Listening, lidWithRoom } from './listening.js';
@@ -45,6 +46,17 @@ export const DIALS = {
   heap: { label: 'Richium on the floor', max: ORE_CAP, step: 1, turn: (v, { stage }) => { if (stage.pile) stage.game.heap(stage.pile.x, stage.pile.z, v); } },
   works: { label: 'Machine broken', turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.machine, region).station, v); } },
   leak: { label: 'Green mist from the pipe', max: 1, turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.valve, region).station, v > 0, v); } },
+  // The plan follows the live fixtures, in the mine's pipe order.
+  sealed: { label: 'Seal the leak' },
+  refinery: { label: 'Still running', turn: (v, { stage }) => stage.wreck(stage.fixture(STATION.machine, 2).station, !v) },
+  breakAt: {
+    label: 'Broken valve', max: 6, step: 1, show: (v) => v ? String(v) : 'None',
+    turn(v, { stage, values }) {
+      sprayOrder(stage.scenery).forEach((sector, i) => {
+        stage.wreck(stage.fixture(STATION.valve, sector).station, v === i + 1, values.sealed ? 0 : 0.5);
+      });
+    },
+  },
   // The dashboard's own, which only its scene reads.
   gridLeft: { label: 'Grid', max: 1 },
   lastCall: { label: 'Last call', max: 90, step: 1, show: (v) => v ? `${v} s` : 'Off' },
@@ -352,6 +364,15 @@ export const SCENES = [
       const coresNeeded = eight ? 8 : 6, cores = Math.min(cellsIn, coresNeeded);
       const regions = SECTORS.map((_, i) => ({ running: i !== 5 || stops !== 5, burst: i > 0 && i < 5 && i === stops, leaking: false, shorting: i > 0 && i === shortIn, dead: i > 0 && i === shortIn }));
       return { cores, coresNeeded, toFind: Math.min(boxed, coresNeeded - cores), ore: Math.min(oreIn, eight ? 16 : 8), quota: eight ? 16 : 8, grid: gridLeft, shorts: +!!shortIn, regions, stock: sprays, lift: called, lastCall: called ? 0 : lastCall, liftT: called === 1 ? 42.3 : 9.4 };
+    },
+  },
+  {
+    id: 'plan', title: 'The Shaft survey',
+    ask: 'Which valve needs a visit first? Find its number without reading the words. Walk up to the print, shut off the leak and check the route from the pump. Can you still find it from the other side of the Shaft?',
+    view: 'eyes', dials: { breakAt: 3, sealed: false, pump: false, refinery: true, sockets: 3, lumps: 0.5, steady: 1, lamps: 0.8, headlamps: false },
+    set(s) {
+      const me = { x: LIFT.x - 6, z: LIFT.z + 5.3 };
+      return { things: [s.miner(me, { yaw: Math.PI, lamp: false })], pitch: 0.25 };
     },
   },
   {

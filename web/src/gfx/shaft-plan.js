@@ -1,17 +1,17 @@
-﻿// The Shaft's enamel survey and its public tell-tales. Coordinates are panel pixels.
-import { LIFT, LIFT_STATE, SIZE, STATION } from '../core.js';
+// The Shaft's enamel survey and its public tell-tales. Coordinates are panel pixels.
+import { LIFT, SIZE, STATION } from '../core.js';
 import { paint } from '../glyphs.js';
 import { INK } from '../palette.js';
 import { MACHINES, SECTOR_PAINT, placeName } from '../regions.js';
 import { reaches, sprayOrder, stoppage, valveNumber } from '../spray-line.js';
 import { lettering, valveBadge } from './boards.js';
 
-const PAPER = '#e5dcc3', BLUE = '#253f46', FAINT = '#b8b5a2', DARK = '#12262b';
+const PAPER = '#d9cfad', BLUE = '#142f38', FAINT = '#a1a28e', DARK = '#091b21';
 const plans = new WeakMap();
-const at = ({ x, z }) => [68 + z * 12.5, 338 + (x - 48) * 3.0];
+const at = ({ x, z }) => [68 + z * 13.5, 332 + (x - LIFT.x) * 3.0];
 
-function text(g, words, x, y, size, ink = BLUE, width) {
-  g.textAlign = 'left';
+function text(g, words, x, y, size, ink = BLUE, width, align = 'left') {
+  g.textAlign = align;
   g.textBaseline = 'alphabetic';
   g.font = lettering(size);
   g.fillStyle = ink;
@@ -28,44 +28,78 @@ function line(g, points, ink, width = 2, dash = []) {
   g.setLineDash([]);
 }
 
-// Floor triangles carry the same rockness as the mine shader. Only constructed
-// floor goes into the print. Count shared edges to leave its survey outline.
+// Print the constructed floor on the mine's half-metre grid. Floor triangles
+// carry the same rockness as the shader. A digging leaves no printed outline.
 function survey(scenery) {
   if (plans.has(scenery)) return plans.get(scenery);
-  const floor = new Path2D(), edges = new Map(), built = new Set();
+  const { tx, tz } = SIZE;
+  const floor = new Path2D(), outline = new Path2D(), built = new Uint8Array(tx * tz);
   const mesh = scenery.mesh;
   for (let i = 0; i < mesh.length; i += 30) {
     if (mesh[i + 6] !== 0 || Math.max(mesh[i + 7], mesh[i + 17], mesh[i + 27]) > 0.1) continue;
-    const points = [0, 10, 20].map(j => ({ x: mesh[i + j], z: mesh[i + j + 2] }));
-    const middle = points.reduce((sum, p) => ({ x: sum.x + p.x / 3, z: sum.z + p.z / 3 }), { x: 0, z: 0 });
-    built.add(`${Math.floor(middle.x * 2)},${Math.floor(middle.z * 2)}`);
-    points.forEach((p, n) => n ? floor.lineTo(...at(p)) : floor.moveTo(...at(p)));
-    floor.closePath();
-    points.forEach((p, n) => {
-      const q = points[(n + 1) % 3];
-      const a = `${p.x.toFixed(3)},${p.z.toFixed(3)}`, b = `${q.x.toFixed(3)},${q.z.toFixed(3)}`;
-      const key = a < b ? `${a}/${b}` : `${b}/${a}`;
-      const old = edges.get(key);
-      if (old) old.count++;
-      else edges.set(key, { p, q, count: 1 });
-    });
+    const x = Math.floor((mesh[i] + mesh[i + 10] + mesh[i + 20]) * 2 / 3);
+    const z = Math.floor((mesh[i + 2] + mesh[i + 12] + mesh[i + 22]) * 2 / 3);
+    built[z * tx + x] = 1;
   }
-  const outline = new Path2D();
-  for (const { p, q, count } of edges.values()) if (count === 1) {
-    outline.moveTo(...at(p));
-    outline.lineTo(...at(q));
+  // Combine a row of tiles into a single strip.
+  for (let x = 0; x < tx; x++) {
+    let z = 0;
+    while (z < tz) {
+      if (!built[z * tx + x]) { z++; continue; }
+      const [left, top] = at({ x: x / 2, z: z / 2 });
+      while (z < tz && built[z * tx + x]) z++;
+      const [right, bottom] = at({ x: (x + 1) / 2, z: z / 2 });
+      floor.rect(left, top, right - left, bottom - top);
+      outline.moveTo(left, top);
+      outline.lineTo(left, bottom);
+      outline.moveTo(right, top);
+      outline.lineTo(right, bottom);
+    }
   }
-  const result = { floor, outline, built };
+  // The ends of each column supply the other two sides of the outline.
+  for (let z = 0; z < tz; z++) {
+    for (let x = 1; x < tx; x++) {
+      const i = z * tx + x;
+      if (built[i] === built[i - 1]) continue;
+      outline.moveTo(...at({ x: x / 2, z: z / 2 }));
+      outline.lineTo(...at({ x: x / 2, z: (z + 1) / 2 }));
+    }
+  }
+  const fixtures = placeLamps(scenery, built);
+  const sides = [-1, 1].map(side => fixtures
+    .filter(({ st }) => st.what === STATION.machine && st.sector !== 5 && Math.sign(st.x - LIFT.x) === side)
+    .map(({ st }) => st.sector)
+    .sort((a, b) => scenery.mouths[a].z - scenery.mouths[b].z));
+  const result = { floor, outline, fixtures, sides };
   plans.set(scenery, result);
   return result;
 }
 
-function isBuilt(plan, p) {
+function isBuilt(built, p) {
   const x = Math.floor(p.x * 2), z = Math.floor(p.z * 2);
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-    if (plan.built.has(`${x + dx},${z + dz}`)) return true;
+    if (built[(z + dz) * SIZE.tx + x + dx]) return true;
   }
   return false;
+}
+
+/** Two nearby fixtures can share a wall. Give each lamp a clear place and run
+ * a leader to its true position. The biggest mark is the warning triangle. */
+function placeLamps(scenery, built) {
+  const spots = [];
+  for (let y = 221; y <= 441; y += 55) {
+    for (let x = 220; x <= 1155; x += 55) spots.push({ x, y });
+  }
+  const fixtures = [];
+  for (const st of scenery.stations) {
+    if (![STATION.machine, STATION.receptacle, STATION.valve].includes(st.what)) continue;
+    const anchor = at(st), [u, v] = anchor;
+    const distance = p => (p.x - u) ** 2 + (p.y - v) ** 2;
+    const spot = spots.reduce((best, p) => distance(p) < distance(best) ? p : best);
+    spots.splice(spots.indexOf(spot), 1);
+    fixtures.push({ st, anchor, ...spot, raw: !isBuilt(built, st) });
+  }
+  return fixtures;
 }
 
 function lamp(g, icon, x, y, live, fault = false, size = 28) {
@@ -79,52 +113,56 @@ function lamp(g, icon, x, y, live, fault = false, size = 28) {
   else if (!live) line(g, [[x - size / 2, y + size / 2], [x + size / 2, y - size / 2]], FAINT, 3);
 }
 
-function pipe(g, x, end, y, live, broken) {
-  line(g, [[x, y], [end, y]], live ? INK.mist : '#71817b', 5, live ? [] : [8, 7]);
-  if (broken) {
-    g.fillStyle = DARK;
-    g.fillRect((x + end) / 2 - 13, y - 10, 26, 20);
-    paint(g, 'broken', (x + end) / 2 - 12, y - 12, 24, INK.raw, DARK);
-  } else if (live) {
+function pipe(g, x, end, y, live) {
+  line(g, [[x, y], [end, y]], live ? INK.mist : '#71817b', 7, live ? [] : [10, 8]);
+  if (live) {
     const middle = (x + end) / 2;
-    line(g, [[middle - 5, y - 6], [middle + 3, y], [middle - 5, y + 6]], INK.mist, 3);
+    line(g, [[middle - 6, y - 9], [middle + 5, y], [middle - 6, y + 9]], INK.mist, 5);
   }
+}
+
+// A warning triangle with the same valve number as the wheel. Even with the
+// words too small to read, the first break stands out from the round badges.
+function warningValve(g, x, y, size, number) {
+  g.beginPath();
+  g.moveTo(x, y - size);
+  g.lineTo(x + size, y + 0.65 * size);
+  g.lineTo(x - size, y + 0.65 * size);
+  g.closePath();
+  g.fillStyle = INK.raw;
+  g.fill();
+  g.strokeStyle = DARK;
+  g.lineWidth = 3;
+  g.stroke();
+  text(g, String(number), x, y + 0.45 * size, size, DARK, size, 'center');
 }
 
 function pipeSchedule(g, scenery, s, stop) {
   g.fillStyle = DARK;
   g.fillRect(24, 558, 1488, 186);
-  text(g, 'SPRAY RETURN', 44, 587, 22, PAPER);
-  const warning = stop ? stop.what === STATION.machine ? 'STOPPED AT PUMP' : `FIRST BREAK  /  VALVE ${stop.number}  /  ${placeName(stop.sector).toUpperCase()}` : 'PUMP LINE CONNECTED';
-  text(g, warning, 310, 587, 25, stop ? INK.raw : INK.mist, 870);
-  text(g, 'DEEP → SHAFT', 1284, 587, 19, PAPER);
-  const y = 639, start = 113, pitch = 168, order = sprayOrder(scenery);
-  lamp(g, 'pump', start, y, s.regions[5].running, !s.regions[5].running, 42);
-  text(g, 'PUMP', 77, 690, 23, PAPER);
-  text(g, s.regions[5].running ? 'RUNNING' : 'STOPPED', 67, 717, 17, s.regions[5].running ? INK.mist : INK.raw);
+  const y = 628, start = 109, pitch = 175, order = sprayOrder(scenery);
+  lamp(g, 'pump', start, y, s.regions[5].running, !s.regions[5].running, 53);
+  text(g, 'PUMP', start, 697, 24, PAPER, 130, 'center');
+  text(g, s.regions[5].running ? 'RUNNING' : 'STOPPED', start, 725, 19, s.regions[5].running ? INK.mist : INK.raw, 135, 'center');
   let supplied = s.regions[5].running;
   order.forEach((sector, i) => {
     const x = start + pitch * (i + 1), r = s.regions[sector];
-    pipe(g, x - pitch + 31, x - 29, y, supplied, false);
     const fault = r.leaking || r.burst, first = stop?.what === STATION.valve && stop.sector === sector;
-    if (first) {
-      g.strokeStyle = INK.raw;
-      g.lineWidth = 4;
-      g.strokeRect(x - 42, y - 38, 84, 75);
-    }
-    valveBadge(g, x, y, 25, i + 1);
-    if (fault) paint(g, r.leaking ? 'leak' : 'pipeTool', x + 25, y - 15, 28, INK.raw, DARK);
-    else if (r.collar) paint(g, 'collar', x + 25, y - 15, 28, INK.lift, DARK);
+    pipe(g, x - pitch + 42, x - 41, y, supplied);
+    if (first) warningValve(g, x, y, 55, i + 1);
+    else valveBadge(g, x, y, 35, i + 1);
+    if (fault) paint(g, r.leaking ? 'leak' : 'pipeTool', x + 36, y - 52, 34, INK.raw, DARK);
+    else if (r.collar) paint(g, 'collar', x + 36, y - 52, 34, INK.lift, DARK);
     supplied = reaches(s, scenery, sector);
-    text(g, placeName(sector).toUpperCase(), x - 75, 690, 18, PAPER, 150);
-    const status = r.leaking ? 'LEAKING' : r.burst ? 'SEALED / CUT' : r.collar ? 'COLLARED' : supplied ? 'FLOW →' : 'NO FLOW';
-    text(g, status, x - 75, 717, 17, fault ? INK.raw : supplied ? INK.mist : FAINT, 150);
-    if (r.burst && !r.leaking) line(g, [[x + 33, y - 15], [x + 33, y + 15]], INK.raw, 5);
+    text(g, placeName(sector).toUpperCase(), x, 697, 21, PAPER, 160, 'center');
+    const status = r.leaking ? 'LEAKING' : r.burst ? 'SEALED' : r.collar ? 'COLLARED' : supplied ? 'FLOW →' : 'NO FLOW';
+    text(g, status, x, 725, 19, fault ? INK.raw : supplied ? INK.mist : FAINT, 150, 'center');
+    if (r.burst && !r.leaking) line(g, [[x + 46, y - 16], [x + 46, y + 16]], INK.raw, 8);
   });
   const tankX = 1380;
-  pipe(g, start + pitch * 6 + 32, tankX - 36, y, supplied, false);
-  lamp(g, 'spray', tankX, y, s.stock > 0, false, 44);
-  text(g, `${Math.floor(s.stock)} IN TANK`, 1300, 690, 23, PAPER, 185);
+  pipe(g, start + pitch * order.length + 47, tankX - 36, y, supplied);
+  lamp(g, 'spray', tankX, y, supplied || s.regions[2].running, false, 44);
+  text(g, 'TANK', tankX, 688, 23, PAPER, 160, 'center');
   paint(g, 'still', 1271, 704, 25, s.regions[2].running ? INK.mist : FAINT, DARK);
   text(g, s.regions[2].running ? 'REFINERY →' : 'REFINERY ×', 1306, 723, 17, s.regions[2].running ? INK.mist : FAINT, 175);
   line(g, [[1455, 711], [1476, 711], [1476, y], [1414, y]], s.regions[2].running ? INK.mist : FAINT, 3, s.regions[2].running ? [] : [4, 5]);
@@ -152,20 +190,31 @@ function shaftInset(g, scenery, s) {
   text(g, `${s.cores} / ${s.coresNeeded} CELLS`, 1297, 320, 21, BLUE, 170);
   paint(g, 'cart', left, 341, 38, BLUE, PAPER);
   text(g, `${s.ore} / ${s.quota}`, 1281, 370, 29, BLUE, 190);
-  const call = s.lift === LIFT_STATE.waiting ? s.canCall ? 'CALL READY' : 'WAITING' : ['','CALLED','GATE OPEN','DEPARTED'][s.lift];
+  const call = [s.canCall ? 'CALL READY' : 'WAITING', 'CALLED', 'GATE OPEN', 'DEPARTED'][s.lift];
   paint(g, 'call', left, 394, 38, BLUE, PAPER);
   text(g, call, 1281, 421, 23, BLUE, 190);
   line(g, [[left, 443], [right, 443]], BLUE);
   paint(g, s.shorts ? 'broken' : 'power', left, 458, 30, s.shorts ? '#ab3528' : BLUE, PAPER);
-  text(g, s.shorts ? `${s.shorts} SHORT${s.shorts === 1 ? '' : 'S'}` : s.grid > 0 ? 'GRID STEADY' : 'GRID DOWN', 1273, 481, 23, BLUE, 200);
+  const grid = s.shorts ? `${s.shorts} SHORT${s.shorts === 1 ? '' : 'S'}` : `GRID ${Math.ceil(s.grid * 100)}%`;
+  text(g, s.grid > 0 ? grid : 'GRID DOWN', 1273, 481, 23, BLUE, 200);
   g.fillStyle = BLUE;
-  g.fillRect(left, 501, (right - left) * Math.max(0, Math.min(100, Math.floor(s.grid * 100))) / 100, 9);
+  g.fillRect(left, 501, (right - left) * Math.ceil(s.grid * 100) / 100, 9);
   g.strokeStyle = BLUE;
   g.strokeRect(left, 501, right - left, 9);
 }
 
+/** The cabinet gauge stays on the cabinet. Only socket handles count here, never loose props. */
+export function shaftReadings(scenery, s) {
+  const sockets = scenery.sockets.map(p => s.used[p.handle]).join('');
+  const regions = s.regions.map(r => +r.cell | r.dead << 1 | r.shorting << 2 | r.running << 3
+    | r.leaking << 4 | r.burst << 5 | r.collar << 6);
+  return [sockets, ...regions, s.cores, s.coresNeeded, s.ore, s.quota, s.lift, s.canCall, s.shorts,
+    Math.ceil(s.grid * 100)].join();
+}
+
 /** Paint a 1536 × 768 panel. Every changing input is public infrastructure. */
 export function shaftPlan(g, scenery, s) {
+  const stop = stoppage(s, scenery);
   g.save();
   g.textAlign = 'left';
   g.textBaseline = 'alphabetic';
@@ -178,56 +227,89 @@ export function shaftPlan(g, scenery, s) {
   g.strokeStyle = BLUE;
   g.lineWidth = 2;
   g.strokeRect(24, 24, 1488, 720);
-  text(g, 'SHAFT / SERVICES', 46, 77, 48);
-  text(g, 'SURVEY OF CONSTRUCTED WORKS', 650, 60, 22);
-  text(g, 'LIVE INDICATORS  •  RETURN LINE ADDENDUM', 650, 87, 17);
-  text(g, '01', 1401, 84, 65);
+  text(g, 'SHAFT PLAN', 49, 84, 61);
+  const fault = stop?.what === STATION.valve;
+  const status = fault ? placeName(stop.sector).toUpperCase() : stop ? 'PUMP OFFLINE' : 'LINE CONNECTED';
+  g.fillStyle = DARK;
+  g.fillRect(683, 26, 827, 78);
+  text(g, 'SPRAY RETURN', 713, 57, 24, PAPER);
+  text(g, fault ? 'FIRST BREAK' : 'DEEP → SHAFT', 713, 86, 21, stop ? INK.raw : INK.mist);
+  text(g, status, 950, 81, 45, stop ? INK.raw : INK.mist, 419);
+  if (fault) warningValve(g, 1442, 70, 44, stop.number);
+  else paint(g, stop ? 'broken' : 'clear', 1410, 37, 55, stop ? INK.raw : INK.mist, DARK);
   line(g, [[44, 103], [1492, 103]], BLUE, 4);
-  const plan = survey(scenery), stop = stoppage(s, scenery);
+  diagram(g, scenery, s, stop);
+  shaftInset(g, scenery, s);
+  pipeSchedule(g, scenery, s, stop);
+  for (const x of [18, 1518]) for (const y of [18, 750]) {
+    g.fillStyle = FAINT;
+    g.beginPath();
+    g.arc(x, y, 4, 0, Math.PI * 2);
+    g.fill();
+    line(g, [[x - 2, y + 2], [x + 2, y - 2]], BLUE, 1);
+  }
+  g.restore();
+}
+
+function diagram(g, scenery, s, stop) {
+  const plan = survey(scenery);
   // Fine survey grid, behind the heavier walls and live equipment.
   g.save();
   g.beginPath(); g.rect(43, 121, 1154, 430); g.clip();
-  for (let z = 0; z <= SIZE.depth; z += 10) line(g, [[...at({ x: 0, z })], [...at({ x: 96, z })]], '#d3ceb8', 1);
-  for (let x = 0; x <= SIZE.width; x += 10) line(g, [[...at({ x, z: 0 })], [...at({ x, z: 80 })]], '#d3ceb8', 1);
+  for (let z = 0; z <= SIZE.depth; z += 10) line(g, [at({ x: 0, z }), at({ x: SIZE.width, z })], '#c9c19f', 1);
+  for (let x = 0; x <= SIZE.width; x += 10) line(g, [at({ x, z: 0 }), at({ x, z: SIZE.depth })], '#c9c19f', 1);
   g.fillStyle = '#faf0d4';
   g.fill(plan.floor);
   g.strokeStyle = BLUE;
-  g.lineWidth = 2;
+  g.lineWidth = 3;
   g.stroke(plan.outline);
-  const trunkX = scenery.mouths[0].x - 1.5;
+  const trunk = k => at({ x: scenery.mouths[0].x - 1.5, z: scenery.mouths[k].z });
   const order = sprayOrder(scenery);
   for (let i = 0; i < order.length - 1; i++) {
     const sector = order[i], next = order[i + 1];
-    line(g, [at({ x: trunkX, z: scenery.mouths[sector].z }), at({ x: trunkX, z: scenery.mouths[next].z })], reaches(s, scenery, sector) ? '#268b65' : '#8b8f7f', 4, reaches(s, scenery, sector) ? [] : [7, 5]);
+    const live = reaches(s, scenery, sector);
+    line(g, [trunk(sector), trunk(next)], live ? '#268b65' : '#8b8f7f', 4, live ? [] : [7, 5]);
   }
   scenery.mouths.forEach((mouth, sector) => {
     if (!sector) return;
     const [x, y] = at(mouth);
     line(g, [[x, y - 7], [x, y + 7]], BLUE, 5);
   });
-  const occupied = [];
-  for (const st of scenery.stations) {
-    if (![STATION.machine, STATION.receptacle, STATION.valve].includes(st.what)) continue;
-    const anchor = at(st), r = s.regions[st.sector];
-    const shifts = [[0, 0], [0, -36], [0, 36], [-36, 0], [36, 0], [-36, -36], [36, 36]];
-    const shift = shifts.find(([dx, dy]) => occupied.every(([u, v]) => Math.hypot(anchor[0] + dx - u, anchor[1] + dy - v) > 34)) ?? [0, 50];
-    const [x, y] = [anchor[0] + shift[0], anchor[1] + shift[1]];
-    occupied.push([x, y]);
-    if (shift[0] || shift[1]) line(g, [anchor, [x, y]], BLUE, 1);
-    const raw = !isBuilt(plan, st), mouth = scenery.mouths[st.sector];
+  // Draw the leaders before the lamps so no stroke runs through a number.
+  for (const { st, anchor, x, y, raw } of plan.fixtures) {
+    const mouth = at(scenery.mouths[st.sector]);
     if (raw) {
-      line(g, [at(mouth), [x, at(mouth)[1]], [x, y]], '#6e766d', 2, [7, 4, 2, 4]);
-      text(g, '↓ DIG', x + 19, y + 31, 13, BLUE);
+      line(g, [mouth, [x, mouth[1]], [x, y]], '#545952', 3, [8, 5, 2, 5]);
+    } else {
+      if (st.what === STATION.valve) line(g, [mouth, [anchor[0], mouth[1]], anchor], '#557567', 2);
+      line(g, [anchor, [x, y]], BLUE, 2);
+      g.fillStyle = BLUE;
+      g.fillRect(anchor[0] - 3, anchor[1] - 3, 6, 6);
     }
+  }
+  plan.sides.forEach((sectors, side) => sectors.forEach((sector, i) => {
+    const x = 245 + i * 395, y = side ? 500 : 155, mouth = at(scenery.mouths[sector]);
+    line(g, [[x + 94, y + (side ? -14 : 31)], [x + 94, mouth[1]], mouth], FAINT, 1);
+    g.fillStyle = SECTOR_PAINT[sector];
+    g.fillRect(x - 5, y - 25, 7, 54);
+    text(g, placeName(sector).toUpperCase(), x + 9, y, 29, BLUE, 245);
+    const r = s.regions[sector];
+    const cell = r.dead ? r.shorting ? 'ϟ' : '×' : r.cell ? '●' : '○';
+    text(g, `${MACHINES[sector].name.toUpperCase()} ${r.running ? '●' : '×'}   CELL ${cell}`, x + 9, y + 24, 18, BLUE, 233);
+  }));
+  for (const { st, x, y } of plan.fixtures) {
+    const r = s.regions[st.sector];
     if (st.what === STATION.valve) {
-      if (!raw) line(g, [at({ x: trunkX, z: mouth.z }), at(mouth), [x, at(mouth)[1]], [x, y]], '#6b897b', 2);
       const first = stop?.what === STATION.valve && stop.sector === st.sector;
-      if (first) {
-        g.strokeStyle = '#b63829'; g.lineWidth = 5;
-        g.strokeRect(x - 22, y - 22, 44, 44);
+      if (first) warningValve(g, x, y, 24, stop.number);
+      else {
+        g.beginPath();
+        g.arc(x, y, 19, 0, Math.PI * 2);
+        g.fillStyle = BLUE;
+        g.fill();
+        valveBadge(g, x, y, 16, valveNumber(scenery, st.sector));
+        if (r.leaking || r.burst) paint(g, 'broken', x + 8, y - 27, 21, '#bd3529', PAPER);
       }
-      valveBadge(g, x, y, 15, valveNumber(scenery, st.sector));
-      if (r.leaking || r.burst) paint(g, 'broken', x + 8, y - 27, 21, '#bd3529', PAPER);
     } else if (st.what === STATION.machine) {
       lamp(g, MACHINES[st.sector].sign, x, y, r.running, !r.running, 24);
     } else {
@@ -235,34 +317,13 @@ export function shaftPlan(g, scenery, s) {
       if (r.shorting) paint(g, 'power', x - 10, y - 34, 22, '#bd3529', PAPER);
     }
   }
-  // Big place names sit outside the print. Leaders retain their real entrances.
-  const sides = [-1, 1].map(side => [1, 2, 3, 4].filter(k => (scenery.stations.find(st => st.what === STATION.machine && st.sector === k).x < scenery.mouths[0].x ? -1 : 1) === side).sort((a, b) => scenery.mouths[a].z - scenery.mouths[b].z));
-  sides.forEach((sectors, side) => sectors.forEach((sector, i) => {
-    const x = 245 + i * 395, y = side ? 500 : 155, mouth = at(scenery.mouths[sector]);
-    line(g, [[x + 94, y + (side ? -14 : 31)], [x + 94, mouth[1]], mouth], FAINT, 1);
-    g.fillStyle = PAPER; g.fillRect(x - 5, y - 25, 251, 66);
-    g.fillStyle = SECTOR_PAINT[sector]; g.fillRect(x - 5, y - 25, 5, 60);
-    text(g, placeName(sector).toUpperCase(), x + 9, y, 27, BLUE, 233);
-    const r = s.regions[sector];
-    text(g, `${MACHINES[sector].name.toUpperCase()} ${r.running ? '●' : '×'}   CELL ${r.dead ? r.shorting ? 'ϟ' : '×' : r.cell ? '●' : '○'}`, x + 9, y + 24, 16, BLUE, 233);
-  }));
   paint(g, 'lift', 131, 313, 44, BLUE, PAPER);
   text(g, 'SHAFT', 111, 381, 24);
   text(g, 'YOU ARE HERE', 90, 405, 15);
-  text(g, 'EXCAVATION', 920, 185, 26, BLUE, 260);
-  text(g, 'PUMP / RAW WORKINGS', 920, 209, 15, BLUE, 260);
+  text(g, 'EXCAVATION', 920, 155, 29, BLUE, 260);
+  text(g, 'PUMP / RAW WORKINGS', 920, 179, 18, BLUE, 260);
   text(g, 'CONSTRUCTED FLOOR', 49, 545, 13);
   text(g, '● WHOLE   ○ EMPTY   × FAULT   ϟ SHORT', 334, 545, 13);
   text(g, '┄  CHALK SPUR INTO DIGGINGS', 764, 545, 13, BLUE, 430);
   g.restore();
-  shaftInset(g, scenery, s);
-  pipeSchedule(g, scenery, s, stop);
-  for (const x of [18, 1518]) for (const y of [18, 750]) {
-    g.fillStyle = FAINT; g.beginPath(); g.arc(x, y, 4, 0, Math.PI * 2); g.fill();
-    line(g, [[x - 2, y + 2], [x + 2, y - 2]], BLUE, 1);
-  }
-  g.restore();
 }
-
-
-

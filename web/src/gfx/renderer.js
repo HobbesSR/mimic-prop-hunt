@@ -22,6 +22,7 @@ import { kitGeometry, toolGeometry } from './workshop.js';
 import { ceilingBounds, stringLights } from './strings.js';
 import { plumb, tankSign } from './spray-line.js';
 import { bayBoard, doorBoard, doorSigns, gatePlates, label, liftBoard, servicePlate } from './boards.js';
+import { shaftPlan, shaftReadings } from './shaft-plan.js';
 import { Spinners } from './spinners.js';
 import { reaches, stoppage, valveNumber } from '../spray-line.js';
 import { Find } from './find.js';
@@ -263,6 +264,7 @@ export class Renderer {
     this.spinners = new Spinners(add);
     this.platform = add(model('lift.platform'), LIFT.x, 9, LIFT.z, 0, objectMaterial({ deck: true }));
     this.#board();
+    this.#survey();
     this.#cart(add);
 
     this.soles = new BootShadows();
@@ -546,6 +548,35 @@ export class Renderer {
     if (key === this.boardKey) return;
     this.boardKey = key;
     liftBoard(this.boardArt, s, charge);
+  }
+
+  /** Tip the top out over the bend in the conduit beside the trunk door. */
+  #survey() {
+    const art = this.#canvas(1536, 768);
+    art.texture.colorSpace = THREE.SRGBColorSpace;
+    const w = 6.8, h = w / 2, tilt = 0.32;
+    const plate = this.#panel(art.texture, w, h, 0.86);
+    plate.position.set(LIFT.x - 6, 3.75, this.scenery.mouths[0].z - 0.52);
+    plate.rotation.set(-tilt, Math.PI, 0);
+    // A deeper case along the top holds the face at reading angle.
+    const body = new THREE.BoxGeometry(w + 0.08, h + 0.08, 0.1).translate(0, 0, -0.06);
+    const vertices = body.attributes.position;
+    for (let i = 0; i < vertices.count; i++) {
+      if (vertices.getZ(i) < -0.05) vertices.setZ(i, -(0.94 + Math.sin(tilt) * vertices.getY(i)) / Math.cos(tilt));
+    }
+    this.mineResources.add(body);
+    plate.add(new THREE.Mesh(body, new THREE.MeshBasicMaterial({ color: '#14232a' })));
+    this.survey = { ...art, plate, last: '' };
+  }
+
+  #drawSurvey(s) {
+    const art = this.survey;
+    if (this.camera.position.z >= this.scenery.mouths[0].z || !this.sight.intersectsObject(art.plate)) return;
+    const key = shaftReadings(this.scenery, s);
+    if (key === art.last) return;
+    art.last = key;
+    shaftPlan(art.g, this.scenery, s);
+    art.texture.needsUpdate = true;
   }
 
   /** The cart's rails, through the gate and onto the car, and the load that comes up the tub. */
@@ -1089,6 +1120,7 @@ export class Renderer {
 
   #fixtures(dt, s, stage) {
     this.#drawBoard(s);
+    this.#drawSurvey(s);
     this.#drawBays(s);
     this.#drawPlates(s);
     this.#drawShelf(s);
