@@ -25,12 +25,27 @@ export async function wholeMatch(team) {
 
   test(`a whole match as a ${team} plays through to the results`, async () => {
     const page = await ready('&seed=33');
+    // Drain the current draw callback, then keep every page frame out of the manual match.
+    // The match starts only after this hold, so only the explicit 0.1 s ticks advance it.
+    await page.evaluate(async () => {
+      const native = window.requestAnimationFrame.bind(window);
+      const pending = [];
+      window.requestAnimationFrame = (callback) => { pending.push(callback); return pending.length; };
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      window.__resumeMatchFrames = () => {
+        window.requestAnimationFrame = native;
+        for (const callback of pending.splice(0)) native(callback);
+        delete window.__resumeMatchFrames;
+      };
+    });
     await page.click(`[data-play=${team}]`);
-    await page.waitForFunction((t) => mh.game.mode === 'solo' && mh.game.team === t && mh.game.view, team);
+    await page.waitForFunction((t) => mh.game.mode === 'solo' && mh.game.team === t, team, { polling: 50 });
     // Six steps to a drawn frame.
     const end = await page.evaluate(async () => {
       const { game, input } = mh;
-      for (let i = 0; i < 9000 && document.querySelector('#over').hidden; i++) {
+      mh.tick(0);
+      let i = 0;
+      for (; i < 9000 && document.querySelector('#over').hidden; i++) {
         const me = game.view.actors.get(game.view.snap.slot);
         // Wander, press things, and take another body when eaten.
         input.active = true; input.keys = new Set(['KeyW']); input.yaw += Math.sin(i * 0.013) * 0.05;
@@ -39,8 +54,23 @@ export async function wholeMatch(team) {
         mh.tick(0.1);
         if (i % 100 === 0) await new Promise((r) => setTimeout(r));
       }
-      return { outcome: game.view.snap.outcome, title: document.querySelector('#over-title').textContent, rows: document.querySelectorAll('#over-table tr').length, titles: document.querySelectorAll('#honours li').length, places: document.querySelectorAll('#hides button').length };
+      const actors = [...game.view.actors.values()];
+      return {
+        outcome: game.view.snap.outcome,
+        title: document.querySelector('#over-title').textContent,
+        rows: document.querySelectorAll('#over-table tr').length,
+        titles: document.querySelectorAll('#honours li').length,
+        places: document.querySelectorAll('#hides button').length,
+        steps: i,
+        clock: game.view.snap.time,
+        mode: game.mode,
+        team: game.team,
+        focused: document.hasFocus(),
+        visibility: document.visibilityState,
+        actors: actors.map(({ slot, alive, escaped, mimic, native, x, z }) => ({ slot, alive, escaped, mimic, native, x, z })),
+      };
     });
+    await page.evaluate(() => window.__resumeMatchFrames());
     assert.ok(end.outcome > 0 && end.title && end.rows >= 9 && end.titles >= 2 && end.places > 0, JSON.stringify(end));
     // Let the player see the whole mine before choosing any close-ups.
     assert.equal(await page.getAttribute('#watch-whole', 'aria-pressed'), 'true');

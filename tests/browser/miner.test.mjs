@@ -11,7 +11,16 @@ test('a miner can walk, look, search, draw and spray', async () => {
   await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view);
   const from = await me(page);
   await page.keyboard.down('KeyW');
-  await page.waitForFunction(([x, z]) => { const v = mh.game.view, a = v.actors.get(v.snap.slot); return Math.hypot(a.x - x, a.z - z) > 1.5; }, [from.x, from.z], { timeout: 8000 });
+  try {
+    await page.waitForFunction(([x, z]) => { const v = mh.game.view, a = v.actors.get(v.snap.slot); return Math.hypot(a.x - x, a.z - z) > 1.5; }, [from.x, from.z], { timeout: 8000 });
+  } catch (error) {
+    const state = await page.evaluate(() => {
+      const { game } = mh, view = game.view, actor = view.actors.get(view.snap.slot);
+      return { clock: view.snap.time, actor: { slot: actor.slot, x: actor.x, z: actor.z, alive: actor.alive }, mode: game.mode, team: game.team, focused: document.hasFocus(), visibility: document.visibilityState };
+    });
+    error.message += `\nMovement wait state: ${JSON.stringify(state)}`;
+    throw error;
+  }
   await page.keyboard.up('KeyW');
 
   // Start near a closed container and walk up to it, steering with the mouse's angles.
