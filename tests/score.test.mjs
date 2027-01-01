@@ -49,7 +49,8 @@ test('the radio makes sense all the way through a match, on both sides', () => {
     const game = core.newGame(seed, 4, 3), after = [0, 0], heard = new Set();
     const scenery = game.scenery(), { stations } = scenery;
     let outcomes;
-    for (let tick = 0; tick < 40000; tick += 6) {
+    // Use the replay limit. A crew can call in the dark and still get the full ride.
+    for (let tick = 0; tick < 72000; tick += 6) {
       for (let i = 0; i < 6; i++) game.step();
       outcomes = [0, 4].map((slot, k) => {
         const snap = decode(game.snapshot(slot, after[k])), actors = new Map(snap.actors.map((a) => [a.slot, a]));

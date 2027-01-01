@@ -310,7 +310,7 @@ impl Sim {
             return ready.then_some(Job::Repair(s));
         }
         match at.what {
-            Station::Bench if !a.laden() && (a.spent() || a.kit == Kit::Harness && a.wear >= HARNESS_SLACK) => Some(Job::Rebuild(s, a.kit)),
+            Station::Bench if !a.laden() && !matches!(a.kit, Kit::None | Kit::Wrench) && a.wear >= REFIT_WEAR => Some(Job::Rebuild(s, a.kit)),
             // Hang a kit back up, make another while there is a hook for it, or take one away.
             Station::KitBench if a.parts => (self.shop.kits < KIT_RACK).then_some(Job::Kit(s)),
             Station::KitBench if a.burdened() => None,

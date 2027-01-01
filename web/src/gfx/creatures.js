@@ -510,14 +510,14 @@ export class MinerBody {
     const drill = soundTool(pose) === KIT.drill;
     const patch = inUse(pose);
     // Everything but the harness is carried in the hands, where everybody can see whose it is.
-    const own = !!pose.kit && pose.kit !== KIT.harness && !work.active && pose.tool !== TOOL.spray && !draw && pose.job !== JOB.scan && !pose.held;
+    const own = !!pose.kit && pose.kit !== KIT.harness && !work.active && pose.tool !== TOOL.spray && pose.tool !== TOOL.scanner && !draw && pose.job !== JOB.scan && !pose.held;
     this.pick.geometry = drill || own ? toolGeometry(pose) : this.barePick;
     const pickParent = drill ? this.chest : this.arms[1].lower;
     if (this.pick.parent !== pickParent) pickParent.add(this.pick);
     this.core.visible = this.cell.loaded;
     if (this.core.visible) this.core.geometry = this.cell.load;
     this.spray.visible = !pinned && !lifting && !work.active && (pose.tool === TOOL.spray || (draw && pose.jobT > 0.48));
-    this.pick.visible = !pinned && !lifting && (work.mining || own || (!work.active && pose.tool === TOOL.pick));
+    this.pick.visible = !pinned && !lifting && (work.mining || own || (!work.active && pose.tool === TOOL.pick && pose.job !== JOB.scan));
     this.wrench.visible = !pinned && !lifting && work.active && patch > 0;
     if (this.wrench.visible) this.wrench.geometry = kitGeometry(patch);
     this.plug.visible = this.wrench.visible && work.marks.span > 0;

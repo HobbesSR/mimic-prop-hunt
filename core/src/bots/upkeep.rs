@@ -292,7 +292,7 @@ impl Sim {
         let vise = self.map.find(Station::Bench)?;
         let (at, goal) = (self.map.stations[vise].pos, Goal::Visit(vise));
         let left = match me.kit {
-            Kit::Harness => me.wear >= HARNESS_SLACK && (self.cells_short() > 0 || self.to_haul(i) > 0),
+            Kit::Harness => me.wear >= REFIT_WEAR && (self.cells_short() > 0 || self.to_haul(i) > 0),
             Kit::Drill => me.spent() && (self.to_cut(i) > 0 || self.gas.spores.iter().any(|s| s.stage > 0)),
             _ => me.spent(),
         };

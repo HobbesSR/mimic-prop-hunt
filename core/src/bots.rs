@@ -1007,7 +1007,7 @@ impl Sim {
             if known[s] || s == BASE || machine.is_none() && !hunt && (urgent || !self.lamps_fed(s)) { continue; }
             let recent = (b.visited[v] + SWEEP_MEMORY - self.time).max(0.0);
             let base = if machine.is_some() { 54.0 } else if hunt { 40.0 + self.hope(i, p) } else { 16.0 + early };
-            let signal = if me.sweep.covers(self.tick, p) { TAG_DETOUR } else { 0.0 };
+            let signal = if me.sweep.covers(&self.map, self.tick, p) { TAG_DETOUR } else { 0.0 };
             // The survey has already covered this ground. Look round the machine instead.
             let goal = match machine {
                 Some(m) if !hunt && recent > 0.0 && signal == 0.0 => Goal::Reach(m),

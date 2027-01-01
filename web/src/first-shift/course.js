@@ -80,7 +80,7 @@ const press = station(STATION.kitBench, 1, 1.56, -0.27);
 const rack = station(STATION.kitBench, 1, 1.07, 0.27);
 const vise = station(STATION.bench, 4, 1.06);
 const draw = {
-  key: 'R', title: 'Draw your spray', hint: 'Let go of E. Tap R and wait for the can to come up.',
+  key: 'R', title: 'Draw your spray', hint: 'Let go of E. Tap R or scroll from the scanner. Wait for the can to come up.',
   demo: BTN.draw, passed: r => r.body.tool === TOOL.spray && r.now.me.job !== JOB.draw,
 };
 // Look down at what the pick has cut, and take hold of it.
@@ -302,14 +302,14 @@ const crew = [
       r.settle(s => s.partner().me.lure.focus === 1);
     },
     steps: [
-      { key: 'V', title: 'Spend a sweep', hint: 'Tap V for the nearest gear tag. A miss costs a charge too. Hold Tab to see the search area.',
+      { key: 'V', title: 'Spend a sweep', hint: 'Tap V for a cell or drill tag. Check the region and hold Tab for the search area. A miss costs a charge too.',
         demo: BTN.sweep, passed: r => r.now.me.sweep.tick > 0 },
       { ...pull('Open the quiet case', 'The reading points elsewhere. Try this amber catch. Bring a lookout on a real shift.',
         r => r.now.me.sweep.boost > 0, scene => spot(scene.props[quietCase], 0.94)),
         delay: 195,
         guide(r) {
           if (r.since < 60) return { key: 'Wait', pictures: ['scan', 'target'], target: false, title: 'Read the dial', hint: 'That tag is off to the side. You won’t know what answered until you look.' };
-          if (r.since < 140) return { map: true, pictures: ['target', 'plan'], target: false, key: 'Hold Tab', title: 'Check the wedge', hint: 'It starts where you tapped V. Move before the next sweep to try another angle.' };
+          if (r.since < 140) return { map: true, pictures: ['target', 'plan'], target: false, key: 'Hold Tab', title: 'Check the wedge', hint: 'It starts where you tapped V. Open the answering lid to see Tag matched, or get caught.' };
           return lineUp(r);
         } },
     ],
@@ -362,7 +362,7 @@ const crew = [
       walkToCart,
       { ...pull('Load the cart', 'Hold E and tip it in. Watch the quota.', event('oreBanked'), load),
         guide: r => atCart(r) ? null : lookBack(r, cart) ?? walkToCart },
-      { ...draw, hint: 'Your arms are free again. Let go of E, then tap R and wait for the can to come up.' },
+      { ...draw, hint: 'Your arms are free again. Let go of E, then tap R or scroll from the scanner.' },
     ],
     failed: r => !r.now.me.charges ? 'The can is dry. Save a charge for when your arms are free.'
       : (r.index === 2 || r.index === 3) && !r.now.me.ore && !event('oreBanked')(r) ? 'You put the richium down. Drawing spray drops it, so keep hold until it’s in the cart.' : '',
@@ -557,7 +557,7 @@ const workshop = [
       { key: 'Keep holding E', title: 'Cut through the bud', hint: 'Watch the stage count fall. If you let go, your cuts stay but the bit needs to spin up again.',
         demo: BTN.use, delay: 0, guide: lineUp, passed: r => r.now.events.some(e => e.what === 'sporeHit' && !e.b) },
     ],
-    end: 'Both sprays saved. Each root stage or lump of ore wears the drill. Gas wears it faster. Watch the bar by the tool. A broken drill stays with you until you mend it at the repair bench.',
+    end: 'Both sprays saved. Each root stage or lump of ore wears the drill. Gas wears it faster. Watch for the vise by the tool. Refurbish it with one lead before it breaks.',
   },
 ];
 

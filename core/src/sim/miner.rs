@@ -253,7 +253,12 @@ impl Sim {
             self.emit(What::FlareThrown, To::All, i as f32, 0.0, flare.pos);
         }
         let a = &self.actors[i];
-        if hit(btn::DRAW) && a.tool != Tool::Spray && a.job != Job::Draw && a.charges > 0 {
+        // A wheel event may arrive after a pickup. Only a deliberate R may empty
+        // the miner's hands or interrupt work. Loads on harness hooks are safe.
+        let cycle = hit(btn::CYCLE) && !a.laden() && a.job == Job::None && !rack
+            && !down(btn::USE | btn::DROP | btn::DRAW | btn::ALT | btn::SWEEP);
+        let draw = hit(btn::DRAW) || cycle && matches!(a.tool, Tool::Hands | Tool::Scanner);
+        if draw && a.tool != Tool::Spray && a.job != Job::Draw && a.charges > 0 {
             self.empty_hands(i);
             self.actors[i].wait_release = down(btn::USE);
             self.actors[i].tool = Tool::Hands;
@@ -261,6 +266,9 @@ impl Sim {
             self.emit(What::Draw, To::All, i as f32, 0.0, self.actors[i].pos);
         } else if hit(btn::FIRE) && a.tool == Tool::Spray && a.charges > 0 && a.job != Job::Spray {
             self.start(i, Job::Spray, SPRAY_CAST);
+        } else if cycle {
+            // A pick stands in for the tool when the suit has no handheld kit.
+            self.actors[i].tool = if a.tool == Tool::Pick { Tool::Scanner } else { Tool::Pick };
         }
 
         if hit(btn::USE) && let Some(v) = self.can_pull(i) {
@@ -372,9 +380,8 @@ impl Sim {
             Job::Repair(s) | Job::Rebuild(s, _) | Job::Assemble(s) => {
                 self.actors[i].tool = Tool::Hands;
                 let pattern = s + self.seed as usize % 6 + self.shop.kits as usize;
-                // At the vise a wrench bridges the whole panel. A worn but intact harness also takes one lead.
-                let a = &self.actors[i];
-                let quick = matches!(job, Job::Rebuild(_, _)) && (wrench || a.harnessed());
+                // Refurbish an intact tool with one lead. A break needs the whole panel.
+                let quick = matches!(job, Job::Rebuild(..)) && !self.actors[i].spent();
                 self.actors[i].work = Work::splice(pattern, quick);
                 if quick { SPLICE / 3.0 } else if matches!(job, Job::Assemble(_)) { ASSEMBLE } else { SPLICE }
             }
@@ -559,6 +566,7 @@ impl Sim {
             Job::Search(h) if h >= DISGUISED => {
                 // Only the last pull puts a hand inside the lid.
                 self.actors[i].wait_release = true;
+                self.match_tag(i, h, self.actors[h - DISGUISED].pos);
                 return self.grapple(h - DISGUISED, i, true);
             }
 
@@ -657,6 +665,7 @@ impl Sim {
         a.cells += taken as i32;
         a.fear = (a.fear - 5.0).max(0.0);
         self.emit(What::Loot, To::One(i), loot as u8 as f32, h as f32, at);
+        self.match_tag(i, h, at);
         let sector = self.map.sector_at(at);
         if kind != CRADLE {
             self.salvage(i, loot, at);

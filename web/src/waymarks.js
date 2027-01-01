@@ -8,10 +8,8 @@ import { describe, facts, spoken } from './card.js';
 import { markup } from './glyphs.js';
 import { MACHINES, SECTORS, banks, lastLegs, sectorAt } from './regions.js';
 import { stoppage } from './spray-line.js';
-import { condition, gear, haul, oreRoom, soundTool } from './workshop.js';
+import { benchAction, benchTool, condition, gear, haul, oreRoom, soundTool } from './workshop.js';
 
-/** How worn a harness is before the bench is worth a walk. */
-const LOOSE = 0.5;
 /** Metres. Small things are only worth a mark from nearby, unless your tool is for them. */
 const NEARBY = 28;
 
@@ -34,10 +32,13 @@ const heaps = (s) => (s.ore >= s.quota ? [] : s.heaps);
 export function toolWork(s, scenery, me) {
   const spots = [], add = (rank, at, text, icon = describe(at, s, scenery, me)?.icon) => spots.push({ rank, at, text, icon });
   let idle = '';
-  if (me.kit && s.me.wear >= 1) {
+  const repair = benchTool(me.kit, s.me.wear);
+  if (repair && !s.shop.vise.broken) {
     const bench = scenery.stations.find((st) => st.what === STATION.bench);
+    if (bench) add(s.me.wear >= 1 ? 0 : 2, bench, benchAction(repair, s.me.wear));
+  }
+  if (me.kit && s.me.wear >= 1) {
     idle = `${condition(me.kit, 1)}, and the repair bench is broken`;
-    if (bench && !s.shop.vise.broken) add(0, bench, `Mend your ${gear[me.kit].short.toLowerCase()}`);
   } else if (me.kit === KIT.wrench) {
     idle = 'Nothing needs the wrench';
     for (const st of scenery.stations) {
@@ -67,9 +68,8 @@ export function toolWork(s, scenery, me) {
     idle = s.ore >= s.quota ? 'Dig out the roots in the fog' : allCut(s) ? 'Enough is cut. It needs carrying' : 'Every seam is cut out';
     for (const v of seams(s, scenery, me)) add(0, v, 'Drill the seam', 'seam');
   } else if (me.kit === KIT.harness) {
-    const { wear } = s.me, load = haul(s.me), bench = scenery.stations.find((st) => st.what === STATION.bench);
+    const load = haul(s.me);
     idle = !load ? 'Two hooks, for cells and richium' : oreRoom(s.me) >= ORE_CAP ? 'One hook free' : 'Both hooks full';
-    if (bench && !s.shop.vise.broken && wear >= LOOSE) add(2, bench, 'Tighten your harness');
     if (oreRoom(s.me) >= ORE_CAP) for (const c of s.loose) add(1, c, 'Carry the cell', 'cell');
     if (oreRoom(s.me)) for (const h of heaps(s)) add(1, h, 'Carry the richium', 'heap');
   }

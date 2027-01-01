@@ -63,7 +63,7 @@ test('a shift goes on the record, and the way back leads to the same mine', asyn
   await page.evaluate(() => {
     mh.solo('mimic', 12);
     const { session } = mh.game;
-    for (let i = 0; i < 40000 && !session.now.outcome; i++) { session.events.length = 0; session.step(mh.input.sample()); }
+    for (let i = 0; i < 72000 && !session.now.outcome; i++) { session.events.length = 0; session.step(mh.input.sample()); }
     for (let i = 0; i < 600 && document.querySelector('#over').hidden; i++) mh.tick(1 / 30);
   });
   assert.match(await page.textContent('#over-record'), /^Shift 1, Pale Hill Level\./);

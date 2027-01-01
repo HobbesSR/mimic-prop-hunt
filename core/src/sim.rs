@@ -37,6 +37,7 @@ pub mod btn {
     pub const HAND: u32 = 1024;
     pub const DRAW: u32 = 2048;
     pub const SWEEP: u32 = 4096;
+    pub const CYCLE: u32 = 8192;
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -99,6 +100,7 @@ pub enum Tool {
     Hands,
     Spray,
     Pick,
+    Scanner,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -307,6 +309,8 @@ pub enum What {
     TagAnswered,
     /// A miner set their tool down on purpose.
     ToolDropped,
+    /// Private. The searcher opened their last tag, real or a trap.
+    TagMatched,
 }
 
 /// Who gets to know.
@@ -931,6 +935,13 @@ impl Sim {
     }
 
     pub(crate) fn kit_lost(&mut self, i: usize, kit: Kit, cause: KitLoss) {
+        // Corrosion can finish a tool while its owner is joining the single lead.
+        // The next hold must open the full panel for the break.
+        let a = &mut self.actors[i];
+        if matches!(a.job, Job::Rebuild(..)) {
+            a.job = Job::None;
+            a.wait_release = true;
+        }
         self.emit_with_loss(What::KitLost, To::All, i as f32, kit as u8 as f32, self.actors[i].pos, Some(cause));
     }
 

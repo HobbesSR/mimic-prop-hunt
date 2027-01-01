@@ -364,6 +364,13 @@ test('a tool with nothing to do says so, and lights nothing', () => {
   assert.match(bayPrompt(STATION.bench, vise, { ...harness, wear: 0.19 })[1], /harness is sound/);
   assert.match(bayPrompt(STATION.bench, vise, { ...harness, wear: 0.2 })[1], /tighten your harness/);
   for (const [kit, name] of [[KIT.harness, 'harness'], [KIT.drill, 'drill'], [KIT.crimper, 'crimper']]) {
+    const worn = { kit, ready: true, wear: 0.2 };
+    const action = kit === KIT.harness ? 'tighten' : 'refurbish';
+    assert.deepEqual(bayPrompt(STATION.bench, vise, worn).slice(0, 2), ['E', `Hold to ${action} your ${name} · One lead`]);
+    assert.equal(bayPrompt(STATION.bench, vise, { ...worn, wear: 0.19 })[0], '');
+    const spot = toolWork({ ...s, shop: vise, me: { ...s.me, wear: worn.wear } }, scenery, { ...me, kit })
+      .spots.find(p => p.at.what === STATION.bench);
+    assert.equal(spot.text.toLowerCase(), `${action} your ${name}`);
     assert.deepEqual(bayPrompt(STATION.bench, vise, { kit, ready: true, wear: 1 }).slice(0, 2), ['E', `Hold to mend your ${name}`]);
     assert.match(bayPrompt(STATION.bench, vise, { kit, wear: 1 })[1], /Empty your hands/);
   }

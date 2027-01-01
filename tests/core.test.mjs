@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import {
-  AWAKE, BLOWS, BTN, CART_ROLL, CRADLES_LEAST, DIAL_SPEED, DISGUISED, EMERGENCY, GAS, GRIP, HARNESS_SLACK,
+  AWAKE, BLOWS, BTN, CART_ROLL, CRADLES_LEAST, DIAL_SPEED, DISGUISED, EMERGENCY, GAS, GRIP,
   HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LOOSE, ORE_CAP, PICK_RADIUS, PICK_SPEED, PULLS, PULL_ARC, QUARTERS,
-  SEAR, SIZE, STATION, TICK, WHAT, WORK_AIM, WORK_EARLY, WORK_NUDGE, WORK_PAUSE, WORK_SWIPE, WORK_TURN,
+  REFIT_WEAR, SEAR, SIZE, STATION, TICK, WHAT, WHEEL_PAUSE, WORK_AIM, WORK_EARLY, WORK_NUDGE, WORK_PAUSE, WORK_SWIPE, WORK_TURN,
   decode, isReport, loadCore, readReport, waking,
 } from '../web/src/core.js';
 import { shared } from '../web/src/gfx/shaders.js';
@@ -143,7 +143,7 @@ test('names and numbers copied from Rust still match it', async () => {
     }
   };
   check(await rust('tuning.rs'), {
-    CRADLES_LEAST, DIAL_SPEED, HARNESS_SLACK, KIT_RACK, LOOSE, ORE_CAP, PICK_RADIUS, PICK_SPEED, PULL_ARC, SEAR,
+    CRADLES_LEAST, DIAL_SPEED, KIT_RACK, LOOSE, ORE_CAP, PICK_RADIUS, PICK_SPEED, PULL_ARC, REFIT_WEAR, SEAR, WHEEL_PAUSE,
     WORK_AIM, WORK_EARLY, WORK_NUDGE, WORK_PAUSE, WORK_SWIPE, WORK_TURN,
   });
   check(await rust('light.rs'), { EMERGENCY, VY: SIZE.ty, LAYER: SIZE.layer, PEAK: SIZE.peak });
