@@ -552,7 +552,8 @@ export class Renderer {
 
   /** Tip the top out over the bend in the conduit beside the trunk door. */
   #survey() {
-    const art = this.#canvas(1536, 768);
+    const art = this.#canvas(1024, 512);
+    art.g.scale(art.c.width / 1536, art.c.height / 768);
     art.texture.colorSpace = THREE.SRGBColorSpace;
     const w = 6.8, h = w / 2, tilt = 0.32;
     const plate = this.#panel(art.texture, w, h, 0.86);
