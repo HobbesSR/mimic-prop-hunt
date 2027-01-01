@@ -505,7 +505,7 @@ impl Actor {
     }
     /// The worst of a spraying: its legs run backwards whatever it wants.
     pub fn reeling(&self) -> bool {
-        self.repelled > SPRAY_STUMBLE + SPRAY_HAZE
+        forced_back(self.repelled)
     }
     /// Sprayed too badly to grab, copy or fold.
     pub fn seized(&self) -> bool {
@@ -1184,8 +1184,7 @@ impl Sim {
         let a = &self.actors[i];
         let act = self.tune();
         if a.team == Team::Mimic {
-            let v = self.pace(a.native, a.exposure) * (1.0 - SPRAY_DRAG * daze(a.repelled));
-            let v = if a.tag > 0.0 { v * 0.88 } else { v };
+            let v = hunter_speed(self.pace(a.native, a.exposure), a.repelled, a.tag, false);
             return (v, v);
         }
         let weight = ORE_WEIGHT * a.ore as f32 + if a.cells > 0 { CORE_WEIGHT } else if a.parts { PARTS_WEIGHT } else { 0.0 };
@@ -1931,10 +1930,11 @@ impl Sim {
             }
             return;
         }
-        let (speed, _) = self.speeds(i);
         let a = &self.actors[i];
         let rooted = a.set > 0.05 || a.grip != Grip::Open || matches!(a.job, Job::Sabotage(_));
-        let stride = if rooted { 0.0 } else if a.crouch { speed * 0.55 } else { speed };
+        let stride = if rooted { 0.0 } else {
+            hunter_speed(self.pace(a.native, a.exposure), a.repelled, a.tag, a.crouch)
+        };
         let (push, accel) = hunter_motion(&input, stride, a.repelled, a.stagger);
         let solids = self.solids(i);
         let a = &mut self.actors[i];
@@ -2228,9 +2228,20 @@ fn wish(input: &Input) -> V2 {
     if w.len() > 1.0 { w.norm() } else { w }
 }
 
+fn forced_back(sprayed: f32) -> bool {
+    sprayed > SPRAY_STUMBLE + SPRAY_HAZE
+}
+
+/// How quickly a hunter can walk at this point in its recovery.
+pub(crate) fn hunter_speed(pace: f32, sprayed: f32, tag: f32, crouch: bool) -> f32 {
+    let walk = pace * (1.0 - SPRAY_DRAG * daze(sprayed));
+    let walk = if tag > 0.0 { walk * 0.88 } else { walk };
+    if crouch && !forced_back(sprayed) { walk * 0.55 } else { walk }
+}
+
 /// How hard a spraying still bites, from 1 while reeling. It eases in steps, so each can be felt.
 pub fn daze(left: f32) -> f32 {
-    if left > SPRAY_STUMBLE + SPRAY_HAZE {
+    if forced_back(left) {
         1.0
     } else if left > SPRAY_HAZE {
         STUMBLE_DAZE
@@ -2247,8 +2258,7 @@ pub(crate) fn hunter_motion(input: &Input, speed: f32, sprayed: f32, stagger: f3
     if sprayed <= 0.0 {
         return (wish(input) * speed, 9.0);
     }
-    let reeling = sprayed > SPRAY_STUMBLE + SPRAY_HAZE;
-    let stride = if reeling { wish(&Input { mz: -1.0, ..*input }) } else { wish(input) } * speed;
+    let stride = if forced_back(sprayed) { wish(&Input { mz: -1.0, ..*input }) } else { wish(input) } * speed;
     // Two swings out of step, so there is no rhythm to lean against.
     let phase = sprayed * SPRAY_WEAVE * std::f32::consts::TAU;
     let turn = SPRAY_SWAY * daze(sprayed) * (phase.sin() + 0.5 * (phase * 1.7 + 1.0).sin()) / 1.5;

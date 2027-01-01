@@ -31,7 +31,7 @@ export function readFilm(buffer, game) {
 
   const header = JSON.parse(new TextDecoder().decode(row()));
   // 44 added an event. Later fields have defaults. 48 introduced private matches and 49 restores recorded rules.
-  const compatible = header.version === VERSION || VERSION === 50 && [43, 44, 45, 46, 47, 48, 49].includes(header.version);
+  const compatible = header.version === VERSION || VERSION === 51 && [43, 44, 45, 46, 47, 48, 49, 50].includes(header.version);
   if (header.format !== 1 || !compatible || header.seed !== game.seed
     || header.miners !== game.miners || header.mimics !== game.mimics || header.awake !== game.awake) {
     throw new Error(mismatch);

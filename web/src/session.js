@@ -131,6 +131,11 @@ export class NetSession {
     const here = performance.now() / 1000 - s.time;
     // Track the least-delayed packet as the clock, easing upward so that one slow stretch heals.
     this.offset = this.offset === null || here < this.offset ? here : this.offset + (here - this.offset) * 0.01;
+    // In a blackout a hunter in shadow shakes off spray sooner. Measure the
+    // fall from this player's last two readings, even across missing packets.
+    const prev = this.now;
+    this.sprayFall = !s.grid && s.me.repelled && prev?.slot === s.slot && s.tick > prev.tick
+      ? (prev.me.repelled - s.me.repelled) / (s.tick - prev.tick) : 0;
     this.buffer.push(s);
     if (this.buffer.length > 40) this.buffer.shift();
     this.events.push(...s.events);
@@ -192,11 +197,11 @@ export class NetSession {
     const rooted = mine.mimic
       ? m.set > 0.05 || m.grip !== GRIP.open || m.job === JOB.sabotage
       : m.held === HELD.grappled || (input.buttons & BTN.hand) || !!m.work || m.job === JOB.pull;
-    const sprint = !mine.mimic && (input.buttons & BTN.sprint) && !(input.buttons & BTN.crouch)
-      && input.mz > 0.3 && m.job === JOB.none && m.held === HELD.no;
-    let speed = sprint ? m.sprint : m.walk;
-    if (input.buttons & BTN.crouch && !(mine.mimic && m.reeling)) speed = mine.mimic ? m.walk * 0.55 : 1.55;
-    return this.game.walk(at, input, rooted ? 0 : speed, mine.mimic, m, ahead);
+    let speed = m.walk;
+    if (mine.mimic) speed = this.game.hunterStride(m, input, ahead, this.sprayFall);
+    else if (input.buttons & BTN.crouch) speed = 1.55;
+    else if ((input.buttons & BTN.sprint) && input.mz > 0.3 && m.job === JOB.none && m.held === HELD.no) speed = m.sprint;
+    return this.game.walk(at, input, rooted ? 0 : speed, mine.mimic, m, ahead, this.sprayFall);
   }
   frame(dt, input) {
     const last = this.now;

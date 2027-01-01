@@ -1,7 +1,7 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 50;
+export const VERSION = 51;
 export const TICK = 1 / 60;
 /** The hive can settle while the crew rides down. */
 export const DESCENT_STEPS = 432;
@@ -198,9 +198,12 @@ export class Game {
     for (const p of disguised) this.wasm.walls_add(this.ptr, p.kind, p.x, p.z, p.yaw);
     for (const a of players) this.wasm.walls_player(this.ptr, a.x, a.z);
   }
-  walk(s, input, speed, mimic, effects, ahead = 1) {
+  hunterStride(me, input, ahead, sprayFall) {
+    return this.wasm.hunter_stride(me.walk, me.repelled, me.tag, input.buttons, ahead, sprayFall);
+  }
+  walk(s, input, speed, mimic, effects, ahead = 1, sprayFall = 0) {
     this.wasm.walk(this.ptr, s.x, s.z, s.vx, s.vz, input.mx, input.mz, input.yaw, speed, mimic ? 1 : 0,
-      effects?.repelled ?? 0, effects?.stagger ?? 0, ahead);
+      effects?.repelled ?? 0, effects?.stagger ?? 0, ahead, sprayFall);
     const [x, z, vx, vz] = this.#out(4);
     return { x, z, vx, vz };
   }
