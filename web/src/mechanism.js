@@ -6,6 +6,7 @@ import { INK, SIGN_INK } from './palette.js';
 import { paint } from './glyphs.js';
 import { examples } from './illustrations.js';
 import { seam, pick } from './seam.js';
+import { workDirection, nearestKey, splices } from './work.js';
 
 const WIDTH = 1000, HEIGHT = 590;
 const amber = INK.amber, mint = INK.mist;
@@ -89,8 +90,6 @@ function point(g, x, y, direction, size, ink) {
   g.restore();
 }
 
-const up = 0, right = Math.PI / 2, down = Math.PI, left = -Math.PI / 2;
-const arrows = [left, up, down, right], horizontal = [left, right];
 const back = '#111819';
 
 function controls(g, draw) {
@@ -102,12 +101,9 @@ function controls(g, draw) {
   face(103, 'E', mint, 502);
   plate(g, 103, 539, 38, 5, 1, mint);
   type(g, 'Hold', 151, 523, 22, mint);
-  type(g, '+', 224, 522, 30, INK.bone, 'center');
-  paint(g, 'steer', 242, 497, 49, INK.bone, back);
-  type(g, '/', 308, 523, 26, INK.dust, 'center');
   const release = draw ? 535 : 681;
   face(release, 'E', INK.bone);
-  point(g, release + 54, 521, up, 30, INK.bone);
+  point(g, release + 54, 521, 0, 30, INK.bone);
   type(g, 'Release', release + 75, 523, 20, INK.bone);
   arrow(g, release + 165, 522, 0, 8, INK.bone);
   paint(g, 'eye', release + 182, 502, 40, INK.bone, back);
@@ -118,27 +114,26 @@ function controls(g, draw) {
   }
 }
 
-// Show one pull at a time. A diagonal cannot round a corner. Free movements
-// across a seam or a patch bay keep all four keys available.
-function arrowKeys(g, work, dial, free) {
-  const target = work.track[work.stop + 1];
-  const dx = target.x - work.x;
-  const keys = dial ? horizontal : arrows;
-  let next;
-  if (dial) {
-    if (Math.abs(dx) > target.z) next = dx > 0 ? right : left;
-  } else if (!free) {
-    next = dx ? (dx > 0 ? right : left) : (target.z > work.z ? up : down);
+// A mouse can follow the exact diagonal. Show one easy reach on the
+// keyboard beside it, even when the destination is between two keys.
+function pullCue(g, work) {
+  const toward = workDirection(work);
+  if (!toward) {
+    paint(g, 'wait', 253, 502, 40, mint);
+    type(g, 'Hold still', 308, 523, 23, mint);
+    return;
   }
-  for (const [i, direction] of keys.entries()) {
-    const x = 330 + i * 44;
-    const active = next === direction;
-    const y = active ? 501 : 505;
-    plate(g, x, y, 38, 34, 5, active ? amber : INK.bone);
-    if (active) plate(g, x, 539, 38, 5, 1, amber);
-    point(g, x + 19, y + 17, direction, 29, back);
-  }
-  return next;
+  const angle = Math.atan2(toward.x, toward.z);
+  const key = nearestKey(toward);
+  type(g, '+', 224, 522, 30, INK.bone, 'center');
+  paint(g, 'steer', 240, 497, 49, INK.bone, back);
+  point(g, 312, 522, angle, 37, amber);
+  type(g, '/', 351, 523, 26, INK.dust, 'center');
+  type(g, 'Tap', 373, 523, 22, INK.bone);
+  const width = key === 'Space' ? 82 : 38;
+  plate(g, 425, 505, width, 34, 5, amber);
+  type(g, key, 425 + width / 2, 523, key === 'Space' ? 21 : 25, back, 'center');
+  return angle;
 }
 
 function housing(g, title, part, seed, sign, draw) {
@@ -500,8 +495,6 @@ function drawPatchLead(g, work, hand, tool, bite) {
   g.restore();
 }
 
-const splices = (job) => job === JOB.repair || job === JOB.rebuild || job === JOB.assemble;
-
 // One column per grip. The crimper crosses two levers behind one pin.
 // Contact time closes both jaws on the same plug, even in a paused film.
 function drawTool(g, image, tool, work, bite) {
@@ -782,8 +775,7 @@ export class Mechanism {
     this.bite = bite;
     g.clearRect(0, 0, WIDTH, HEIGHT);
     g.drawImage(this.back, 0, 0, WIDTH, HEIGHT);
-    const dial = job === JOB.callLift || job === JOB.resupply;
-    const direction = arrowKeys(g, work, dial, mine || patch);
+    const direction = pullCue(g, work);
     const spacing = 240 / steps;
     const partial = mine || patch ? bite : latch || valve ? 0 : work.z;
     for (let i = 0; i < steps; i++) {

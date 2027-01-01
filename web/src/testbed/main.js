@@ -116,7 +116,7 @@ function playOn(dt) {
   input.guide(me.work);
   $('#hud').hidden = false;
   $('#hud').className = me.work ? 'miner working' : 'miner';
-  if (me.work?.job === JOB.search) mechanism.draw(me.work, KINDS[stage.scenery.props[me.work.id].kind].says, me.charges > 0 && body.tool !== TOOL.spray && !me.laden, me.kit);
+  if (me.work?.job === JOB.search) mechanism.draw(view.work, KINDS[stage.scenery.props[me.work.id].kind].says, me.charges > 0 && body.tool !== TOOL.spray && !me.laden, me.kit);
   dash.draw(snap, stage.scenery, false);
   if (audio.ctx) {
     audio.update(dt, view, look, trial.round.game);

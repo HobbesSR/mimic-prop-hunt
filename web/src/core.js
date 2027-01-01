@@ -45,6 +45,9 @@ export const GRIP = { open: 0, snare: 1, grapple: 2, digest: 3 };
 export const HELD = { no: 0, snared: 1, grappled: 2 };
 /** Numbers from core/src/tuning.rs that the HUD has to speak of: a full armful, light that sears, hooks for repair kits, lumps loose enough for a pick. */
 export const ORE_CAP = 4, SEAR = 0.6, KIT_RACK = 3, CRADLES_LEAST = 2, LOOSE = 2, REFIT_WEAR = 0.2, PULL_ARC = 0.55;
+/** Close work in core/src/tuning.rs. Swipe distance in pixels, times in seconds, angles as cosines. */
+export const WORK_NUDGE = 2, WORK_SWIPE = 12, WORK_PAUSE = 0.09, WORK_EARLY = 0.14, WORK_AIM = 0.5, WORK_TURN = 0.87;
+export const DIAL_SPEED = 2.8, PICK_SPEED = 2.25, PICK_RADIUS = 0.12;
 /** The light channel of the red lamps. Nothing dims them. */
 export const EMERGENCY = 6;
 /** Numbers from core/src/work.rs: pulls to a lock, blows to a lump, and quarter turns to shut a valve. */
@@ -253,7 +256,8 @@ function equipment(bits) {
 export function decode(f) {
   const s = {
     tick: f[0], time: snapshotTime(f), outcome: f[2], act: f[3], clock: f[4], ambient: f[5],
-    cores: f[6], coresNeeded: f[7], ore: f[8], quota: f[9], lift: f[10], liftT: f[11],
+    cores: f[6], coresNeeded: f[7], ore: f[8], quota: f[9], lift: f[10],
+    liftT: f[10] === LIFT_STATE.waiting ? 0 : f[11], lastCall: f[10] === LIFT_STATE.waiting ? f[11] : 0,
     slot: f[12], ack: f[13], sabotage: f[14], stowaway: f[15] === 1,
     power: Array.from(f.subarray(16, 24)),
     // A region's cell lights its lamps and does nothing else. Its machine runs whenever it is whole, and `done` is

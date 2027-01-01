@@ -876,7 +876,11 @@ export class Hud {
     const working = alive && m.work && !s.outcome;
     this.root.className = me.mimic ? 'mimic' : !me.alive ? 'miner dead' : working ? 'miner working' : 'miner';
     this.#unveil(s, me, renderer, working);
-    if (working) this.mechanism.draw({ ...m.work, what: m.job === JOB.seal ? this.scenery.stations[m.work.id].what : undefined }, this.#workName(s, me), m.charges > 0 && me.tool !== TOOL.spray && !m.laden, soundTool(me));
+    if (working) {
+      const what = m.job === JOB.seal ? this.scenery.stations[m.work.id].what : undefined;
+      const canDraw = m.charges > 0 && me.tool !== TOOL.spray && !m.laden;
+      this.mechanism.draw({ ...(view.work ?? m.work), what }, this.#workName(s, me), canDraw, soundTool(me));
+    }
 
     this.dash.draw(s, this.scenery, me.mimic);
     // A hold has that corner of the screen to itself.

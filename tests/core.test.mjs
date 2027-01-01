@@ -2,7 +2,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { AWAKE, BLOWS, BTN, CART_ROLL, CRADLES_LEAST, DISGUISED, EMERGENCY, GAS, GRIP, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LOOSE, ORE_CAP, PULLS, PULL_ARC, QUARTERS, REFIT_WEAR, SEAR, SIZE, STATION, TICK, WHAT, WHEEL_PAUSE, decode, isReport, loadCore, readReport, waking } from '../web/src/core.js';
+import {
+  AWAKE, BLOWS, BTN, CART_ROLL, CRADLES_LEAST, DIAL_SPEED, DISGUISED, EMERGENCY, GAS, GRIP,
+  HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LOOSE, ORE_CAP, PICK_RADIUS, PICK_SPEED, PULLS, PULL_ARC, QUARTERS,
+  REFIT_WEAR, SEAR, SIZE, STATION, TICK, WHAT, WHEEL_PAUSE, WORK_AIM, WORK_EARLY, WORK_NUDGE, WORK_PAUSE, WORK_SWIPE, WORK_TURN,
+  decode, isReport, loadCore, readReport, waking,
+} from '../web/src/core.js';
 import { shared } from '../web/src/gfx/shaders.js';
 import { Harm, isHarm } from '../web/src/harm.js';
 import { LocalSession, NetSession } from '../web/src/session.js';
@@ -137,7 +142,10 @@ test('names and numbers copied from Rust still match it', async () => {
       assert.equal(Number(match[1]), value, name);
     }
   };
-  check(await rust('tuning.rs'), { CRADLES_LEAST, KIT_RACK, LOOSE, ORE_CAP, PULL_ARC, REFIT_WEAR, SEAR, WHEEL_PAUSE });
+  check(await rust('tuning.rs'), {
+    CRADLES_LEAST, DIAL_SPEED, KIT_RACK, LOOSE, ORE_CAP, PICK_RADIUS, PICK_SPEED, PULL_ARC, REFIT_WEAR, SEAR, WHEEL_PAUSE,
+    WORK_AIM, WORK_EARLY, WORK_NUDGE, WORK_PAUSE, WORK_SWIPE, WORK_TURN,
+  });
   check(await rust('light.rs'), { EMERGENCY, VY: SIZE.ty, LAYER: SIZE.layer, PEAK: SIZE.peak });
   check(map, { WIDTH: SIZE.width, DEPTH: SIZE.depth, CELL: SIZE.width / SIZE.gx, TILE: SIZE.width / SIZE.tx, LIFT_HALF: LIFT.half });
   assert.equal(SIZE.width / SIZE.gx, SIZE.depth / SIZE.gz);

@@ -71,7 +71,10 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
         .map(|e| Event { seq: sim.veil.as_ref().map_or(e.seq, |veil| veil.count(slot, true)), ..e })
         .collect();
     let (lift, lift_t) = match sim.lift {
-        Lift::Waiting => (0.0, 0.0),
+        Lift::Waiting => {
+            let left = sim.winch_left();
+            (0.0, if sim.outcome == Outcome::Playing && left <= LAST_CALL { left } else { 0.0 })
+        }
         Lift::Called(t) => (1.0, t),
         Lift::Open(t) => (2.0, t),
         Lift::Gone => (3.0, 0.0),
