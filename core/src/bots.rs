@@ -1132,10 +1132,12 @@ impl Sim {
             Goal::Flee(p) => (p, 1.4, 0.6),
             Goal::BackOff(door) => {
                 // A corner may leave only one free tile on the plan.
-                // Walk out along the wall as the player can.
+                // Walk away, trying either shoulder if we hit a wall.
                 let away = (me.pos - door).norm();
-                input.yaw = turn(me.yaw, away.yaw(), 6.0);
-                Self::walk(input, away);
+                b.progress(me.pos);
+                let dir = b.step_aside(&self.map, self.time, me.pos, me.pos + away, away);
+                input.yaw = turn(me.yaw, dir.yaw(), 6.0);
+                Self::walk(input, dir);
                 return;
             }
             Goal::Follow(j) => (self.actors[j].pos, 1.4, 2.6),
@@ -2031,6 +2033,24 @@ mod tests {
         assert_eq!(sim.choose(0, &mut b), Goal::Visit(cabinet));
         b.avoid.push((sim.map.stations[cabinet].pos, BLOCK_RETRY));
         assert_eq!(sim.choose(0, &mut b), Goal::Visit(tap));
+    }
+
+    #[test]
+    fn a_retreat_can_step_out_of_the_corner_behind_the_kit_bench() {
+        let corner = v2(41.32, 25.64);
+        let door = v2(39.54, 26.47);
+        for caution in [0.25, 0.75] {
+            let mut sim = Sim::new(13 + 520113 * 7919, 1, 1);
+            hide_as(&mut sim.actors[1], door, CRATE, 0.0);
+            let me = &mut sim.actors[0];
+            me.pos = corner;
+            me.yaw = (corner - door).yaw();
+            me.charges = 0;
+            me.brain.caution = caution;
+            me.brain.go(Goal::BackOff(door), FLEE_FOR);
+            for _ in 0..(FLEE_FOR / DT) as usize { sim.step(); }
+            assert!(sim.actors[0].pos.dist(corner) > 1.0, "caution {caution}");
+        }
     }
 
     #[test]
