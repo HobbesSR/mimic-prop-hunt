@@ -4,7 +4,12 @@ use super::*;
 impl Sim {
     /// What a miner is looking at, within `reach`.
     pub fn aim(&self, i: usize, reach: f32) -> Focus {
-        match self.sight(i, reach, false) {
+        let a = &self.actors[i];
+        self.aim_at(i, reach, a.yaw, a.pitch)
+    }
+
+    pub(crate) fn aim_at(&self, i: usize, reach: f32, yaw: f32, pitch: f32) -> Focus {
+        match self.sight(i, reach, false, yaw, pitch) {
             // Whoever is at a broken cradle is at its works, unless all they could do is take the cell out of it.
             Focus::Prop(h) if reach <= REACH + 0.5 => match self.works_of(h) {
                 Some((s, sector)) if self.works[s].broken && self.actors[i].team == Team::Miner
@@ -25,18 +30,18 @@ impl Sim {
     pub(crate) fn sighted_root(&self, i: usize) -> Option<usize> {
         let a = &self.actors[i];
         if !a.alive || a.team != Team::Miner || self.gas.spores.is_empty() { return None; }
-        match self.sight(i, ROOT_SIGHT, true) {
+        match self.sight(i, ROOT_SIGHT, true, a.yaw, a.pitch) {
             Focus::Root(id) => Some(id),
             _ => None,
         }
     }
 
-    fn sight(&self, i: usize, reach: f32, inspect: bool) -> Focus {
+    fn sight(&self, i: usize, reach: f32, inspect: bool, yaw: f32, pitch: f32) -> Focus {
         let a = &self.actors[i];
         let (o, oy) = (a.pos, a.eye());
-        let flat = a.pitch.cos();
-        let (d, dy) = (V2::facing(a.yaw) * flat, a.pitch.sin());
-        let wall = self.map.cast(o, V2::facing(a.yaw), reach + 0.5) / flat.max(0.05);
+        let flat = pitch.cos();
+        let (d, dy) = (V2::facing(yaw) * flat, pitch.sin());
+        let wall = self.map.cast(o, V2::facing(yaw), reach + 0.5) / flat.max(0.05);
         let mut best = (reach.min(wall + 0.3), Focus::None);
         let mut offer = |t: Option<f32>, f: Focus| {
             if let Some(t) = t.filter(|&t| t < best.0) {

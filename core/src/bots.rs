@@ -774,10 +774,10 @@ impl Sim {
             // Finish the armful, whatever somebody else has started on since.
             Goal::Mine(v) => !a.laden() && self.map.veins[v].yields(a.has(Kit::Drill)) > 0 && self.to_haul(i) > self.lying() && (a.has(Kit::Drill) || self.cut_at(v) < ORE_CAP),
             Goal::Uproot(id) => !a.laden() && a.has(Kit::Drill) && self.gas.living(id).is_some(),
-            Goal::Take(p) => a.cell_room() && self.cores.iter().any(|c| c.dist(p) < 0.5)
-                || !a.carrying() && self.parts.iter().any(|c| c.dist(p) < 0.5)
-                || self.tools.iter().any(|t| t.at.dist(p) < 0.5 && self.fits(i, t) && (t.kit != a.kit || a.spent()))
-                || a.ore_room() > 0 && self.to_haul(i) > a.ore && self.heaps.iter().any(|h| h.0.dist(p) < 0.5),
+            Goal::Take(p) => a.cell_room() && self.cores.contains(&p)
+                || !a.carrying() && self.parts.contains(&p)
+                || self.tools.iter().any(|t| t.at == p && self.fits(i, t) && (t.kit != a.kit || a.spent()))
+                || a.ore_room() > 0 && self.to_haul(i) > a.ore && self.heaps.iter().any(|h| h.0 == p),
             Goal::Reach(s) => {
                 let region = self.map.stations[s].sector;
                 a.cells > 0 && self.takes_cell(region) && !b.lids.iter().any(|l| l.socket() && !b.shuns(l.at, 1.0) && self.map.sector_at(l.at) == region)
@@ -1040,6 +1040,18 @@ impl Sim {
         Goal::Board
     }
 
+    /// A tool can lie just in front of a load. The turn lands before the key press.
+    fn aimed_at_pickup(&self, i: usize, input: &Input, focus: Focus, at: V2) -> bool {
+        let place = match focus {
+            Focus::Core(c) => self.cores.get(c).copied(),
+            Focus::Kit(k) => self.parts.get(k).copied(),
+            Focus::Heap(h) => self.heaps.get(h).map(|h| h.0),
+            Focus::Tool(t) => self.tools.get(t).map(|t| t.at),
+            _ => return false,
+        };
+        place == Some(at) && self.aim_at(i, REACH, input.yaw, input.pitch) == focus
+    }
+
     fn pursue(&mut self, i: usize, b: &mut Brain, input: &mut Input, me: &Actor) {
         let now = self.time;
         let (target, y, stop) = match b.goal {
@@ -1158,7 +1170,7 @@ impl Sim {
                     input.buttons |= btn::USE;
                 }
             }
-            Goal::Take(_) if matches!(me.focus, Focus::Core(_) | Focus::Kit(_) | Focus::Heap(_) | Focus::Tool(_)) => {
+            Goal::Take(at) if self.aimed_at_pickup(i, input, me.focus, at) => {
                 if self.tick.is_multiple_of(2) {
                     input.buttons |= btn::USE;
                     // A floor exchange leaves the old tool in the same place.
@@ -1447,13 +1459,58 @@ mod tests {
     }
 
     #[test]
+    fn a_miner_reaches_around_a_tool_to_pick_up_ore() {
+        let mut sim = Sim::new(42, 1, 1);
+        let miner = &mut sim.actors[0];
+        let forward = V2::facing(miner.yaw);
+        let heap = miner.pos + forward;
+        let tool = miner.pos + forward * 0.9;
+        miner.kit = Kit::Harness;
+        miner.pitch = -0.63;
+        miner.brain.go(Goal::Take(heap), 26.0);
+        sim.heaps.push((heap, 1));
+        sim.tools.push(LeftTool { kit: Kit::Crimper, at: tool, wear: 0.0 });
+
+        // The edge of the heap is in sight. The next turn puts the crimper under E.
+        sim.tick = 1;
+        sim.actors[0].focus = sim.aim(0, REACH);
+        assert_eq!(sim.actors[0].focus, Focus::Heap(0));
+        sim.step();
+        assert_eq!(sim.actors[0].focus, Focus::Tool(0));
+        assert_eq!(sim.actors[0].input.buttons & btn::USE, 0);
+        for _ in 0..240 {
+            sim.step();
+            assert_eq!(sim.actors[0].kit, Kit::Harness);
+            if sim.actors[0].ore > 0 { break; }
+        }
+        assert_eq!(sim.actors[0].ore, 1);
+        assert_eq!(sim.tools[0].kit, Kit::Crimper);
+    }
+
+    #[test]
+    fn a_miner_leaves_the_neighbouring_tool_when_somebody_takes_the_load() {
+        let mut sim = Sim::new(42, 2, 1);
+        let at = sim.actors[0].pos;
+        let b = Brain { goal: Goal::Take(at), ..Brain::default() };
+        sim.actors[0].kit = Kit::Harness;
+        sim.tools.push(LeftTool { kit: Kit::Wrench, at: at + v2(0.1, 0.0), wear: 0.0 });
+        sim.heaps.push((at, 2));
+        assert!(sim.still_wants(0, &b));
+        sim.heaps.clear();
+        assert!(!sim.still_wants(0, &b));
+    }
+
+    #[test]
     fn a_floor_tool_pickup_finishes_the_take_goal() {
         let mut sim = Sim::new(42, 2, 1);
-        let mut miner = sim.actors[0].clone();
+        let miner = &mut sim.actors[0];
         miner.kit = Kit::Crimper;
-        miner.focus = Focus::Tool(0);
-        let at = miner.pos;
+        let at = miner.pos + V2::facing(miner.yaw);
+        miner.pitch = (0.25 - miner.eye()).atan2(1.0);
         sim.tools.push(LeftTool { kit: Kit::Harness, at, wear: 0.0 });
+        sim.actors[0].focus = sim.aim(0, REACH);
+        let miner = sim.actors[0].clone();
+        assert_eq!(miner.focus, Focus::Tool(0));
         sim.tick = 2;
         let mut b = Brain { goal: Goal::Take(at), ..Brain::default() };
         let mut input = Input::default();
