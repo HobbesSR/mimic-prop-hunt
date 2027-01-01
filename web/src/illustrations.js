@@ -123,7 +123,7 @@ export function showPicture(element, subject) {
 export const lessonArt = {
   search: { photo: 'search', steps: [['case', 'scan'], ['bolt', 'harness']], why: 'Keep a friend watching your back.' },
   sweep: { photo: 'sweep', preview: ['scan', 'drill'],
-    steps: [['scan', 'target'], ['case', 'scan'], ['bolt', 'drill'], ['scan', 'target'], ['case', 'servo']],
+    steps: [['scan', 'target'], ['walker', 'case'], ['case', 'scan'], ['bolt', 'drill'], ['scan', 'target'], ['case', 'servo']],
     why: 'A drill can answer. So can a hunter.' },
   cell: { photo: 'cell', preview: ['cell', 'lampOff'], steps: [['walker', 'cell'], ['cell', 'lampOff'], ['lampOff', 'headlamp']], why: 'Take the cell, then switch on your headlamp.' },
   relight: { photo: 'empty', preview: ['cell', 'lamp'], steps: [['cell-hauler', 'socket'], ['cell', 'lamp']], why: 'Light the way for a teammate.' },

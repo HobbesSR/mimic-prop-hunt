@@ -140,15 +140,18 @@ export class Film {
   // Seek restores the scanner, recent finds and sound rings without replaying audio.
   history(index) {
     const now = this.frames[index].view.snap.time;
+    // A receipt can be followed by several confirmations on the same tick.
+    // Walk forward so the HUD sees them in exactly the order they happened.
+    let start = index;
+    while (start > 0 && now - this.frames[start - 1].view.snap.time <= FIND.seconds) start--;
     const history = [];
-    for (let i = index; i >= 0; i--) {
+    for (let i = start; i <= index; i++) {
       const { snap, events } = this.frames[i].view;
       const age = now - snap.time;
-      if (age > FIND.seconds) break;
       // A cartridge can fill the scanner. Its receipt needs the charge before the pickup.
       const sweepBefore = this.frames[i - 1]?.view.snap.me.sweep?.charge;
       for (const event of events) history.push({ event, age, sweepBefore });
     }
-    return history.reverse();
+    return history;
   }
 }
