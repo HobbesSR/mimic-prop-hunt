@@ -179,10 +179,13 @@ impl Nav {
         &mut self, from: V2, to: V2, props: &[Obb], extra: impl Fn(V2) -> f32,
     ) -> Option<Route> {
         let free = |i| self.tile_cost(i, props).is_some();
-        // A miner squeezed off the grid must be able to join the route
-        // without stepping through the box to get to its first tile.
+        // A box can put the nearest open tile across a wall. Stay on
+        // the floor plan when joining the route, except when starting
+        // off it (for example, inside the lift).
+        let on_grid = self.is_free(from);
         let start = Map::tile(self.nearest_where(from, |i| {
             free(i) && !props.iter().any(|prop| prop.blocks_walk(from, centre(i), WALK_RADIUS))
+                && (!on_grid || self.clear_line(from, centre(i)))
         }));
         let goal = Map::tile(self.nearest_where(to, free));
         let mut plan = self.search(start, goal, &[], &extra)?;

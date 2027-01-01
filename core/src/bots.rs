@@ -1652,6 +1652,24 @@ mod tests {
     }
 
     #[test]
+    fn a_hunter_backs_out_from_between_rock_and_a_folded_partner() {
+        // The nearest unoccupied tile that clears the toolbox is through rock.
+        let mut sim = Sim::new(13 + 520248 * 7919, 8, 4);
+        for a in &mut sim.actors { a.human = true; }
+        let from = v2(46.025, 39.378);
+        sim.actors[8].human = false;
+        sim.actors[8].pos = from;
+        sim.actors[8].brain.go(Goal::Slink(v2(29.75, 36.25)), 10.0);
+        hide_as(&mut sim.actors[9], v2(46.980, 39.374), TOOLBOX, -3.0335);
+        for _ in 0..(4.0 / DT) as usize {
+            sim.step();
+            assert!(sim.actors[9].hidden());
+            if sim.actors[8].pos.dist(from) > 2.0 { break; }
+        }
+        assert!(sim.actors[8].pos.dist(from) > 2.0, "{:?}", sim.actors[8].pos);
+    }
+
+    #[test]
     fn a_hunter_rounds_a_teammate_that_sets_across_the_route() {
         let mut sim = Sim::new(13 + 520066 * 7919, 1, 2);
         sim.actors[0].human = true;
