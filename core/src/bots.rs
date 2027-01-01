@@ -1214,6 +1214,16 @@ impl Sim {
                     Self::walk(input, (face - me.pos).norm() * 0.5);
                 }
             }
+            Goal::Mine(v) if matches!(self.aim_at(i, REACH, input.yaw, input.pitch), Focus::Heap(_)) => {
+                // A fresh cut can put loose richium under the pick. Stay
+                // on the seam if we can, otherwise lift our aim first.
+                if self.aim_at(i, REACH, input.yaw, me.pitch) == Focus::Vein(v) {
+                    input.pitch = me.pitch;
+                    input.buttons |= btn::USE;
+                } else {
+                    self.look(i, input, face, me.eye(), 7.0);
+                }
+            }
             Goal::Mine(_) | Goal::Uproot(_) => input.buttons |= btn::USE,
             Goal::Visit(s) if (self.map.stations[s].bay().is_some() || self.map.stations[s].what == Station::Receptacle) && me.focus != Focus::Station(s) => b.stuck += DT,
             Goal::Visit(s) => {
@@ -1652,6 +1662,24 @@ mod tests {
         // A person can still call someone along with empty hands.
         sim.actors[0].human = true;
         assert!(sim.still_wants(1, &escort));
+    }
+
+    #[test]
+    fn a_driller_keeps_cutting_with_richium_at_the_foot_of_the_seam() {
+        let mut sim = Sim::new(13 + 283 * 7919, 1, 0);
+        let seam = 7;
+        sim.quota = ORE_CAP;
+        let miner = &mut sim.actors[0];
+        miner.pos = v2(56.883, 67.187);
+        miner.yaw = (sim.map.veins[seam].pos - miner.pos).yaw();
+        miner.kit = Kit::Drill;
+        miner.brain.go(Goal::Mine(seam), 10.0);
+        for _ in 0..((DRILL * ORE_CAP as f32 + 1.0) / DT) as usize {
+            sim.step();
+            if sim.map.veins[seam].left == 0 { break; }
+        }
+        assert_eq!(sim.map.veins[seam].left, 0);
+        assert_eq!(sim.heaps.iter().map(|h| h.1).sum::<i32>(), ORE_CAP);
     }
 
     #[test]
