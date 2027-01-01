@@ -61,7 +61,7 @@ function receipt(loot, me, m, before, loose) {
   }
   if (loot === LOOT.core) return loose ? ['Power cell', 'At your feet', INK.cell, ['cell', 'drop']]
     : ['Power cell', 'Behind the lift', INK.cell, ['cell', 'socket']];
-  if (loot === LOOT.collar) return ['Pipe collar', 'Protect a sound pipe', INK.mist, ['collar', 'valve']];
+  if (loot === LOOT.collar) return ['Pipe collar', 'In the crew’s store · Fit it at any sound valve', INK.mist, ['collar', 'valve']];
   return !before || before.charges < m.fullCharges
     ? ['Can of spray', 'Can full', INK.mist, ['spray', 'clear']]
     : ['Can of spray', 'You were full · Sent to the tank', INK.mist, ['spray', 'refill']];

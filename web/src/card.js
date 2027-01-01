@@ -24,6 +24,12 @@ export function culprit(stop) {
   return { icon: 'valve', number: stop.number, name: 'Pipe', flag: stop.leaking ? 'leak' : 'pipeTool', broken: true, ink: BROKEN, place: placeName(stop.sector) };
 }
 
+/** Whether the crew has a collar in store that this whole pipe could wear. */
+export function takesCollar(s, sector) {
+  const r = s.regions[sector];
+  return s.shop.collars > 0 && !r.collar && !r.leaking && !r.burst;
+}
+
 /**
  * `at` is a fixture, or a loose thing if `kind` says which. The card has an `icon` with its `ink`, a `name`, up to two
  * things it is `of`, its `state` with a `tone`, and its `needs`, each with whether this miner has it with them.
@@ -70,7 +76,9 @@ export function describe(at, s, scenery, me, kind) {
     case STATION.valve: {
       const dry = !reaches(s, scenery, at.sector), worn = r.rust > 0.02 && !r.collar ? `${Math.floor((1 - r.rust) * 100)}% sound` : '';
       const tap = !at.sector ? 'Running' : r.tap >= 1 ? '1 spray' : r.tap > 0 ? `Filling ${Math.floor(r.tap * 100)}%` : 'Filling';
-      return card('valve', SPRAY, 'Spray pipe', [{ ...region(at.sector), number: valveNumber(scenery, at.sector) }, gives('spray')], dry && r.tap < 1 ? idle('Dry') : good([tap, r.collar ? 'Collared' : worn].filter(Boolean).join(' · ')), dry ? [culprit(stoppage(s, scenery))] : []);
+      // Collars belong to the crew, so whoever reads this has one with them.
+      const fits = takesCollar(s, at.sector) ? [need('collar', { have: true })] : [];
+      return card('valve', SPRAY, 'Spray pipe', [{ ...region(at.sector), number: valveNumber(scenery, at.sector) }, gives('spray')], dry && r.tap < 1 ? idle('Dry') : good([tap, r.collar ? 'Collared' : worn].filter(Boolean).join(' · ')), [...(dry ? [culprit(stoppage(s, scenery))] : []), ...fits]);
     }
     case STATION.receptacle: return card('power', INK.lamp, 'Cradle', [region(at.sector), { icon: 'lamp', text: 'Lamps', ink: INK.lamp }], good('Whole'));
     case STATION.strings: return card('lamp', INK.lamp, 'String lights', [region(at.sector)], r.lit ? good('On') : idle('No power'));

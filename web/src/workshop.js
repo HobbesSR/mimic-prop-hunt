@@ -34,6 +34,7 @@ export const NEEDS = {
   kit: { name: 'Repair kit', ink: gear[KIT.crimper].ink },
   hand: { name: 'Free hands', ink: INK.bone },
   pipeTool: { name: 'Wrench or crimper', ink: INK.bone },
+  collar: { name: 'Pipe collar', ink: INK.mist },
 };
 
 /** Pair on the repair plate, on the radio and in the lessons. Benches need just the wrench. */

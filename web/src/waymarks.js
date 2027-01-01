@@ -4,7 +4,7 @@
 // plan already. Nothing that can be a disguise gets a mark. A cradle has a red ring of its own, and
 // gets a mark only once it breaks.
 import { KIT, KIT_RACK, LIFT, ORE_CAP, STATION, yields } from './core.js';
-import { describe, facts, spoken } from './card.js';
+import { describe, facts, spoken, takesCollar } from './card.js';
 import { markup } from './glyphs.js';
 import { MACHINES, SECTORS, banks, lastLegs, sectorAt } from './regions.js';
 import { stoppage } from './spray-line.js';
@@ -100,9 +100,10 @@ export function waymarks(s, scenery, me, goal) {
     else if (st.what === STATION.cart) add(st, home, 1.6);
     else if ([STATION.resupply, STATION.harness, STATION.bench, STATION.kitBench].includes(st.what)) add(st, home);
     else if (st.what === STATION.valve) {
-      // Every pipe has a place on the screen, and one stands out when it is broken or has the spray that you are short of.
+      // Every pipe has a place on the screen, and one stands out when it is broken, has the spray that you are short of,
+      // or is close by and could wear a collar that the crew has.
       const short = st.sector > 0 && s.me.charges < s.me.fullCharges && r.tap >= 1, torn = r.leaking || r.burst;
-      add(st, st.sector > 0 || home || torn, 1.6, undefined, { quiet: !torn && !short });
+      add(st, st.sector > 0 || home || torn, 1.6, undefined, { quiet: !torn && !short && !(takesCollar(s, st.sector) && away(st, me) < NEARBY) });
     } else if (st.what === STATION.receptacle) {
       // The whole mine depends on it, so everybody gets the mark, however far off they are.
       // It’s no use to anybody once the grid is gone.
