@@ -217,6 +217,19 @@ test('every pipe has a mark, and only a broken one or one with the spray you are
   game.works(find(STATION.machine, 5), false);
   for (let i = 0; i < 60 * 40; i++) game.step();
   assert.deepEqual([mark(0).quiet, mark(9).quiet, mark(0).card.state.text, mark(0).card.needs], [false, true, '1 spray', []]);
+  // The crew's collars make a whole pipe worth a look from close by, and no other.
+  const store = (collars, more = {}) => {
+    const s = decode(game.snapshot(0)), me = { ...mine(s), x: tap.x + 9, z: tap.z, kit: KIT.none, ...more };
+    s.shop.collars = collars;
+    s.me.charges = 9;
+    const { quiet, card } = waymarks(s, scenery, me).find((m) => m.at === tap);
+    return [quiet, card.needs.map((n) => [n.icon, n.have])];
+  };
+  assert.deepEqual(store(0), [true, []]);
+  assert.deepEqual(store(1), [false, [['collar', true]]]);
+  assert.equal(store(1, { x: tap.x + 60 })[0], true, 'a distant one stays quiet');
+  game.collar(2);
+  assert.deepEqual(store(1), [true, []], 'it has one on already');
   game.works(find(STATION.valve, 2), true);
   assert.deepEqual([mark(9).quiet, mark(9).broken], [false, true]);
   const valves = scenery.stations.filter(st => st.what === STATION.valve);
@@ -257,6 +270,9 @@ test('the dashboard tells the crew what the lift wants, how the grid is and what
   assert.deepEqual([r.ore.length, r.lift, r.tank.stock, r.tank.stop.icon, r.tank.stop.place], [s.quota, 'waiting', s.stock, 'pump', 'Excavation']);
   assert.equal(readings(s, scenery, true).tank, null, 'the hive is not told what is in the tank');
   assert.doesNotMatch(readings(s, scenery, true).says, /tank|pump/i);
+  const stocked = { ...s, shop: { ...s.shop, collars: 2 } };
+  assert.deepEqual([r.tank.collars, readings(stocked, scenery).tank.collars], [0, 2]);
+  assert.match(readings(stocked, scenery).says, /2 pipe collars to fit$/);
   assert.equal(readings({ ...s, cores: s.coresNeeded, toFind: 0, ore: s.quota }, scenery).lift, 'ready');
   const lost = readings({ ...s, grid: 0 }, scenery);
   assert.deepEqual([lost.state, lost.lamps.length], ['dead', 0]);

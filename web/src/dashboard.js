@@ -26,7 +26,8 @@ export function readings(s, scenery, hive = false) {
     ...s.regions.flatMap((r, i) => r.leaking && !(stop?.leaking && stop.sector === i)
       ? [{ icon: 'valve', flag: 'leak', number: valveNumber(scenery, i), text: placeName(i), says: leak(i) }] : []),
   ];
-  const tank = hive ? null : { stock: s.stock, stop: stop && {
+  const collars = s.shop?.collars ?? 0;
+  const tank = hive ? null : { stock: s.stock, collars, stop: stop && {
     ...culprit(stop),
     says: stop.leaking ? leak(stop.sector) : cause(stop),
   } };
@@ -35,7 +36,7 @@ export function readings(s, scenery, hive = false) {
     cells, ore, lift, seconds, lamps, tank, grid, shorting: shorts.length > 0,
     state: !s.grid ? 'dead' : grid < FAILING ? 'failing' : grid < UNEASY ? 'uneasy' : 'steady',
     says: [lift === 'coming' ? `Lift in ${seconds}` : lift === 'leaving' ? `Lift leaving in ${seconds}` : lift === 'ready' ? 'The lift can be called' : `Lift: ${s.cores} of ${s.coresNeeded} cells${s.toFind ? `, ${s.toFind} to find` : ''}, ${s.ore} of ${s.quota} richium`,
-      s.grid ? `Grid ${Math.ceil(grid * 100)}%` : 'Grid down', ...lamps.map((l) => l.says), tank && `Tank ${tank.stock ? `has ${tank.stock}` : 'dry'}${tank.stop ? `. ${tank.stop.says}` : ''}`].filter(Boolean).join('. '),
+      s.grid ? `Grid ${Math.ceil(grid * 100)}%` : 'Grid down', ...lamps.map((l) => l.says), tank && `Tank ${tank.stock ? `has ${tank.stock}` : 'dry'}${tank.stop ? `. ${tank.stop.says}` : ''}${collars ? `. ${collars} pipe collar${collars > 1 ? 's' : ''} to fit` : ''}`].filter(Boolean).join('. '),
   };
 }
 
@@ -52,7 +53,7 @@ export class Dashboard {
     root.setAttribute('role', 'img');
     root.innerHTML = `<div class="glass"><div class="wing"><i class="call">${svg('lift')}</i><b class="count"></b><span class="cells"></span><span class="ore"></span></div>
       <div class="dial">${svgOf(`<path class="track" d="${ARC}"/><path class="red" pathLength="100" d="${ARC}"/><path class="level" pathLength="100" d="${ARC}"/><path class="ticks" d="${ticks}"/><path class="needle" d="M58.4 58 60 15l1.6 43z"/>`, '0 0 120 64', 'gauge')}<i class="grid">${svg('power')}</i></div>
-      <div class="wing tank"><i class="can">${svg('spray')}</i><b class="stock"></b><span class="stop"></span></div></div><div class="lamps"></div>`;
+      <div class="wing tank"><i class="can">${svg('spray')}</i><b class="stock"></b><span class="collars"></span><span class="stop"></span></div></div><div class="lamps"></div>`;
     this.was = {};
   }
   #at(sel) { return (this.was[sel] ??= { e: this.root.querySelector(sel) }); }
@@ -82,10 +83,11 @@ export class Dashboard {
     this.#put('.grid', svg('power') + (r.state === 'dead' ? svgOf(markup('broken'), '0 0 16 16', 'flag') : ''));
     this.#put('.lamps', r.lamps.map((l) => `<span>${flagged(l.icon, l.flag)}${valveTag(l.number)}${l.text}</span>`).join(''));
     if (!r.tank) return;
-    const { stock, stop } = r.tank;
+    const { stock, stop, collars } = r.tank;
     this.#at('.tank').e.classList.toggle('dry', !stock);
     this.#at('.tank').e.classList.toggle('stopped', !!stop);
     this.#put('.stock', String(stock));
+    this.#put('.collars', collars ? `${svg('collar')}<b>${collars}</b>` : '');
     this.#put('.stop', stop ? `${flagged(stop.icon, stop.flag)}${valveTag(stop.number)}${stop.place}` : '<em></em>');
   }
 }

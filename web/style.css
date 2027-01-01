@@ -1015,6 +1015,9 @@ body:not(.calm) #hud.working #work canvas { animation: grip 125ms ease-out; }
 #top.grid-dead .grid { color: #7b7468; }
 #top .can { width: 1.9rem; height: 1.9rem; color: var(--mist); }
 #top .stock { font-size: 1.75rem; line-height: 1; min-width: 2ch; text-align: center; }
+#top .collars { display: flex; align-items: center; gap: 0.15rem; color: var(--mist); }
+#top .collars:empty { display: none; }
+#top .collars .glyph { width: 1.3rem; height: 1.3rem; }
 #top .stop { display: flex; align-items: center; gap: 0.3rem; min-width: 4.6rem; font-size: 0.86rem; color: #ffb49c; }
 /* More is on its way. */
 #top .stop em { width: 3.4rem; height: 0.32rem; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--mist), transparent) 0 0 / 50% 100% repeat-x, #7dffb02e; }
