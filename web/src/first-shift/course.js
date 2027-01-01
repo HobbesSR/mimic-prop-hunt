@@ -286,7 +286,7 @@ const crew = [
     cast: [stash], shot: [83.93, 1.5, 16.37, 86.3, 0.7, 15.75],
     steps: [
       scan('Scan the crate', 'A scan costs fuel and time, but keeps your eyes up. Hold until the trace settles. A still hunter can fool it.', r => r.now.events.some(e => e.what === 'scanClear' && e.a === chest), lid),
-      pull('Slide the bolt', 'Trace each bend with the mouse or arrow keys. Release E to look up. The last pull puts your hand inside.', event('loot'), lid),
+      pull('Slide the bolt', 'Hold E. For each bend, flick the mouse along the arrow or tap the lit key. Release E to look up before the last pull.', event('loot'), lid),
     ],
     failed: r => r.index === 0 && r.now.used[chest] ? 'You reached inside before scanning. Check the crate first, while you can still see the room.' : '',
     end: 'The harness leaves your hands free for spray. Closed lids can hide drills, wrenches and crimpers too. If you already wear a tool, look for the new one at your feet.',
@@ -357,7 +357,7 @@ const crew = [
     cast: [seam], radius: 10, shot: [73.64, 1.5, 13.37, 72.53, 0.97, 11.51],
     prepare(r) { r.perform(s => s.now.heaps[0]?.lumps === 1, work); },
     steps: [
-      pull('Break out a lump', 'Guide the pick onto each gold crystal with the mouse or arrow keys. The lump falls in front of the seam.', r => r.now.heaps[0]?.lumps > 1, () => spot(ahead(seam, 1.35), 1)),
+      pull('Break out a lump', 'Flick toward each gold crystal or tap the lit key. Keep E down through each strike. The lump falls in front of the seam.', r => r.now.heaps[0]?.lumps > 1, () => spot(ahead(seam, 1.35), 1)),
       { ...liftHeap, cut: r => r.place([entrance]) },
       walkToCart,
       { ...pull('Load the cart', 'Hold E and tip it in. Watch the quota.', event('oreBanked'), load),
@@ -454,7 +454,7 @@ const workshop = [
     steps: [
       { key: 'E', title: 'Take the crimper', target: station(STATION.crimper, 0, 1.49), hint: 'Tap its peg on the tool wall. You can carry one tool at a time.',
         demo: BTN.use, guide: lineUp, passed: r => r.body.kit === KIT.crimper, cut: r => r.place([kitBench]) },
-      { ...pull('Make a repair kit', 'Match the numbers. Keep E down until all four pairs light up.', event('kitMade'), press), release: true },
+      { ...pull('Make a repair kit', 'Hold E. Flick toward the matching number or tap Space once per wire. Wait for each pair to light up.', event('kitMade'), press), release: true },
       { key: 'E', title: 'Tap to take a kit', target: rack, hint: 'Tap and release E at the rack. Holding it starts another kit while there’s room.',
         demo: r => r.buttons & BTN.use ? 0 : BTN.use, guide: lineUp, passed: r => r.now.me.parts },
     ],
@@ -516,7 +516,7 @@ const workshop = [
       r.rehearse(90, 0);
     },
     steps: [
-      pull('Cut off the short', 'Keep E down. Follow the lit arrow on the red wheel. The room stays dark until the repair.',
+      pull('Cut off the short', 'Hold E. Flick along each arrow or tap the lit key. Space turns right. The room stays dark until the repair.',
         r => r.now.regions[1].dead && !r.now.regions[1].shorting, () => spot(full, 0.53)),
     ],
     end: 'The sparks have stopped. The rest of the grid can recover. Bring a wrench and a repair kit to get this cradle working again.',

@@ -2,14 +2,16 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import miniatures from '../art/miniatures.json' with { type: 'json' };
-import { BTN, KIT, OUTCOME, decode, loadCore } from '../web/src/core.js';
+import { BTN, JOB, KIT, OUTCOME, TICK, decode, loadCore } from '../web/src/core.js';
 import { lessons } from '../web/src/first-shift/course.js';
 import { demonstrate, Film } from '../web/src/first-shift/film.js';
 import { hand } from '../web/src/first-shift/hand.js';
 import { gesture } from '../web/src/gestures.js';
 import { diagram, lessonArt, lessonPreview, picture, rows, takeaways } from '../web/src/illustrations.js';
 import { Practice } from '../web/src/first-shift/practice.js';
+import { NetSession } from '../web/src/session.js';
 import { swingTo } from '../web/src/struggle.js';
+import { WorkInput, workDirection, nearestKey } from '../web/src/work.js';
 
 const core = await loadCore(await readFile(new URL('../web/dist/mimic.wasm', import.meta.url)));
 const lesson = id => lessons.find(item => item.id === id);
@@ -63,6 +65,10 @@ test('every lesson records a film and can be completed through live inputs', () 
         assert.ok(frame.cue.title && frame.cue.hint, item.id);
         if (frame.part >= 0 && frame.part < item.steps.length) {
           assert.ok(gesture(frame.cue.key), `${item.id}: ${frame.cue.title} needs a pictured input or wait`);
+        }
+        if (frame.view.work && !frame.reverse) {
+          const aim = workDirection(frame.view.work);
+          assert.equal(frame.cue.key, aim ? 'E + ' + nearestKey(aim) : 'Hold E', item.id);
         }
         if (frame.reverse) {
           assert.ok(frame.view.snap.disguised.length, item.id);
@@ -220,6 +226,67 @@ test('holding forward through the spray leaves the hunter in the light until it 
     assert.ok(r.body.native);
     assert.equal(r.body.seared, false);
   } finally { r.close(); }
+});
+
+test('a drag moves smoothly between ticks and catches only one repair lead', () => {
+  const r = new Practice(core, lesson('bench'));
+  const hand = new WorkInput(), held = new Set(['KeyE']);
+  const use = { ...idle(r), buttons: BTN.use };
+  const input = {
+    sample() {
+      const pull = hand.sample(held);
+      return { ...use, buttons: BTN.use | BTN.hand, mx: pull?.x ?? 0, mz: pull?.z ?? 0 };
+    },
+  };
+  const drag = (time, x = 18) => {
+    hand.guide(r.now.me.work);
+    hand.move(x, 0, 1, time);
+    return r.frame(TICK / 2, input);
+  };
+  try {
+    r.step(use);
+    const start = r.now.me.work.x;
+    for (let ms = 0; ms < 160; ms += 8) drag(ms, ms % 16 ? 1 : -1);
+    assert.equal(r.now.me.work.x, start, 'a quivering mouse leaves the wire alone');
+    drag(160);
+    drag(168);
+    const halfway = drag(176);
+    assert.ok(start < halfway.work.x && halfway.work.x < halfway.snap.me.work.x);
+    // Every socket lies to the right. Keep dragging beyond the first click.
+    for (let ms = 184; ms <= 1600; ms += 8) drag(ms);
+    assert.equal(r.now.me.work.stop, 1);
+    assert.equal(r.now.me.work.x, start);
+    for (let ms = 1608; ms < 1904; ms += 8) drag(ms, ms % 16 ? 1 : -1);
+    drag(1904);
+    drag(1912);
+    assert.ok(r.now.me.work.x > start, 'a fresh stroke picks up the second lead');
+  } finally { r.close(); }
+});
+
+test('a dial tap settles on the contact even when the server is slow to reply', () => {
+  const r = new Practice(core, lesson('lift'));
+  const net = new NetSession(core, { readyState: 0 }, { seed: 1, miners: 1, mimics: 0, plan: r.game.plan(), slot: r.slot });
+  try {
+    for (let i = 0; i < 900 && !r.awaitRelease; i++) r.step(demonstrate(r));
+    r.step(idle(r));
+    const use = { ...idle(r), buttons: BTN.use | BTN.hand };
+    r.step(use);
+    net.receive(r.game.snapshot(r.slot));
+    const dial = net.now.me.work;
+    assert.equal(dial.job, JOB.callLift);
+    const controls = new WorkInput(), held = new Set(['KeyE']);
+    controls.guide(dial);
+    controls.tap(dial.track[1].x > dial.x ? 'Space' : 'KeyA');
+    // One old snapshot for the whole sweep. Replaying all the commands
+    // must leave enough still time for the first lamp to light.
+    const input = { sample(pending) {
+      const pull = controls.sample(held, pending);
+      return { ...use, mx: pull?.x ?? 0 };
+    } };
+    for (let i = 0; i < 45; i++) net.frame(TICK, input);
+    for (const command of net.pending) r.step(command);
+    assert.equal(r.now.me.work.stop, 1);
+  } finally { net.close(); r.close(); }
 });
 
 test('a failed search starts over in a fresh attempt', () => {
