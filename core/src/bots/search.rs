@@ -38,6 +38,11 @@ impl Lid {
 }
 
 impl Brain {
+    pub(super) fn look_around(&mut self, input: &mut Input) {
+        self.sweep += DT;
+        input.yaw = wrap_angle(input.yaw + 2.0 * PI * DT / LOOK_AROUND);
+    }
+
     pub(super) fn lid(&self, at: V2) -> Option<Lid> {
         self.lids.iter().copied().find(|p| p.at == at)
     }
@@ -229,8 +234,7 @@ impl Sim {
 
     /// Look round a room for lids, or for the cell or socket they came for. Continue the sweep without a long job pause.
     pub(super) fn survey(&self, b: &mut Brain, v: usize, input: &mut Input) {
-        b.sweep += DT;
-        input.yaw = wrap_angle(input.yaw + 2.0 * PI * DT / LOOK_AROUND);
+        b.look_around(input);
         if b.sweep >= LOOK_AROUND {
             let from = self.nav.survey[v];
             for (i, &p) in self.nav.survey.iter().enumerate() {

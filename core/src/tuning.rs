@@ -328,6 +328,10 @@ pub const BLOCK_WIDE: f32 = 2.5;
 /// Risk spray only after pushing towards the same nearby spot again.
 pub const BLOCK_PROBE: f32 = 0.65;
 pub const BLOCK_REACH: f32 = 1.6;
+/// How far to walk back from a door we cannot clear.
+pub const BLOCK_BACK: f32 = 7.0;
+/// How long to give another errand a chance after a failed approach.
+pub const BLOCK_RETRY: f32 = 20.0;
 /// If there is no room to run, stick with the job for a sprint instead.
 pub const FLEE_MIN: f32 = 2.0;
 pub const FLEE_FOR: f32 = 3.0;
@@ -344,6 +348,8 @@ pub const WAIT_FOR_BOOTS: f32 = 10.0;
 pub const LOOK_RANGE: f32 = 21.0;
 pub const SWEEP_GAP: f32 = 5.8;
 pub const LOOK_AROUND: f32 = 1.45;
+/// Stand this far out from the machine to look for its empty cradle.
+pub const SOCKET_VIEW: f32 = 1.6;
 pub const SWEEP_MEMORY: f32 = 70.0;
 /// What a sign of a hunter is worth to a miner bot. `examples/signs.rs` measures these: how often one is within
 /// `SIGN_NEAR` of a place at any time, for each in the hive, and how that rises after a sign and falls again, in seconds.

@@ -49,6 +49,8 @@ pub enum Goal {
     Visit(usize),
     Rescue(usize),
     Flee(V2),
+    /// Walk away from the box at this spot.
+    BackOff(V2),
     Follow(usize),
     /// Go to a machine and look round it for something.
     Reach(usize),
@@ -201,7 +203,7 @@ impl Brain {
             self.blocked = Some((doorway.unwrap_or(pos + dir * 0.7), now + BLOCK_MEMORY));
         }
         // The search already tried both sides. Hold here facing the box
-        // while waiting to try again or risk a charge.
+        // until we can check the passage or try another job.
         if doorway.is_some() { return V2::default(); }
         if let Some((side, until)) = self.detour && now < until {
             let forward = (to - pos).norm();
@@ -413,7 +415,9 @@ impl Sim {
     /// Risk a charge on a repeated block. With an empty can, only a box we
     /// have actually seen sealing the passage is worth a scan.
     fn probe_obstruction(&self, i: usize, b: &mut Brain, me: &Actor, input: &mut Input) -> bool {
-        if matches!(b.goal, Goal::Rescue(_)) { return false; }
+        if matches!(b.goal, Goal::Rescue(_)) || me.charges == 0 && self.lift != Lift::Waiting {
+            return false;
+        }
         // A reading can outlast the failed step that prompted it.
         if let Job::Scan(h) = me.job {
             let Some(at) = b.at_doorway(me.pos) else { return false };
@@ -437,13 +441,21 @@ impl Sim {
         }
         if me.charges == 0 {
             let Some(prop) = obstacle else { return false };
-            if b.at_doorway(me.pos) != Some(at) || me.fuel < self.tune().scan_fuel { return false; }
-            self.look(i, input, at, prop.h * 0.6, 7.0);
-            if let Some(h) = self.suspect(i).filter(|&h| self.prop(h).is_some_and(|p| p.pos == at)) {
-                if self.already_read(i, h, at) { return false; }
-                input.buttons |= btn::ALT;
+            if b.at_doorway(me.pos) != Some(at) { return false; }
+            if me.fuel >= self.tune().scan_fuel {
+                self.look(i, input, at, prop.h * 0.6, 7.0);
+                let Some(h) = self.suspect(i).filter(|&h| self.prop(h).is_some_and(|p| p.pos == at))
+                    else { return true };
+                if !self.already_read(i, h, at) {
+                    input.buttons |= btn::ALT;
+                    return true;
+                }
             }
-            return true;
+            // Even a clear box can block a door. Give it room, then
+            // decide what is worth doing on this side with the load.
+            b.avoid.push((b.path_to, self.time + BLOCK_RETRY));
+            b.go(Goal::BackOff(at), self.time + FLEE_FOR);
+            return false;
         }
         self.look(i, input, at, 0.75, 7.0);
         if me.tool != Tool::Spray {
@@ -693,7 +705,7 @@ impl Sim {
 
         if now > b.until || b.stuck > 4.0 || !self.still_wants(i, b) {
             if b.stuck > 4.0 {
-                b.avoid.push((b.path_to, now + 20.0));
+                b.avoid.push((b.path_to, now + BLOCK_RETRY));
             }
             // A breath between jobs: people stop, look round, and decide.
             let wall = matches!(b.goal, Goal::Visit(s) if self.map.stations[s].bay().is_some());
@@ -845,6 +857,7 @@ impl Sim {
             Goal::Board => self.lift != Lift::Waiting || !self.can_call() && self.cores.is_empty(),
             // The call ends ordinary errands, even one that could still be completed.
             _ if self.lift != Lift::Waiting => false,
+            Goal::BackOff(door) => a.pos.dist(door) < BLOCK_BACK,
             Goal::Survey(_) => !a.parts && a.ore == 0,
             Goal::Search(at) => b.lid(at).is_some_and(|p| a.cells > 0 && p.socket() && self.takes_cell(self.map.sector_at(at))
                 || (if p.cradle() { a.cell_room() } else { !a.laden() }) && p.wanted(self)),
@@ -960,14 +973,16 @@ impl Sim {
         let near = me.pos.dist(self.map.stations[home].pos);
         let top_up = me.fuel < 70.0 || me.charges < full && stocked;
         let empty = me.charges == 0 && stocked || me.fuel < 14.0 || me.fuel < 45.0 && me.charges < 2 && stocked;
-        if here == BASE && near < 16.0 && top_up && (!urgent || empty) {
+        // With an empty can, let a blocked refill wait and try another tap.
+        let try_cabinet = me.charges > 0 || !b.shuns(self.map.stations[home].pos, 2.0);
+        if try_cabinet && here == BASE && near < 16.0 && top_up && (!urgent || empty) {
             return Goal::Visit(home);
         }
         // Fuel only comes from the cabinet. A tap on the way there will do for a can.
-        if me.charges == 0 && me.fuel >= 14.0 && !me.parts && let Some((_, s)) = self.nearest_spray(&me) {
+        if me.charges == 0 && me.fuel >= 14.0 && !me.parts && let Some((_, s)) = self.nearest_spray(&me, b) {
             return Goal::Visit(s);
         }
-        if empty && !urgent && !me.parts {
+        if try_cabinet && empty && !urgent && !me.parts {
             return Goal::Visit(home);
         }
         if !urgent && !me.parts && let Some(goal) = self.tinker(i, &me, b) {
@@ -1157,6 +1172,14 @@ impl Sim {
             Goal::Visit(s) => (self.map.stations[s].pos, 1.15, 1.35),
             Goal::Rescue(j) => (self.actors[j].pos, 0.8, PULL_REACH),
             Goal::Flee(p) => (p, 1.4, 0.6),
+            Goal::BackOff(door) => {
+                // A corner may leave only one free tile on the plan.
+                // Walk out along the wall as the player can.
+                let away = (me.pos - door).norm();
+                input.yaw = turn(me.yaw, away.yaw(), 6.0);
+                Self::walk(input, away);
+                return;
+            }
             Goal::Follow(j) => (self.actors[j].pos, 1.4, 2.6),
             Goal::Board => return self.board(i, b, input, me),
             Goal::Reach(s) => return self.cast_about(i, b, s, input, me),
@@ -1901,6 +1924,46 @@ mod tests {
     }
 
     #[test]
+    fn a_cell_carrier_rounds_the_rock_to_find_the_empty_cradle() {
+        for (mine, sector, start) in [
+            // Five metres through rock, a long walk by the Shaft.
+            (520505, 2, v2(65.83, 37.13)),
+            // In the right room, but the first turn still misses the socket.
+            (520491, 4, v2(60.75, 40.75)),
+        ] {
+            let mut sim = Sim::new(13 + mine * 7919, 4, 3);
+            for a in &mut sim.actors[1..] {
+                a.human = true;
+                a.pos = LIFT;
+            }
+            // The lift is full. The spare cell can light the machine room.
+            for &h in &sim.map.sockets { sim.map.props[h].used = false; }
+            let machine = sim.map.machine(sector).unwrap();
+            let h = sim.map.cradles[sector];
+            sim.dark[sector] = true;
+            sim.map.props[h].used = true;
+            let socket = sim.map.props[h].pos;
+            let me = &mut sim.actors[0];
+            me.pos = start;
+            me.cells = 1;
+            me.yaw = (sim.map.stations[machine].pos - start).yaw();
+            me.brain.go(Goal::Reach(machine), 40.0);
+            assert!(!sim.map.sees(start, socket));
+            assert!(me.brain.lid(socket).is_none());
+
+            let mut fitting = false;
+            for _ in 0..(50.0 / DT) as usize {
+                sim.step();
+                fitting |= sim.actors[0].job == Job::Seat(h);
+                if !sim.dark[sector] { break; }
+            }
+            assert!(fitting, "mine {mine}, still looking at {:?}", sim.actors[0].pos);
+            assert!(!sim.dark[sector]);
+            assert_eq!(sim.actors[0].cells, 0);
+        }
+    }
+
+    #[test]
     fn a_tall_prop_screens_changes_behind_it() {
         let (mut sim, _) = crossing_a_passage(1, LOCKER, 0.0);
         let behind = v2(10.0, 31.0);
@@ -2020,13 +2083,15 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_can_leaves_one_scan_at_the_doorway() {
+    fn an_empty_can_checks_the_door_once_then_moves_on_after_a_bluff() {
         let mut sim = sealed_passage();
         sim.actors[0].charges = 0;
         sim.actors[0].cells = 1;
+        let start = sim.actors[0].pos;
         let mut readings = 0;
-        for _ in 0..(7.0 / DT) as usize {
+        for _ in 0..(9.0 / DT) as usize {
             let seq = sim.event_seq;
+            sim.actors[5].needle = 0.0;
             sim.step();
             for event in sim.events.iter().rev().take_while(|e| e.seq > seq) {
                 if event.what == What::ScanStart && event.a == 0.0 {
@@ -2040,7 +2105,39 @@ mod tests {
         }
         assert_eq!(readings, 1);
         assert_eq!(sim.actors[0].cells, 1);
-        assert!(sim.actors[5].tag > 0.0 || sim.cleared.iter().any(|c| c.0 == DISGUISED + 5 && c.2 == 0));
+        assert!(sim.cleared.iter().any(|c| c.0 == DISGUISED + 5 && c.2 == 0));
+        assert!(sim.actors[0].pos.dist(start) > FLEE_MIN, "still watching the doorway");
+    }
+
+    #[test]
+    fn an_empty_can_tries_another_tap_when_the_cabinet_is_cut_off() {
+        let mut sim = Sim::new(42, 2, 1);
+        sim.actors[0].charges = 0;
+        let cabinet = sim.map.station(Station::Resupply);
+        let tap = sim.gas.pipes[1].station;
+        for pipe in &mut sim.gas.pipes[1..] { pipe.tap = 0.0; }
+        sim.gas.pipes[1].tap = 1.0;
+        let mut b = Brain::default();
+        assert_eq!(sim.choose(0, &mut b), Goal::Visit(cabinet));
+        b.avoid.push((sim.map.stations[cabinet].pos, BLOCK_RETRY));
+        assert_eq!(sim.choose(0, &mut b), Goal::Visit(tap));
+    }
+
+    #[test]
+    fn a_miner_short_of_scan_fuel_can_back_away_until_the_call() {
+        let mut sim = sealed_passage();
+        sim.actors[0].charges = 0;
+        sim.actors[0].fuel = 0.0;
+        let door = sim.actors[5].pos;
+        for _ in 0..(3.0 / DT) as usize {
+            sim.step();
+            assert_eq!(sim.actors[0].input.buttons & btn::ALT, 0);
+            if sim.actors[0].brain.goal == Goal::BackOff(door) { break; }
+        }
+        assert_eq!(sim.actors[0].brain.goal, Goal::BackOff(door));
+        sim.lift = Lift::Called(20.0);
+        sim.step();
+        assert_eq!(sim.actors[0].brain.goal, Goal::Board);
     }
 
     #[test]
@@ -2066,7 +2163,12 @@ mod tests {
         assert!(sim.probe_obstruction(0, &mut b, &sim.actors[0], &mut input));
         assert_eq!(input.buttons, btn::ALT);
         sim.cleared[0].2 = 0;
+        b.goal = Goal::Rescue(1);
         assert!(!sim.probe_obstruction(0, &mut b, &sim.actors[0], &mut Input::default()));
+        assert_eq!(b.goal, Goal::Rescue(1));
+        b.goal = Goal::Idle;
+        assert!(!sim.probe_obstruction(0, &mut b, &sim.actors[0], &mut Input::default()));
+        assert_eq!(b.goal, Goal::BackOff(prop.pos));
     }
 
     #[test]
