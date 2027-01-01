@@ -1,0 +1,171 @@
+use mimic_core::dormant::Awake;
+use mimic_core::map::{TILE, TX, TZ};
+use mimic_core::math::{V2, v2};
+use mimic_core::sim::{DT, Flare, Held, Input, Sim, What, btn};
+use mimic_core::tuning::{FLARE_BURN, SHOVE_RECOVERY, SHOVE_STEPS, SPRAY_CAST, WALL_ESCAPE, WALL_WINDOW};
+
+const VICTIM: usize = 0;
+const HUNTER: usize = 2;
+const OTHER: usize = 3;
+
+fn stage(wall: bool, enabled: bool) -> (Sim, V2) {
+    let rules = if enabled { Awake::WALL_PIN.with_defaults() } else { Awake::PLAYED };
+    let mut sim = Sim::waking(42, 2, 2, rules);
+    sim.dark.fill(true);
+    sim.power.fill(0.0);
+    sim.feed.fill(0.0);
+    for actor in &mut sim.actors {
+        actor.human = true;
+        actor.alive = false;
+        actor.lamp = false;
+    }
+    let (at, axis) = (0..TX * TZ)
+        .flat_map(|i| {
+            let p = v2((i % TX) as f32 * TILE, (i / TX) as f32 * TILE);
+            (0..16).map(move |k| (p, V2::facing(k as f32 * std::f32::consts::TAU / 16.0)))
+        })
+        .find(|&(p, axis)| {
+            let distance = sim.map.cast(p, axis, 3.0);
+            let mut clear = sim.map.sd(p) > 0.8 && sim.map.sd(p - axis * 1.4) > 0.8;
+            sim.map.near(p, 4.0, |_, _| clear = false);
+            clear
+                && sim.map.stations.iter().all(|s| s.pos.dist(p) > 5.0)
+                && if wall {
+                    (0.9..1.05).contains(&distance) && sim.map.normal(p + axis * (distance - 0.35)).dot(axis) < -0.8
+                } else {
+                    distance >= 3.0
+                }
+        })
+        .expect("a clear test position");
+    for (slot, pos, yaw) in [(VICTIM, at, (-axis).yaw()), (HUNTER, at - axis * 1.4, axis.yaw())] {
+        let actor = &mut sim.actors[slot];
+        actor.alive = true;
+        actor.pos = pos;
+        actor.yaw = yaw;
+        actor.fuel = 100.0;
+        sim.steer(slot, Input { yaw, ..Input::default() });
+    }
+    (sim, axis)
+}
+
+fn fire(sim: &mut Sim, hunter: usize, axis: V2, buttons: u32) {
+    sim.steer(hunter, Input { yaw: axis.yaw(), buttons, ..Input::default() });
+    sim.step();
+}
+
+fn run(sim: &mut Sim, seconds: f32) {
+    for _ in 0..(seconds / DT).ceil() as usize {
+        sim.step();
+    }
+}
+
+fn hit_wall(sim: &mut Sim, axis: V2) {
+    fire(sim, HUNTER, axis, btn::FIRE);
+    assert!(sim.events.iter().any(|e| e.what == What::Shoved));
+    run(sim, SHOVE_STEPS as f32 * DT + DT);
+    assert!(
+        sim.wall_time(VICTIM) > 0.0,
+        "the skid must reach rock, position {:?}, distance {}, events {:?}",
+        sim.actors[VICTIM].pos,
+        sim.map.sd(sim.actors[VICTIM].pos),
+        sim.events.iter().map(|e| e.what).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn disabled_rule_preserves_the_frontal_guard() {
+    let (mut sim, axis) = stage(true, false);
+    fire(&mut sim, HUNTER, axis, btn::FIRE);
+    assert_eq!(sim.actors[VICTIM].held, Held::No);
+    assert!(!sim.events.iter().any(|e| e.what == What::Shoved || e.what == What::WallPin));
+}
+
+#[test]
+fn rock_needs_two_fresh_strikes_and_a_pin_is_a_normal_grapple() {
+    let (mut sim, axis) = stage(true, true);
+    hit_wall(&mut sim, axis);
+    run(&mut sim, SHOVE_RECOVERY + 0.1);
+    assert_eq!(sim.actors[VICTIM].held, Held::No, "holding fire cannot strike twice");
+    fire(&mut sim, HUNTER, axis, 0);
+    fire(&mut sim, HUNTER, axis, btn::FIRE);
+    assert_eq!(sim.actors[VICTIM].held, Held::Grappled(HUNTER));
+    assert!(sim.events.iter().any(|e| e.what == What::WallPin));
+    let rescuer_pos = sim.actors[HUNTER].pos - axis * 1.5;
+    let rescuer = &mut sim.actors[1];
+    rescuer.alive = true;
+    rescuer.pos = rescuer_pos;
+    sim.steer(1, Input { yaw: axis.yaw(), buttons: btn::FIRE, ..Input::default() });
+    run(&mut sim, SPRAY_CAST + 0.1);
+    assert_eq!(sim.actors[VICTIM].held, Held::No);
+}
+
+#[test]
+fn open_floor_skids_without_making_a_wall_pin() {
+    let (mut sim, axis) = stage(false, true);
+    let start = sim.actors[VICTIM].pos;
+    fire(&mut sim, HUNTER, axis, btn::FIRE);
+    run(&mut sim, SHOVE_STEPS as f32 * DT + DT);
+    assert!(sim.actors[VICTIM].pos.dist(start) > 0.5);
+    assert_eq!(sim.wall_time(VICTIM), 0.0);
+    assert!(!sim.events.iter().any(|e| e.what == What::WallHit));
+}
+
+#[test]
+fn recovery_is_shared_and_wall_window_expires_or_clears_on_movement() {
+    let (mut sim, axis) = stage(true, true);
+    hit_wall(&mut sim, axis);
+    let hunter = sim.actors[HUNTER].clone();
+    sim.actors[OTHER] = hunter;
+    sim.actors[OTHER].pos = sim.actors[OTHER].pos - axis * 0.1;
+    fire(&mut sim, OTHER, axis, btn::FIRE);
+    assert_eq!(sim.actors[VICTIM].held, Held::No);
+    assert_eq!(sim.events.iter().filter(|e| e.what == What::Shoved).count(), 1);
+    let at = sim.actors[VICTIM].pos;
+    sim.actors[VICTIM].pos = at + v2(-axis.z, axis.x) * (WALL_ESCAPE + 0.1);
+    assert_eq!(sim.wall_time(VICTIM), 0.0);
+    sim.actors[VICTIM].pos = at;
+    run(&mut sim, WALL_WINDOW + DT);
+    assert_eq!(sim.wall_time(VICTIM), 0.0);
+}
+
+#[test]
+fn a_lamp_swung_up_on_the_attack_step_rejects_the_pounce() {
+    let (mut sim, axis) = stage(false, true);
+    sim.steer(VICTIM, Input { yaw: (-axis).yaw(), pitch: -0.35, buttons: btn::LAMP, ..Input::default() });
+    fire(&mut sim, HUNTER, axis, btn::FIRE);
+    assert_eq!(sim.actors[VICTIM].held, Held::No);
+    assert!(
+        sim.events.iter().any(|e| e.what == What::Dazzled),
+        "lamp {}, light {:?}, events {:?}",
+        sim.actors[VICTIM].lamp,
+        sim.pounce_light(HUNTER),
+        sim.events.iter().map(|e| e.what).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn spray_interrupts_a_skid() {
+    let (mut sim, axis) = stage(true, true);
+    sim.actors[1].alive = true;
+    sim.actors[1].pos = sim.actors[HUNTER].pos - axis * 1.5;
+    sim.steer(1, Input { yaw: axis.yaw(), buttons: btn::FIRE, ..Input::default() });
+
+    fire(&mut sim, HUNTER, axis, btn::FIRE);
+    run(&mut sim, 0.25);
+    assert!(sim.events.iter().any(|e| e.what == What::Shoved));
+    assert!(sim.events.iter().any(|e| e.what == What::Spray));
+    assert_eq!(sim.wall_time(VICTIM), 0.0);
+    assert!(!sim.events.iter().any(|e| e.what == What::WallHit));
+}
+
+#[test]
+fn bright_stationary_light_rejects_a_frontal_strike() {
+    let (mut sim, axis) = stage(false, true);
+    let pos = sim.actors[HUNTER].pos;
+    for _ in 0..4 {
+        sim.flares.push(Flare { pos, y: 0.05, vel: V2::default(), vy: 0.0, left: FLARE_BURN });
+    }
+    fire(&mut sim, HUNTER, axis, btn::FIRE);
+    assert!(sim.events.iter().any(|e| e.what == What::Dazzled));
+    assert_eq!(sim.actors[VICTIM].held, Held::No);
+}

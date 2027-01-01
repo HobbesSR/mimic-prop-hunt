@@ -20,13 +20,15 @@ impl Awake {
     pub const FULL_WALL: Self = Self(32);
     /// A charged recovery scanner, tags a settled hunter can fake and personal caches.
     pub const SALVAGE: Self = Self(64);
-    pub const ALL: Self = Self(111);
+    /// A second frontal pounce can pin a miner against rock in the dark.
+    pub const WALL_PIN: Self = Self(256);
+    pub const ALL: Self = Self(367);
     /// New shifts in the game, on a server and in the simulator.
     pub const PLAYED: Self = Self(Self::SALVAGE.0 | Self::TOOL_WEAR.0);
 
-    const NAMES: [(&str, Self); 7] = [
+    const NAMES: [(&str, Self); 8] = [
         ("tool-wear", Self::TOOL_WEAR), ("light-board", Self::LIGHT_BOARD), ("flares", Self::FLARES), ("spare-cans", Self::SPARE_CANS),
-        ("full-wall", Self::FULL_WALL), ("salvage", Self::SALVAGE), ("all", Self::ALL),
+        ("full-wall", Self::FULL_WALL), ("salvage", Self::SALVAGE), ("wall-pin", Self::WALL_PIN), ("all", Self::ALL),
     ];
 
     pub fn has(self, rule: Self) -> bool {

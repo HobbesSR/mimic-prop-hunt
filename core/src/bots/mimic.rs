@@ -65,11 +65,11 @@ impl Sim {
                 return input;
             }
         } else {
-            b.react = 0.0;
             if self.prey(i).is_none() { b.passer = None; }
             if !me.setting && me.set <= 0.0 && me.job == Job::None && self.flank(i, b, &mut input, &me) {
                 return input;
             }
+            b.react = 0.0;
         }
 
         if self.tick % 60 == i as u32 && self.shed_for_trip(b, &me) {
@@ -372,7 +372,7 @@ impl Sim {
     }
 
     /// Aim at the miner while skirting the nearer shoulder. Split a head-on rush.
-    fn flank(&self, i: usize, b: &mut Brain, input: &mut Input, me: &Actor) -> bool {
+    fn flank(&mut self, i: usize, b: &mut Brain, input: &mut Input, me: &Actor) -> bool {
         let Some((v, _)) = self.closest_heard(b, me.pos, GRAB) else { return false };
         let miner = &self.actors[v];
         let to = miner.pos - me.pos;
@@ -382,8 +382,13 @@ impl Sim {
         self.look(i, input, miner.pos, 1.0, 9.0);
         let front = V2::facing(miner.yaw);
         if front.dot(to) > 0.0 || miner.head_down() {
+            b.react = 0.0;
             return true;
         }
+        if self.awake.has(Awake::WALL_PIN) && self.herd(i, v, b, input, me) {
+            return true;
+        }
+        b.react = 0.0;
         let forward = to.norm();
         let offset = front.perp().dot(forward);
         let mut side = if let Some((dir, _)) = b.detour.filter(|&(_, until)| until > self.time) {
@@ -403,6 +408,26 @@ impl Sim {
         }
         let step = forward.perp() * side + forward * (to.len() - FLANK_RADIUS);
         Self::walk(input, step.norm());
+        true
+    }
+
+    /// Move round a visible guard until the next step points into rock. Commit
+    /// in the shade. A lamp swung up during the wind-up can still beat us.
+    fn herd(&mut self, i: usize, v: usize, b: &mut Brain, input: &mut Input, me: &Actor) -> bool {
+        let at = self.actors[v].pos;
+        let to = (at - me.pos).norm();
+        let normal = self.map.normal(at);
+        if self.map.sd(at) > HERD_RANGE || normal.dot(to) > 0.0 || b.react == 0.0 && self.pounce_light(i).stops() {
+            return false;
+        }
+        let line_up = at + normal * FLANK_RADIUS - me.pos;
+        if line_up.len() > HUNTER_RADIUS { Self::walk(input, line_up.norm()); }
+        // Line up the second click during recovery, just as a player can.
+        if normal.dot(to) <= -WALL_FACING && self.wants_to_strike(b, me)
+            && me.cooldown <= 0.0 && self.tick.is_multiple_of(2) && self.contact(i).front == Some(v) {
+            input.buttons |= btn::FIRE;
+            b.react = 0.0;
+        }
         true
     }
 

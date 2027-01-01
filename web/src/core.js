@@ -14,7 +14,7 @@ export const LIFT = { x: 48, z: 8.5, half: 2.3 };
 export const CART_ROLL = -4.65;
 
 /** Rule bits stored in a room’s start message and in films. See Awake in core/src/dormant.rs. */
-export const AWAKE = { toolWear: 1, lightBoard: 2, flares: 4, spareCans: 8, fullWall: 32, salvage: 64 };
+export const AWAKE = { toolWear: 1, lightBoard: 2, flares: 4, spareCans: 8, fullWall: 32, salvage: 64, wallPin: 256 };
 /** The bits for a list such as "flares,light-board", or "all". */
 export function waking(list) {
   const names = (list ?? '').split(',');
@@ -28,7 +28,8 @@ export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanSt
   'snare', 'grapple', 'eaten', 'freed', 'rummage', 'loot', 'pick', 'ore', 'coreTaken', 'coreFed', 'oreBanked', 'blackout', 'relight',
   'act', 'liftCalled', 'liftHere', 'liftGone', 'flareThrown', 'twitch', 'phantom', 'heartbeat', 'resupplied', 'sabotage', 'over',
   'morph', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'seared', 'recovered', 'misted', 'draw', 'ready', 'mirage', 'made',
-  'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared', 'tookHold', 'strike', 'oreTaken', 'oreDropped', 'shorted', 'cutOff', 'provisioned', 'kitReturned', 'tagAnswered', 'toolDropped'];
+  'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared', 'tookHold', 'strike', 'oreTaken', 'oreDropped', 'shorted', 'cutOff', 'provisioned', 'kitReturned', 'tagAnswered', 'toolDropped',
+  'shoved', 'wallHit', 'wallPin', 'dazzled'];
 export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, deposit: 6, callLift: 7, spray: 8, draw: 9, sabotage: 10, morph: 11, seat: 12, shed: 14, spring: 15,
   equip: 16, repair: 17, rebuild: 18, seal: 19, assemble: 20, kit: 21, fit: 22, pull: 23, uproot: 24 };
 export const changingShape = (job) => job === JOB.morph || job === JOB.shed;
@@ -292,6 +293,7 @@ export function decode(f) {
     seized: !!(m[35] & 8), inMist: !!(m[35] & 16), noRoom: !!(m[35] & 32),
     canSignal: !!(m[35] & 64), calling: !!(m[35] & 128),
     lowFuel: !!(m[35] & 256), belowSpare: !!(m[35] & 512), still: !!(m[35] & 1024),
+    pounce: ['', 'shove', 'pin', 'dazzle'][(m[35] >> 14) & 3], againstWall: ((m[35] >> 16) & 255) / 255,
     latch: m[36], ringing: m[37], breakaway: m[38], daze: m[39], fate: readFate(m.subarray(40, 49)),
   };
   const [hold, hands, side, half, lean, pull, base] = m.subarray(49, 56);

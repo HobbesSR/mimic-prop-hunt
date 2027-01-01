@@ -473,6 +473,43 @@ impl Sim {
 
     // ---- Miners ----
 
+    /// Slide along the wall toward the longer clear step. A miner can feel
+    /// the thud even in total darkness. Only a sighting gives a live aim.
+    fn evade_wall(&self, i: usize, b: &mut Brain, input: &mut Input, threat: Option<(f32, usize)>) -> bool {
+        let me = &self.actors[i];
+        let at = me.pos;
+        if me.head_down() || self.map.sd(at) > WALK_RADIUS + SHOVE_STEP { return false; }
+        let normal = self.map.normal(at);
+        let seen = threat.filter(|&(d, m)| {
+            let hunter = &self.actors[m];
+            d <= GRAB && !hunter.seized() && hunter.grip == Grip::Open && (hunter.pos - at).norm().dot(normal) >= WALL_FACING
+        });
+        let left = self.wall_time(i);
+        if left > 0.0 {
+            let slow = (1.0 - b.caution + me.fear / 100.0).min(1.0);
+            if WALL_WINDOW - left < lerp(WALL_REACTION.0, WALL_REACTION.1, slow) { return false; }
+        } else if seen.is_none() {
+            return false;
+        }
+        let aim = seen.map_or(at + normal * GRAB, |(_, m)| self.actors[m].pos);
+        self.look(i, input, aim, 1.05, 8.0);
+        if !me.lamp && me.fuel > 0.0 && self.time >= b.lamp_ready { input.buttons |= btn::LAMP; }
+        if me.lamp || input.buttons & btn::LAMP != 0 { b.lamp_ready = self.time + LAMP_SETTLE; }
+        if seen.is_some() && me.charges > 0 && self.tick.is_multiple_of(2)
+            && V2::facing(input.yaw).dot((aim - at).norm()) > 0.93 {
+            input.buttons |= btn::FIRE;
+        }
+        let side = normal.perp();
+        let room = |dir| if b.blocking_prop(at, at + dir * WALL_ESCAPE).is_some() {
+            0.0
+        } else {
+            self.map.cast(at, dir, GRAB)
+        };
+        let clear = if room(side) >= room(side * -1.0) { side } else { side * -1.0 };
+        Self::walk(input, (clear + normal * 0.5).norm());
+        true
+    }
+
     fn think_miner(&mut self, i: usize, b: &mut Brain) -> Input {
         let now = self.time;
         let me = self.actors[i].clone();
@@ -520,6 +557,9 @@ impl Sim {
             })
             .map(|m| (me.pos.dist(self.actors[m].pos), m))
             .min_by(|a, b| a.0.total_cmp(&b.0));
+        if self.awake.has(Awake::WALL_PIN) && self.evade_wall(i, b, &mut input, threat) {
+            return input;
+        }
         if let Some((d, m)) = threat {
             let o = &self.actors[m];
             let (at, repelled, busy) = (o.pos, o.repelled > 0.0, o.victim().is_some());

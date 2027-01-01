@@ -318,6 +318,8 @@ impl Sim {
         if gives {
             self.tear(i, KitLoss::Sprint);
         }
+        // A miner can still aim, light a lamp and spray while their boots skid.
+        if self.actors[i].shove.is_some() && self.skid(i) { return; }
         let a = &mut self.actors[i];
         let speed = if rooted { 0.0 } else if a.crouch { CROUCH } else if a.sprint { sprint } else { walk };
         let wish = wish(&input) * speed;

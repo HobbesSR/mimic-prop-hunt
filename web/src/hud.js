@@ -264,6 +264,13 @@ export class Hud {
       case 'oreBanked':
         this.feed(`${subject} loaded ${e.b} richium`, relief, `${subject} +${e.b}`, 'heap', 'cart');
         break;
+      case 'dazzled':
+        if (e.b === self) this.feed('Light broke your pounce', 'bad', 'Dazzled', 'lamp', 'shade');
+        else if (you) this.feed('Light stopped the pounce', 'good', 'Safe', 'lamp', 'freed');
+        break;
+      case 'wallPin':
+        if (you) this.feed('Pinned against the wall', 'bad', 'Pinned', 'mimic', 'grip');
+        break;
       case 'grapple':
         if (!you) {
           const hunter = hive && this.name(actors.get(e.b % 100));
@@ -416,7 +423,13 @@ export class Hud {
       if (s.me.seized) return ['Stunned', 'Get out of sight.', null, ['shade', 'Wait']];
       if (s.me.prey >= 0 && s.me.set < 1 && s.me.cooldown <= 0) return ['Their back is open', 'Grab before they turn.', null, ['back', 'Left mouse', 'grip']];
       if (s.me.set >= 1 && s.me.prey >= 0) return ['Their back is open', 'Spring before they turn.', null, ['back', 'Left mouse', 'grip']];
-      if (s.me.set < 1 && s.me.guarded && s.me.prey < 0) return ['They’re facing you', 'Circle behind them.', null, ['miner', 'A or D', 'back']];
+      if (s.me.pounce === 'pin') return ['Against the wall', 'Pounce before they step clear.', null, ['Left mouse', 'grip']];
+      if (s.me.pounce === 'dazzle') return ['Too much light', 'A pounce will knock you back.', null, ['lamp', 'shade']];
+      if (s.me.pounce === 'shove') return ['Drive them back', 'Line them up with rock.', null, ['Left mouse', 'miner']];
+      if (s.me.set < 1 && s.me.guarded && s.me.prey < 0) {
+        if (s.me.cooldown > 0 && (this.scenery.awake & AWAKE.wallPin)) return ['Recovering', 'Keep out of the beam.', null, ['Wait', 'shade']];
+        return ['They’re facing you', 'Circle behind them.', null, ['miner', 'A or D', 'back']];
+      }
       if (s.me.job === JOB.shed) return ['Shedding', 'Run faster in the dark.', null, ['Wait', 'mimic', 'shade']];
       if (s.me.job === JOB.morph) {
         const next = disguise(me.morph?.kind);
@@ -470,7 +483,7 @@ export class Hud {
     }
     const m = s.me;
     if (m.lamp) this.litOnce = true;
-    if (m.held || m.breakaway > 0) return ['', ''];
+    if (m.held || m.againstWall || m.breakaway > 0) return ['', ''];
     if (m.job === JOB.pull) return ['Pull!', 'Follow the swing.', null, ['hand', 'A or D', 'freed']];
     if (m.offer === JOB.pull && !m.charges) return ['Pull them free', 'Pull with the swing.', null, ['grip', 'E', 'hand']];
     // At departure a rescue in hand takes priority. A distant call for help
@@ -730,6 +743,10 @@ export class Hud {
       }
       if (m.set >= 1) return null;
       if (m.set > 0 && m.set < 1) return m.setting ? ['', `Folding away${slowed}`, m.set] : ['', `Unfolding${slowed}`, 1 - m.set];
+      if (m.pounce === 'pin') return ['Left mouse', 'Pin against the wall', 0];
+      if (m.pounce === 'shove') return ['Left mouse', 'Shove', 0];
+      if (m.pounce === 'dazzle') return ['', 'Get into shade', 0];
+      if (m.guarded && m.cooldown > 0 && (this.scenery.awake & AWAKE.wallPin)) return ['', `Ready in ${(Math.ceil(m.cooldown * 10) / 10).toFixed(1)} s`, 0];
       if (m.guarded) return ['', 'Circle behind them', 0];
       if (m.offer === JOB.morph) {
         const p = this.#prop(s, m.focusId);
@@ -748,6 +765,11 @@ export class Hud {
     if (m.job === JOB.draw) return ['Hold left mouse', 'Spray when ready', m.jobT, signs];
     if (bud && m.job === JOB.spray) return ['', 'Spray cycling', m.jobT, signs];
     if (m.breakaway > 0 || m.job === JOB.pull) return null;
+    if (m.againstWall) {
+      if (!m.lamp && m.fuel > 0) return ['F', 'Light its face', 0];
+      if (m.lamp) return ['', 'Aim the beam at its face', 0];
+      return m.charges && me.tool === TOOL.spray ? ['Left mouse', 'Spray it back', 0] : null;
+    }
     if (!m.charges && m.offer === JOB.pull) return ['E', 'Take hold and pull', 0];
     if (rescue && m.job !== JOB.spray) {
       const name = this.name(rescue);
@@ -760,6 +782,11 @@ export class Hud {
       return ['Left mouse', `Free ${name}${extra}`, 0];
     }
     if (m.guarding) {
+      if (this.scenery.awake & AWAKE.wallPin) {
+        if (!m.lamp && m.fuel > 0) return ['F', 'Light its face to stop a shove', 0];
+        if (m.lamp) return ['', 'Keep the beam on its face', 0];
+        if (!m.charges) return ['A or D', 'Stay clear of walls', 0];
+      }
       if (!m.charges) return ['', 'Keep facing it', 0];
       if (me.tool !== TOOL.spray) return ['R', m.laden ? `Drop the ${cargo(m)} & draw spray` : 'Draw spray · Keep facing it', 0];
       return ['Left mouse', 'Spray or keep facing it', 0];
@@ -886,7 +913,7 @@ export class Hud {
     // "Already empty" is no thing to say to somebody who has just emptied it.
     const p = renderer.find.on && !told?.[0] ? null : told;
     // Standing at a place says the same of it as looking at it from afar.
-    const here = p && !me.mimic && !p[3]?.uses && !p[3]?.rack && m.job === JOB.none && !rescue && !m.guarding && m.focus === FOCUS.station && !peg[this.scenery.stations[m.focusId].what] ? describe(this.scenery.stations[m.focusId], s, this.scenery, me) : null;
+    const here = p && !me.mimic && !p[3]?.uses && !p[3]?.rack && m.job === JOB.none && !rescue && !m.guarding && !m.againstWall && m.focus === FOCUS.station && !peg[this.scenery.stations[m.focusId].what] ? describe(this.scenery.stations[m.focusId], s, this.scenery, me) : null;
     this.#class('#prompt', 'on', p);
     this.#class('#prompt', 'spore', p?.[3]?.spore);
     this.#class('#prompt', 'breakaway', me.mimic && m.breakaway > 0 && m.job === JOB.none);
@@ -937,7 +964,7 @@ export class Hud {
           choices = `<span class="posture">${icon}${state}</span>` + shellKeys(disguise(me.kind), me.used, true);
         } else state += ' · Space to get up';
       } else if (changingShape(m.job)) state = 'Rooted · Spray interrupts';
-      else if (m.guarded) state = me.native ? 'Bare · Circle behind' : 'Too close to set';
+      else if (m.guarded) state = me.native && !(this.scenery.awake & AWAKE.wallPin) ? 'Bare · Circle behind' : 'Too close to set';
       else if (m.noRoom) state = 'No room to set';
       else if (m.setting) state = 'Space to cancel';
       else if (m.set > 0) state = 'Space to fold again';
@@ -1097,6 +1124,7 @@ export class Hud {
     let a = null;
     const escaping = alive && !me.mimic && m.breakaway > 0;
     if (escaping) a = ['Get clear!', '', m.breakaway, ['freed', 'run']];
+    if (alive && m.againstWall) a = ['Off the wall!', 'Sidestep before the next pounce', m.againstWall, ['A or D', 'run']];
     if (alive && m.held === HELD.snared) {
       const left = 1 - m.squeeze;
       if (m.job === JOB.spray) a = ['Trigger down', '', left, ['spray', 'Wait']];
@@ -1221,7 +1249,7 @@ export class Hud {
   #waymarks(dt, s, me, renderer, target) {
     const m = s.me;
     this.marked = false;
-    if (me.mimic || !me.alive || s.outcome || this.mapOn || m.held || m.work || m.guarding || m.contest || s.lift === LIFT_STATE.open) return this.ways.draw();
+    if (me.mimic || !me.alive || s.outcome || this.mapOn || m.held || m.againstWall || m.work || m.guarding || m.contest || s.lift === LIFT_STATE.open) return this.ways.draw();
     const reading = m.focus !== FOCUS.none || m.job === JOB.scan || !!aimedRoot(s);
     const marks = waymarks(s, this.scenery, me, target).filter(({ at }) => !(m.focus === FOCUS.station && this.scenery.stations[m.focusId] === at));
     this.marked = marks.some((k) => k.goal);

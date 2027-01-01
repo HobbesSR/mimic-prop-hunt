@@ -17,6 +17,9 @@ use crate::work::{BLOWS, Work};
 use crate::workshop::{Kit, LeftTool, Works, Workshop};
 
 mod miner;
+mod pounce;
+pub use pounce::{Pounce, PounceLight};
+use pounce::Shove;
 
 const STEPS_PER_SECOND: f32 = 60.0;
 pub const DT: f32 = 1.0 / STEPS_PER_SECOND;
@@ -63,6 +66,8 @@ pub const DISGUISED: usize = 1000;
 #[derive(Default)]
 pub struct Contact {
     pub prey: Option<usize>,
+    /// A guarded miner in the line of an optional frontal pounce.
+    pub front: Option<usize>,
     pub guarded: bool,
     /// Fraction of the shortest wait for a miner who would otherwise be in reach.
     pub breakaway: f32,
@@ -307,6 +312,11 @@ pub enum What {
     TagAnswered,
     /// A miner set their tool down on purpose.
     ToolDropped,
+    // Frontal pounces. First the miner, then the hunter.
+    Shoved,
+    WallHit,
+    WallPin,
+    Dazzled,
 }
 
 /// Who gets to know.
@@ -410,8 +420,10 @@ pub struct Actor {
     pub glare: f32,
     pub exposure: f32,
     pub seared: bool,
-    /// Thrown by the jet, with no footing at all.
+    /// Recoiling from a jet or a pounce into the light.
     pub stagger: f32,
+    /// The miner's skid, recovery and place of impact.
+    shove: Option<Shove>,
     pub grip: Grip,
     /// Somebody is pulling its victim the other way.
     pub tug: Option<Tug>,
@@ -827,6 +839,7 @@ impl Sim {
             exposure: 0.0,
             seared: false,
             stagger: 0.0,
+            shove: None,
             grip: Grip::Open,
             tug: None,
             cooldown: 0.0,
@@ -1608,6 +1621,7 @@ impl Sim {
 
     /// Spray on a hunter that has let go of whoever it held. Nobody gets the credit for a pipe.
     fn drench(&mut self, m: usize, by: f32, hit: What) {
+        if self.awake.has(Awake::WALL_PIN) { self.interrupt_shove(m); }
         let tag = self.tune().tag;
         let o = &mut self.actors[m];
         o.set = 0.0;
@@ -1817,9 +1831,16 @@ impl Sim {
             }
             return;
         }
-        if strike && before <= 0.0 && after <= 0.0 && let Some(v) = self.prey(i) {
-            self.snare(i, v);
-            return;
+        if strike && before <= 0.0 && after <= 0.0 {
+            let contact = self.contact(i);
+            if let Some(v) = contact.prey {
+                self.snare(i, v);
+                return;
+            }
+            if let Some(v) = contact.front {
+                self.pounce(i, v);
+                return;
+            }
         }
         if hit(btn::USE) && !busy && self.can_signal(i) {
             self.actors[i].calling = !self.actors[i].calling;
@@ -2028,6 +2049,7 @@ impl Sim {
             return result;
         }
         let mut nearest = GRAB;
+        let mut front_range = GRAB;
         for (j, miner) in self.actors.iter().enumerate().filter(|(_, a)| a.free_miner()) {
             if let Job::Spring { victim, .. } = hunter.job && j != victim {
                 continue;
@@ -2039,6 +2061,10 @@ impl Sim {
             }
             if V2::facing(miner.yaw).dot(to) <= 0.0 && !miner.head_down() {
                 result.guarded = true;
+                if self.awake.has(Awake::WALL_PIN) && distance < front_range && self.can_pounce(hunter, miner, to) {
+                    result.front = Some(j);
+                    front_range = distance;
+                }
                 continue;
             }
             // A shell can open towards any back. A hunter already on its
@@ -2066,6 +2092,7 @@ impl Sim {
     }
 
     pub fn snare(&mut self, m: usize, v: usize) {
+        self.actors[v].shove = None;
         let len = self.tune().snare;
         let pos = self.actors[m].pos;
         let a = &mut self.actors[m];
@@ -2080,6 +2107,7 @@ impl Sim {
     }
 
     pub fn grapple(&mut self, m: usize, v: usize, ambush: bool) {
+        self.actors[v].shove = None;
         self.drop_kit(v);
         // Four arms pull at whatever they can get hold of, and a harness is all straps.
         if self.actors[v].harnessed() {
