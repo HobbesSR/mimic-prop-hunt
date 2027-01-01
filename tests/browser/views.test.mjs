@@ -592,6 +592,28 @@ test('a bite clears the scanner, turns the view once and holds the aim to the hu
   await page.close();
 });
 
+test('a frightened miner’s view holds still, and the sleeping shake still works', async () => {
+  const page = await ready('&seed=7');
+  const moved = await page.evaluate(() => {
+    mh.solo('miner', 7);
+    const { game, input, renderer, tick } = mh;
+    const view = game.session.frame(1 / 60, input);
+    game.session.frame = () => view;
+    view.snap.me.fear = 100;
+    const spread = () => {
+      for (let i = 0; i < 30; i++) tick(1 / 60);
+      const seen = Array.from({ length: 30 }, () => { tick(1 / 60); return renderer.camera.rotation.x; });
+      return Math.max(...seen) - Math.min(...seen);
+    };
+    const asleep = spread();
+    renderer.fearShake = 0.004;
+    return [asleep, spread()];
+  });
+  assert.ok(moved[0] < 1e-6, `it moved by ${moved[0]}`);
+  assert.ok(moved[1] > 0.004, `it moved by ${moved[1]}`);
+  await page.close();
+});
+
 test('a rescue takes priority over a spore in the same spray cone and an open lift', async () => {
   const page = await ready('&seed=7');
   const prompts = await page.evaluate(open => {
