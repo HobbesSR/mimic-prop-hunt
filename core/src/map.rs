@@ -364,7 +364,7 @@ impl Fixture {
     }
 }
 
-fn cart(at: V2) -> Obb {
+pub(crate) fn cart(at: V2) -> Obb {
     Obb::new(at, 0.5, 0.78, 0.0, 1.12)
 }
 

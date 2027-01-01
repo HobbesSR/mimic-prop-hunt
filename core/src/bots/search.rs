@@ -62,8 +62,11 @@ impl Sim {
     /// of extra props, including ones with no lid, while passing them.
     pub(super) fn notice_obstacles(&self, b: &mut Brain, me: &Actor) {
         let before = b.obstacles.len();
+        let trolley = cart(CART_WAITS);
+        let parked = matches!(self.lift, Lift::Waiting | Lift::Called(_));
         b.obstacles.retain(|prop| {
             if me.pos.dist(prop.c) > LOOK_RANGE { return false; }
+            if *prop == trolley { return parked; }
             if !self.in_view(me, prop.c) { return true; }
             self.actors.iter().any(|a| a.pos == prop.c && a.hidden() && a.disguise().solid() == *prop)
         });
@@ -77,6 +80,11 @@ impl Sim {
             if !b.obstacles.iter().any(|p| p.c == a.pos) && self.in_view(me, a.pos) {
                 b.obstacles.push(a.disguise().solid());
             }
+        }
+        // The cart rolls into the lift. Up close, route round the end
+        // that sticks out past the fixture on the floor plan.
+        if parked && trolley.push(me.pos).0 <= WALK_RADIUS + WALK * DT && !b.obstacles.contains(&trolley) {
+            b.obstacles.push(trolley);
         }
         if kept != before || kept != b.obstacles.len() {
             b.repath = 0.0;

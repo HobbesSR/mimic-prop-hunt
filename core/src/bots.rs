@@ -813,10 +813,7 @@ impl Sim {
             }
             Goal::Flush(at) => !a.laden() && a.charges > 0 && !b.shuns(at, 3.0),
             Goal::Visit(s) => match self.offer(i, Focus::Station(s)) {
-                // One crimper is enough for anybody, and two of them reaching for it is a race.
-                Some(Job::Equip(_)) => (self.map.stations[s].what.kit() != a.kit
-                    || a.spent() && self.sound(a.kit))
-                    && !(self.map.stations[s].what == Station::Crimper && self.worn(i, Kit::Crimper)),
+                Some(Job::Equip(_)) => self.wants_tool(i, self.map.stations[s].what.kit()),
                 // Take one to use it, or hang it up because nothing needs it.
                 Some(Job::Kit(_)) => self.duty(i, b, a) == Some(b.goal),
                 Some(_) => true,
@@ -1491,6 +1488,21 @@ mod tests {
     }
 
     #[test]
+    fn a_miner_replaces_a_spent_crimper_only_if_the_crew_needs_one() {
+        let mut sim = Sim::new(42, 2, 1);
+        let rack = sim.map.station(Station::Crimper);
+        sim.actors[0].kit = Kit::Crimper;
+        sim.actors[0].wear = 1.0;
+        sim.actors[1].kit = Kit::Crimper;
+        let b = Brain { goal: Goal::Visit(rack), ..Brain::default() };
+        assert!(!sim.still_wants(0, &b));
+        assert_eq!(sim.outfit(0, &sim.actors[0], &b, false), None);
+        sim.actors[1].wear = 1.0;
+        assert!(sim.still_wants(0, &b));
+        assert_eq!(sim.outfit(0, &sim.actors[0], &b, false), Some(b.goal));
+    }
+
+    #[test]
     fn crimper_with_kit_selects_a_sealed_pipe() {
         let mut sim = Sim::new(42, 1, 1);
         let valve = sim.gas.pipes[EXCAVATION].station;
@@ -1823,6 +1835,28 @@ mod tests {
         b.at = 0;
         b.doorway = Some(sim.actors[1].pos);
         assert_eq!(sim.route(0, &mut b, to, 0.1), Some((to - closer).norm()));
+    }
+
+    #[test]
+    fn the_parked_ore_cart_cannot_trap_a_miner_bound_for_the_tool_rack() {
+        let mut sim = Sim::new(13 + 400572 * 7919, 1, 1);
+        let rack = sim.map.station(Station::Crimper);
+        let to = sim.map.stations[rack].pos;
+        let miner = &mut sim.actors[0];
+        miner.pos = v2(47.35, 12.66);
+        miner.yaw = (to - miner.pos).yaw();
+        miner.brain.go(Goal::Visit(rack), 10.0);
+        for _ in 0..(1.5 / DT) as usize { sim.step(); }
+        let pos = sim.actors[0].pos;
+        assert!(pos.x > CART_WAITS.x + 1.0, "{pos:?}");
+        let parked = cart(CART_WAITS);
+        assert!(sim.actors[0].brain.obstacles.contains(&parked));
+
+        sim.lift = Lift::Called(0.0);
+        sim.step();
+        sim.step();
+        assert!(matches!(sim.lift, Lift::Open(_)));
+        assert!(!sim.actors[0].brain.obstacles.contains(&parked));
     }
 
     #[test]
