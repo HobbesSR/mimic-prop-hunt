@@ -49,6 +49,8 @@ pub enum Goal {
     Visit(usize),
     Rescue(usize),
     Flee(V2),
+    /// Walk away from the box at this spot.
+    BackOff(V2),
     Follow(usize),
     /// Go to a machine and look round it for something.
     Reach(usize),
@@ -201,7 +203,7 @@ impl Brain {
             self.blocked = Some((doorway.unwrap_or(pos + dir * 0.7), now + BLOCK_MEMORY));
         }
         // The search already tried both sides. Hold here facing the box
-        // while waiting to try again or risk a charge.
+        // until we can check the passage or try another job.
         if doorway.is_some() { return V2::default(); }
         if let Some((side, until)) = self.detour && now < until {
             let forward = (to - pos).norm();
@@ -247,6 +249,9 @@ impl Sim {
             Team::Mimic => self.think_mimic(i, &mut b),
         };
         let me = &self.actors[i];
+        if me.team == Team::Miner && input.buttons & btn::ALT != 0 {
+            self.steady_scan(i, &mut input);
+        }
         // The next tool can arrive in the vise before we leave the bench.
         // Lift the hand even when the destination and job are identical.
         if me.wait_release {
@@ -407,20 +412,49 @@ impl Sim {
         Some(dir)
     }
 
-    /// If we pushed into the same spot twice, risk a charge there. Drawing
-    /// still costs whatever was in our hands and a solid box can waste the shot.
-    fn spray_obstruction(&self, i: usize, b: &mut Brain, me: &Actor, input: &mut Input) -> bool {
+    /// Risk a charge on a repeated block. With an empty can, only a box we
+    /// have actually seen sealing the passage is worth a scan.
+    fn probe_obstruction(&self, i: usize, b: &mut Brain, me: &Actor, input: &mut Input) -> bool {
+        if matches!(b.goal, Goal::Rescue(_)) || me.charges == 0 && self.lift != Lift::Waiting {
+            return false;
+        }
+        // A reading can outlast the failed step that prompted it.
+        if let Job::Scan(h) = me.job {
+            let Some(at) = b.at_doorway(me.pos) else { return false };
+            if self.prop(h).is_none_or(|p| p.pos != at) { return false; }
+            input.pitch = me.pitch;
+            input.buttons |= btn::ALT;
+            return true;
+        }
         let Some(at) = b.obstruction(self.time) else { return false };
         if b.stuck <= BLOCK_PROBE || b.detour.is_none_or(|(_, until)| self.time < until)
-            || me.charges == 0 || !matches!(me.job, Job::None | Job::Draw) || matches!(b.goal, Goal::Rescue(_))
+            || !matches!(me.job, Job::None | Job::Draw)
         {
             return false;
         }
         let aim = (at - me.pos).norm();
         // Aim at the centre of a known box, but measure reach to its face.
-        let gap = b.obstacles.iter().find(|prop| prop.c == at)
-            .map_or_else(|| at.dist(me.pos), |prop| prop.push(me.pos).0);
+        let obstacle = b.obstacles.iter().find(|prop| prop.c == at);
+        let gap = obstacle.map_or_else(|| at.dist(me.pos), |prop| prop.push(me.pos).0);
         if gap >= BLOCK_REACH || V2::facing(me.yaw).dot(aim) <= 0.5 {
+            return false;
+        }
+        if me.charges == 0 {
+            let Some(prop) = obstacle else { return false };
+            if b.at_doorway(me.pos) != Some(at) { return false; }
+            if me.fuel >= self.tune().scan_fuel {
+                self.look(i, input, at, prop.h * 0.6, 7.0);
+                let Some(h) = self.suspect(i).filter(|&h| self.prop(h).is_some_and(|p| p.pos == at))
+                    else { return true };
+                if !self.already_read(i, h, at) {
+                    input.buttons |= btn::ALT;
+                    return true;
+                }
+            }
+            // Even a clear box can block a door. Give it room, then
+            // decide what is worth doing on this side with the load.
+            b.avoid.push((b.path_to, self.time + BLOCK_RETRY));
+            b.go(Goal::BackOff(at), self.time + FLEE_FOR);
             return false;
         }
         self.look(i, input, at, 0.75, 7.0);
@@ -617,13 +651,13 @@ impl Sim {
         if threat.is_none() && self.clear_spore(i, b, &me, &mut input) {
             return input;
         }
-        if self.spray_obstruction(i, b, &me, &mut input) || self.cover(i, b, &me, &mut input) {
+        if self.probe_obstruction(i, b, &me, &mut input) || self.cover(i, b, &me, &mut input) {
             return input;
         }
 
         if now > b.until || b.stuck > 4.0 || !self.still_wants(i, b) {
             if b.stuck > 4.0 {
-                b.avoid.push((b.path_to, now + 20.0));
+                b.avoid.push((b.path_to, now + BLOCK_RETRY));
             }
             // A breath between jobs: people stop, look round, and decide.
             let wall = matches!(b.goal, Goal::Visit(s) if self.map.stations[s].bay().is_some());
@@ -632,7 +666,7 @@ impl Sim {
                 let lead = me.carrying() || b.lids.iter().any(|l| l.wanted(self) && l.at.dist(me.pos) < 9.0);
                 b.pause = now + if hurry || lead { self.rng.range(0.45, 1.8) } else { self.rng.range(1.2, 3.5) };
             }
-            if now < b.pause {
+            if self.lift == Lift::Waiting && now < b.pause {
                 input.yaw = turn(me.yaw, me.yaw + (now * 1.3 + i as f32 * 2.1).sin(), 1.8);
                 return input;
             }
@@ -768,7 +802,15 @@ impl Sim {
     fn still_wants(&self, i: usize, b: &Brain) -> bool {
         let a = &self.actors[i];
         match b.goal {
-            Goal::Survey(_) => !a.parts && a.ore == 0 && self.lift == Lift::Waiting,
+            Goal::Rescue(j) => self.actors[j].alive && matches!(self.actors[j].held, Held::Grappled(_))
+                && self.can_attempt_rescue(i, j),
+            Goal::Flee(p) => a.pos.dist(p) > 1.0,
+            Goal::Drop => a.carrying(),
+            Goal::Board => self.lift != Lift::Waiting || !self.can_call() && self.cores.is_empty(),
+            // The call ends ordinary errands, even one that could still be completed.
+            _ if self.lift != Lift::Waiting => false,
+            Goal::BackOff(door) => a.pos.dist(door) < BLOCK_BACK,
+            Goal::Survey(_) => !a.parts && a.ore == 0,
             Goal::Search(at) => b.lid(at).is_some_and(|p| a.cells > 0 && p.socket() && self.takes_cell(self.map.sector_at(at))
                 || (if p.cradle() { a.cell_room() } else { !a.laden() }) && p.wanted(self)),
             // Finish the armful, whatever somebody else has started on since.
@@ -783,7 +825,6 @@ impl Sim {
                 a.cells > 0 && self.takes_cell(region) && !b.lids.iter().any(|l| l.socket() && !b.shuns(l.at, 1.0) && self.map.sector_at(l.at) == region)
             }
             Goal::Flush(at) => !a.laden() && a.charges > 0 && !b.shuns(at, 3.0),
-            Goal::Drop => a.carrying(),
             Goal::Visit(s) => match self.offer(i, Focus::Station(s)) {
                 // One crimper is enough for anybody, and two of them reaching for it is a race.
                 Some(Job::Equip(_)) => (self.map.stations[s].what.kit() != a.kit
@@ -794,14 +835,14 @@ impl Sim {
                 Some(_) => true,
                 None => false,
             },
-            Goal::Rescue(j) => self.actors[j].alive && matches!(self.actors[j].held, Held::Grappled(_))
-                && self.can_attempt_rescue(i, j),
-            Goal::Flee(p) => a.pos.dist(p) > 1.0,
             Goal::Follow(j) => {
                 let other = &self.actors[j];
-                other.free_miner() && (other.human || self.last_load(other) || self.map.sector_at(other.pos) != BASE)
+                // A spare escort is for the load. Otherwise a minder who finishes a
+                // repair can turn to guard the escort and leave both waiting.
+                let escort = other.carrying() || b.role == Some(Role::Minder);
+                other.free_miner() && (other.human || self.last_load(other)
+                    || escort && self.map.sector_at(other.pos) != BASE)
             }
-            Goal::Board => self.lift != Lift::Waiting || !self.can_call() && self.cores.is_empty(),
             _ => false,
         }
     }
@@ -887,14 +928,16 @@ impl Sim {
         let near = me.pos.dist(self.map.stations[home].pos);
         let top_up = me.fuel < 70.0 || me.charges < full && stocked;
         let empty = me.charges == 0 && stocked || me.fuel < 14.0 || me.fuel < 45.0 && me.charges < 2 && stocked;
-        if here == BASE && near < 16.0 && top_up && (!urgent || empty) {
+        // With an empty can, let a blocked refill wait and try another tap.
+        let try_cabinet = me.charges > 0 || !b.shuns(self.map.stations[home].pos, 2.0);
+        if try_cabinet && here == BASE && near < 16.0 && top_up && (!urgent || empty) {
             return Goal::Visit(home);
         }
         // Fuel only comes from the cabinet. A tap on the way there will do for a can.
-        if me.charges == 0 && me.fuel >= 14.0 && !me.parts && let Some((_, s)) = self.nearest_spray(&me) {
+        if me.charges == 0 && me.fuel >= 14.0 && !me.parts && let Some((_, s)) = self.nearest_spray(&me, b) {
             return Goal::Visit(s);
         }
-        if empty && !urgent && !me.parts {
+        if try_cabinet && empty && !urgent && !me.parts {
             return Goal::Visit(home);
         }
         if !urgent && !me.parts && let Some(goal) = self.tinker(i, &me, b) {
@@ -1106,6 +1149,14 @@ impl Sim {
             Goal::Visit(s) => (self.map.stations[s].pos, 1.15, 1.35),
             Goal::Rescue(j) => (self.actors[j].pos, 0.8, PULL_REACH),
             Goal::Flee(p) => (p, 1.4, 0.6),
+            Goal::BackOff(door) => {
+                // A corner may leave only one free tile on the plan.
+                // Walk out along the wall as the player can.
+                let away = (me.pos - door).norm();
+                input.yaw = turn(me.yaw, away.yaw(), 6.0);
+                Self::walk(input, away);
+                return;
+            }
             Goal::Follow(j) => (self.actors[j].pos, 1.4, 2.6),
             Goal::Board => return self.board(i, b, input, me),
             Goal::Reach(s) => return self.cast_about(i, b, s, input, me),
@@ -1326,6 +1377,35 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_called_lift_interrupts_errands_and_the_pause_between_them() {
+        for lift in [Lift::Called(30.0), Lift::Open(20.0)] {
+            for carrying in [false, true] {
+                let mut sim = Sim::new(42, 2, 0);
+                sim.lift = lift;
+                sim.time = 1.0;
+                let miner = &mut sim.actors[0];
+                miner.cells = i32::from(carrying);
+                miner.brain.go(Goal::Follow(1), 20.0);
+                miner.brain.pause = 10.0;
+                sim.think(0);
+                assert_eq!(sim.actors[0].brain.goal, if carrying { Goal::Drop } else { Goal::Board });
+            }
+        }
+    }
+
+    #[test]
+    fn a_called_lift_keeps_a_live_rescue_or_escape() {
+        let mut sim = Sim::new(42, 2, 1);
+        sim.lift = Lift::Called(30.0);
+        sim.grapple(2, 1, false);
+        sim.actors[0].charges = 1;
+        let mut brain = Brain { goal: Goal::Rescue(1), ..Brain::default() };
+        assert!(sim.still_wants(0, &brain));
+        brain.goal = Goal::Flee(sim.actors[0].pos + v2(4.0, 0.0));
+        assert!(sim.still_wants(0, &brain));
+    }
 
     #[test]
     fn a_rider_goes_out_through_the_gate_to_help_a_friend() {
@@ -1627,6 +1707,27 @@ mod tests {
     }
 
     #[test]
+    fn a_spare_escort_moves_on_once_the_minder_has_used_the_kit() {
+        let mut sim = Sim::new(42, 3, 1);
+        let pump = sim.map.stations.iter().position(|s| s.what == Station::Machine && s.sector == EXCAVATION).unwrap();
+        sim.actors[0].pos = sim.map.stations[pump].pos;
+        sim.actors[1].pos = sim.actors[0].pos + v2(1.0, 0.0);
+        sim.actors[0].parts = true;
+        let escort = Brain { goal: Goal::Follow(0), role: Some(Role::Loader), ..Brain::default() };
+        assert!(sim.still_wants(1, &escort));
+
+        // The minder turns to watch their escort. Somebody has to lead.
+        sim.actors[0].parts = false;
+        let minder = Brain { goal: Goal::Follow(1), role: Some(Role::Minder), ..Brain::default() };
+        assert!(sim.still_wants(0, &minder));
+        assert!(!sim.still_wants(1, &escort));
+
+        // A person can still call someone along with empty hands.
+        sim.actors[0].human = true;
+        assert!(sim.still_wants(1, &escort));
+    }
+
+    #[test]
     fn one_miner_escorts_the_last_load_while_another_watches_the_route() {
         let mut sim = Sim::new(42, 3, 1);
         sim.dark.fill(true);
@@ -1645,6 +1746,7 @@ mod tests {
 
         sim.map.veins[deep].left = ORE_CAP - LOOSE + 2;
         assert_eq!(sim.choose(1, &mut b), Goal::Follow(0));
+        assert!(sim.still_wants(1, &Brain { goal: Goal::Follow(0), ..Brain::default() }));
         sim.actors[1].pos = sim.actors[0].pos + v2(1.0, 0.0);
         assert_eq!(sim.choose(2, &mut b), Goal::Board);
         let post = sim.guard_post(2, 0.0);
@@ -1686,6 +1788,29 @@ mod tests {
         hunter.native = false;
         hunter.setting = true;
         hunter.set = 1.0;
+    }
+
+    #[test]
+    fn the_scanner_stays_on_the_visible_edge_of_a_locker() {
+        let mut sim = Sim::new(42, 1, 2);
+        sim.tick = 11; // Look for lids on the next step.
+        let pos = v2(10.0, 32.0);
+        let locker = pos - v2(0.0, 2.0);
+        hide_as(&mut sim.actors[1], locker, LOCKER, 0.0);
+        hide_as(&mut sim.actors[2], pos + v2(0.54, -1.0), VENDOR, 0.0);
+        let miner = &mut sim.actors[0];
+        miner.pos = pos;
+        miner.yaw = 0.15;
+        miner.brain.go(Goal::Search(locker), 10.0);
+        miner.brain.judged = Some(true);
+        sim.actors[0].focus = sim.aim(0, REACH);
+        assert_eq!(sim.suspect(0), Some(DISGUISED + 1));
+        // The usual turn towards the middle would hit the vending machine.
+        assert_eq!(sim.aim_at(0, SCAN_RANGE, 0.0, 0.0), Focus::Prop(DISGUISED + 2));
+        for _ in 0..5 {
+            sim.step();
+            assert_eq!(sim.actors[0].job, Job::Scan(DISGUISED + 1));
+        }
     }
 
     fn crossing_a_passage(miners: usize, kind: u8, yaw: f32) -> (Sim, V2) {
@@ -1769,6 +1894,46 @@ mod tests {
         sim.actors[0].job = Job::None;
         sim.think(0);
         assert!(sim.actors[0].brain.obstacles.is_empty());
+    }
+
+    #[test]
+    fn a_cell_carrier_rounds_the_rock_to_find_the_empty_cradle() {
+        for (mine, sector, start) in [
+            // Five metres through rock, a long walk by the Shaft.
+            (520505, 2, v2(65.83, 37.13)),
+            // In the right room, but the first turn still misses the socket.
+            (520491, 4, v2(60.75, 40.75)),
+        ] {
+            let mut sim = Sim::new(13 + mine * 7919, 4, 3);
+            for a in &mut sim.actors[1..] {
+                a.human = true;
+                a.pos = LIFT;
+            }
+            // The lift is full. The spare cell can light the machine room.
+            for &h in &sim.map.sockets { sim.map.props[h].used = false; }
+            let machine = sim.map.machine(sector).unwrap();
+            let h = sim.map.cradles[sector];
+            sim.dark[sector] = true;
+            sim.map.props[h].used = true;
+            let socket = sim.map.props[h].pos;
+            let me = &mut sim.actors[0];
+            me.pos = start;
+            me.cells = 1;
+            me.yaw = (sim.map.stations[machine].pos - start).yaw();
+            me.brain.go(Goal::Reach(machine), 40.0);
+            assert!(!sim.map.sees(start, socket));
+            assert!(me.brain.lid(socket).is_none());
+
+            let mut fitting = false;
+            for _ in 0..(50.0 / DT) as usize {
+                sim.step();
+                fitting |= sim.actors[0].job == Job::Seat(h);
+                if !sim.dark[sector] { break; }
+            }
+            assert!(fitting, "mine {mine}, still looking at {:?}", sim.actors[0].pos);
+            assert!(!sim.dark[sector]);
+            assert_eq!(sim.actors[0].cells, 0);
+        }
     }
 
     #[test]
@@ -1866,6 +2031,95 @@ mod tests {
         }
         assert!(sim.actors[5].repelled > 0.0);
         assert_eq!(sim.actors[0].charges, 0);
+    }
+
+    #[test]
+    fn an_empty_can_checks_the_door_once_then_moves_on_after_a_bluff() {
+        let mut sim = sealed_passage();
+        sim.actors[0].charges = 0;
+        sim.actors[0].cells = 1;
+        let start = sim.actors[0].pos;
+        let mut readings = 0;
+        for _ in 0..(9.0 / DT) as usize {
+            let seq = sim.event_seq;
+            sim.actors[5].needle = 0.0;
+            sim.step();
+            for event in sim.events.iter().rev().take_while(|e| e.seq > seq) {
+                if event.what == What::ScanStart && event.a == 0.0 {
+                    assert!(sim.time >= BLOCK_DELAY + BLOCK_STEP);
+                    assert_eq!(event.b as usize, DISGUISED + 5);
+                    // The route's short memory can expire before a late-act reading finishes.
+                    sim.actors[0].brain.blocked = None;
+                    readings += 1;
+                }
+            }
+        }
+        assert_eq!(readings, 1);
+        assert_eq!(sim.actors[0].cells, 1);
+        assert!(sim.cleared.iter().any(|c| c.0 == DISGUISED + 5 && c.2 == 0));
+        assert!(sim.actors[0].pos.dist(start) > FLEE_MIN, "still watching the doorway");
+    }
+
+    #[test]
+    fn an_empty_can_tries_another_tap_when_the_cabinet_is_cut_off() {
+        let mut sim = Sim::new(42, 2, 1);
+        sim.actors[0].charges = 0;
+        let cabinet = sim.map.station(Station::Resupply);
+        let tap = sim.gas.pipes[1].station;
+        for pipe in &mut sim.gas.pipes[1..] { pipe.tap = 0.0; }
+        sim.gas.pipes[1].tap = 1.0;
+        let mut b = Brain::default();
+        assert_eq!(sim.choose(0, &mut b), Goal::Visit(cabinet));
+        b.avoid.push((sim.map.stations[cabinet].pos, BLOCK_RETRY));
+        assert_eq!(sim.choose(0, &mut b), Goal::Visit(tap));
+    }
+
+    #[test]
+    fn a_miner_short_of_scan_fuel_can_back_away_until_the_call() {
+        let mut sim = sealed_passage();
+        sim.actors[0].charges = 0;
+        sim.actors[0].fuel = 0.0;
+        let door = sim.actors[5].pos;
+        for _ in 0..(3.0 / DT) as usize {
+            sim.step();
+            assert_eq!(sim.actors[0].input.buttons & btn::ALT, 0);
+            if sim.actors[0].brain.goal == Goal::BackOff(door) { break; }
+        }
+        assert_eq!(sim.actors[0].brain.goal, Goal::BackOff(door));
+        sim.lift = Lift::Called(20.0);
+        sim.step();
+        assert_eq!(sim.actors[0].brain.goal, Goal::Board);
+    }
+
+    #[test]
+    fn the_miner_checks_a_real_obstruction_until_their_own_clear_reading() {
+        let mut sim = Sim::new(14, 2, 1);
+        let h = sim.shop.cases[0];
+        let prop = &sim.map.props[h];
+        let pos = prop.front(1.0);
+        let mut b = Brain {
+            path: vec![pos], doorway: Some(prop.pos), obstacles: vec![prop.solid()],
+            blocked: Some((prop.pos, BLOCK_MEMORY)), detour: Some((1.0, 0.0)),
+            stuck: BLOCK_PROBE + DT, ..Brain::default()
+        };
+        let me = &mut sim.actors[0];
+        me.pos = pos;
+        me.charges = 0;
+        me.yaw = (prop.pos - pos).yaw();
+        me.pitch = (prop.solid().h * 0.6 - me.eye()).atan2(prop.pos.dist(pos));
+        assert_eq!(sim.suspect(0), Some(h));
+
+        let mut input = Input::default();
+        sim.cleared.push((h, 10.0, 1));
+        assert!(sim.probe_obstruction(0, &mut b, &sim.actors[0], &mut input));
+        assert_eq!(input.buttons, btn::ALT);
+        sim.cleared[0].2 = 0;
+        b.goal = Goal::Rescue(1);
+        assert!(!sim.probe_obstruction(0, &mut b, &sim.actors[0], &mut Input::default()));
+        assert_eq!(b.goal, Goal::Rescue(1));
+        b.goal = Goal::Idle;
+        assert!(!sim.probe_obstruction(0, &mut b, &sim.actors[0], &mut Input::default()));
+        assert_eq!(b.goal, Goal::BackOff(prop.pos));
     }
 
     #[test]
@@ -1976,27 +2230,27 @@ mod tests {
         assert_eq!(b.step_aside(&sim.map, DT, me.pos, to, dir), dir);
         b.obstacles.clear();
         assert_eq!(b.step_aside(&sim.map, 2.0 * DT, me.pos, to, dir), alternate);
-        assert!(!sim.spray_obstruction(0, &mut b, &me, &mut input));
+        assert!(!sim.probe_obstruction(0, &mut b, &me, &mut input));
         assert!(b.obstruction(BLOCK_MEMORY).is_none());
 
         // The block must still be in front of the miner and worth the risk.
         sim.time = BLOCK_STEP + DT;
         me.tool = Tool::Spray;
         me.yaw += PI;
-        assert!(!sim.spray_obstruction(0, &mut b, &me, &mut input));
+        assert!(!sim.probe_obstruction(0, &mut b, &me, &mut input));
         me.yaw = input.yaw;
         b.goal = Goal::Rescue(1);
-        assert!(!sim.spray_obstruction(0, &mut b, &me, &mut input));
+        assert!(!sim.probe_obstruction(0, &mut b, &me, &mut input));
         b.goal = Goal::Search(to);
         me.charges = 0;
-        assert!(!sim.spray_obstruction(0, &mut b, &me, &mut input));
+        assert!(!sim.probe_obstruction(0, &mut b, &me, &mut input));
         let other = b.step_aside(&sim.map, sim.time, me.pos, to, dir);
         assert!(alternate.dot(other) < 0.0);
 
         // Even with no hunter at the guessed spot, the same push risks a shot.
         sim.time += BLOCK_STEP + DT;
         me.charges = 1;
-        assert!(sim.spray_obstruction(0, &mut b, &me, &mut input));
+        assert!(sim.probe_obstruction(0, &mut b, &me, &mut input));
         assert_ne!(input.buttons & btn::FIRE, 0);
         assert!(b.obstruction(sim.time).is_none());
     }

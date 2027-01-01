@@ -1551,7 +1551,7 @@ impl Sim {
         let fear = self.actors[i].fear;
         let shivers = self.rng.chance(if h >= DISGUISED { TRACE_BLUFF } else { TRACE_HONEST + TRACE_FEAR * fear / 100.0 });
         self.actors[i].fear = (fear - SCAN_CALM).max(0.0);
-        self.cleared.retain(|c| c.0 != h);
+        self.cleared.retain(|c| c.0 != h || c.2 != i);
         self.cleared.push((h, self.time + 45.0, i));
         self.emit(What::ScanClear, To::One(i), h as f32, shivers as u8 as f32, at);
     }

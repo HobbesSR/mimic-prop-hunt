@@ -1512,6 +1512,8 @@ fn overlapping_scans_preserve_breath_control() {
         sim.step();
         assert!((sim.actors[m].needle - needle).abs() < 0.1, "late scan reset the needle");
         assert!(matches!(sim.actors[1].job, Job::Scan(_)));
+        // Hold the needle steady enough to fool both scanners.
+        sim.actors[m].needle = 0.0;
         if cancel {
             aim_and(&mut sim, a, 0);
             sim.step();
@@ -1522,6 +1524,10 @@ fn overlapping_scans_preserve_breath_control() {
         assert!(sim.scan_progress(m) > 0.0);
         finish_scan(&mut sim, 1);
         assert_eq!(sim.scan_progress(m), 0.0);
+        // A second opinion cannot erase the first miner's private reading.
+        let read = |who| sim.cleared.iter().any(|c| c.0 == DISGUISED + m && c.2 == who);
+        assert!(read(1));
+        assert_eq!(read(a), !cancel);
     }
 }
 
