@@ -4,7 +4,7 @@ import { INK } from './palette.js';
 import { GAS, LIFT, LIFT_STATE, SIZE, STATION } from './core.js';
 import { BROKEN, paint, svg } from './glyphs.js';
 import { MACHINES, SECTORS, SECTOR_PAINT, banks, placeName } from './regions.js';
-import { NEEDS, benchTool, gear, peg } from './workshop.js';
+import { NEEDS, benchAction, benchTool, gear, peg } from './workshop.js';
 import { picture } from './illustrations.js';
 import { reaches, sprayOrder, stoppage, valveNumber } from './spray-line.js';
 
@@ -271,7 +271,7 @@ export function drawMap(canvas, panel, scenery, s, me, actors, name, gas, goal) 
     if (broken || me.mimic) continue;
     if (st.what === STATION.bench) {
       const tool = benchTool(me.kit, s.me.wear);
-      if (tool) label(`${me.broken ? 'Mend' : 'Tighten'} your ${gear[tool].short.toLowerCase()}`, x, z - 2.2, '#ffc372', 15);
+      if (tool) label(benchAction(tool, s.me.wear), x, z - 2.2, '#ffc372', 15);
     }
   }
   // Only ring a public fixture or the lift's own bank. A job may also name

@@ -557,7 +557,7 @@ const workshop = [
       { key: 'Keep holding E', title: 'Cut through the bud', hint: 'Watch the stage count fall. If you let go, your cuts stay but the bit needs to spin up again.',
         demo: BTN.use, delay: 0, guide: lineUp, passed: r => r.now.events.some(e => e.what === 'sporeHit' && !e.b) },
     ],
-    end: 'Both sprays saved. Each root stage or lump of ore wears the drill. Gas wears it faster. Watch the bar by the tool. A broken drill stays with you until you mend it at the repair bench.',
+    end: 'Both sprays saved. Each root stage or lump of ore wears the drill. Gas wears it faster. Watch for the vise by the tool. Refurbish it with one lead before it breaks.',
   },
 ];
 

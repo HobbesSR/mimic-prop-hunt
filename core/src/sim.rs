@@ -929,6 +929,13 @@ impl Sim {
     }
 
     pub(crate) fn kit_lost(&mut self, i: usize, kit: Kit, cause: KitLoss) {
+        // Corrosion can finish a tool while its owner is joining the single lead.
+        // The next hold must open the full panel for the break.
+        let a = &mut self.actors[i];
+        if matches!(a.job, Job::Rebuild(..)) {
+            a.job = Job::None;
+            a.wait_release = true;
+        }
         self.emit_with_loss(What::KitLost, To::All, i as f32, kit as u8 as f32, self.actors[i].pos, Some(cause));
     }
 

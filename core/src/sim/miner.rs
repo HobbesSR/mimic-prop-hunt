@@ -367,9 +367,8 @@ impl Sim {
             Job::Repair(s) | Job::Rebuild(s, _) | Job::Assemble(s) => {
                 self.actors[i].tool = Tool::Hands;
                 let pattern = s + self.seed as usize % 6 + self.shop.kits as usize;
-                // At the vise a wrench bridges the whole panel. A worn but intact harness also takes one lead.
-                let a = &self.actors[i];
-                let quick = matches!(job, Job::Rebuild(_, _)) && (wrench || a.harnessed());
+                // Refurbish an intact tool with one lead. A break needs the whole panel.
+                let quick = matches!(job, Job::Rebuild(..)) && !self.actors[i].spent();
                 self.actors[i].work = Work::splice(pattern, quick);
                 if quick { SPLICE / 3.0 } else if matches!(job, Job::Assemble(_)) { ASSEMBLE } else { SPLICE }
             }

@@ -19,7 +19,7 @@ import { FOOT, TOP, Waymarks, arrange, hang, toolWork, waymarks } from './waymar
 import { FIND } from './gfx/find.js';
 import { cause, stoppage } from './spray-line.js';
 import { urge } from './struggle.js';
-import { NEEDS, PIPE_REPAIR_GEAR, REPAIR_GEAR, bayPrompt, benchTool, condition, fault, foundTool, gear, haul, oreRoom, peg, sweepLabel, soundTool } from './workshop.js';
+import { NEEDS, PIPE_REPAIR_GEAR, REPAIR_GEAR, bayPrompt, benchAction, benchTool, condition, fault, foundTool, gear, haul, oreRoom, peg, sweepLabel, soundTool } from './workshop.js';
 
 const CRADLE = KINDS.findIndex((k) => k.name === 'cell cradle');
 const $ = (s) => document.querySelector(s);
@@ -497,7 +497,7 @@ export class Hud {
     const hung = (kit) => soundHook(s, kit);
     if (m.ore) return ['Load the ore cart', m.harnessed ? 'Running wears the straps.' : 'Drawing spray drops the load.', this.cart, ['heap', 'Hold E', 'cart']];
     if (!this.litOnce && m.light < 0.2 && m.fuel > 0) return ['Headlamp', 'Switch off in light to save fuel.', null, ['F', 'lamp']];
-    if (me.broken && !s.shop.vise.broken) return [`Mend your ${gear[me.kit].short.toLowerCase()}`, 'Use the repair bench.', this.bench, [gear[me.kit].icon, 'bench']];
+    if (me.broken && !s.shop.vise.broken) return [benchAction(me.kit, m.wear), 'Use the repair bench.', this.bench, [gear[me.kit].icon, 'bench']];
     if (leak) return ['Shut the valve', m.parts ? 'Keep the kit for the repair.' : 'Save the spray.', leak, [fixturePicture(leak, this.scenery), 'E + mouse', 'clear']];
     // Close by it is yours to deal with. Once the grid is badly shaken it is everybody's.
     const short = this.receptacles.filter((st) => s.regions[st.sector].shorting && (away(st, me) < 26 || s.grid < 0.65)).sort((a, b) => away(a, me) - away(b, me))[0];
@@ -602,6 +602,7 @@ export class Hud {
     this.#say('#plate', svg(item?.icon ?? 'hook') + CRACK + hooks.map((what) => `<i class="${what}">${svg(what)}</i>`).join(''), true);
     this.#say('#specialist', item ? `${item.name}${gauge ? ` · ${condition(me.kit, m.wear)}` : ''}` : 'No tool');
     $('#wear').hidden = !gauge;
+    $('#refit').hidden = broken || !benchTool(me.kit, m.wear) || s.shop.vise.broken;
     this.#say('#tool-use', work ? (work.icon ? svg(work.icon) : '') + work.line : '', true);
     this.#class('#worn', 'bare', !item);
     this.#class('#worn', 'torn', broken);
@@ -675,7 +676,7 @@ export class Hud {
       return ['Make a repair kit', `${s.shop.kits} / ${KIT_RACK} on the rack.`, this.press, ['crimper', 'kitBench', 'kit']];
     }
     const repair = benchTool(me.kit, s.me.wear);
-    if (nearShaft && repair && !s.shop.vise.broken) return ['Tighten your harness', 'Join one lead.', this.bench, ['harness', 'bench']];
+    if (nearShaft && repair && !s.shop.vise.broken) return [benchAction(repair, s.me.wear), 'Join one lead.', this.bench, [gear[repair].icon, 'bench']];
     const dry = kits?.sector === 5 && s.stock < 6;
     if (nearShaft && (hands || dry) && !this.actorWith(s, KIT.wrench) && s.shop.rack[KIT.wrench - 1]) return [`${cap(this.#name(hands ?? kits))} is broken`, 'Take the wrench.', this.wall, ['hook', 'E', 'wrench']];
     return null;

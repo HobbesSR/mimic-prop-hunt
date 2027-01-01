@@ -53,7 +53,7 @@ export const plates = {
   wall: still('kit', 0, 0.5, 'Look for the tool wall in the Shaft. Each hook bears a tool sign.'),
   kit: still('kit', 5, 0.5, 'The finished kit hangs on the rack. Tap E to take it, even with the crimper.'),
   vise: still('bench', 0, 0.5, 'The repair bench faces the kit bench across the main tunnel. Look for the vise.'),
-  mend: still('bench', 1, 0.5, 'Join every lead to mend a broken tool. Worn straps take just one.', 'work'),
+  mend: still('bench', 1, 0.5, 'Join every lead to mend a broken tool. A worn tool that still works takes just one.', 'work'),
   wire: still('kit', 3, 0.68, 'Start at a loose wire. Bring its end to the matching number.', 'work'),
   repair: still('repair', 3, 0.75, 'At a broken machine the wrench bridges the last leads.', 'work'),
   pump: still('repair', 4, 0.92, 'The green gauge on the repaired pump means spray is flowing.'),

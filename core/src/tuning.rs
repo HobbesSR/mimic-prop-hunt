@@ -274,8 +274,8 @@ pub const HOOKS: i32 = 2;
 /// Seconds of running with a load that a harness is good for, and half as many with two. It is made for walking, which
 /// costs it nothing.
 pub const HARNESS_RUN: f32 = 30.0;
-/// How strained it has to be before there is anything to do for it at the repair bench. Short of tearing, one lead will do.
-pub const HARNESS_SLACK: f32 = 0.2;
+/// Wear at which the bench can refurbish a tool with a single lead.
+pub const REFIT_WEAR: f32 = 0.2;
 /// Time a practised bot budgets to slide a lock through its stops.
 pub const SEARCH: f32 = 3.5;
 /// Maximum travel across a mechanism in board units per second.

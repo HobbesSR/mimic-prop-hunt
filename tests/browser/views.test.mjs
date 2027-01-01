@@ -1,13 +1,13 @@
 // What each side is shown, checked a frame at a time.
 import assert from 'node:assert/strict';
 import { browser } from './page.mjs';
-import { FOCUS, HARNESS_SLACK, HELD, JOB, KINDS, KIT, LIFT, LIFT_STATE, LOOT, TOOL, decode } from '../../web/src/core.js';
+import { FOCUS, HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LIFT_STATE, LOOT, REFIT_WEAR, TOOL, decode } from '../../web/src/core.js';
 
 const { test, ready } = await browser();
 
-test('the harness chore works with an empty or occupied vise', async () => {
+test('the plate and the chore show when a tool needs only one lead at the vise', async () => {
   const page = await ready('&seed=7');
-  const tasks = await page.evaluate(({ kit, lift, slack }) => {
+  const tasks = await page.evaluate(({ kit, lift, slack, full }) => {
     mh.solo('miner', 7);
     const view = mh.game.session.frame(1 / 60, mh.input);
     mh.game.session.frame = () => view;
@@ -21,24 +21,40 @@ test('the harness chore works with an empty or occupied vise', async () => {
       return document.querySelector('#task-main').textContent;
     };
     const worn = read();
+    const refit = () => !document.querySelector('#refit').hidden;
+    const onPlate = [refit()];
     snap.me.wear = slack - 0.01;
     const sound = read();
+    onPlate.push(refit());
     snap.me.wear = slack;
     snap.shop.vise.broken = true;
     const broken = read();
+    onPlate.push(refit());
     snap.shop.vise.broken = false;
     snap.me.wear = 1;
     miner.broken = true;
     const torn = read();
     miner.kit = kit.drill;
     const drill = read();
-    return { worn, sound, broken, torn, drill };
-  }, { kit: KIT, lift: LIFT, slack: HARNESS_SLACK });
+    onPlate.push(refit());
+    miner.broken = false;
+    snap.me.wear = slack;
+    const bit = read();
+    onPlate.push(refit());
+    miner.kit = kit.crimper;
+    snap.shop.kits = full;
+    const jaws = read();
+    onPlate.push(refit());
+    return { worn, sound, broken, torn, drill, bit, jaws, onPlate };
+  }, { kit: KIT, lift: LIFT, slack: REFIT_WEAR, full: KIT_RACK });
   assert.equal(tasks.worn, 'Tighten your harness');
   assert.notEqual(tasks.sound, 'Tighten your harness');
   assert.notEqual(tasks.broken, 'Tighten your harness');
   assert.equal(tasks.torn, 'Mend your harness');
   assert.equal(tasks.drill, 'Mend your drill');
+  assert.equal(tasks.bit, 'Refurbish your drill');
+  assert.equal(tasks.jaws, 'Refurbish your crimper');
+  assert.deepEqual(tasks.onPlate, [true, false, false, false, true, true]);
   await page.close();
 });
 

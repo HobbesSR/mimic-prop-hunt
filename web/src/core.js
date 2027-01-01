@@ -43,7 +43,7 @@ export const LOOT = { empty: 0, core: 1, collar: 2, wrench: 3, harness: 4, drill
 export const GRIP = { open: 0, snare: 1, grapple: 2, digest: 3 };
 export const HELD = { no: 0, snared: 1, grappled: 2 };
 /** Numbers from core/src/tuning.rs that the HUD has to speak of: a full armful, light that sears, hooks for repair kits, lumps loose enough for a pick. */
-export const ORE_CAP = 4, SEAR = 0.6, KIT_RACK = 3, CRADLES_LEAST = 2, LOOSE = 2, HARNESS_SLACK = 0.2, PULL_ARC = 0.55;
+export const ORE_CAP = 4, SEAR = 0.6, KIT_RACK = 3, CRADLES_LEAST = 2, LOOSE = 2, REFIT_WEAR = 0.2, PULL_ARC = 0.55;
 /** The light channel of the red lamps. Nothing dims them. */
 export const EMERGENCY = 6;
 /** Numbers from core/src/work.rs: pulls to a lock, blows to a lump, and quarter turns to shut a valve. */
