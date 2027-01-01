@@ -1253,6 +1253,56 @@ fn a_personal_cache_pays_only_the_first_to_finish_and_expires() {
 }
 
 #[test]
+fn a_bot_and_its_late_joiner_share_the_seats_cache_state() {
+    let mut sim = waking(3, Awake::SALVAGE);
+    let lid = sim.map.props.iter().position(|p| p.loot == Loot::Boost).unwrap();
+    let target = Focus::Prop(lid);
+    sim.actors[0].sweep.charge = 0.0;
+    let aim = aim_at(&mut sim, 0, target);
+    sim.steer(0, aim);
+    sim.step();
+    sim.steer(0, Input { buttons: btn::USE, ..aim });
+    sim.step();
+    assert_eq!(sim.actors[0].job, Job::Search(lid));
+    sim.steer(0, aim);
+    sim.step();
+    assert_eq!(sim.actors[0].job, Job::None);
+    assert!(!sim.map.props[lid].used);
+    assert_eq!(sim.actors[0].boost, 0.0);
+    assert!(sim.actors[0].sweep.charge < 1.0);
+    assert!(!sim.events.iter().any(|e| e.what == What::Loot));
+
+    sim.steer(0, Input { buttons: btn::USE, ..aim });
+    sim.step();
+    assert_eq!(sim.actors[0].job, Job::Search(lid));
+    sim.leave(0);
+    for _ in 0..900 {
+        sim.step();
+        if sim.map.props[lid].used { break; }
+    }
+    assert!(sim.map.props[lid].used, "the bot completed the search");
+    assert!(sim.actors[0].boost > 0.0 && sim.actors[0].sweep.charge >= 1.0);
+    let receipts: Vec<_> = sim.events.iter().filter(|e| e.what == What::Loot).map(|e| e.to).collect();
+    assert_eq!(receipts, [To::One(0)]);
+    let boost = sim.actors[0].boost;
+    let charge = sim.actors[0].sweep.charge;
+    assert_eq!(sim.join(Team::Miner), Some(0));
+    assert_eq!((sim.actors[0].boost, sim.actors[0].sweep.charge), (boost, charge));
+    assert_eq!(sim.offer(0, target), None);
+    assert!(sim.actors[1..3].iter().all(|a| a.boost == 0.0));
+
+    // The late arrival can still earn a fresh cartridge on the same suit.
+    let next = sim.map.props.iter().position(|p| p.loot == Loot::Boost && !p.used).unwrap();
+    work_at(&mut sim, 0, Focus::Prop(next));
+    assert_eq!(sim.actors[0].boost, SERVO_TIME - DT);
+    assert_eq!(sim.actors[0].sweep.charge, SWEEP_CHARGES as f32);
+    assert!(sim.actors[1..3].iter().all(|a| a.boost == 0.0));
+    let receipts: Vec<_> = sim.events.iter().filter(|e| e.what == What::Loot).map(|e| e.to).collect();
+    assert_eq!(receipts, [To::One(0), To::One(0)]);
+    assert_eq!(sim.offer(0, Focus::Prop(next)), None);
+}
+
+#[test]
 fn only_a_shut_loot_container_fakes_a_tag_and_sonar_or_standing_stops_it() {
     let mut sim = waking(3, Awake::SALVAGE);
     let h = sim.shop.cases[0];

@@ -129,7 +129,17 @@ test('the recovery guide links the sweep and the fake, including the charge rest
   assert.ok(await page.isVisible('#how-miner article[data-film=sweep]'));
   await page.click('#watch-topic');
   await page.waitForFunction(() => mh.coach.film && mh.game.session.lesson.id === 'sweep');
-  const plan = await page.evaluate(() => mh.coach.film.frames.findIndex(frame => frame.cue.map));
+  const { drill, plan } = await page.evaluate(() => {
+    const { frames } = mh.coach.film;
+    return {
+      drill: frames.findIndex(frame => frame.cue.completed),
+      plan: frames.findIndex(frame => frame.cue.map),
+    };
+  });
+  assert.ok(drill > 0 && plan > drill);
+  await page.fill('#film-time', String(drill));
+  await page.waitForSelector('#found.on');
+  assert.equal(await page.textContent('#found b'), 'Rock drill');
   const finish = async () => page.fill('#film-time', await page.getAttribute('#film-time', 'max'));
   const charge = async () => {
     const state = await page.evaluate(() => {
