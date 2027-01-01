@@ -572,6 +572,52 @@ test('a fold brakes on Space and prediction stops with the shell if packets stal
   }
 });
 
+test('a hunter can crouch and steer as soon as the spray lets it, even between packets', () => {
+  for (const [grid, buttons] of [[1, BTN.crouch], [0, BTN.crouch], [0, 0]]) {
+    const seed = 7;
+    const game = core.privateGame(seed, 1, 1, SECRET);
+    const miner = game.join(0), slot = game.join(1);
+    const net = new NetSession(core, { readyState: 0 }, { seed, miners: 1, mimics: 1, plan: game.plan(), slot });
+    try {
+      game.pose({ grid, power: Array(8).fill(0), actors: [
+        { slot: miner, x: LIFT.x, z: LIFT.z + 7.3, yaw: 0 },
+        { slot, mimic: true, x: LIFT.x, z: LIFT.z + 5, yaw: Math.PI },
+      ] });
+      game.step();
+      game.input(miner, { ...still.sample(), buttons: BTN.fire });
+      game.step();
+      game.input(miner, still.sample());
+      net.receive(game.snapshot(slot));
+
+      // Hold W through the end of the forced retreat. The guest is seven snapshots behind.
+      const move = { ...still.sample(), mz: 1, yaw: Math.PI, buttons };
+      const lag = 7, late = [];
+      let compared = 0;
+      for (let i = 1; i <= 1200 && compared < lag; i++) {
+        net.frame(TICK, { sample: () => move });
+        game.input(slot, { ...move, seq: net.seq });
+        game.step();
+        if (i % 2) continue;
+        const packet = game.snapshot(slot, game.events());
+        late.push(packet);
+        if (late.length <= lag) continue;
+        net.receive(late.shift());
+        const now = decode(packet);
+        if (!net.now.me.reeling || now.me.reeling) continue;
+        const hunter = now.actors.find(a => a.slot === slot);
+        assert.equal(hunter.crouch, !!buttons);
+        const error = Math.hypot(net.self.x - hunter.x, net.self.z - hunter.z);
+        assert.ok(error < 0.01, `grid ${grid}, buttons ${buttons}, off by ${error} m`);
+        compared++;
+      }
+      assert.equal(compared, lag, 'the server recovered before the guest heard about it');
+    } finally {
+      net.close();
+      game.free();
+    }
+  }
+});
+
 test('a sprayed stride runs backwards, then swerves both ways, and never moves the aim', () => {
   const game = core.newGame(42, 1, 1);
   try {
