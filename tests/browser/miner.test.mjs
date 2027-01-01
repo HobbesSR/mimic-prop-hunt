@@ -14,6 +14,8 @@ test('one wheel gesture selects one pair of hands, in either direction', async (
     return actors.get(snap.slot).tool === tool && kit.pick.visible === pick && kit.scan.visible === scan && kit.spray.visible === spray;
   }, [tool, pick, scan, spray]);
   await settled(TOOL.spray, false, true, true);
+  await page.keyboard.press('v');
+  await page.waitForFunction(() => mh.game.view.snap.me.sweep.left > 0);
   await page.mouse.wheel(0, 84);
   await settled(TOOL.pick, true, false, false);
   // A swipe may send dozens of smaller events, even on different steps.

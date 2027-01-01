@@ -1,8 +1,9 @@
 //! A miner spends a charge to sample the nearest recovery tag. The reading stays at the
-//! original bearing even if the miner moves, the box opens or the hunter slips away.
+//! original bearing even if the miner moves, a partner searches or the hunter slips away.
 use crate::dormant::Awake;
+use crate::map::Map;
 use crate::math::V2;
-use crate::sim::{DISGUISED, DT, Sim, Team};
+use crate::sim::{DISGUISED, DT, Sim, Team, To, Tool, What};
 use crate::tuning::*;
 use std::f32::consts::FRAC_PI_4;
 
@@ -14,13 +15,15 @@ pub struct Sweep {
     pub origin: V2,
     /// One of eight sectors. Only the snapshot needs the angle in radians.
     pub bearing: Option<u8>,
-    /// For the balance report and the finished chronicle. Bots and snapshots never get the handle.
+    /// Only the server matches the lid. Bots and snapshots never get the handle or position.
     pub source: Option<usize>,
+    target: V2,
+    matched: bool,
 }
 
 impl Default for Sweep {
     fn default() -> Self {
-        Self { charge: SWEEP_CHARGES as f32, tick: 0, origin: V2::default(), bearing: None, source: None }
+        Self { charge: SWEEP_CHARGES as f32, tick: 0, origin: V2::default(), bearing: None, source: None, target: V2::default(), matched: false }
     }
 }
 
@@ -35,7 +38,12 @@ impl Sweep {
     }
 
     pub(crate) fn left(&self, tick: u32) -> f32 {
-        remaining(tick, self.tick, READING_TIME)
+        if self.matched { 0.0 } else { remaining(tick, self.tick, READING_TIME) }
+    }
+
+    /// A miner can remember the region after the needle falls. Never sample it again from a moving source.
+    pub(crate) fn region(&self, map: &Map) -> Option<usize> {
+        (self.bearing.is_some() && !self.matched).then(|| map.sector_at(self.target))
     }
 
     /// A bot can compare places it already knows with the same sector drawn on the miner's plan.
@@ -57,15 +65,27 @@ impl Sim {
             let distance = pos.dist(origin);
             (distance <= TAG_RANGE).then_some((distance, pos, h))
         }).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.x.total_cmp(&b.1.x)).then(a.1.z.total_cmp(&b.1.z)));
+        // Raise the scanner over a tool. A later wheel turn can put it away mid-reading.
+        if self.actors[i].tool == Tool::Pick { self.actors[i].tool = Tool::Scanner; }
         let sweep = &mut self.actors[i].sweep;
         sweep.charge -= 1.0;
         sweep.tick = self.tick;
         sweep.origin = origin;
         sweep.bearing = nearest.map(|(_, pos, _)| Sweep::direction(pos - origin));
         sweep.source = nearest.map(|(_, _, h)| h);
+        sweep.target = nearest.map_or_else(V2::default, |(_, pos, _)| pos);
+        sweep.matched = false;
         if let Some((_, _, h)) = nearest && h >= DISGUISED {
             self.actors[h - DISGUISED].answered = self.tick;
         }
+    }
+
+    /// Only the final pull can settle the last reading. A hunter can reuse a shell elsewhere.
+    pub(crate) fn match_tag(&mut self, i: usize, h: usize, at: V2) {
+        let sweep = &mut self.actors[i].sweep;
+        if sweep.source != Some(h) || sweep.matched || sweep.target != at { return; }
+        sweep.matched = true;
+        self.emit(What::TagMatched, To::One(i), i as f32, (h >= DISGUISED) as u8 as f32, at);
     }
 
     pub(crate) fn write_recovery(&self, slot: usize, out: &mut Vec<f32>) {

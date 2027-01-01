@@ -1075,6 +1075,27 @@ fn a_real_return_and_an_imitation_give_the_miner_identical_snapshots() {
 }
 
 #[test]
+fn a_quiet_lid_does_not_claim_the_last_tag_and_a_new_sweep_replaces_it() {
+    let mut sim = stage(3);
+    let first = sim.shop.cases.iter().copied().find(|&h| sim.map.props[h].loot == Loot::Drill).unwrap();
+    let second = sim.shop.cases.iter().copied().find(|&h| h != first).unwrap();
+    let quiet = sim.map.props.iter().enumerate().find(|(h, p)| !p.used && p.loot == Loot::Collar
+        && !sim.shop.cases.contains(h)).unwrap().0;
+    sim.actors[0].pos = sim.map.props[first].front(1.3);
+    button(&mut sim, 0, btn::SWEEP);
+    assert_eq!(sim.actors[0].sweep.source, Some(first));
+    work_at(&mut sim, 0, Focus::Prop(quiet));
+    assert!(sim.map.props[quiet].used);
+    sim.actors[0].pos = sim.map.props[second].front(1.3);
+    button(&mut sim, 0, btn::SWEEP);
+    assert_eq!(sim.actors[0].sweep.source, Some(second));
+    work_at(&mut sim, 0, Focus::Prop(first));
+    assert!(!sim.events.iter().any(|e| e.what == What::TagMatched));
+    work_at(&mut sim, 0, Focus::Prop(second));
+    assert_eq!(sim.events.iter().filter(|e| e.what == What::TagMatched).count(), 1);
+}
+
+#[test]
 fn a_sweep_is_a_single_paid_reading_from_the_place_the_key_was_pressed() {
     let mut sim = waking(3, Awake::SALVAGE);
     let h = sim.shop.cases[0];

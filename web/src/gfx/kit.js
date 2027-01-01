@@ -31,7 +31,7 @@ export class MinerKit extends Group {
     const { job, jobT, work, sweep } = state;
     const load = burden(state), core = !!load;
     const scanning = job === JOB.scan;
-    const reading = sweep?.left > 0 && !core && !work && !scanning;
+    const reading = sweep?.left > 0 && me.tool !== TOOL.pick && !core && !work && !scanning;
     const spraying = job === JOB.spray;
     const mining = job === JOB.mine || job === JOB.uproot;
     // With a broken drill it is back to the pick.
@@ -53,7 +53,7 @@ export class MinerKit extends Group {
     p.pick = lerp(p.pick, pick ? 1 : 0, follow);
     p.wrench = lerp(p.wrench, patch || own && idle ? 1 : 0, follow);
     p.use = lerp(p.use, patch ? 1 : 0, follow);
-    const lowerScanner = work || core || me.tool === TOOL.pick && !reading;
+    const lowerScanner = work || core || me.tool === TOOL.pick;
     p.scan = lerp(p.scan, scanning ? 1 : lowerScanner ? -1 : reading ? 0.25 : 0, ease(13, dt));
 
     // The wrist trails the eye. Keep a sharp turn or a change of seat

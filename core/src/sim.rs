@@ -308,6 +308,8 @@ pub enum What {
     TagAnswered,
     /// A miner set their tool down on purpose.
     ToolDropped,
+    /// Private. The searcher opened their last tag, real or a trap.
+    TagMatched,
 }
 
 /// Who gets to know.

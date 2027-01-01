@@ -302,14 +302,14 @@ const crew = [
       r.settle(s => s.partner().me.lure.focus === 1);
     },
     steps: [
-      { key: 'V', title: 'Spend a sweep', hint: 'Tap V for the nearest gear tag. A miss costs a charge too. Hold Tab to see the search area.',
+      { key: 'V', title: 'Spend a sweep', hint: 'Tap V for a cell or drill tag. Check the region and hold Tab for the search area. A miss costs a charge too.',
         demo: BTN.sweep, passed: r => r.now.me.sweep.tick > 0 },
       { ...pull('Open the quiet case', 'The reading points elsewhere. Try this amber catch. Bring a lookout on a real shift.',
         r => r.now.me.sweep.boost > 0, scene => spot(scene.props[quietCase], 0.94)),
         delay: 195,
         guide(r) {
           if (r.since < 60) return { key: 'Wait', pictures: ['scan', 'target'], target: false, title: 'Read the dial', hint: 'That tag is off to the side. You won’t know what answered until you look.' };
-          if (r.since < 140) return { map: true, pictures: ['target', 'plan'], target: false, key: 'Hold Tab', title: 'Check the wedge', hint: 'It starts where you tapped V. Move before the next sweep to try another angle.' };
+          if (r.since < 140) return { map: true, pictures: ['target', 'plan'], target: false, key: 'Hold Tab', title: 'Check the wedge', hint: 'It starts where you tapped V. Open the answering lid to see Tag matched, or get caught.' };
           return lineUp(r);
         } },
     ],

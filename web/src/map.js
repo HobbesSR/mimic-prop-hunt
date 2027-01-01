@@ -289,7 +289,8 @@ export function drawMap(canvas, panel, scenery, s, me, actors, name, gas, goal) 
   }
   sectorLabels(scenery).forEach(([x, z], i) => {
     const dark = i && !s.regions[i].lit;
-    label(SECTORS[i], x, z, dark ? INK.warning : INK.bone, 19, false, null, dark ? 'shade' : null);
+    const tag = sweep?.sector === i;
+    label(tag ? `${SECTORS[i]} · Tag` : SECTORS[i], x, z, tag ? INK.amber : dark ? INK.warning : INK.bone, 19, false, null, dark ? 'shade' : null);
   });
   const dam = stop && scenery.stations.find((st) => st.what === stop.what && st.sector === stop.sector);
   if (dam) {

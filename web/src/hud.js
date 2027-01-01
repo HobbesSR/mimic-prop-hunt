@@ -140,6 +140,7 @@ export class Hud {
     this.mechanism.key = null;
     this.names = names;
     this.provision = '';
+    this.tagMatched = false;
     this.findAge = 0;
     this.found = this.snapped = this.before = undefined;
     this.foundLoose = false;
@@ -176,6 +177,7 @@ export class Hud {
     this.pulled = this.way = 0;
     this.trace = { t: 9, result: null };
     this.provision = '';
+    this.tagMatched = false;
     this.found = this.snapped = this.before = undefined;
     this.foundLoose = false;
     this.findAge = 0;
@@ -183,12 +185,14 @@ export class Hud {
       this.#readScan(event, view.snap.slot, age);
       if (age >= FIND.seconds) continue;
       // Loot belongs to this viewer. Its first field is the find, not a slot.
+      if (event.what === 'loot') this.tagMatched = false;
       if (event.what === 'loot' && event.a === LOOT.boost) {
         this.found = LOOT.boost;
         this.before = { sweep: sweepBefore };
         this.findAge = age;
       }
       if (event.a !== view.snap.slot) continue;
+      if (event.what === 'tagMatched') this.tagMatched = !event.b;
       if (event.what === 'salvaged') {
         this.found = event.b;
         this.findAge = age;
@@ -301,7 +305,12 @@ export class Hud {
       case 'provisioned':
         this.provision = provision(e);
         break;
+      case 'tagMatched':
+        if (e.b) this.feed('The lid that caught you answered your sweep', 'bad', 'False tag', 'scan', 'grip');
+        else this.tagMatched = true;
+        break;
       case 'loot':
+        this.tagMatched = false;
         if (e.a === LOOT.boost) this.found = LOOT.boost;
         break;
       case 'salvaged': {
@@ -563,7 +572,7 @@ export class Hud {
       box.classList.toggle('snapped', !!item);
       box.classList.toggle('bonus', loot === LOOT.boost);
       this.#say('#found b', name);
-      this.#say('#found > span', note);
+      this.#say('#found > span', this.tagMatched ? `Tag matched · ${note}` : note);
       this.#say('#found .route', routeArt(steps), true);
       this.#say('#found em', this.provision, true);
       this.provision = '';
@@ -579,6 +588,7 @@ export class Hud {
     box.classList.toggle('gone', renderer.find.age > FIND.seconds - 0.25);
     this.root.classList.toggle('finding', box.classList.contains('on'));
     this.foundLoose = false;
+    this.tagMatched = false;
     this.before = { kit: me.kit, charges: m.charges, sweep: m.sweep?.charge };
   }
 
@@ -1145,7 +1155,8 @@ export class Hud {
     if (!sweep) return;
     const cells = pips(Math.floor(sweep.charge), sweep.capacity);
     const refill = sweep.next ? `<small>+${Math.ceil(sweep.next)}s</small>` : '';
-    this.#say('#sweep > span', `${cells}Gear sweep${refill}`, true);
+    const region = SECTORS[sweep.sector];
+    this.#say('#sweep > span', `${cells}${region ?? 'Cell / drill'}${refill}`, true);
     if (sweep.boost) {
       this.#say('#servo span', servoSpeed(sweep));
       this.#say('#servo strong', `${Math.ceil(sweep.boost)}s`);
@@ -1160,7 +1171,7 @@ export class Hud {
     }
     const angle = yaw - sweep.bearing;
     $('#bearing g').setAttribute('transform', `rotate(${angle * 180 / Math.PI})`);
-    this.#say('#bearing span', 'Hold Tab for the search area');
+    this.#say('#bearing span', region ? `${region} · Hold Tab for the area` : 'Hold Tab for the search area');
   }
 
   #labels(s, me, actors, renderer, target) {

@@ -561,6 +561,7 @@ impl Sim {
             Job::Search(h) if h >= DISGUISED => {
                 // Only the last pull puts a hand inside the lid.
                 self.actors[i].wait_release = true;
+                self.match_tag(i, h, self.actors[h - DISGUISED].pos);
                 return self.grapple(h - DISGUISED, i, true);
             }
 
@@ -659,6 +660,7 @@ impl Sim {
         a.cells += taken as i32;
         a.fear = (a.fear - 5.0).max(0.0);
         self.emit(What::Loot, To::One(i), loot as u8 as f32, h as f32, at);
+        self.match_tag(i, h, at);
         let sector = self.map.sector_at(at);
         if kind != CRADLE {
             self.salvage(i, loot, at);
