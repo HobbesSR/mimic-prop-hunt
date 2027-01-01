@@ -84,6 +84,7 @@ export class Film {
       if (reverse) {
         const snap = r.partner();
         view.snap = snap;
+        view.work = snap.me.work;
         view.actors = new Map(snap.actors.map(a => [a.slot, a]));
         view.events = snap.events;
         view.harm = null;
@@ -91,7 +92,10 @@ export class Film {
       // The hunter can swing either way until an arm reaches its limit.
       // Keep the demonstrator's choice even when the film jumps backwards.
       if (view.snap.me.contest) view.swing = r.way ?? 0;
-      this.frames.push({ view, look, cue, part, speed, reverse, buttons: r.buttons });
+      // A pull can reach a corner or seat a plug during this frame. Teach
+      // the key on the visible panel, including when paused on that tick.
+      const shown = !reverse && view.work && part === r.index ? r.hint() : cue;
+      this.frames.push({ view, look, cue: shown, part, speed, reverse, buttons: r.buttons });
       if (r.passed && r.since >= out) break;
     }
     if (!r.passed) throw new Error('Could not demonstrate ' + r.lesson.id + ' step ' + (r.index + 1) + '. ' + r.failure);

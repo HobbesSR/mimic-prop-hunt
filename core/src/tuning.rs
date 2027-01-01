@@ -280,6 +280,16 @@ pub const HARNESS_SLACK: f32 = 0.2;
 pub const SEARCH: f32 = 3.5;
 /// Maximum travel across a mechanism in board units per second.
 pub const HAND_SPEED: f32 = 3.4;
+// Close work in the browser, mirrored in web/src/core.js.
+/// Ignore an isolated pixel of mouse jitter. A longer swipe at normal sensitivity carries to the stop.
+pub const WORK_NUDGE: f32 = 2.0;
+pub const WORK_SWIPE: f32 = 12.0;
+/// A pause this long starts a new stroke. A tap can arrive WORK_EARLY before a turn.
+pub const WORK_PAUSE: f32 = 0.09;
+pub const WORK_EARLY: f32 = 0.14;
+/// Minimum cosine toward the target, and maximum cosine with the last stroke to count as a turn.
+pub const WORK_AIM: f32 = 0.5;
+pub const WORK_TURN: f32 = 0.87;
 /// Station needle travel per second, and the fraction that remains inside the notch.
 pub const DIAL_SPEED: f32 = 2.8;
 pub const DIAL_DRAG: f32 = 0.36;

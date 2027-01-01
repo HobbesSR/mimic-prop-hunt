@@ -173,7 +173,7 @@ export class Listening {
   /** What stands on the screen between rounds. */
   get card() {
     const { results, plans, idle, said, done } = this, last = results.at(-1);
-    const how = idle ? 'Stand at the box and leave the lock alone.' : 'Hold E, and slide the bolt with the mouse or the arrows.';
+    const how = idle ? 'Stand at the box and leave the lock alone.' : 'Hold E. Flick along each arrow or tap the lit key to slide the bolt.';
     const did = said ? `${said} That round does not count.`
       : last ? `It sprang from the ${last.side}. ${last.way ? `You turned ${last.way} first, after ${seconds(last.turned)}.` : 'You did not turn.'} ${landing(last)}${{ caught: ' and caught you', blocked: ', and you faced it down', missed: ', and missed you' }[last.end]}.` : '';
     if (done) {
