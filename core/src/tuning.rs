@@ -191,9 +191,11 @@ pub const FOUND_BY_CREW: [usize; 9] = [2, 2, 2, 2, 3, 3, 3, 3, 3];
 /// for spare tools and personal finds. All of them start shut.
 pub const LIDS: usize = 3;
 pub const EXTRA_LIDS: usize = 2;
-/// How often a small working has no box in it, or two. The rest have one, so a count says nothing about a hunter.
+/// How often a small working has no box in it, two, or three where they fit. The rest have one. A hunter beside
+/// a pair makes three, so three has to turn up without one.
 pub const BARE_WORKING: f32 = 0.25;
-pub const PAIRED_WORKING: f32 = 0.4;
+pub const PAIRED_WORKING: f32 = 0.28;
+pub const CROWDED_WORKING: f32 = 0.18;
 /// How often the seam in a small working has run out.
 pub const SPENT_WORKING: f32 = 0.25;
 /// How much further a bot will walk to look for a cell where they usually are, in metres.

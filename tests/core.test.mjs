@@ -539,7 +539,7 @@ test('remote miners show cell ownership from the newest snapshot on take and rel
 
 test('a fold brakes on Space and prediction stops with the shell if packets stall', () => {
   // Here it has to shift over to find room for its shell.
-  const seed = 7;
+  const seed = 27;
   const game = core.privateGame(seed, 4, 3, SECRET);
   const slot = game.join(1);
   const net = new NetSession(core, { readyState: 0 }, { seed, miners: 4, mimics: 3, plan: game.plan(), slot });

@@ -1376,7 +1376,7 @@ impl Map {
     }
 
     /// Nobody can count the boxes at a dead end and know whether one of them is a hunter. Some workings have none,
-    /// some have two, and now and then the seam ran out. Things change into others that take no more room, so the
+    /// some have two or three, and now and then the seam ran out. Things change into others that take no more room, so the
     /// mine keeps its shape and each region its number of boxes. In the Shaft nothing opens at all.
     fn vary_workings(&mut self, rng: &mut Rng) {
         let opens = |p: &Prop| p.kind != CRADLE && KINDS[p.kind as usize].container;
@@ -1387,7 +1387,12 @@ impl Map {
         for (at, r) in self.scrapes.clone() {
             let s = self.sector_at(at);
             let mut here: Vec<usize> = boxes(self, s).into_iter().filter(|&i| self.props[i].pos.dist(at) < r + 0.7).collect();
-            let want = match rng.unit() { u if u < BARE_WORKING => 0, u if u < BARE_WORKING + PAIRED_WORKING => 2, _ => 1 };
+            let want = match rng.unit() {
+                u if u < BARE_WORKING => 0,
+                u if u < BARE_WORKING + PAIRED_WORKING => 2,
+                u if u < BARE_WORKING + PAIRED_WORKING + CROWDED_WORKING => 3,
+                _ => 1,
+            };
             rng.shuffle(&mut here);
             for &i in here.iter().skip(want) { self.props[i].kind = plain(self.props[i].kind); }
             let own: Vec<u8> = PALETTE[s].iter().copied().filter(|&k| KINDS[k as usize].container).collect();

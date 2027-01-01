@@ -408,8 +408,9 @@ fn counting_what_stands_in_a_small_working_says_nothing_about_a_hunter() {
             all += 1;
         }
     }
-    // A hunter can make one of none, two of one and three of two, and every count but the last is common without one.
+    // A hunter can make one of none, two of one and three of two, and each of those is common enough without one.
     for (n, &seen) in boxes[..3].iter().enumerate() { assert!(seen * 5 > all, "{seen} of {all} have {n}"); }
+    assert!(boxes[3] * 12 > all && boxes[3] < boxes[2], "{} of {all} have three or more", boxes[3]);
     assert!(bare_rock * 7 > all && bare_rock * 2 < all, "{bare_rock} of {all} have no seam");
 }
 
