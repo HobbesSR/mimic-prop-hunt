@@ -1100,10 +1100,16 @@ impl Sim {
             && !self.actors.iter().enumerate().any(|(i, a)| i != hunter && a.hidden() && a.disguise().screens(from, dir, len))
     }
 
+    pub(crate) fn folded_shells(&self, except: usize) -> impl Iterator<Item = Obb> + Clone {
+        self.actors.iter().enumerate()
+            .filter(move |(i, a)| *i != except && a.hidden())
+            .map(|(_, a)| a.disguise().solid())
+    }
+
     /// Everything that blocks walking and is not part of the map's props.
     pub fn solids(&self, except: usize) -> Solids {
         let mut walls: Vec<Obb> = self.map.lift_walls(matches!(self.lift, Lift::Open(_))).collect();
-        walls.extend(self.actors.iter().enumerate().filter(|(j, a)| *j != except && a.hidden()).map(|(_, a)| a.disguise().solid()));
+        walls.extend(self.folded_shells(except));
         let mut players = Vec::new();
         let me = &self.actors[except];
         if me.team == Team::Mimic && !me.hidden() && me.grip == Grip::Open {

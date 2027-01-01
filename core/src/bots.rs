@@ -78,7 +78,7 @@ pub struct Brain {
     /// The remembered prop sealing the passage beyond the last waypoint.
     doorway: Option<V2>,
     repath: f32,
-    /// Nearby prop footprints seen since the floor plan was drawn.
+    /// Extra footprints this walker knows about beyond the floor plan.
     obstacles: Vec<Obb>,
     react: f32,
     lamp_ready: f32,
@@ -341,11 +341,12 @@ impl Sim {
         if pos.dist(to) < stop {
             return None;
         }
-        let sneaking = self.actors[i].team == Team::Mimic && b.goal != Goal::Intercept;
+        let hunter = self.actors[i].team == Team::Mimic;
+        let sneaking = hunter && b.goal != Goal::Intercept;
         let block = b.obstruction(self.time);
         if b.repath <= self.time || b.path_to.dist(to) > 1.0 {
             // Use the floor plan, recent threats and our last failed step.
-            b.repath = self.time + if self.actors[i].team == Team::Mimic { 2.5 } else { 5.0 } + self.rng.unit();
+            b.repath = self.time + if hunter { 2.5 } else { 5.0 } + self.rng.unit();
             b.path_to = to;
             let eyes: Vec<_> = b.recent(self.time).filter(|_| sneaking)
                 .map(|(_, c)| (c.at, c.facing.unwrap_or_default())).collect();
@@ -398,12 +399,12 @@ impl Sim {
             b.path.get(b.at).copied().unwrap_or(to)
         };
         let mut dir = (next - pos).norm();
-        if self.actors[i].team == Team::Miner {
-            // In a pinch even the nearest free tile can be across a
-            // corner. Back off the face until there is room to turn.
-            if let Some(prop) = b.blocking_prop(pos, next) {
-                dir = prop.push(pos).1;
-            }
+        // In a pinch even the nearest free tile can be across a
+        // corner. Back off the face until there is room to turn.
+        if let Some(prop) = b.blocking_prop(pos, next) {
+            dir = prop.push(pos).1;
+        }
+        if !hunter {
             return Some(b.step_aside(&self.map, self.time, pos, to, dir));
         }
         if b.stuck > 0.8 {
@@ -1648,6 +1649,56 @@ mod tests {
             if sim.ore == 2 { break; }
         }
         assert_eq!(sim.ore, 2);
+    }
+
+    #[test]
+    fn a_hunter_rounds_a_teammate_that_sets_across_the_route() {
+        let mut sim = Sim::new(13 + 520066 * 7919, 1, 2);
+        sim.actors[0].human = true;
+        sim.actors[2].human = true;
+        let bench = sim.map.station(Station::KitBench);
+        sim.sabotage = 0.0;
+        sim.actors[1].pos = v2(47.12, 30.29);
+        sim.actors[1].brain.go(Goal::Cut(bench), 25.0);
+        sim.step();
+
+        hide_as(&mut sim.actors[2], v2(46.225, 29.061), CART, -2.387);
+        for _ in 0..(10.0 / DT) as usize {
+            sim.step();
+            if sim.works[bench].broken { break; }
+        }
+        assert!(sim.actors[2].hidden());
+        assert!(sim.works[bench].broken);
+    }
+
+    #[test]
+    fn a_hunter_changes_its_ambush_when_a_partner_gets_there_first() {
+        let mut sim = Sim::new(42, 1, 2);
+        let spot = v2(10.0, 30.0);
+        let ambush = Goal::Lurk { spot, yaw: 0.0, like: 0 };
+        sim.actors[1].pos = v2(10.0, 27.0);
+        sim.actors[1].brain.go(ambush, 20.0);
+        sim.think(1);
+        assert_eq!(sim.actors[1].brain.goal, ambush);
+
+        hide_as(&mut sim.actors[2], spot, CRATE, 0.0);
+        sim.think(1);
+        assert_ne!(sim.actors[1].brain.goal, ambush);
+    }
+
+    #[test]
+    fn a_hunter_knows_when_the_shortcut_reopens_behind_it() {
+        let mut sim = Sim::new(42, 1, 2);
+        sim.actors[1].pos = v2(10.0, 27.0);
+        sim.actors[1].yaw = 0.0;
+        sim.actors[1].brain.go(Goal::Slink(v2(10.0, 35.0)), 10.0);
+        let step = |sim: &mut Sim| predict_wish(&sim.think(1), 1.0);
+        let straight = step(&mut sim);
+        hide_as(&mut sim.actors[2], v2(10.0, 30.0), CRATE, 0.0);
+        assert!(step(&mut sim).dist(straight) > 0.1);
+        sim.actors[2].setting = false;
+        sim.actors[2].set = 0.0;
+        assert!(step(&mut sim).dist(straight) < 1e-5);
     }
 
     #[test]
