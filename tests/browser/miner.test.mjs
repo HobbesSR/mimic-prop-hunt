@@ -119,6 +119,17 @@ test('the tool you wear is on a plate and in your hand, and a tool on the floor 
   }, STATION.wrench);
   await page.waitForFunction(() => /Swap your wrench for the rock drill/.test(document.querySelector('#prompt').textContent));
   assert.equal((await plate())[1], 'Line wrench');
+  for (const [width, height] of [[1040, 640], [640, 360], [960, 540]]) {
+    await page.setViewportSize({ width, height });
+    const clear = await page.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const prompt = rect('#prompt.on');
+      const kit = Math.max(rect('#miner-kit').right, rect('#worn').right, rect('#tool-use').right);
+      return prompt.left >= kit && prompt.right <= innerWidth && prompt.top >= rect('#cross').bottom
+        && prompt.bottom <= innerHeight;
+    });
+    assert.ok(clear, `the swap prompt clears the kit and the crosshair at ${width}×${height}`);
+  }
   // The hand and the floor use the same fitted geometry for each tool.
   const pair = (hand) => page.evaluate(key => {
     const { hands, tools } = mh.renderer;
