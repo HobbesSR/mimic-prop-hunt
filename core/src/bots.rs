@@ -632,7 +632,7 @@ impl Sim {
                 let lead = me.carrying() || b.lids.iter().any(|l| l.wanted(self) && l.at.dist(me.pos) < 9.0);
                 b.pause = now + if hurry || lead { self.rng.range(0.45, 1.8) } else { self.rng.range(1.2, 3.5) };
             }
-            if now < b.pause {
+            if self.lift == Lift::Waiting && now < b.pause {
                 input.yaw = turn(me.yaw, me.yaw + (now * 1.3 + i as f32 * 2.1).sin(), 1.8);
                 return input;
             }
@@ -768,7 +768,14 @@ impl Sim {
     fn still_wants(&self, i: usize, b: &Brain) -> bool {
         let a = &self.actors[i];
         match b.goal {
-            Goal::Survey(_) => !a.parts && a.ore == 0 && self.lift == Lift::Waiting,
+            Goal::Rescue(j) => self.actors[j].alive && matches!(self.actors[j].held, Held::Grappled(_))
+                && self.can_attempt_rescue(i, j),
+            Goal::Flee(p) => a.pos.dist(p) > 1.0,
+            Goal::Drop => a.carrying(),
+            Goal::Board => self.lift != Lift::Waiting || !self.can_call() && self.cores.is_empty(),
+            // The call ends ordinary errands, even one that could still be completed.
+            _ if self.lift != Lift::Waiting => false,
+            Goal::Survey(_) => !a.parts && a.ore == 0,
             Goal::Search(at) => b.lid(at).is_some_and(|p| a.cells > 0 && p.socket() && self.takes_cell(self.map.sector_at(at))
                 || (if p.cradle() { a.cell_room() } else { !a.laden() }) && p.wanted(self)),
             // Finish the armful, whatever somebody else has started on since.
@@ -783,7 +790,6 @@ impl Sim {
                 a.cells > 0 && self.takes_cell(region) && !b.lids.iter().any(|l| l.socket() && !b.shuns(l.at, 1.0) && self.map.sector_at(l.at) == region)
             }
             Goal::Flush(at) => !a.laden() && a.charges > 0 && !b.shuns(at, 3.0),
-            Goal::Drop => a.carrying(),
             Goal::Visit(s) => match self.offer(i, Focus::Station(s)) {
                 // One crimper is enough for anybody, and two of them reaching for it is a race.
                 Some(Job::Equip(_)) => (self.map.stations[s].what.kit() != a.kit
@@ -794,14 +800,10 @@ impl Sim {
                 Some(_) => true,
                 None => false,
             },
-            Goal::Rescue(j) => self.actors[j].alive && matches!(self.actors[j].held, Held::Grappled(_))
-                && self.can_attempt_rescue(i, j),
-            Goal::Flee(p) => a.pos.dist(p) > 1.0,
             Goal::Follow(j) => {
                 let other = &self.actors[j];
                 other.free_miner() && (other.human || self.last_load(other) || self.map.sector_at(other.pos) != BASE)
             }
-            Goal::Board => self.lift != Lift::Waiting || !self.can_call() && self.cores.is_empty(),
             _ => false,
         }
     }
@@ -1309,6 +1311,35 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_called_lift_interrupts_errands_and_the_pause_between_them() {
+        for lift in [Lift::Called(30.0), Lift::Open(20.0)] {
+            for carrying in [false, true] {
+                let mut sim = Sim::new(42, 2, 0);
+                sim.lift = lift;
+                sim.time = 1.0;
+                let miner = &mut sim.actors[0];
+                miner.cells = i32::from(carrying);
+                miner.brain.go(Goal::Follow(1), 20.0);
+                miner.brain.pause = 10.0;
+                sim.think(0);
+                assert_eq!(sim.actors[0].brain.goal, if carrying { Goal::Drop } else { Goal::Board });
+            }
+        }
+    }
+
+    #[test]
+    fn a_called_lift_keeps_a_live_rescue_or_escape() {
+        let mut sim = Sim::new(42, 2, 1);
+        sim.lift = Lift::Called(30.0);
+        sim.grapple(2, 1, false);
+        sim.actors[0].charges = 1;
+        let mut brain = Brain { goal: Goal::Rescue(1), ..Brain::default() };
+        assert!(sim.still_wants(0, &brain));
+        brain.goal = Goal::Flee(sim.actors[0].pos + v2(4.0, 0.0));
+        assert!(sim.still_wants(0, &brain));
+    }
 
     #[test]
     fn a_rider_goes_out_through_the_gate_to_help_a_friend() {
