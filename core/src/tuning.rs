@@ -241,7 +241,7 @@ pub const WALK: f32 = 3.1;
 pub const SPRINT: f32 = 4.75;
 pub const CROUCH: f32 = 1.55;
 pub const FUEL_MAX: f32 = 100.0;
-/// Fuel in a sealed tin under a lid. A full tank earns a flare instead.
+/// Fuel in a sealed tin under a lid. The tank takes what fits.
 pub const CACHE_FUEL: f32 = 18.0;
 pub const SPRINT_FUEL: f32 = 7.5;
 /// What a burning headlamp takes from the same tank each second.

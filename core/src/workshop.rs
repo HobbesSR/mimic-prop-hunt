@@ -352,10 +352,13 @@ impl Sim {
         // A tool you cannot wear or a collar for the crew still pays the searcher.
         // No roll here. A box has one prize and the finder's share, once.
         if !matches!(loot, Loot::Core | Loot::Can | Loot::Empty) {
+            // What does not fit in the tank is lost, unless flares are awake to take its place.
+            let flares = self.awake.has(Awake::FLARES);
             let a = &mut self.actors[i];
-            let fuel = if a.fuel + CACHE_FUEL <= FUEL_MAX { CACHE_FUEL } else { 0.0 };
-            if fuel > 0.0 { a.fuel += fuel } else { a.flares += 1 }
-            self.emit(What::Provisioned, To::One(i), i as f32, fuel, at);
+            let room = (FUEL_MAX - a.fuel).max(0.0);
+            let fuel = if flares && room < CACHE_FUEL { 0.0 } else { room.min(CACHE_FUEL) };
+            if fuel > 0.0 { a.fuel += fuel } else if flares { a.flares += 1 }
+            if fuel > 0.0 || flares { self.emit(What::Provisioned, To::One(i), i as f32, fuel, at); }
         }
     }
 

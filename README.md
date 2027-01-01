@@ -65,8 +65,8 @@ In **Tutorials**, watch either side, then choose **Try it**. The film waits at e
 
 | Another tool? | Low on spray? | A spore took root |
 | --- | --- | --- |
-| ![A harness and a spare flare.](web/assets/guide-find.webp) | ![An orange wheel on the spray line.](web/assets/guide-leak.webp) | ![A purple crown, three drops and a drill.](web/assets/guide-crown.webp) |
-| Every real case pays. A harness frees your hands. Tools and pipe collars come with fuel or, if the tin won’t fit, a flare to throw with **G**. | Hold **Tab**. Trace the pipe to the first red ring. Match its number to the wheel. Shut the leak, then mend it with a wrench and kit. The Refinery still feeds the tank directly. | A folded mimic plants a bud with **G**. Its gas eats machinery. Spray once per stage or aim the rock drill at its foot and hold **E**. Older roots take longer. |
+| ![A rock drill and a fuel tin.](web/assets/guide-find.webp) | ![An orange wheel on the spray line.](web/assets/guide-leak.webp) | ![A purple crown, three drops and a drill.](web/assets/guide-crown.webp) |
+| Every real case pays. A drill cuts a whole seam. Tools and pipe collars come with fuel for your tank. | Hold **Tab**. Trace the pipe to the first red ring. Match its number to the wheel. Shut the leak, then mend it with a wrench and kit. The Refinery still feeds the tank directly. | A folded mimic plants a bud with **G**. Its gas eats machinery. Spray once per stage or aim the rock drill at its foot and hold **E**. Older roots take longer. |
 
 Each cut wears the drill. Gas eats tools too. Practise at the [repair bench](docs/14.6-workshop.md#tool-wear) in **Workshop → Rebuild tools**.
 

@@ -39,7 +39,7 @@ export const plates = {
   search: still('search', 0, 0.65, 'An amber catch marks a place to search. Who’s watching your back?'),
   scan: still('search', 1, 0.71, 'Keep looking around as you scan.', 'trace'),
   bolt: still('search', 2, 0.88, 'The bolt is one turn from open. This is the moment to check your cover.', 'work'),
-  find: still('search', 3, 0.55, 'The harness goes on the suit. The miner also pockets a flare.', 'found'),
+  find: still('search', 3, 0.55, 'The drill goes on the suit. A fuel tin tops up the tank.', 'found'),
   sweep: still('sweep', 3, 0.5, 'The wedge starts where you swept. Any closed lid in it could be answering.', 'plan'),
   servo: still('sweep', 5, 0.52, 'Green chevrons mark a boost for your suit. The cartridge fits itself.', 'found'),
   cell: still('cell', 0, 0.7, 'The blue cell in this cradle lights the whole region.'),

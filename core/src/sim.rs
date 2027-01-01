@@ -298,7 +298,7 @@ pub enum What {
     /// A region's receptacle has gone, and is dragging the grid down. Then somebody has cut it off.
     Shorted,
     CutOff,
-    /// For the searcher alone. Fuel added, or a flare if the tin would spill.
+    /// For the searcher alone. Fuel added, or none for a flare when those are awake.
     Provisioned,
     /// A miner put a kit back on the rack.
     KitReturned,

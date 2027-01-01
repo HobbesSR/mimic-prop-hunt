@@ -41,7 +41,7 @@ function frame(other) {
 const sections = {
   'Out on shift': [
     ['miner', 'Miner'], ['mimic', 'Mimic'], ['box', 'Searchable'], ['scan', 'Scanner'],
-    ['sonar', 'Sonar'], ['pinned', 'Pinned'], ['spray', 'Spray'], ['spore', 'Spore'], ['flare', 'Flare'], ['servo', 'Servo boost'],
+    ['sonar', 'Sonar'], ['pinned', 'Pinned'], ['spray', 'Spray'], ['spore', 'Spore'], ['servo', 'Servo boost'],
   ],
   'Bring it home': [
     ['lift', 'Lift'], ['call', 'Call box', 'lift'], ['cell', 'Power cell'], ['lamp', 'Light'], ['power', 'Grid'],
