@@ -656,8 +656,12 @@ impl Sim {
         }
 
         if now > b.until || b.stuck > 4.0 || !self.still_wants(i, b) {
-            if b.stuck > 4.0 {
-                b.avoid.push((b.path_to, now + BLOCK_RETRY));
+            // A miner can spend the whole job circling an item in reach
+            // without ever planning a route or standing still.
+            let missed = matches!(b.goal, Goal::Take(at) if now > b.until && me.pos.dist(at) < REACH);
+            if b.pause == 0.0 && (missed || b.stuck > 4.0) {
+                let at = if let Goal::Take(at) = b.goal { at } else { b.path_to };
+                b.avoid.push((at, now + BLOCK_RETRY));
             }
             // A breath between jobs: people stop, look round, and decide.
             let wall = matches!(b.goal, Goal::Visit(s) if self.map.stations[s].bay().is_some());
@@ -954,6 +958,7 @@ impl Sim {
         let b = &*b;
         let mut best = (f32::MIN, Goal::Idle);
         let mut consider = |score: f32, goal: Goal, taken: bool, rng: &mut Rng| {
+            if let Goal::Take(at) = goal && b.shuns(at, 1.0) { return; }
             let score = score + rng.range(0.0, 5.0) + self.own_work(b, goal) - if taken { 45.0 } else { 0.0 };
             if score > best.0 {
                 best = (score, goal);
@@ -1541,6 +1546,24 @@ mod tests {
         sim.actors[0].parts = true;
         let b = Brain::default();
         assert_eq!(sim.duty(0, &b, &sim.actors[0]), Some(Goal::Visit(valve)));
+    }
+
+    #[test]
+    fn a_miner_can_leave_a_pickup_it_cannot_reach() {
+        let mut sim = Sim::new(42, 1, 1);
+        let miner = &mut sim.actors[0];
+        let at = miner.pos + V2::facing(miner.yaw);
+        miner.kit = Kit::Harness;
+        sim.heaps.push((at, 2));
+        // This job started within reach, without planning a route.
+        miner.brain.go(Goal::Take(at), 0.0);
+        sim.step();
+        assert!(sim.actors[0].brain.shuns(at, 1.0));
+        let mut b = sim.actors[0].brain.clone();
+        assert_ne!(sim.choose(0, &mut b), Goal::Take(at));
+        sim.time += BLOCK_RETRY + DT;
+        sim.think(0);
+        assert!(!sim.actors[0].brain.shuns(at, 1.0));
     }
 
     #[test]
