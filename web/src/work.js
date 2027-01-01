@@ -64,6 +64,12 @@ const onCourse = (aim, target) => dot(aim, target) >= WORK_AIM;
 /** One tap or wrist motion steers one leg of the current mechanism. The
  * simulation still moves the hand at its usual speed and makes contact. */
 export class WorkInput {
+  constructor() {
+    this.work = null;
+    this.toward = null;
+    this.clear();
+  }
+
   clear() {
     this.pulling = false;
     this.nudge = 0;

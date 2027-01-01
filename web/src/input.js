@@ -28,7 +28,7 @@ export class Input {
       if (this.active && (e.code === 'Tab' || e.code === 'Space' || KEYS[e.code])) e.preventDefault();
       if (e.repeat) return;
       this.keys.add(e.code);
-      if (this.active && this.keys.has('KeyE')) this.hand.tap(e.code);
+      if (this.active && this.hand.work && this.keys.has('KeyE')) this.hand.tap(e.code);
       // A tap shorter than one step still counts.
       if (this.active && KEYS[e.code]) this.taps |= KEYS[e.code];
       this.onKey(e.code, true);
