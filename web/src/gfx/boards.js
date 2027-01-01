@@ -194,7 +194,7 @@ function tally(g, y, icon, title, ink, amount, required) {
   }
   g.globalAlpha = 1;
 }
-function readyToCall(g) {
+function readyToCall(g, left) {
   // The button is on the right-hand post, below this board.
   paint(g, 'cell', 32, 17, 99, INK.cell);
   paint(g, 'seam', 32, 137, 99, INK.amber);
@@ -206,7 +206,7 @@ function readyToCall(g) {
   g.font = lettering(66);
   g.textAlign = 'center';
   g.fillStyle = INK.enamel;
-  g.fillText('Call lift', 406, 225, 262);
+  g.fillText(left ? `Call lift · ${left}s` : 'Call lift', 406, 225, 262);
   arrow(g, 636, 128, 199, Math.PI * 0.75, INK.enamel);
 }
 
@@ -230,26 +230,27 @@ function countdown(g, open, seconds) {
 }
 
 export function liftBoard({ c, g, texture }, s, charge) {
+  const left = Math.ceil(s.lastCall || 0);
   g.fillStyle = INK.enamel;
   g.fillRect(0, 0, c.width, c.height);
   if (s.lift === LIFT_STATE.called || s.lift === LIFT_STATE.open) {
     countdown(g, s.lift === LIFT_STATE.open, Math.ceil(s.liftT));
   } else if (s.canCall) {
-    readyToCall(g);
+    readyToCall(g, left);
   } else {
     tally(g, 25, 'cell', 'Power cells', INK.cell, s.cores, s.coresNeeded);
     tally(g, 145, 'seam', 'Richium', INK.amber, s.ore, s.quota);
     g.fillStyle = '#364346';
     g.fillRect(539, 20, 4, 216);
-    const ink = charge < 25 ? INK.raw : INK.mist;
-    paint(g, 'power', 619, 16, 72, ink);
+    const ink = left ? INK.lift : charge < 25 ? INK.raw : INK.mist;
+    paint(g, left ? 'wait' : 'power', 619, 16, 72, ink);
     g.textAlign = 'center';
     g.font = lettering(38);
     g.fillStyle = INK.bone;
-    g.fillText('GRID', 655, 135);
+    g.fillText(left ? 'LAST CALL' : 'GRID', 655, 135, 200);
     g.fillStyle = ink;
     g.font = lettering(70);
-    g.fillText(`${charge}%`, 655, 212, 190);
+    g.fillText(left ? `${left}s` : `${charge}%`, 655, 212, 190);
   }
   texture.needsUpdate = true;
 }

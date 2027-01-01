@@ -18,7 +18,8 @@ use crate::workshop::{Kit, LeftTool, Works, Workshop};
 
 mod miner;
 
-pub const DT: f32 = 1.0 / 60.0;
+const STEPS_PER_SECOND: f32 = 60.0;
+pub const DT: f32 = 1.0 / STEPS_PER_SECOND;
 
 /// Input bits. `BTN` in web/src/core.js mirrors these.
 pub mod btn {
@@ -587,7 +588,7 @@ pub enum Outcome {
     Escaped = 1,
     /// Every miner was eaten.
     Eaten = 2,
-    /// The crew missed the lift in the dark. No rule ends a shift this way now, but its ending is still here.
+    /// The crew missed the last call for the lift.
     Dark = 3,
     /// The lift left without a free miner aboard.
     Abandoned = 4,
@@ -902,6 +903,7 @@ impl Sim {
             })
         })?;
         self.actors[seat].human = true;
+        self.actors[seat].brain.forget_role();
         self.actors[seat].before = u32::MAX;
         Some(seat)
     }
@@ -1055,9 +1057,14 @@ impl Sim {
         (self.cells_wanted() - self.cells_in() - (seated + carried + self.cores.len()) as i32).max(0)
     }
 
-    /// A cell in every socket and the quota in the cart. The lift asks for nothing else.
+    /// Seconds until shift change. Count steps so the last second and the last pull agree.
+    pub(crate) fn winch_left(&self) -> f32 {
+        (WINCH_CUTOFF - self.tick as f32 / STEPS_PER_SECOND).max(0.0)
+    }
+
+    /// A cell in every socket and the quota in the cart.
     pub fn can_call(&self) -> bool {
-        self.lift == Lift::Waiting && self.cells_in() >= self.cells_wanted() && self.ore >= self.quota
+        self.outcome == Outcome::Playing && self.lift == Lift::Waiting && self.cells_in() >= self.cells_wanted() && self.ore >= self.quota
     }
 
     /// How much of what the crew came down to load is loaded, from 0 to 1, cells and richium alike.
@@ -1331,6 +1338,9 @@ impl Sim {
     fn check_over(&mut self) {
         if !self.actors.iter().any(|a| a.team == Team::Miner && a.alive) {
             self.finish(Outcome::Eaten);
+        } else if self.lift == Lift::Waiting && self.winch_left() == 0.0 {
+            // Jobs on this step have had their turn. A call at the bell gets the whole ride.
+            self.finish(Outcome::Dark);
         }
     }
 
