@@ -654,7 +654,7 @@ impl Sim {
                 let lead = me.carrying() || b.lids.iter().any(|l| l.wanted(self) && l.at.dist(me.pos) < 9.0);
                 b.pause = now + if hurry || lead { self.rng.range(0.45, 1.8) } else { self.rng.range(1.2, 3.5) };
             }
-            if now < b.pause {
+            if self.lift == Lift::Waiting && now < b.pause {
                 input.yaw = turn(me.yaw, me.yaw + (now * 1.3 + i as f32 * 2.1).sin(), 1.8);
                 return input;
             }
@@ -790,7 +790,14 @@ impl Sim {
     fn still_wants(&self, i: usize, b: &Brain) -> bool {
         let a = &self.actors[i];
         match b.goal {
-            Goal::Survey(_) => !a.parts && a.ore == 0 && self.lift == Lift::Waiting,
+            Goal::Rescue(j) => self.actors[j].alive && matches!(self.actors[j].held, Held::Grappled(_))
+                && self.can_attempt_rescue(i, j),
+            Goal::Flee(p) => a.pos.dist(p) > 1.0,
+            Goal::Drop => a.carrying(),
+            Goal::Board => self.lift != Lift::Waiting || !self.can_call() && self.cores.is_empty(),
+            // The call ends ordinary errands, even one that could still be completed.
+            _ if self.lift != Lift::Waiting => false,
+            Goal::Survey(_) => !a.parts && a.ore == 0,
             Goal::Search(at) => b.lid(at).is_some_and(|p| a.cells > 0 && p.socket() && self.takes_cell(self.map.sector_at(at))
                 || (if p.cradle() { a.cell_room() } else { !a.laden() }) && p.wanted(self)),
             // Finish the armful, whatever somebody else has started on since.
@@ -805,7 +812,6 @@ impl Sim {
                 a.cells > 0 && self.takes_cell(region) && !b.lids.iter().any(|l| l.socket() && !b.shuns(l.at, 1.0) && self.map.sector_at(l.at) == region)
             }
             Goal::Flush(at) => !a.laden() && a.charges > 0 && !b.shuns(at, 3.0),
-            Goal::Drop => a.carrying(),
             Goal::Visit(s) => match self.offer(i, Focus::Station(s)) {
                 // One crimper is enough for anybody, and two of them reaching for it is a race.
                 Some(Job::Equip(_)) => (self.map.stations[s].what.kit() != a.kit
@@ -816,14 +822,14 @@ impl Sim {
                 Some(_) => true,
                 None => false,
             },
-            Goal::Rescue(j) => self.actors[j].alive && matches!(self.actors[j].held, Held::Grappled(_))
-                && self.can_attempt_rescue(i, j),
-            Goal::Flee(p) => a.pos.dist(p) > 1.0,
             Goal::Follow(j) => {
                 let other = &self.actors[j];
-                other.free_miner() && (other.human || self.last_load(other) || self.map.sector_at(other.pos) != BASE)
+                // A spare escort is for the load. Otherwise a minder who finishes a
+                // repair can turn to guard the escort and leave both waiting.
+                let escort = other.carrying() || b.role == Some(Role::Minder);
+                other.free_miner() && (other.human || self.last_load(other)
+                    || escort && self.map.sector_at(other.pos) != BASE)
             }
-            Goal::Board => self.lift != Lift::Waiting || !self.can_call() && self.cores.is_empty(),
             _ => false,
         }
     }
@@ -1333,6 +1339,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_called_lift_interrupts_errands_and_the_pause_between_them() {
+        for lift in [Lift::Called(30.0), Lift::Open(20.0)] {
+            for carrying in [false, true] {
+                let mut sim = Sim::new(42, 2, 0);
+                sim.lift = lift;
+                sim.time = 1.0;
+                let miner = &mut sim.actors[0];
+                miner.cells = i32::from(carrying);
+                miner.brain.go(Goal::Follow(1), 20.0);
+                miner.brain.pause = 10.0;
+                sim.think(0);
+                assert_eq!(sim.actors[0].brain.goal, if carrying { Goal::Drop } else { Goal::Board });
+            }
+        }
+    }
+
+    #[test]
+    fn a_called_lift_keeps_a_live_rescue_or_escape() {
+        let mut sim = Sim::new(42, 2, 1);
+        sim.lift = Lift::Called(30.0);
+        sim.grapple(2, 1, false);
+        sim.actors[0].charges = 1;
+        let mut brain = Brain { goal: Goal::Rescue(1), ..Brain::default() };
+        assert!(sim.still_wants(0, &brain));
+        brain.goal = Goal::Flee(sim.actors[0].pos + v2(4.0, 0.0));
+        assert!(sim.still_wants(0, &brain));
+    }
+
+    #[test]
     fn a_rider_goes_out_through_the_gate_to_help_a_friend() {
         let gate = LIFT + v2(0.0, LIFT_HALF);
         let side = LIFT - v2(LIFT_HALF, 0.0);
@@ -1559,6 +1594,27 @@ mod tests {
     }
 
     #[test]
+    fn a_spare_escort_moves_on_once_the_minder_has_used_the_kit() {
+        let mut sim = Sim::new(42, 3, 1);
+        let pump = sim.map.stations.iter().position(|s| s.what == Station::Machine && s.sector == EXCAVATION).unwrap();
+        sim.actors[0].pos = sim.map.stations[pump].pos;
+        sim.actors[1].pos = sim.actors[0].pos + v2(1.0, 0.0);
+        sim.actors[0].parts = true;
+        let escort = Brain { goal: Goal::Follow(0), role: Some(Role::Loader), ..Brain::default() };
+        assert!(sim.still_wants(1, &escort));
+
+        // The minder turns to watch their escort. Somebody has to lead.
+        sim.actors[0].parts = false;
+        let minder = Brain { goal: Goal::Follow(1), role: Some(Role::Minder), ..Brain::default() };
+        assert!(sim.still_wants(0, &minder));
+        assert!(!sim.still_wants(1, &escort));
+
+        // A person can still call someone along with empty hands.
+        sim.actors[0].human = true;
+        assert!(sim.still_wants(1, &escort));
+    }
+
+    #[test]
     fn one_miner_escorts_the_last_load_while_another_watches_the_route() {
         let mut sim = Sim::new(42, 3, 1);
         sim.dark.fill(true);
@@ -1577,6 +1633,7 @@ mod tests {
 
         sim.map.veins[deep].left = ORE_CAP - LOOSE + 2;
         assert_eq!(sim.choose(1, &mut b), Goal::Follow(0));
+        assert!(sim.still_wants(1, &Brain { goal: Goal::Follow(0), ..Brain::default() }));
         sim.actors[1].pos = sim.actors[0].pos + v2(1.0, 0.0);
         assert_eq!(sim.choose(2, &mut b), Goal::Board);
         let post = sim.guard_post(2, 0.0);
