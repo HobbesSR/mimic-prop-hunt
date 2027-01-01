@@ -248,7 +248,12 @@ impl Sim {
             self.emit(What::FlareThrown, To::All, i as f32, 0.0, flare.pos);
         }
         let a = &self.actors[i];
-        if hit(btn::DRAW) && a.tool != Tool::Spray && a.job != Job::Draw && a.charges > 0 {
+        // A wheel event may arrive after a pickup. Only a deliberate R may empty
+        // the miner's hands or interrupt work. Loads on harness hooks are safe.
+        let cycle = hit(btn::CYCLE) && !a.laden() && a.job == Job::None && !rack
+            && !down(btn::USE | btn::DROP | btn::DRAW | btn::ALT | btn::SWEEP);
+        let draw = hit(btn::DRAW) || cycle && matches!(a.tool, Tool::Hands | Tool::Scanner);
+        if draw && a.tool != Tool::Spray && a.job != Job::Draw && a.charges > 0 {
             self.empty_hands(i);
             self.actors[i].wait_release = down(btn::USE);
             self.actors[i].tool = Tool::Hands;
@@ -256,6 +261,9 @@ impl Sim {
             self.emit(What::Draw, To::All, i as f32, 0.0, self.actors[i].pos);
         } else if hit(btn::FIRE) && a.tool == Tool::Spray && a.charges > 0 && a.job != Job::Spray {
             self.start(i, Job::Spray, SPRAY_CAST);
+        } else if cycle {
+            // A pick stands in for the tool when the suit has no handheld kit.
+            self.actors[i].tool = if a.tool == Tool::Pick { Tool::Scanner } else { Tool::Pick };
         }
 
         if hit(btn::USE) && let Some(v) = self.can_pull(i) {

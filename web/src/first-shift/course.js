@@ -80,7 +80,7 @@ const press = station(STATION.kitBench, 1, 1.56, -0.27);
 const rack = station(STATION.kitBench, 1, 1.07, 0.27);
 const vise = station(STATION.bench, 4, 1.06);
 const draw = {
-  key: 'R', title: 'Draw your spray', hint: 'Let go of E. Tap R and wait for the can to come up.',
+  key: 'R', title: 'Draw your spray', hint: 'Let go of E. Tap R or scroll from the scanner. Wait for the can to come up.',
   demo: BTN.draw, passed: r => r.body.tool === TOOL.spray && r.now.me.job !== JOB.draw,
 };
 // Look down at what the pick has cut, and take hold of it.
@@ -362,7 +362,7 @@ const crew = [
       walkToCart,
       { ...pull('Load the cart', 'Hold E and tip it in. Watch the quota.', event('oreBanked'), load),
         guide: r => atCart(r) ? null : lookBack(r, cart) ?? walkToCart },
-      { ...draw, hint: 'Your arms are free again. Let go of E, then tap R and wait for the can to come up.' },
+      { ...draw, hint: 'Your arms are free again. Let go of E, then tap R or scroll from the scanner.' },
     ],
     failed: r => !r.now.me.charges ? 'The can is dry. Save a charge for when your arms are free.'
       : (r.index === 2 || r.index === 3) && !r.now.me.ore && !event('oreBanked')(r) ? 'You put the richium down. Drawing spray drops it, so keep hold until it’s in the cart.' : '',

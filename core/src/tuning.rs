@@ -492,6 +492,8 @@ pub const SPRAY_SPLASH: f32 = 0.9;
 /// Cosine of the spray cone's half angle.
 pub const SPRAY_CONE: f32 = 0.86;
 pub const DRAW_SPRAY: f32 = 0.28;
+/// Seconds of quiet between wheel gestures. A trackpad keeps sending events as it slows down.
+pub const WHEEL_PAUSE: f32 = 0.16;
 /// Cautious miners prepare near the end of a pause. Other miners wait for a threat or rescue.
 pub const DRAW_CAUTION: f32 = 0.35;
 pub const DRAW_AHEAD: f32 = 4.0;

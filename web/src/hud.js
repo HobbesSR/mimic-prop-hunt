@@ -1057,7 +1057,10 @@ export class Hud {
     else if (m.job === JOB.spray) state = 'Cycling';
     else if (!m.charges) state = 'Empty';
     else if (m.job === JOB.draw) state = 'Drawing…';
-    else if (me.tool !== TOOL.spray) state = `<kbd>R</kbd> ${m.laden ? 'Drop & draw' : 'Draw'}`;
+    else if (me.tool !== TOOL.spray) {
+      if (m.laden) state = '<kbd>R</kbd> Drop & draw';
+      else state = m.job || me.tool === TOOL.pick ? '<kbd>R</kbd> Draw' : '<kbd>R</kbd> or scroll';
+    }
     this.#say('#can', state === 'Ready' ? `${gesture('Left mouse')} Ready` : state, true);
     this.#class('#can', 'ready', state === 'Ready');
   }

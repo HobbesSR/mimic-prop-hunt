@@ -526,6 +526,51 @@ fn drawing_interrupts_search_and_held_fire_waits_for_the_spray() {
 }
 
 #[test]
+fn cycling_hands_uses_the_normal_draw_and_never_costs_a_load() {
+    let (mut sim, i, _) = stage();
+    let cycle = |sim: &mut Sim| {
+        press(sim, i, btn::CYCLE);
+        sim.step();
+        press(sim, i, 0);
+        sim.step();
+    };
+    cycle(&mut sim);
+    assert_eq!(sim.actors[i].tool, Tool::Pick);
+    cycle(&mut sim);
+    assert_eq!(sim.actors[i].tool, Tool::Scanner);
+    let charges = sim.actors[i].charges;
+    cycle(&mut sim);
+    assert_eq!(sim.actors[i].job, Job::Draw);
+    cycle(&mut sim);
+    run(&mut sim, DRAW_SPRAY);
+    assert_eq!(sim.actors[i].tool, Tool::Spray);
+    assert_eq!(sim.actors[i].charges, charges);
+    assert_eq!(sim.events.iter().filter(|e| e.what == What::Draw).count(), 1);
+    sim.actors[i].tool = Tool::Hands;
+    for (cells, ore, parts) in [(1, 0, false), (0, 2, false), (0, 0, true)] {
+        let a = &mut sim.actors[i];
+        (a.cells, a.ore, a.parts) = (cells, ore, parts);
+        cycle(&mut sim);
+        let a = &sim.actors[i];
+        assert_eq!((a.cells, a.ore, a.parts, a.job, a.tool), (cells, ore, parts, Job::None, Tool::Hands));
+    }
+    assert!(sim.parts.is_empty() && sim.heaps.is_empty() && sim.cores.is_empty());
+    press(&mut sim, i, btn::DRAW);
+    sim.step();
+    assert!(!sim.actors[i].parts && sim.parts.len() == 1 && sim.actors[i].job == Job::Draw);
+    run(&mut sim, DRAW_SPRAY);
+    (sim.actors[i].kit, sim.actors[i].cells, sim.actors[i].tool) = (Kit::Harness, 2, Tool::Hands);
+    cycle(&mut sim);
+    assert_eq!(sim.actors[i].job, Job::Draw);
+    assert_eq!(sim.actors[i].cells, 2);
+    run(&mut sim, DRAW_SPRAY);
+    sim.actors[i].charges = 0;
+    sim.actors[i].tool = Tool::Scanner;
+    cycle(&mut sim);
+    assert_eq!(sim.actors[i].tool, Tool::Pick);
+}
+
+#[test]
 fn mining_leaves_the_pick_equipped_until_drawn() {
     let (mut sim, miner, _) = stage();
     let vein = &sim.map.veins[0];

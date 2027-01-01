@@ -36,6 +36,7 @@ pub mod btn {
     pub const HAND: u32 = 1024;
     pub const DRAW: u32 = 2048;
     pub const SWEEP: u32 = 4096;
+    pub const CYCLE: u32 = 8192;
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -98,6 +99,7 @@ pub enum Tool {
     Hands,
     Spray,
     Pick,
+    Scanner,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

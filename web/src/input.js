@@ -1,5 +1,5 @@
 // Keyboard and mouse. `sample()` is called once per simulation step.
-import { BTN } from './core.js';
+import { BTN, WHEEL_PAUSE } from './core.js';
 import { clamp } from './session.js';
 
 // Ctrl is deliberately unused: Ctrl+W would close the tab mid-chase.
@@ -43,6 +43,14 @@ export class Input {
     });
     addEventListener('mouseup', (e) => { this.mouse &= ~(e.button === 0 ? BTN.fire : e.button === 2 ? BTN.alt : 0); });
     addEventListener('contextmenu', (e) => { if (this.active) e.preventDefault(); });
+    let lastWheel = -Infinity;
+    addEventListener('wheel', (e) => {
+      if (!this.active || !this.locked || e.ctrlKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      // Either direction advances. Include the tail of a trackpad swipe in the same gesture.
+      if (e.timeStamp - lastWheel >= WHEEL_PAUSE * 1000) this.taps |= BTN.cycle;
+      lastWheel = e.timeStamp;
+    }, { passive: false });
     addEventListener('mousemove', (e) => {
       if (!this.active || !this.locked) return;
       // Browsers sometimes report one enormous jump just after locking.
