@@ -247,6 +247,9 @@ impl Sim {
             Team::Mimic => self.think_mimic(i, &mut b),
         };
         let me = &self.actors[i];
+        if me.team == Team::Miner && input.buttons & btn::ALT != 0 {
+            self.steady_scan(i, &mut input);
+        }
         // The next tool can arrive in the vise before we leave the bench.
         // Lift the hand even when the destination and job are identical.
         if me.wait_release {
@@ -407,21 +410,40 @@ impl Sim {
         Some(dir)
     }
 
-    /// If we pushed into the same spot twice, risk a charge there. Drawing
-    /// still costs whatever was in our hands and a solid box can waste the shot.
-    fn spray_obstruction(&self, i: usize, b: &mut Brain, me: &Actor, input: &mut Input) -> bool {
+    /// Risk a charge on a repeated block. With an empty can, only a box we
+    /// have actually seen sealing the passage is worth a scan.
+    fn probe_obstruction(&self, i: usize, b: &mut Brain, me: &Actor, input: &mut Input) -> bool {
+        if matches!(b.goal, Goal::Rescue(_)) { return false; }
+        // A reading can outlast the failed step that prompted it.
+        if let Job::Scan(h) = me.job {
+            let Some(at) = b.at_doorway(me.pos) else { return false };
+            if self.prop(h).is_none_or(|p| p.pos != at) { return false; }
+            input.pitch = me.pitch;
+            input.buttons |= btn::ALT;
+            return true;
+        }
         let Some(at) = b.obstruction(self.time) else { return false };
         if b.stuck <= BLOCK_PROBE || b.detour.is_none_or(|(_, until)| self.time < until)
-            || me.charges == 0 || !matches!(me.job, Job::None | Job::Draw) || matches!(b.goal, Goal::Rescue(_))
+            || !matches!(me.job, Job::None | Job::Draw)
         {
             return false;
         }
         let aim = (at - me.pos).norm();
         // Aim at the centre of a known box, but measure reach to its face.
-        let gap = b.obstacles.iter().find(|prop| prop.c == at)
-            .map_or_else(|| at.dist(me.pos), |prop| prop.push(me.pos).0);
+        let obstacle = b.obstacles.iter().find(|prop| prop.c == at);
+        let gap = obstacle.map_or_else(|| at.dist(me.pos), |prop| prop.push(me.pos).0);
         if gap >= BLOCK_REACH || V2::facing(me.yaw).dot(aim) <= 0.5 {
             return false;
+        }
+        if me.charges == 0 {
+            let Some(prop) = obstacle else { return false };
+            if b.at_doorway(me.pos) != Some(at) || me.fuel < self.tune().scan_fuel { return false; }
+            self.look(i, input, at, prop.h * 0.6, 7.0);
+            if let Some(h) = self.suspect(i).filter(|&h| self.prop(h).is_some_and(|p| p.pos == at)) {
+                if self.already_read(i, h, at) { return false; }
+                input.buttons |= btn::ALT;
+            }
+            return true;
         }
         self.look(i, input, at, 0.75, 7.0);
         if me.tool != Tool::Spray {
@@ -617,7 +639,7 @@ impl Sim {
         if threat.is_none() && self.clear_spore(i, b, &me, &mut input) {
             return input;
         }
-        if self.spray_obstruction(i, b, &me, &mut input) || self.cover(i, b, &me, &mut input) {
+        if self.probe_obstruction(i, b, &me, &mut input) || self.cover(i, b, &me, &mut input) {
             return input;
         }
 
@@ -1598,6 +1620,29 @@ mod tests {
         hunter.set = 1.0;
     }
 
+    #[test]
+    fn the_scanner_stays_on_the_visible_edge_of_a_locker() {
+        let mut sim = Sim::new(42, 1, 2);
+        sim.tick = 11; // Look for lids on the next step.
+        let pos = v2(10.0, 32.0);
+        let locker = pos - v2(0.0, 2.0);
+        hide_as(&mut sim.actors[1], locker, LOCKER, 0.0);
+        hide_as(&mut sim.actors[2], pos + v2(0.54, -1.0), VENDOR, 0.0);
+        let miner = &mut sim.actors[0];
+        miner.pos = pos;
+        miner.yaw = 0.15;
+        miner.brain.go(Goal::Search(locker), 10.0);
+        miner.brain.judged = Some(true);
+        sim.actors[0].focus = sim.aim(0, REACH);
+        assert_eq!(sim.suspect(0), Some(DISGUISED + 1));
+        // The usual turn towards the middle would hit the vending machine.
+        assert_eq!(sim.aim_at(0, SCAN_RANGE, 0.0, 0.0), Focus::Prop(DISGUISED + 2));
+        for _ in 0..5 {
+            sim.step();
+            assert_eq!(sim.actors[0].job, Job::Scan(DISGUISED + 1));
+        }
+    }
+
     fn crossing_a_passage(miners: usize, kind: u8, yaw: f32) -> (Sim, V2) {
         let mut sim = Sim::new(42, miners, 1);
         let to = v2(10.0, 35.0);
@@ -1779,6 +1824,56 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_can_leaves_one_scan_at_the_doorway() {
+        let mut sim = sealed_passage();
+        sim.actors[0].charges = 0;
+        sim.actors[0].cells = 1;
+        let mut readings = 0;
+        for _ in 0..(7.0 / DT) as usize {
+            let seq = sim.event_seq;
+            sim.step();
+            for event in sim.events.iter().rev().take_while(|e| e.seq > seq) {
+                if event.what == What::ScanStart && event.a == 0.0 {
+                    assert!(sim.time >= BLOCK_DELAY + BLOCK_STEP);
+                    assert_eq!(event.b as usize, DISGUISED + 5);
+                    // The route's short memory can expire before a late-act reading finishes.
+                    sim.actors[0].brain.blocked = None;
+                    readings += 1;
+                }
+            }
+        }
+        assert_eq!(readings, 1);
+        assert_eq!(sim.actors[0].cells, 1);
+        assert!(sim.actors[5].tag > 0.0 || sim.cleared.iter().any(|c| c.0 == DISGUISED + 5 && c.2 == 0));
+    }
+
+    #[test]
+    fn the_miner_checks_a_real_obstruction_until_their_own_clear_reading() {
+        let mut sim = Sim::new(14, 2, 1);
+        let h = sim.shop.cases[0];
+        let prop = &sim.map.props[h];
+        let pos = prop.front(1.0);
+        let mut b = Brain {
+            path: vec![pos], doorway: Some(prop.pos), obstacles: vec![prop.solid()],
+            blocked: Some((prop.pos, BLOCK_MEMORY)), detour: Some((1.0, 0.0)),
+            stuck: BLOCK_PROBE + DT, ..Brain::default()
+        };
+        let me = &mut sim.actors[0];
+        me.pos = pos;
+        me.charges = 0;
+        me.yaw = (prop.pos - pos).yaw();
+        me.pitch = (prop.solid().h * 0.6 - me.eye()).atan2(prop.pos.dist(pos));
+        assert_eq!(sim.suspect(0), Some(h));
+
+        let mut input = Input::default();
+        sim.cleared.push((h, 10.0, 1));
+        assert!(sim.probe_obstruction(0, &mut b, &sim.actors[0], &mut input));
+        assert_eq!(input.buttons, btn::ALT);
+        sim.cleared[0].2 = 0;
+        assert!(!sim.probe_obstruction(0, &mut b, &sim.actors[0], &mut Input::default()));
+    }
+
+    #[test]
     fn a_door_opening_during_the_wait_cancels_the_probe() {
         let mut sim = sealed_passage();
         sim.actors[0].pos.z += 3.0;
@@ -1886,27 +1981,27 @@ mod tests {
         assert_eq!(b.step_aside(&sim.map, DT, me.pos, to, dir), dir);
         b.obstacles.clear();
         assert_eq!(b.step_aside(&sim.map, 2.0 * DT, me.pos, to, dir), alternate);
-        assert!(!sim.spray_obstruction(0, &mut b, &me, &mut input));
+        assert!(!sim.probe_obstruction(0, &mut b, &me, &mut input));
         assert!(b.obstruction(BLOCK_MEMORY).is_none());
 
         // The block must still be in front of the miner and worth the risk.
         sim.time = BLOCK_STEP + DT;
         me.tool = Tool::Spray;
         me.yaw += PI;
-        assert!(!sim.spray_obstruction(0, &mut b, &me, &mut input));
+        assert!(!sim.probe_obstruction(0, &mut b, &me, &mut input));
         me.yaw = input.yaw;
         b.goal = Goal::Rescue(1);
-        assert!(!sim.spray_obstruction(0, &mut b, &me, &mut input));
+        assert!(!sim.probe_obstruction(0, &mut b, &me, &mut input));
         b.goal = Goal::Search(to);
         me.charges = 0;
-        assert!(!sim.spray_obstruction(0, &mut b, &me, &mut input));
+        assert!(!sim.probe_obstruction(0, &mut b, &me, &mut input));
         let other = b.step_aside(&sim.map, sim.time, me.pos, to, dir);
         assert!(alternate.dot(other) < 0.0);
 
         // Even with no hunter at the guessed spot, the same push risks a shot.
         sim.time += BLOCK_STEP + DT;
         me.charges = 1;
-        assert!(sim.spray_obstruction(0, &mut b, &me, &mut input));
+        assert!(sim.probe_obstruction(0, &mut b, &me, &mut input));
         assert_ne!(input.buttons & btn::FIRE, 0);
         assert!(b.obstruction(sim.time).is_none());
     }
