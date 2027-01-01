@@ -86,6 +86,8 @@ pub struct Chronicle {
     /// The hiding spell each actor is in the middle of.
     open: Vec<Option<usize>>,
     seen: u32,
+    /// Hunters that have crossed a living miner's sight line, even in disguise.
+    sighted: u16,
 }
 
 impl Chronicle {
@@ -100,6 +102,12 @@ impl Chronicle {
             self.hear(e, sim.time, &mut ends);
         }
         for (i, a) in sim.actors.iter().enumerate() {
+            if a.team == Team::Mimic && a.alive && self.sighted & (1 << i) == 0
+                && let Some((j, _)) = sim.actors.iter().enumerate().find(|(j, m)| !m.escaped && sim.miner_sees(*j, i))
+            {
+                self.sighted |= 1 << i;
+                self.beats.push(Beat { time: sim.time, what: What::FirstSight, a: i as f32, b: j as f32, pos: a.pos });
+            }
             // Only the finished report can pair the two private readings. Never emit a live event.
             if a.sweep.tick == sim.tick && let Some(h) = a.sweep.source && h >= DISGUISED {
                 self.beats.push(Beat {

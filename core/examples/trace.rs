@@ -1,13 +1,14 @@
 //! Print what happened in one bot match, and what every miner set out to do.
 //!
 //!     cargo run --release --example trace -- [index] [miners] [mimics] [until]
+use mimic_core::dormant::Awake;
 use mimic_core::sim::*;
 
 fn main() {
     let args: Vec<usize> = std::env::args().skip(1).map(|a| a.parse().unwrap()).collect();
     let get = |i: usize, d: usize| args.get(i).copied().unwrap_or(d);
     let (index, miners, mimics, until) = (get(0, 0), get(1, 4), get(2, 3), get(3, 600));
-    let mut sim = Sim::new(index as u32 * 7919 + 13, miners, mimics);
+    let mut sim = Sim::shift(index as u32 * 7919 + 13, miners, mimics, Awake::PLAYED);
     println!("dark {:?} line {:?}", sim.dark, sim.gas.line);
     let mut goals = vec![String::new(); miners + mimics];
     let mut last = 0;

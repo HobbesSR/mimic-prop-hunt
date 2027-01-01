@@ -3,7 +3,7 @@
 import { readFile } from 'node:fs/promises';
 import { Vector3 } from 'three';
 import './load-models.mjs';
-import { RIDE, TICK, decode, loadCore } from '../web/src/core.js';
+import { DESCENT_STEPS, RIDE, TICK, decode, loadCore } from '../web/src/core.js';
 import { atHandle } from '../web/src/gfx/crew.js';
 import { CRADLE } from '../web/src/gfx/cell.js';
 import { MinerBody } from '../web/src/gfx/creatures.js';
@@ -63,6 +63,7 @@ function animate(suit, pose, position, scenery, snap, event) {
 
 for (let seed = first; seed < first + count; seed++) {
   const game = core.newGame(seed, miners, mimics);
+  game.descend(DESCENT_STEPS);
   const scenery = game.scenery(), crew = new CrewSpacing(props);
   const suits = [];
   let seq = 0;

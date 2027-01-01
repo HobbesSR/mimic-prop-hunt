@@ -437,6 +437,7 @@ export class Hud {
       }
       if (s.me.site && !s.clouds.some(c => c.own && c.stage)) return ['Plant a spore', 'Aim low near a machine.', null, ['target', 'G', 'spore']];
       const shell = disguise(me.kind);
+      if (s.landingIn && s.me.set >= 1) return ['In position', 'Listen for the lift.', null, [shell.folded, 'Wait', 'emptyLift']];
       if (s.me.lure && s.me.canSignal) {
         if (!s.me.calling) return ['Lure a miner', 'Imitate a lost gear tag.', null, [shell.folded, 'E', 'scan']];
         if (s.me.lure.focus < 1) return ['Concentrating', 'Stay folded. Sonar breaks the signal.', null, [shell.folded, 'Wait', 'scan']];
@@ -910,7 +911,8 @@ export class Hud {
 
     if (me.mimic) {
       this.#say('#shape', me.native ? STRAINS[me.strain] : cap(KINDS[me.kind].says) + (me.used ? ', opened' : ''));
-      $('#blend').hidden = $('#sonar').hidden = me.native;
+      $('#blend').hidden = me.native;
+      $('#sonar').hidden = me.native || s.landingIn > 0;
       // The darker it is, the faster it goes.
       $('#dark').hidden = m.set >= 1 || !alive;
       $('#dark').style.setProperty('--v', 1 - me.exposure);
@@ -1014,7 +1016,8 @@ export class Hud {
    */
   #pod(dt, view, me, alive) {
     const m = view.snap.me, pod = this.pod, box = $('#pod');
-    const growing = me.mimic && alive && !me.native && m.set >= 1 && !view.snap.outcome, v = growing ? m.incubation : 0;
+    const growing = me.mimic && alive && !me.native && m.set >= 1 && !view.snap.outcome && !view.snap.landingIn;
+    const v = growing ? m.incubation : 0;
     // Getting up lets it wither where it was. Planting takes it away.
     const planted = pod.v >= 1 && growing && v < 0.5;
     if (!growing && pod.v > 0.04 && !pod.lost) pod.lost = 1.2;

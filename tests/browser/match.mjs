@@ -73,6 +73,8 @@ export async function wholeMatch(team) {
     });
     await page.evaluate(() => window.__resumeMatchFrames());
     assert.ok(end.outcome > 0 && end.title && end.rows >= 9 && end.titles >= 2 && end.places > 0, JSON.stringify(end));
+    const openings = await page.locator('#over-table td:first-child[title]').evaluateAll(cells => cells.map(c => c.title));
+    assert.ok(openings.length > 0 && openings.every(t => t.includes('First fold') && t.includes('miner’s view')));
     // Let the player see the whole mine before choosing any close-ups.
     assert.equal(await page.getAttribute('#watch-whole', 'aria-pressed'), 'true');
     assert.equal(await page.getAttribute('#watch-cuts', 'aria-pressed'), 'false');

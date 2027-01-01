@@ -263,6 +263,10 @@ export class Renderer {
     this.hoistway = Array.from({ length: 9 }, (_, i) => add(model('lift.hoistway'), LIFT.x, HOISTWAY.from + i * HOISTWAY.step, LIFT.z));
     for (const m of this.hoistway) m.layers.disable(1);
     this.gate = add(model('lift.gate'), LIFT.x, 0, LIFT.z + LIFT.half);
+    // The level plan puts the Shaft doorway first, before the generated branches.
+    const mouth = scenery.doors[0];
+    this.shutter = add(model('lift.gate'), mouth.x, 0, mouth.z, mouth.alongX ? Math.PI / 2 : 0);
+    this.shutter.scale.x = mouth.half / LIFT.half;
     this.spinners = new Spinners(add);
     this.platform = add(model('lift.platform'), LIFT.x, 9, LIFT.z, 0, objectMaterial({ deck: true }));
     this.#board();
@@ -1078,6 +1082,8 @@ export class Renderer {
   }
 
   #cage(s, stage, mix, dt = Infinity) {
+    this.shutter.visible = s.landingIn > 0;
+    if (this.shutter.visible) this.shutter.position.y = 2.75 * (1 - clamp(s.landingIn / 0.4, 0, 1));
     const open = s.lift === LIFT_STATE.open;
     const y = s.lift === LIFT_STATE.waiting ? 9
       : s.lift === LIFT_STATE.called ? clamp((s.liftT - 0.6) * 0.95, 0, 9)
@@ -1335,8 +1341,7 @@ export class Renderer {
     shared.uEcho.value = Math.max(want, lerp(shared.uEcho.value, want, ease(9, dt)));
     if (want === 0 && shared.uEcho.value < 0.004) shared.uEcho.value = 0;
     if (stage) shared.uEcho.value = stage.echo;
-    const ear = stage?.ear ?? me;
-    if (ear) shared.uSelf.value.set(ear.x, 0.5, ear.z);
+    if (me) shared.uSelf.value.set(me.x, 0.5, me.z);
     for (const p of this.panels) p.visible = shared.uEcho.value < 0.5;
     this.pings = this.pings.filter((p) => {
       if (p.privateTo != null && (p.privateTo !== snap.slot || want < 1 || !snap.me.ringing)) return false;
@@ -1348,7 +1353,7 @@ export class Renderer {
       const radius = p.t * p.speed, fade = clamp(1 - (radius - p.range * 0.4) / (p.range * 0.6 + 2.5 / p.tail), 0, 1);
       if (p.sonar === snap.slot) shared.uSweep.value.set(p.x, p.z, radius, p.range);
       // Rock muffles: a sound from the next room is a smudge, not a map.
-      p.clear ??= ear ? (this.game.reach(p.x, p.z, ear.x, ear.z) > 0.95 ? 1 : 0.4) : 1;
+      p.clear ??= me ? (this.game.reach(p.x, p.z, me.x, me.z) > 0.95 ? 1 : 0.4) : 1;
       shared.uPing.value[i].set(p.x, p.z, Math.min(radius, p.range), p.strength * fade * p.clear);
       shared.uPingColor.value[i].set(...p.color, p.tail);
     });

@@ -2,6 +2,7 @@
 #[path = "balance/contact.rs"]
 mod contact;
 
+use mimic_core::dormant::Awake;
 use mimic_core::sim::*;
 use std::collections::BTreeMap;
 
@@ -19,7 +20,7 @@ impl Hide {
         self.ticks += 1;
         self.contact = self.contact || contact::touched(sim, m);
         let hunter = &sim.actors[m];
-        if self.contact || !sim.tick.is_multiple_of(6) || sim.cells_in() >= sim.cells_wanted() || !Sim::tempting(&hunter.disguise()) {
+        if sim.descending() || self.contact || !sim.tick.is_multiple_of(6) || sim.cells_in() >= sim.cells_wanted() || !Sim::tempting(&hunter.disguise()) {
             return;
         }
         let mut eligible = [false; 3];
@@ -105,7 +106,7 @@ fn main() {
     let mut nearest = [0u32; 8];
     let mut brushes = 0;
     for seed in start..start + count {
-        let mut sim = Sim::new(seed as u32 * 7919 + 13, miners, mimics);
+        let mut sim = Sim::shift(seed as u32 * 7919 + 13, miners, mimics, Awake::PLAYED);
         let mut was = vec![false; miners + mimics];
         let mut active = vec![None; miners + mimics];
         while sim.outcome == Outcome::Playing && sim.tick < 60 * 1200 {

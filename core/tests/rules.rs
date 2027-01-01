@@ -190,6 +190,84 @@ fn a_cell_can_be_borrowed_back_from_the_lift_until_the_winch_has_hold_of_it() {
 }
 
 #[test]
+fn the_hive_can_copy_and_set_while_the_lift_is_descending() {
+    let (mut sim, miner, hunter) = stage();
+    sim.descend(DESCENT_STEPS);
+    let landed = sim.actors[miner].clone();
+    let mut snap = Vec::new();
+    mimic_core::snapshot::write(&sim, hunter, 0, &mut snap);
+    assert_eq!(snap[24], 1.0, "the crew have not arrived");
+    assert_eq!((snap[76] / DT).round() as u32, DESCENT_STEPS);
+    let facing = sim.actors[hunter].yaw;
+    sim.steer(miner, Input { seq: 4, buttons: btn::FIRE, mz: 1.0, ..Input::default() });
+    press(&mut sim, hunter, btn::USE);
+    sim.step();
+    assert!(matches!(sim.actors[hunter].job, Job::Morph(_)));
+    press(&mut sim, hunter, 0);
+    while sim.actors[hunter].native && sim.descending() { sim.step(); }
+    press(&mut sim, hunter, btn::SET);
+    sim.step();
+    press(&mut sim, hunter, 0);
+    while !sim.actors[hunter].hidden() && sim.descending() { sim.step(); }
+    assert!(sim.descending() && sim.actors[hunter].hidden());
+    assert_eq!(sim.actors[hunter].yaw, facing);
+    press(&mut sim, hunter, btn::ALT | btn::FIRE | btn::FLARE | btn::USE);
+    sim.step();
+    let a = &sim.actors[hunter];
+    assert!(a.hidden() && !a.calling);
+    assert_eq!((a.sonar, a.incubation), (0.0, 0.0));
+    assert!(!sim.miner_sees(miner, hunter));
+    mimic_core::snapshot::write(&sim, miner, 0, &mut snap);
+    assert_eq!((snap[24], snap[25], snap[29]), (3.0, 0.0, 0.0));
+    press(&mut sim, hunter, 0);
+    while sim.descending() { sim.step(); }
+    assert_eq!((sim.tick, sim.shift_tick), (DESCENT_STEPS, 0));
+    assert_eq!((sim.clock, sim.sabotage, sim.act), (CLOCK, FIRST_CUT, 0));
+    let a = &sim.actors[miner];
+    assert_eq!((a.pos, a.fuel, a.charges, a.input.seq), (landed.pos, landed.fuel, landed.charges, 0));
+    mimic_core::snapshot::write(&sim, miner, 0, &mut snap);
+    assert_eq!(snap[29], 0.0, "a late packet does not give away a fold");
+    sim.descend(DESCENT_STEPS);
+    sim.step();
+    assert!(!sim.descending() && sim.clock < CLOCK && sim.sabotage < FIRST_CUT);
+    assert_eq!(sim.shift_tick, 1);
+    assert_eq!(sim.actors[miner].pos, landed.pos);
+}
+
+#[test]
+fn the_report_remembers_first_sight_from_landing_even_under_a_disguise() {
+    let (mut sim, miner, hunter) = stage();
+    sim.descend(DESCENT_STEPS);
+    face_off(&mut sim, miner, hunter, 4.0);
+    sim.actors[miner].lamp = true;
+    while sim.descending() {
+        assert!(!sim.miner_sees(miner, hunter));
+        sim.step();
+    }
+    let landed = sim.time;
+    assert!(sim.actors[hunter].hidden() && sim.miner_sees(miner, hunter));
+    assert!(sim.chronicle.hides.iter().any(|h| h.slot == hunter && h.from < landed));
+    run(&mut sim, 0.5);
+    let sightings: Vec<_> = sim.chronicle.beats.iter().filter(|b| b.what == What::FirstSight)
+        .map(|b| (b.time, b.a as usize, b.b as usize)).collect();
+    assert_eq!(sightings, [(landed, hunter, miner)]);
+    assert!(!sim.events.iter().any(|e| e.what == What::FirstSight));
+}
+
+#[test]
+fn the_shaft_stays_clear_until_landing() {
+    let (mut sim, _miner, hunter) = stage();
+    let (x, z, _, _) = LIFT_DOORS[0];
+    sim.actors[hunter].pos = v2(x, z + 1.0);
+    sim.descend(60);
+    sim.steer(hunter, Input { mz: 1.0, yaw: 0.0, ..Input::default() });
+    while sim.descending() { sim.step(); }
+    assert!(sim.actors[hunter].pos.z > z);
+    run(&mut sim, 0.75);
+    assert!(sim.actors[hunter].pos.z < z);
+}
+
+#[test]
 fn last_call_reaches_both_sides_and_a_loaded_lift_still_needs_the_call() {
     let end = (WINCH_CUTOFF / DT).round() as u32;
     let warning = (LAST_CALL / DT).round() as u32;
@@ -203,12 +281,14 @@ fn last_call_reaches_both_sides_and_a_loaded_lift_still_needs_the_call() {
         load_lift(&mut sim, 0);
         if dark { sim.grid = 0.0; }
         sim.clock = 0.0;
-        sim.tick = end - warning - 1;
+        sim.tick = end;
+        assert_eq!(seconds(&sim, miner), 0.0, "a staged film clock does not start last call");
+        sim.shift_tick = end - warning - 1;
         assert_eq!(seconds(&sim, miner), 0.0);
         sim.step();
         assert_eq!(seconds(&sim, miner), LAST_CALL);
         assert_eq!(seconds(&sim, hunter), LAST_CALL);
-        sim.tick = end - 2;
+        sim.shift_tick = end - 2;
         sim.step();
         assert!(sim.can_call() && seconds(&sim, miner) > 0.0);
         sim.step();
@@ -226,15 +306,15 @@ fn a_call_completed_on_the_last_step_gets_a_full_trip() {
         let (mut sim, miner, _) = stage();
         load_lift(&mut sim, 0);
         let call = station(&sim, Station::Lift);
-        sim.tick = tick;
+        sim.shift_tick = tick;
         common::drive_job(&mut sim, miner, call);
         assert_eq!(sim.lift, Lift::Called(LIFT_ETA));
         sim
     };
     // Time the same dial, then start it just early enough to finish on the bell.
     let end = (WINCH_CUTOFF / DT).round() as u32;
-    let mut sim = call_at(end - call_at(0).tick);
-    assert_eq!(sim.tick, end);
+    let mut sim = call_at(end - call_at(0).shift_tick);
+    assert_eq!(sim.shift_tick, end);
     run(&mut sim, LIFT_ETA + 0.2);
     assert!(matches!(sim.lift, Lift::Open(_)));
     sim.actors[0].pos = LIFT;
@@ -274,6 +354,13 @@ fn no_hunter_can_pass_for_a_cradle() {
     (a.pos, a.yaw, a.pitch) = (front, (at - front).yaw(), -0.6);
     assert_eq!(sim.aim(miner, SCAN_RANGE), Focus::Prop(h));
     assert_eq!(sim.suspect(miner), None);
+}
+
+#[test]
+fn a_hatchling_faces_a_shell_it_can_copy_even_beside_a_cradle() {
+    let mut sim = Sim::new(308854, 4, 3);
+    let hunter = sim.join(Team::Mimic).unwrap();
+    assert!(matches!(sim.offer(hunter, sim.actors[hunter].focus), Some(Job::Morph(_))));
 }
 
 #[test]

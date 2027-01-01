@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import {
-  AWAKE, BLOWS, BTN, CART_ROLL, CRADLES_LEAST, DIAL_SPEED, DISGUISED, EMERGENCY, GAS, GRIP, HARNESS_SLACK,
+  AWAKE, BLOWS, BTN, CART_ROLL, CRADLES_LEAST, DESCENT_STEPS, DIAL_SPEED, DISGUISED, EMERGENCY, GAS, GRIP, HARNESS_SLACK,
   HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LOOSE, ORE_CAP, PICK_RADIUS, PICK_SPEED, PULLS, PULL_ARC, QUARTERS,
   SEAR, SIZE, STATION, TICK, WHAT, WORK_AIM, WORK_EARLY, WORK_NUDGE, WORK_PAUSE, WORK_SWIPE, WORK_TURN,
   decode, isReport, loadCore, readReport, waking,
@@ -143,7 +143,7 @@ test('names and numbers copied from Rust still match it', async () => {
     }
   };
   check(await rust('tuning.rs'), {
-    CRADLES_LEAST, DIAL_SPEED, HARNESS_SLACK, KIT_RACK, LOOSE, ORE_CAP, PICK_RADIUS, PICK_SPEED, PULL_ARC, SEAR,
+    CRADLES_LEAST, DESCENT_STEPS, DIAL_SPEED, HARNESS_SLACK, KIT_RACK, LOOSE, ORE_CAP, PICK_RADIUS, PICK_SPEED, PULL_ARC, SEAR,
     WORK_AIM, WORK_EARLY, WORK_NUDGE, WORK_PAUSE, WORK_SWIPE, WORK_TURN,
   });
   check(await rust('light.rs'), { EMERGENCY, VY: SIZE.ty, LAYER: SIZE.layer, PEAK: SIZE.peak });
@@ -627,6 +627,10 @@ test('the report unpacks to its own length, and only once nobody is left to give
       assert.equal(h.passes.length, 8);
     }
     for (const a of last.actors) assert.equal(!!report.fates[a.slot], !a.mimic && !a.alive, `slot ${a.slot}`);
+    const sightings = report.beats.filter(b => b.what === 'firstSight');
+    assert.ok(sightings.length > 0);
+    assert.equal(new Set(sightings.map(b => b.a)).size, sightings.length);
+    for (const b of sightings) assert.ok(of(b.a).mimic && !of(b.b).mimic);
     // The table and the story have to agree about who ate whom.
     const meals = report.beats.filter((b) => b.what === 'eaten');
     assert.equal(meals.length, last.actors.filter((a) => a.mimic).reduce((n, a) => n + a.stats[0], 0));
