@@ -343,7 +343,9 @@ test('a film leads to a practised drill without recording a shift', async () => 
   await page.click('#first-shift');
   await page.click('#brief-skip');
   await page.click('#drills [data-film-for="short"]');
-  await page.waitForFunction(() => document.body.classList.contains('watching') && Number(document.querySelector('#film-time').max) > 0);
+  // Loading the film sets its duration. The first frame draws the button and the pictures together.
+  await page.waitForSelector('#film-start');
+  assert.ok(await page.evaluate(() => document.body.classList.contains('watching') && Number(document.querySelector('#film-time').max) > 0));
 
   assert.equal(await page.textContent('[data-film="play"]'), 'Continue');
   assert.equal(await page.isVisible('#outcome'), true);
