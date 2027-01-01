@@ -189,11 +189,17 @@ pub const LIFT_CELLS: [usize; 9] = [6, 6, 6, 6, 6, 8, 8, 8, 8];
 pub const LIT_BY_CREW: [usize; 9] = [2, 2, 2, 3, 3, 4, 4, 5, 5];
 /// Cells the crew must find under lids. The rest start in the lift or lighting a region.
 pub const FOUND_BY_CREW: [usize; 9] = [2, 2, 2, 2, 3, 3, 3, 3, 3];
-/// Containers still shut in each region outside the Shaft, each with something in it, and the ones left open.
+/// Containers in each region outside the Shaft with something in them for the crew, and how many more there can be
+/// for spare tools and personal finds. All of them start shut.
 pub const LIDS: usize = 3;
-pub const OPEN_LIDS: usize = 2;
-/// Limit personal finds per region so a whole branch can't be spent collecting boosts.
-pub const BOOSTS_PER_SECTOR: usize = 1;
+pub const EXTRA_LIDS: usize = 2;
+/// How often a small working has no box in it, two, or three where they fit. The rest have one. A hunter beside
+/// a pair makes three, so three has to turn up without one.
+pub const BARE_WORKING: f32 = 0.25;
+pub const PAIRED_WORKING: f32 = 0.28;
+pub const CROWDED_WORKING: f32 = 0.18;
+/// How often the seam in a small working has run out.
+pub const SPENT_WORKING: f32 = 0.25;
 /// How much further a bot will walk to look for a cell where they usually are, in metres.
 pub const DEEPER: f32 = 6.0;
 /// How many more cells than the crew has to find are down there, so that bad luck costs time and never the shift.

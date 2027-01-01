@@ -29,7 +29,7 @@ function walk(seed, slot, every) {
   return { seed, plan, frames };
 }
 
-for (const [who, slot, seed] of [['miner', 0, 11], ['hunter', 4, 12]]) {
+for (const [who, slot, seed] of [['miner', 0, 11], ['hunter', 4, 14]]) {
   test(`a ${who} sees everything there is to see as they come round a corner`, async () => {
     const page = await ready('&seed=7');
     const told = walk(seed, slot, 6);

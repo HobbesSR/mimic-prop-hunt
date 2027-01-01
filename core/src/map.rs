@@ -154,6 +154,14 @@ const PALETTE: [&[u8]; SECTORS] = [
     &[LOCKER, LOCKER, CHAIR, CHAIR, DESK, DESK, VENDOR, CRATE],
     &[BOULDER, BOULDER, CART, CART, CRATE, BARREL, DRUM, TOOLBOX],
 ];
+/// Something without a lid that stands in the same space, and hides nothing that could be seen over the other.
+fn plain(kind: u8) -> u8 {
+    match kind { LOCKER => CYLINDERS, CART => GENERATOR, CRATE | TOOLBOX | DESK => BARREL, other => other }
+}
+/// Something with a lid that stands in the same space, if anything does.
+fn lidded(kind: u8) -> Option<u8> {
+    match kind { GENERATOR => Some(TOOLBOX), VENDOR => Some(LOCKER), BOULDER | STACK => Some(CRATE), _ => None }
+}
 const CLUSTERS: [usize; SECTORS] = [5, 15, 13, 17, 17, 20];
 
 /// What a prop holds. Cradles take cells and `Workshop::deal` puts finds under shut lids.
@@ -433,41 +441,46 @@ const BZ: usize = 20;
 
 impl Map {
     pub fn new(rng: &mut Rng) -> Map {
-        Self::with_nav(rng, LIFT_CELLS[0]).0
+        Self::with_nav(rng, LIFT_CELLS[0], true).0
     }
 
     /// The crew size first matters when we furnish the mine. Each lift socket draws a tint.
-    pub(crate) fn with_nav(rng: &mut Rng, sockets: usize) -> (Map, Nav) {
+    /// `mixed` is `Awake::SHUT_LIDS`. Without it this is the mine in an older recording.
+    pub(crate) fn with_nav(rng: &mut Rng, sockets: usize, mixed: bool) -> (Map, Nav) {
         let mut map = Self::carve(rng);
         // A pair of innocent-looking stacks can close the only detour.
         // Repack this floor before baking the light or assigning any seats.
         for _ in 0..8 {
-            if let Some(nav) = map.furnish(rng, sockets) {
+            if let Some(nav) = map.furnish(rng, sockets, mixed) {
                 return (map, nav);
             }
         }
         // Bound setup time even if a future layout leaves an impossible gap.
-        Self::reserve(sockets)
+        Self::reserve(sockets, mixed)
     }
 
     /// The rock that anybody can dig from the seed, furnished from a stream that nobody else has. `None` if
     /// nothing fits, since everybody knows how the reserve mine is furnished.
-    pub(crate) fn private(seed: u32, deck: &mut Rng, sockets: usize) -> Option<Map> {
+    pub(crate) fn private(seed: u32, deck: &mut Rng, sockets: usize, mixed: bool) -> Option<Map> {
         let mut map = Self::carve(&mut Rng::new(seed));
-        (0..24).any(|_| map.furnish(deck, sockets).is_some()).then_some(map)
+        (0..24).any(|_| map.furnish(deck, sockets, mixed).is_some()).then_some(map)
     }
 
     /// One try at everything that is not rock. A failure leaves the mine bare for the next.
-    fn furnish(&mut self, rng: &mut Rng, sockets: usize) -> Option<Nav> {
-        let nav = self.stock(rng, sockets);
+    fn furnish(&mut self, rng: &mut Rng, sockets: usize, mixed: bool) -> Option<Nav> {
+        self.place_veins(rng);
+        self.place_props(rng, sockets);
+        self.hide_loot(rng);
+        let nav = Nav::new(self);
         if self.accessible(&nav) && self.place_wall_gear(&nav) {
             let nav = Nav::new(self);
             if self.accessible(&nav) {
                 self.wire_cradles();
-                return Some(nav);
+                let nav = if mixed { self.mix(rng.aside()) } else { Some(nav) };
+                if nav.is_some() { return nav; }
             }
         }
-        self.stations.retain(|s| !matches!(s.what, Station::Valve | Station::Strings));
+        self.stations.retain(|s| !matches!(s.what, Station::Valve | Station::Strings | Station::Receptacle));
         self.props.clear();
         self.cradles = [usize::MAX; SECTORS];
         self.sockets.clear();
@@ -510,14 +523,10 @@ impl Map {
         (map.sockets.len() == sockets && map.cradles[1..].iter().all(|&h| h != usize::MAX)).then_some(map)
     }
 
-    fn reserve(sockets: usize) -> (Map, Nav) {
+    fn reserve(sockets: usize, mixed: bool) -> (Map, Nav) {
         let mut reserve = Rng::new(9);
         let mut map = Self::carve(&mut reserve);
-        let nav = map.stock(&mut reserve, sockets);
-        assert!(map.place_wall_gear(&nav), "reserve valve placement");
-        let nav = Nav::new(&map);
-        assert!(map.accessible(&nav), "reserve valve approaches");
-        map.wire_cradles();
+        let nav = map.furnish(&mut reserve, sockets, mixed).expect("the reserve mine can be furnished");
         (map, nav)
     }
 
@@ -559,11 +568,30 @@ impl Map {
         map
     }
 
-    fn stock(&mut self, rng: &mut Rng, sockets: usize) -> Nav {
-        self.place_veins(rng);
-        self.place_props(rng, sockets);
-        self.hide_loot(rng);
-        Nav::new(self)
+    fn boxes(&self) -> impl Iterator<Item = &Prop> {
+        self.props.iter().filter(|p| p.kind != CRADLE && KINDS[p.kind as usize].container)
+    }
+
+    /// Change what stands at the dead ends of a furnished mine. What is added there can shut the place off, so
+    /// this may take a few tries. Its draws are its own, and everything else stays as it was.
+    fn mix(&mut self, mut rng: Rng) -> Option<Nav> {
+        let placed = (self.props.clone(), self.veins.clone(), self.buckets.clone());
+        for _ in 0..12 {
+            self.vary_workings(&mut rng);
+            self.hide_loot(&mut rng);
+            let nav = Nav::new(self);
+            // Nobody could get a hand into some of the spare ones, so those had better not look as if they open.
+            for i in 0..self.props.len() {
+                let p = &self.props[i];
+                if p.used && p.kind != CRADLE && !self.in_reach(&nav, p.front(0.6), p.pos, 0.8) { self.props[i].kind = plain(p.kind); }
+            }
+            // What no longer opens cannot be left standing open.
+            for p in self.props.iter_mut().filter(|p| !KINDS[p.kind as usize].container && p.kind != CRADLE) { p.used = false; }
+            let nav = Nav::new(self);
+            if self.accessible(&nav) && self.boxes().all(|p| self.in_reach(&nav, p.front(0.6), p.pos, 0.8)) { return Some(nav); }
+            (self.props, self.veins, self.buckets) = placed.clone();
+        }
+        None
     }
 
     /// Hang valves and the light board after stocking, so that placing them consumes no match randomness.
@@ -642,7 +670,7 @@ impl Map {
         self.props.iter().filter(|p| p.can_be_case() && self.sector_at(p.pos) == sector).count()
     }
 
-    /// Lids left open by the first deal, with as much room to stand as the shut ones.
+    /// Lids kept back from the first deal for spare tools and personal finds, with as much room to stand as the shut ones.
     pub(crate) fn spare_lids<'a>(&'a self, nav: &'a Nav) -> impl Iterator<Item = usize> + 'a {
         self.props.iter().enumerate().filter_map(move |(h, p)| {
             if !p.used || p.kind == CRADLE || !KINDS[p.kind as usize].container || self.sector_at(p.pos) == BASE {
@@ -1303,8 +1331,8 @@ impl Map {
         // Then clusters, so that one more crate among crates looks like nothing at all.
         for s in 0..SECTORS {
             let mut placed = 0;
-            // Anything that opens past this many would only be one more empty box standing open.
-            let mut room = OPEN_LIDS + if s == BASE { 0 } else { LIDS } - boxes[s];
+            // Everything that opens has something in it, so there is a limit to them.
+            let mut room = EXTRA_LIDS + if s == BASE { 0 } else { LIDS } - boxes[s];
             let shut: Vec<u8> = PALETTE[s].iter().copied().filter(|&k| !KINDS[k as usize].container).collect();
             for _ in 0..6000 {
                 if placed == CLUSTERS[s] {
@@ -1352,9 +1380,73 @@ impl Map {
         }
     }
 
+    /// Nobody can count the boxes at a dead end and know whether one of them is a hunter. Some workings have none,
+    /// some have two or three, and now and then the seam ran out. Things change into others that take no more room, so the
+    /// mine keeps its shape and each region its number of boxes. In the Shaft nothing opens at all.
+    fn vary_workings(&mut self, rng: &mut Rng) {
+        let opens = |p: &Prop| p.kind != CRADLE && KINDS[p.kind as usize].container;
+        let boxes = |map: &Self, s: usize| (0..map.props.len()).filter(|&i| opens(&map.props[i]) && map.sector_at(map.props[i].pos) == s).collect::<Vec<_>>();
+        for i in boxes(self, BASE) { self.props[i].kind = plain(self.props[i].kind); }
+        let before: Vec<usize> = (0..SECTORS).map(|s| boxes(self, s).len()).collect();
+        let mut lanes: Vec<V2> = self.props.iter().map(|p| p.front(0.72)).collect();
+        for (at, r) in self.scrapes.clone() {
+            let s = self.sector_at(at);
+            let mut here: Vec<usize> = boxes(self, s).into_iter().filter(|&i| self.props[i].pos.dist(at) < r + 0.7).collect();
+            let want = match rng.unit() {
+                u if u < BARE_WORKING => 0,
+                u if u < BARE_WORKING + PAIRED_WORKING => 2,
+                u if u < BARE_WORKING + PAIRED_WORKING + CROWDED_WORKING => 3,
+                _ => 1,
+            };
+            rng.shuffle(&mut here);
+            for &i in here.iter().skip(want) { self.props[i].kind = plain(self.props[i].kind); }
+            let own: Vec<u8> = PALETTE[s].iter().copied().filter(|&k| KINDS[k as usize].container).collect();
+            let mut short = want.saturating_sub(here.len());
+            for _ in 0..400 {
+                if short == 0 { break; }
+                let kind = own[rng.below(own.len())];
+                let p = at + V2::facing(rng.range(-PI, PI)) * rng.range(r * 0.3, r);
+                if !(0.3..1.8).contains(&self.sd(p)) { continue; }
+                let (pos, yaw) = self.against_wall(p, KINDS[kind as usize].hz + rng.range(0.08, 0.2));
+                let prop = Prop { kind, tint: rng.below(4) as u8, pos, yaw, loot: Loot::Empty, used: false };
+                if self.rung(pos) == 3 && self.sector_at(pos) == s && self.fits(&prop, &lanes) {
+                    self.add_prop(prop, &mut lanes);
+                    short -= 1;
+                }
+            }
+        }
+        for (s, &had) in before.iter().enumerate().skip(1) {
+            let now = boxes(self, s).len();
+            let mut others: Vec<usize> = (0..self.props.len())
+                .filter(|&i| self.sector_at(self.props[i].pos) == s && self.rung(self.props[i].pos) < 3
+                    && if now > had { opens(&self.props[i]) } else { lidded(self.props[i].kind).is_some() })
+                .collect();
+            rng.shuffle(&mut others);
+            for &i in others.iter().take(now.abs_diff(had)) {
+                let p = &mut self.props[i];
+                p.kind = if now > had { plain(p.kind) } else { lidded(p.kind).unwrap() };
+            }
+        }
+        for (at, r) in self.scrapes.clone() {
+            let Some(k) = self.veins.iter().position(|v| v.pos.dist(at) < r + 0.7).filter(|_| rng.chance(SPENT_WORKING)) else { continue };
+            let old = self.veins.swap_remove(k);
+            let moved = (0..400).any(|_| {
+                let p = v2(rng.range(4.0, 92.0), rng.range(4.0, 78.0));
+                if !self.place_vein(p) { return false; }
+                let v = &self.veins[self.veins.len() - 1];
+                let face = v.pos + V2::facing(v.yaw);
+                let clear = self.scrapes.iter().all(|&(at, r)| at.dist(v.pos) > r + 1.5) && self.props.iter().all(|p| {
+                    let k = &KINDS[p.kind as usize];
+                    v.pos.dist(p.pos) >= k.hx.max(k.hz) + 0.95 && p.solid().push(face).0 > 0.62
+                });
+                if !clear { self.veins.pop(); }
+                clear
+            });
+            if !moved { self.veins.push(old); }
+        }
+    }
+
     fn hide_loot(&mut self, rng: &mut Rng) {
-        // The last shift got to a few of these first. One open box among closed ones is a shape
-        // nobody will think to reach into, until it shuts.
         let mut boxes: Vec<usize> = (0..self.props.len()).filter(|&i| self.props[i].kind != CRADLE && KINDS[self.props[i].kind as usize].container).collect();
         rng.shuffle(&mut boxes);
         // Favour one box in a first room where there is one, then the boxes furthest in.
@@ -1366,7 +1458,7 @@ impl Map {
         let mut shut = [0; SECTORS];
         for &i in &boxes {
             let s = self.sector_at(self.props[i].pos);
-            // The Shaft was stripped long ago. `Workshop::deal` fills the rest.
+            // `Workshop::deal` shuts the rest as it fills them.
             self.props[i].used = s == BASE || shut[s] >= LIDS;
             shut[s] += 1;
         }
@@ -1379,7 +1471,7 @@ impl Map {
 #[test]
 fn reserve_mine_is_accessible_on_its_first_packing() {
     for sockets in std::collections::BTreeSet::from(LIFT_CELLS) {
-        let (map, nav) = Map::reserve(sockets);
+        let (map, nav) = Map::reserve(sockets, true);
         assert_eq!(map.sockets.len(), sockets);
         assert!(map.accessible(&nav), "{sockets} lift sockets");
     }

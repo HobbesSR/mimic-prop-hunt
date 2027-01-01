@@ -431,6 +431,8 @@ fn a_burst_dries_the_line_shelters_the_crew_and_takes_two_visits() {
 fn spray_from_a_burst_drives_hunters_off_and_knocks_a_root_back() {
     let mut sim = stage(3);
     let (hunter, s) = (3, EXCAVATION);
+    // Well clear of the pipe until it has burst.
+    sim.actors[hunter].pos = sim.nav.nearest(LIFT + v2(0.0, 9.0));
     let pump = mended(&mut sim, s);
     sim.gas.pipes[s].tap = TAP_HOLD;
     let valve = sim.gas.pipes[s].station;
@@ -1127,7 +1129,7 @@ fn a_lure_needs_concentration_and_only_the_tag_that_answered_gets_a_reply() {
 fn extra_lids_are_reachable_and_keep_every_crew_find_in_place() {
     for crew in [1, 4, 8] {
         for seed in 0..12 {
-            let previous = Sim::waking(seed, crew, 1, Awake::TOOL_WEAR);
+            let previous = Sim::waking(seed, crew, 1, Awake(Awake::TOOL_WEAR.0 | Awake::SHUT_LIDS.0));
             let ordinary = Sim::new(seed, crew, 1);
             assert_eq!(previous.shop.cases, ordinary.shop.cases);
             assert_eq!(previous.map.props.len(), ordinary.map.props.len());
@@ -1145,7 +1147,7 @@ fn extra_lids_are_reachable_and_keep_every_crew_find_in_place() {
                 assert!(ordinary.nav.is_free(stand) && stand.dist(front) < 0.8 && ordinary.map.sees(stand, new.pos));
                 personal[ordinary.map.sector_at(new.pos)] += 1;
             }
-            assert!(personal.iter().all(|&n| n <= BOOSTS_PER_SECTOR));
+            assert!(personal.iter().all(|&n| n <= EXTRA_LIDS));
             let added = personal.iter().sum::<usize>();
             assert!(added > 0);
             assert_eq!(ordinary.hidden_away(Loot::Boost), added);
@@ -1292,7 +1294,7 @@ fn the_kit_maker_gives_back_the_kit_it_cost() {
 
 #[test]
 fn ordinary_shifts_enable_gear_search_and_gas_wear_only() {
-    assert_eq!(Awake::PLAYED.0, Awake::SALVAGE.0 | Awake::TOOL_WEAR.0);
+    assert_eq!(Awake::PLAYED.0, Awake::SALVAGE.0 | Awake::TOOL_WEAR.0 | Awake::SHUT_LIDS.0);
     for seed in 0..12 {
         let sim = Sim::new(seed, 4, 3);
         assert_eq!(sim.awake, Awake::PLAYED);

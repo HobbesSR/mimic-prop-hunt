@@ -157,7 +157,8 @@ test('a held V spends one sweep and Tab shows the same reading after turning', a
   const page = await ready('&seed=7');
   await page.evaluate(() => {
     Object.assign(mh.settings, { ride: false, crew: 4, hive: 3 });
-    mh.solo('miner', 7);
+    // A cell or a drill has to be in range of the lift.
+    mh.solo('miner', 12);
   });
   await page.waitForFunction(() => mh.game.view?.snap.tick > 2);
   await page.keyboard.down('v');
