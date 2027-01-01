@@ -11,6 +11,17 @@ export const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 /** How much of the way to go this frame, to close on something at the same pace whatever the frame rate. */
 export const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
+// The core samples glare every six steps. Exposure keeps changing between
+// those readings. Use one full interval to estimate its direction and rate.
+const LIGHT_STEPS = 6;
+function exposureRate(buffer, s, mine) {
+  const before = buffer.findLast(frame => frame.tick <= s.tick - LIGHT_STEPS);
+  if (before?.slot !== s.slot || s.tick - before.tick > 2 * LIGHT_STEPS) return 0;
+  const old = before.actors.find(a => a.slot === s.slot);
+  if (!old || old.native !== mine.native) return 0;
+  return (mine.exposure - old.exposure) / (s.tick - before.tick);
+}
+
 function blend(a, b, t) {
   // A pose that jumped (a new body, a new match) should cut, not slide across the map.
   if (!a || a.mimic !== b.mimic || Math.hypot(a.x - b.x, a.z - b.z) > 4) return { ...b };
@@ -151,6 +162,7 @@ export class NetSession {
   #reconcile(s) {
     const mine = s.actors.find((a) => a.slot === s.slot);
     if (!mine) return;
+    if (mine.mimic) this.exposureRate = exposureRate(this.buffer, s, mine);
     const freeMiner = a => !a.mimic && a.alive && !a.escaped && !a.held;
     let players = [];
     if (mine.mimic && mine.set < 1 && mine.grip === GRIP.open) players = s.actors.filter(freeMiner);
@@ -198,8 +210,13 @@ export class NetSession {
       ? m.set > 0.05 || m.grip !== GRIP.open || m.job === JOB.sabotage
       : m.held === HELD.grappled || (input.buttons & BTN.hand) || !!m.work || m.job === JOB.pull;
     let speed = m.walk;
-    if (mine.mimic) speed = this.game.hunterStride(m, input, ahead, this.sprayFall);
-    else if (input.buttons & BTN.crouch) speed = 1.55;
+    if (mine.mimic) {
+      speed = this.game.hunterStride(m, input, ahead, this.sprayFall);
+      // Estimate a fractional change in pace from exposure alone. Limit it
+      // to two light readings even if the connection stalls.
+      const exposure = clamp(mine.exposure + this.exposureRate * Math.min(ahead, 2 * LIGHT_STEPS), 0, 1);
+      speed *= 1 + (mine.exposure - exposure);
+    } else if (input.buttons & BTN.crouch) speed = 1.55;
     else if ((input.buttons & BTN.sprint) && input.mz > 0.3 && m.job === JOB.none && m.held === HELD.no) speed = m.sprint;
     return this.game.walk(at, input, rooted ? 0 : speed, mine.mimic, m, ahead, this.sprayFall);
   }

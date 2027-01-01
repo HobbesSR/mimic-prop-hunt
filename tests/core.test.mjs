@@ -572,6 +572,45 @@ test('a fold brakes on Space and prediction stops with the shell if packets stal
   }
 });
 
+test('the guest keeps up as a hunter runs through the Shaft lights', () => {
+  const seed = 7;
+  const game = core.privateGame(seed, 1, 1, SECRET);
+  const miner = game.join(0), slot = game.join(1);
+  const net = new NetSession(core, { readyState: 0 }, { seed, miners: 1, mimics: 1, plan: game.plan(), slot });
+  try {
+    game.pose({ grid: 0, power: Array(8).fill(0), actors: [
+      { slot: miner, x: LIFT.x, z: LIFT.z + 1.5, yaw: 0 },
+      { slot, mimic: true, native: true, x: LIFT.x, z: LIFT.z + 5, yaw: Math.PI },
+    ] });
+    game.step();
+    net.receive(game.snapshot(slot));
+    const move = { ...still.sample(), mz: 1, yaw: Math.PI };
+    const late = [];
+    let gap = 0, slip = 0, last = 0;
+    for (let i = 1; i <= 150; i++) {
+      const shown = net.frame(TICK, { sample: () => move }).actors.get(slot);
+      game.input(slot, { ...move, seq: net.seq });
+      game.step();
+      const packet = game.snapshot(slot, game.events());
+      const hunter = decode(packet).actors.find(a => a.slot === slot);
+      // Compare the view and the feet along the line of travel, including camera smoothing.
+      const error = shown.z - hunter.z;
+      gap = Math.max(gap, Math.abs(error));
+      slip = Math.max(slip, Math.abs(error - last));
+      last = error;
+      if (i % 2) continue;
+      late.push(packet);
+      if (late.length > 7) net.receive(late.shift());
+    }
+    assert.ok(net.now.actors.find(a => a.slot === slot).exposure > 0.2, 'the hunter ran into the light');
+    assert.ok(gap < 0.05, `view off by ${gap} m`);
+    assert.ok(slip < 0.01, `lost ${slip} m on one step`);
+  } finally {
+    net.close();
+    game.free();
+  }
+});
+
 test('a hunter can crouch and steer as soon as the spray lets it, even between packets', () => {
   for (const [grid, buttons] of [[1, BTN.crouch], [0, BTN.crouch], [0, 0]]) {
     const seed = 7;
