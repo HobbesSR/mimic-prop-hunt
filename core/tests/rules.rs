@@ -830,6 +830,8 @@ fn a_false_lid_waits_for_the_last_pull_and_can_be_abandoned() {
         finish_latch(&mut sim, miner);
         assert_eq!(sim.actors[miner].held, Held::Grappled(hunter));
         assert!(sim.actors[miner].cells == 0);
+        assert_eq!(sim.actors[miner].boost, 0.0);
+        assert!(!sim.events.iter().any(|e| e.what == What::Loot));
         run(&mut sim, tuning_eat() + 0.5);
         assert!(!sim.actors[miner].alive);
     }

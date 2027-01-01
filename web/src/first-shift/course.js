@@ -45,7 +45,9 @@ const planter = hunter(31.5, 63, Math.PI, { kind: 1, pitch: -0.52 });
 // Finish settling before the other actor turns towards this locker.
 const locker = hunter(48, 61, 0, { kind: 2, set: 0.999 });
 const passer = miner(48, 58.8, 0, -0.24);
-// Two views of one sweep. The miner faces a quiet case. A locker off to the side answers.
+// A tagged drill first. Across the mine the same dial answers for a hunter.
+const taggedLocker = 118;
+const scout = miner(14.89, 20.13, -2.18, -0.35);
 const quietCase = 95;
 const finder = miner(69.34, 51.56, Math.PI, -0.52);
 const decoy = hunter(65.09, 51.49, -1.59, { kind: 2 });
@@ -65,6 +67,8 @@ const scan = (title, hint, passed, target) => ({
 // The locker mark belongs to the staged door, even before anyone has scanned it.
 const spot = (object, y) => object && { x: object.x, y, z: object.z };
 const lid = scene => spot(scene.props[chest], 0.94);
+const tagged = scene => spot(scene.props[taggedLocker], 1.25);
+const gotBearing = r => r.now.me.sweep.tick === r.now.tick && r.now.me.sweep.bearing !== null;
 const door = () => spot(locker, 1.45);
 const cell = () => spot(full, 1);
 const ring = () => spot(dark, 0.72);
@@ -292,18 +296,26 @@ const crew = [
     end: 'The harness leaves your hands free for spray. Closed lids can hide drills, wrenches and crimpers too. If you already wear a tool, look for the new one at your feet.',
   },
   {
-    id: 'sweep', title: 'A quiet case', skill: 'Sweep for gear', opposite: 'lure',
-    intro: 'The last crew tagged their cells and drills. A signal can lead you to a hunter. A quiet case can still pay off.',
-    cast: [finder, { ...decoy, set: 0.999 }], shot: [70.9, 1.9, 50.4, 69.34, 0.9, 52.8],
-    prepare(r) {
-      r.rehearse(2, 0, 0);
-      r.rehearse(1, 0, BTN.use);
-      r.rehearse(1, 0, 0);
-      r.settle(s => s.partner().me.lure.focus === 1);
-    },
+    id: 'sweep', title: 'Follow a gear tag', skill: 'Sweep for gear', opposite: 'lure',
+    intro: 'The last crew tagged their drills and power cells. Listen for the reply, then check what’s behind the door.',
+    cast: [scout, { ...decoy, set: 0.999 }], shot: [15.66, 1.88, 18, 15.65, 0.98, 20.41],
     steps: [
-      { key: 'V', title: 'Spend a sweep', hint: 'Tap V for the nearest gear tag. A miss costs a charge too. Hold Tab to see the search area.',
-        demo: BTN.sweep, passed: r => r.now.me.sweep.tick > 0 },
+      { key: 'V', title: 'Listen for a tag', hint: 'Tap V for the nearest gear tag. The dial shows which way to look.',
+        demo: BTN.sweep, passed: gotBearing },
+      scan('Check the locker', 'The reply is straight ahead. A hunter can fake a tag. Hold right mouse to check the locker.',
+        r => r.now.events.some(e => e.what === 'scanClear' && e.a === taggedLocker), tagged),
+      { ...pull('Open the locker', 'Slide the bolt to find out what sent the signal.', r => r.now.used[taggedLocker] && r.body.kit === KIT.drill, tagged),
+        cut(r) {
+          // The scanner recharges on the walk to the next room.
+          r.settle(s => s.now.me.sweep.charge === s.now.me.sweep.capacity);
+          r.place([finder, { ...decoy, set: 0.999 }]);
+          r.rehearse(2, 0, 0);
+          r.rehearse(1, 0, BTN.use);
+          r.rehearse(1, 0, 0);
+          r.settle(s => s.partner().me.lure.focus === 1);
+        } },
+      { key: 'V', title: 'Sweep the next room', hint: 'The drill is fitted. Tap V again. A miss costs a charge too. Hold Tab to see the search area.',
+        demo: BTN.sweep, passed: gotBearing },
       { ...pull('Open the quiet case', 'The reading points elsewhere. Try this amber catch. Bring a lookout on a real shift.',
         r => r.now.me.sweep.boost > 0, scene => spot(scene.props[quietCase], 0.94)),
         delay: 195,
@@ -313,7 +325,10 @@ const crew = [
           return lineUp(r);
         } },
     ],
-    failed: r => r.now.used[quietCase] ? 'Sweep before opening the case. Watch the dial, then try the lid in front of you.' : '',
+    failed(r) {
+      if (r.index < 2 && r.now.used[taggedLocker]) return 'Sweep first, then check the locker before reaching inside.';
+      return r.now.used[quietCase] ? 'Sweep before opening the case. Watch the dial, then try the lid in front of you.' : '';
+    },
     end: 'The green cartridge speeds up your suit and adds a sweep if there’s room. The dial above your tool counts down. Another cartridge restarts it.',
   },
   {

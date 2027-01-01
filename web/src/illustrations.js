@@ -122,7 +122,9 @@ export function showPicture(element, subject) {
 // with no input (such as an approaching rescue) only needs the subject.
 export const lessonArt = {
   search: { photo: 'search', steps: [['case', 'scan'], ['bolt', 'harness']], why: 'Keep a friend watching your back.' },
-  sweep: { photo: 'sweep', preview: ['scan', 'servo'], steps: [['scan', 'target'], ['case', 'servo']], why: 'Check the bearing. Give quiet lids a chance too.' },
+  sweep: { photo: 'sweep', preview: ['scan', 'drill'],
+    steps: [['scan', 'target'], ['case', 'scan'], ['bolt', 'drill'], ['scan', 'target'], ['case', 'servo']],
+    why: 'A drill can answer. So can a hunter.' },
   cell: { photo: 'cell', preview: ['cell', 'lampOff'], steps: [['walker', 'cell'], ['cell', 'lampOff'], ['lampOff', 'headlamp']], why: 'Take the cell, then switch on your headlamp.' },
   relight: { photo: 'empty', preview: ['cell', 'lamp'], steps: [['cell-hauler', 'socket'], ['cell', 'lamp']], why: 'Light the way for a teammate.' },
   ore: { photo: 'ore', preview: ['heap', 'cart'], steps: [['seam', 'heap'], ['heap', 'ore-hauler'], ['ore-hauler', 'cart'], ['heap', 'cart'], ['miner', 'spray']], why: 'The cart pays for your ride.' },
@@ -201,7 +203,8 @@ export const rows = {
   'sweep servo': [
     ['scan', 'V', 'target', 'Spend a sweep'],
     ['target', 'Hold Tab', 'plan', 'See the search area'],
-    ['walker', 'V', 'plan', 'Move and try again'],
+    ['case', 'Hold right mouse', 'scan', 'Check before you open'],
+    ['bolt', 'E + mouse', 'drill', 'A drill carries a tag'],
     ['case', 'E + mouse', 'servo', 'Try a quiet lid too'],
     takeaways.sweep,
   ],
