@@ -1,6 +1,6 @@
 // Real key presses from a hatchling's side.
 import assert from 'node:assert/strict';
-import { browser, me } from './page.mjs';
+import { browser, me, waitForActor } from './page.mjs';
 
 const { test, ready } = await browser();
 
@@ -20,16 +20,7 @@ test('a hatchling can copy its first shell, set and lose its eyes', async () => 
   await page.waitForFunction((t) => mh.game.view.snap.time > t + 0.2, fresh.time);
   assert.equal((await me(page)).setting, false);
   await page.keyboard.press('KeyE');
-  try {
-    await page.waitForFunction(() => !mh.game.view.actors.get(mh.game.view.snap.slot).native, null, { timeout: 4000 });
-  } catch (error) {
-    const state = await page.evaluate(() => {
-      const { game } = mh, view = game.view;
-      return { clock: view.snap.time, actor: view.actors.get(view.snap.slot), mode: game.mode, team: game.team, focused: document.hasFocus(), visibility: document.visibilityState };
-    });
-    error.message += `\nShell wait state: ${JSON.stringify(state)}`;
-    throw error;
-  }
+  await waitForActor(page, () => !mh.game.view.actors.get(mh.game.view.snap.slot).native, null, 4000);
   const copy = await me(page);
   assert.equal(copy.kind, model.kind);
   assert.equal(copy.tint, model.tint);

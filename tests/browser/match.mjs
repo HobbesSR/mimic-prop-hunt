@@ -31,7 +31,8 @@ export async function wholeMatch(team) {
       const native = window.requestAnimationFrame.bind(window);
       const pending = [];
       window.requestAnimationFrame = (callback) => { pending.push(callback); return pending.length; };
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      // The already queued game callback runs before this one, even on a slow page.
+      await new Promise(resolve => native(resolve));
       window.__resumeMatchFrames = () => {
         window.requestAnimationFrame = native;
         for (const callback of pending.splice(0)) native(callback);
