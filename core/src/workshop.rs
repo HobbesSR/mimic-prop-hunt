@@ -114,11 +114,13 @@ impl Workshop {
         cases.sort_unstable();
         // Deal the extra lids last so older recordings keep the same tools and cells.
         if awake.has(Awake::SALVAGE) {
+            // Older mines stopped at one in each region and left the rest standing open.
+            let most = if awake.has(Awake::SHUT_LIDS) { usize::MAX } else { 1 };
             rolls.shuffle(bonus_lids);
             let mut personal = [0; SECTORS];
             for &h in bonus_lids.iter() {
                 let sector = map.sector_at(map.props[h].pos);
-                if personal[sector] == BOOSTS_PER_SECTOR { continue; }
+                if personal[sector] == most { continue; }
                 personal[sector] += 1;
                 map.props[h].used = false;
                 map.props[h].loot = Loot::Boost;

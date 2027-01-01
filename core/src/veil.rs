@@ -225,8 +225,8 @@ mod tests {
     const TOOLBOX: u8 = 3;
     const SCANNER: usize = 0;
     const HUNTER: usize = 2;
-    /// What a miner with no scanner is told after the seams: burst pipes, spare tools, no sonar and no sweep.
-    const TAIL: usize = 6;
+    /// What a miner with no scanner is told after the seams: burst pipes, spare tools, no sonar, and their own sweep.
+    const TAIL: usize = 18;
 
     fn shift(secret: [u64; 2]) -> Sim {
         waking(secret, Awake::PLAYED)

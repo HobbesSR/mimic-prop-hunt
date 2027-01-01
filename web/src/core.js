@@ -14,7 +14,7 @@ export const LIFT = { x: 48, z: 8.5, half: 2.3 };
 export const CART_ROLL = -4.65;
 
 /** Rule bits stored in a room’s start message and in films. See Awake in core/src/dormant.rs. */
-export const AWAKE = { toolWear: 1, lightBoard: 2, flares: 4, spareCans: 8, fullWall: 32, salvage: 64 };
+export const AWAKE = { toolWear: 1, lightBoard: 2, flares: 4, spareCans: 8, fullWall: 32, salvage: 64, shutLids: 128 };
 /** The bits for a list such as "flares,light-board", or "all". */
 export function waking(list) {
   const names = (list ?? '').split(',');

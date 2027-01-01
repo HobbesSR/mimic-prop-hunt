@@ -660,7 +660,7 @@ impl Sim {
     /// Rebuild a particular set of rules, including the mine in an older recording.
     pub fn waking(seed: u32, miners: usize, mimics: usize, awake: Awake) -> Sim {
         let mut rng = Rng::new(seed);
-        let (map, _) = Map::with_nav(&mut rng, Self::sockets_for(miners));
+        let (map, _) = Map::with_nav(&mut rng, Self::sockets_for(miners), awake.has(Awake::SHUT_LIDS));
         // Keep the lottery out of the match random stream.
         Self::furnished(seed, miners, mimics, awake, map, rng, Rng::new(seed ^ 0x7483_2b0d), None)
     }
@@ -669,7 +669,7 @@ impl Sim {
     /// secret, which may not. `None` if this rock cannot be furnished.
     pub fn private(seed: u32, secret: [u64; 2], miners: usize, mimics: usize, awake: Awake) -> Option<Sim> {
         let mut deck = Rng::keyed(secret, 0);
-        let map = Map::private(seed, &mut deck, Self::sockets_for(miners))?;
+        let map = Map::private(seed, &mut deck, Self::sockets_for(miners), awake.has(Awake::SHUT_LIDS))?;
         let veil = Veil::new(secret, &map);
         Some(Self::furnished(seed, miners, mimics, awake, map, deck, Rng::keyed(secret, 1), Some(veil)))
     }

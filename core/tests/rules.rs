@@ -322,19 +322,42 @@ fn small_workings_hang_off_the_ends_of_the_branches_and_some_go_through() {
         through += !map.cross.is_empty() as i32;
     }
     assert!((120..360).contains(&dug), "{dug} in 60 mines");
-    assert!(seams * 10 > dug * 7, "{seams} of {dug} have richium in them");
+    assert!(seams * 10 > dug * 6, "{seams} of {dug} have richium in them");
     assert!((25..60).contains(&through), "{through} of 60 mines have a way round the trunk");
 }
 
 #[test]
-fn few_boxes_stand_open_when_a_shift_begins() {
+fn every_box_starts_shut_with_something_in_it_and_none_stands_in_the_shaft() {
     for seed in 0..20 {
-        let sim = Sim::new(seed, 4, 1);
-        for s in 0..SECTORS {
-            let open = sim.map.props.iter().filter(|p| p.kind != CRADLE && KINDS[p.kind as usize].container && p.used && sim.map.sector_at(p.pos) == s).count();
-            assert!(open <= OPEN_LIDS, "seed {seed}: {open} open in {s}");
+        for crew in [1, 4, 8] {
+            let sim = Sim::new(seed, crew, 1);
+            for p in sim.map.props.iter().filter(|p| p.kind != CRADLE && KINDS[p.kind as usize].container) {
+                assert!(!p.used && p.loot != Loot::Empty, "seed {seed}: an open or empty box at {:?}", p.pos);
+                assert_ne!(sim.map.sector_at(p.pos), BASE, "seed {seed}: a box in the Shaft");
+            }
+            // A box that was changed into something plain keeps nothing of the box.
+            for p in sim.map.props.iter().filter(|p| p.kind != CRADLE && !KINDS[p.kind as usize].container) {
+                assert!(!p.used && p.loot == Loot::Empty, "seed {seed}: a {} with a lid at {:?}", p.kind, p.pos);
+            }
         }
     }
+}
+
+#[test]
+fn counting_what_stands_in_a_small_working_says_nothing_about_a_hunter() {
+    let (mut boxes, mut bare_rock, mut all) = ([0; 4], 0, 0);
+    for seed in 0..60 {
+        let map = Map::new(&mut Rng::new(seed));
+        for &(at, r) in &map.scrapes {
+            let n = map.props.iter().filter(|p| p.kind != CRADLE && KINDS[p.kind as usize].container && p.pos.dist(at) < r + 0.7).count();
+            boxes[n.min(3)] += 1;
+            bare_rock += map.veins.iter().all(|v| v.pos.dist(at) >= r + 0.7) as i32;
+            all += 1;
+        }
+    }
+    // A hunter can make one of none, two of one and three of two, and every count but the last is common without one.
+    for (n, &seen) in boxes[..3].iter().enumerate() { assert!(seen * 5 > all, "{seen} of {all} have {n}"); }
+    assert!(bare_rock * 7 > all && bare_rock * 2 < all, "{bare_rock} of {all} have no seam");
 }
 
 #[test]

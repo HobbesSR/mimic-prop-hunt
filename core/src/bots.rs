@@ -1929,18 +1929,28 @@ mod tests {
 
     #[test]
     fn a_stumbling_hunter_stops_before_walking_back_into_a_leak() {
-        // Index 497339. This bend is on the route to cover south of the valve.
-        let mut sim = Sim::new(3_938_427_554, 4, 3);
+        let mut sim = Sim::new(7, 4, 3);
+        let valve = sim.gas.pipes[1].station;
+        sim.testbed_works(valve, true, 1.0);
+        // Cover in the middle of the spray, and the last dry step on the straight way there.
+        let cover = sim.nav.nearest(sim.gas.pipes[1].cloud.pos);
+        let edge = (0..64).flat_map(|k| (2..40).map(move |n| (k, n as f32 * 0.25))).find_map(|(k, d)| {
+            let out = V2::facing(k as f32 * PI / 32.0);
+            let at = cover + out * d;
+            (sim.nav.is_free(sim.nav.nearest(at)) && sim.nav.nearest(at).dist(at) < 0.3 && sim.map.sees(at, cover)
+                && sim.gas.spray_at(at) <= BURST_BITE && sim.gas.spray_at(at - out * BLOCK_STEP) > BURST_BITE).then_some(at)
+        }).expect("an edge to the spray");
+        sim.testbed_works(valve, false, 0.0);
         let hunter = &mut sim.actors[6];
         hunter.native = false;
-        hunter.pos = v2(58.13, 50.77);
-        hunter.yaw = 13.61;
+        hunter.pos = edge;
+        hunter.yaw = (cover - edge).yaw();
         hunter.repelled = SPRAY_HAZE + SPRAY_STUMBLE;
-        hunter.brain.go(Goal::Slink(v2(59.33, 61.22)), SPRAY_STUMBLE);
+        hunter.brain.go(Goal::Slink(cover), SPRAY_STUMBLE);
 
         let dry = sim.think(6);
         assert!(dry.mz > 0.0);
-        sim.testbed_works(sim.gas.pipes[1].station, true, 1.0);
+        sim.testbed_works(valve, true, 1.0);
         let wet = sim.think(6);
         assert_eq!((wet.mx, wet.mz), (0.0, 0.0));
         sim.actors[6].repelled = SPRAY_HAZE;
