@@ -1119,6 +1119,14 @@ body:not(.calm) #found.snapped.on { animation: found 0.35s 0.08s both cubic-bezi
 #found em .key-face { font-size: .78em; }
 body.calm #found.on { animation: none; }
 #prompt { left: 50%; top: 58%; translate: -50%; display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; gap: 0.3rem 0.6rem; width: max-content; max-width: 92vw; font-size: 1.15rem; padding: 0.35rem 0.8rem; opacity: 0; }
+/* Keep the key and its action together. Shift a long prompt just far enough to clear the kit. */
+#hud.miner #prompt {
+  --kit-edge: 19.5rem;
+  grid-template-columns: max-content minmax(0, 1fr);
+  max-width: calc(100vw - var(--kit-edge) - 1rem);
+  translate: max(-50%, var(--kit-edge) - 50vw);
+}
+#hud.miner:has(#prompt.on) #tool-use { white-space: normal; max-width: 12rem; }
 #prompt.on { opacity: 1; background: rgb(5 12 14 / 0.94); border-radius: 4px; }
 #prompt.copy { top: 32%; }
 #prompt.spore { top: 69%; background: #0b0c12ed; border-top: 2px solid var(--bruise); }
