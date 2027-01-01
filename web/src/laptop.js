@@ -21,7 +21,7 @@ function measure({ game, settings, renderer }) {
   const supply = ['mains', 'battery'].includes(power) ? power : 'unspecified';
   const canvas = renderer.gl.domElement;
   const frames = [], changes = [];
-  const first = { 'Unfold reported': null, 'Opened a case': null, 'Spray cloud': null };
+  const first = { 'Folded into a prop': null, 'Unfold reported': null, 'Opened a case': null, 'Spray cloud': null };
   let menuDraw, click, match, picture, control, previous, graphics, through;
   document.title = 'F8 to save timings · ' + document.title;
   document.addEventListener('click', event => {
@@ -66,6 +66,7 @@ function measure({ game, settings, renderer }) {
       grabbed: me.held || me.grip === GRIP.snare || me.grip === GRIP.grapple,
       changing: changingShape(me.job) || (me.set > 0 && me.set < 1),
     };
+    if (me.mimic && snap.me.set >= 1) first['Folded into a prop'] ??= stamp;
     if (snap.mists.length) first['Spray cloud'] ??= stamp;
     for (const e of events) {
       if (e.what === 'getUp') first['Unfold reported'] ??= stamp;
