@@ -692,6 +692,8 @@ pub const DIGEST: f32 = 3.5;
 /// Seconds planted to grow or shed a shell in the dark. Folding keeps the act's own timing.
 pub const MORPH: f32 = 1.05;
 pub const MORPH_RANGE: f32 = 7.0;
+/// Keep this far from every living player when drawing a hatch site.
+pub const HATCH_GAP: f32 = 12.0;
 /// Metres of separation a hatchling can trade for a visible first shell.
 pub const HATCH_COPY: f32 = 14.0;
 /// How much of that preference to reserve for a shell miners might open.

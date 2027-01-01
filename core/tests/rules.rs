@@ -358,9 +358,65 @@ fn no_hunter_can_pass_for_a_cradle() {
 
 #[test]
 fn a_hatchling_faces_a_shell_it_can_copy_even_beside_a_cradle() {
-    let mut sim = Sim::new(308854, 4, 3);
+    for seed in [308854, 306 * 7919 + 13] {
+        let mut sim = Sim::new(seed, 4, 3);
+        for _ in 0..3 {
+            let hunter = sim.join(Team::Mimic).unwrap();
+            assert!(matches!(sim.offer(hunter, sim.actors[hunter].focus), Some(Job::Morph(_))), "{seed} slot {hunter}");
+        }
+    }
+}
+
+#[test]
+fn the_first_step_of_the_ride_does_not_push_a_hunter_out_of_the_scenery() {
+    let mut sim = Sim::shift(82 * 7919 + 13, 3, 2, Awake::PLAYED);
     let hunter = sim.join(Team::Mimic).unwrap();
-    assert!(matches!(sim.offer(hunter, sim.actors[hunter].focus), Some(Job::Morph(_))));
+    let start = sim.actors[hunter].pos;
+    sim.step();
+    assert_eq!(sim.actors[hunter].pos, start);
+    assert!(sim.map.can_stand(start, HUNTER_RADIUS, &[]));
+}
+
+#[test]
+fn a_late_join_can_hatch_even_when_the_first_draws_miss_the_open_floor() {
+    let mut sim = Sim::new(256 * 7919 + 13, 8, 3);
+    // Spread the players across the mine. On this deal they rule out every random start.
+    let mut spots = Vec::new();
+    for &p in &sim.nav.survey {
+        if sim.map.can_stand(p, HUNTER_RADIUS, &[]) && spots.iter().all(|&q| p.dist(q) > HATCH_GAP) {
+            spots.push(p);
+        }
+    }
+    assert!(spots.len() > sim.actors.len());
+    for (a, p) in sim.actors.iter_mut().zip(spots) {
+        a.pos = p;
+        a.human = true;
+    }
+    let last = sim.join(Team::Mimic).unwrap();
+    let start = sim.actors[last].pos;
+    assert!(sim.map.can_stand(start, HUNTER_RADIUS, &[]));
+    assert!(sim.actors[..last].iter().all(|a| a.pos.dist(start) > HATCH_GAP));
+}
+
+#[test]
+fn the_last_hunters_have_time_to_copy_and_fold_before_landing() {
+    let mut sim = Sim::shift(166 * 7919 + 13, 6, 4, Awake::PLAYED);
+    for i in 6..10 {
+        assert_eq!(sim.join(Team::Mimic), Some(i));
+    }
+    let copy = (4.0 / DT).round() as u32;
+    let retry = (0.5 / DT).round() as u32;
+    while sim.descending() {
+        for i in 6..10 {
+            let a = &sim.actors[i];
+            let buttons = if sim.tick == copy { btn::USE }
+                else if !a.native && !a.setting && !a.hidden() && sim.tick.is_multiple_of(retry) { btn::SET }
+                else { 0 };
+            sim.steer(i, Input { buttons, yaw: a.yaw, pitch: a.pitch, ..Input::default() });
+        }
+        sim.step();
+    }
+    for a in &sim.actors[6..] { assert!(a.hidden(), "still changing at {:?}", a.pos); }
 }
 
 #[test]

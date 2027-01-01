@@ -896,7 +896,7 @@ export class Hud {
   }
 
   /** `watch` is who a dead player is looking at. */
-  update(dt, view, renderer, watch) {
+  update(dt, view, renderer, watch, needsMouse) {
     const { snap: s, actors } = view, me = actors.get(s.slot);
     if (!me) return;
     for (const e of view.events) this.react(e, view);
@@ -923,7 +923,8 @@ export class Hud {
 
     const told = alive && !m.held ? this.#prompt(s, me, rescue, bud) : null;
     // "Already empty" is no thing to say to somebody who has just emptied it.
-    const p = renderer.find.on && !told?.[0] ? null : told;
+    let p = renderer.find.on && !told?.[0] ? null : told;
+    if (needsMouse && alive && !s.outcome) p = ['Left mouse', 'Click to look around', 0];
     // Standing at a place says the same of it as looking at it from afar.
     const here = p && !me.mimic && !p[3]?.uses && !p[3]?.rack && m.job === JOB.none && !rescue && !m.guarding && !m.againstWall && m.focus === FOCUS.station && !peg[this.scenery.stations[m.focusId].what] ? describe(this.scenery.stations[m.focusId], s, this.scenery, me) : null;
     this.#class('#prompt', 'on', p);
@@ -938,7 +939,7 @@ export class Hud {
         && !(action === JOB.mine && soundTool(me) === KIT.drill);
       showGesture($('#prompt kbd'), hands ? 'E + mouse' : hold ? 'Hold E' : p[0]);
       this.#say('#prompt > span', p[1] ?? '');
-      this.#say('#prompt div', wanted(p[3], here), true);
+      this.#say('#prompt div', needsMouse ? '' : wanted(p[3], here), true);
       $('#prompt i').style.scale = `${p[2]} 1`;
     }
     $('#cross').hidden = !alive || m.held === HELD.grappled || m.grip !== GRIP.open

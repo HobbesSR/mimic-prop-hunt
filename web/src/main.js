@@ -451,6 +451,8 @@ input.onKey = (code, down) => {
   if (screening.active) { if (down) screening.key(code); return; }
   if (game.mode === 'menu' || game.paused) return;
   if (input.active && code === 'Tab') hud.mapOn = down;
+  // With no lock to release, Escape reaches us as a key instead.
+  if (input.active && down && code === 'Escape' && !input.locked) { pause(); return; }
   if (game.mode === 'practice') {
     if (!down) return;
     if (code === 'KeyH') $('#show-tip').click();
@@ -460,7 +462,6 @@ input.onKey = (code, down) => {
       if (code === 'ArrowRight') coach.control('forward');
       if (code === 'Space' && !(document.activeElement instanceof HTMLButtonElement)) coach.control('play');
     } else if (code === 'Backspace') practise('', false);
-    else if (code === 'Escape' && !input.locked) pause();
     return;
   }
   if (game.stage) { if (down && (code === 'Space' || code === 'Enter')) skip(); return; }
@@ -743,7 +744,11 @@ function tick(dt) {
   renderer.draw(dt, view, look, frame?.history);
   if (game.mode === 'menu') { if (view.snap.outcome) attract(); return; }
   if (!frame) input.guide(view.snap.me.work);
-  if (!game.stage) hud.update(dt, view, renderer, game.watch);
+  if (!game.stage) {
+    // After a wait in the lobby, a guest may need a fresh click in this tab.
+    const needsMouse = input.active && !input.locked;
+    hud.update(dt, view, renderer, game.watch, needsMouse);
+  }
   if (!frame || coach.film.playing) audio.update(dt, view, look, session.game);
   const hive = view.actors.get(view.snap.slot)?.mimic;
   for (const e of view.events) audio.play(e, view.snap.slot, hive);

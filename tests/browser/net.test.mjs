@@ -20,7 +20,24 @@ test('two browsers play the same match', async () => {
   await b.waitForSelector('#lobby:not([hidden])');
   await b.click('[data-side="mimic"]');
   await a.waitForFunction(() => document.querySelectorAll('#mimics li').length === 1);
+  // The guest has been waiting in the lobby. By now the browser can refuse
+  // a lock until that page gets a fresh click.
+  await b.evaluate(() => {
+    const view = document.querySelector('#view');
+    view.requestPointerLock = () => {
+      delete view.requestPointerLock;
+      return Promise.reject(new DOMException('Click first', 'NotAllowedError'));
+    };
+  });
   await a.click('#begin');
+  await b.waitForFunction(() => mh.game.mode === 'net' && !!mh.game.view);
+  const prompt = '#prompt.on > span';
+  assert.equal(await b.evaluate(selector => document.querySelector(selector)?.textContent, prompt), 'Click to look around');
+  await b.mouse.move(400, 300);
+  await b.mouse.down();
+  assert.equal(await b.evaluate(() => mh.input.mouse), 0, 'taking the mouse must not also grab');
+  await b.mouse.up();
+  await b.waitForFunction(selector => mh.input.locked && document.querySelector(selector)?.textContent !== 'Click to look around', prompt);
   for (const page of [a, b]) await page.waitForFunction(() => mh.game.mode === 'net' && mh.game.view?.snap.time > 0.5, null, { timeout: 15000 });
   const camera = await b.evaluate(() => [mh.input.yaw, mh.input.pitch]);
   assert.ok(firstAim && camera.every((x, i) => Math.abs(x - firstAim[i]) < 0.0001),

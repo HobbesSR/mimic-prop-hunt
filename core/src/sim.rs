@@ -902,29 +902,46 @@ impl Sim {
         best
     }
 
-    /// Hatch far from the other team with a first copy in reach where possible.
-    fn hatch(&mut self, name: u8) -> usize {
-        let mut best = (f32::MIN, v2(30.0, 66.0), None);
+    /// A bare hunter needs both a model and shade to grow a shell quickly.
+    fn hatch_site(&mut self) -> (V2, Option<V2>) {
+        let gap = |p| self.actors.iter().filter(|a| a.alive).map(|a| a.pos.dist(p)).fold(f32::INFINITY, f32::min);
+        let mut best = (false, f32::MIN);
+        let mut site = None;
         for _ in 0..60 {
             let p = v2(self.rng.range(6.0, 90.0), self.rng.range(6.0, 76.0));
             if !self.nav.is_free(p) || self.map.sd(p) < 0.6 {
                 continue;
             }
-            let near = self.actors.iter().filter(|a| a.alive).map(|a| a.pos.dist(p)).fold(40.0, f32::min);
-            // Nobody should hatch under a lamp, with bare skin and no shell.
-            let glare = self.lamps_on(p) * 24.0;
-            let score = near.min(30.0) + self.rng.range(0.0, 8.0) - glare;
-            if near > 12.0 && score + HATCH_COPY > best.0 {
-                let (bonus, model) = self.first_model(p);
-                if score + bonus > best.0 {
-                    best = (score + bonus, p, model);
-                }
+            let near = gap(p);
+            let score = near.min(30.0) + self.rng.range(0.0, 8.0) - self.lamps_on(p) * 24.0;
+            // The tile is open at its centre. Check the actual feet, including the rim of a prop.
+            if near <= HATCH_GAP || !self.map.can_stand(p, HUNTER_RADIUS, &[]) {
+                continue;
+            }
+            let (bonus, model) = self.first_model(p);
+            let rank = (self.glare_here(p) < DARK, score + bonus);
+            if model.is_some() && rank > best {
+                best = rank;
+                site = Some((p, model));
             }
         }
-        let yaw = best.2.map_or(self.rng.range(-3.1, 3.1), |dir| dir.yaw());
-        let i = self.spawn(Team::Mimic, name, best.1, yaw);
-        self.actors[i].light = self.light_at(best.1);
-        self.actors[i].glare = self.glare_at(best.1);
+        if let Some(site) = site { return site; }
+
+        // A late join may find the players spread across all the draws. The survey
+        // covers the mine. The crew's first stride is always clear by construction.
+        let p = self.nav.survey.iter().copied()
+            .filter(|&p| self.map.can_stand(p, HUNTER_RADIUS, &[]))
+            .max_by(|&a, &b| gap(a).total_cmp(&gap(b)))
+            .unwrap_or(LIFT + v2(0.0, CREW_START));
+        (p, self.first_model(p).1)
+    }
+
+    fn hatch(&mut self, name: u8) -> usize {
+        let (pos, model) = self.hatch_site();
+        let yaw = model.map_or(self.rng.range(-3.1, 3.1), |dir| dir.yaw());
+        let i = self.spawn(Team::Mimic, name, pos, yaw);
+        self.actors[i].light = self.light_at(pos);
+        self.actors[i].glare = self.glare_at(pos);
         self.actors[i].focus = self.covet(i);
         i
     }
