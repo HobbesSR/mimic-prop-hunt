@@ -252,7 +252,8 @@ function equipment(bits) {
 export function decode(f) {
   const s = {
     tick: f[0], time: snapshotTime(f), outcome: f[2], act: f[3], clock: f[4], ambient: f[5],
-    cores: f[6], coresNeeded: f[7], ore: f[8], quota: f[9], lift: f[10], liftT: f[11],
+    cores: f[6], coresNeeded: f[7], ore: f[8], quota: f[9], lift: f[10],
+    liftT: f[10] === LIFT_STATE.waiting ? 0 : f[11], lastCall: f[10] === LIFT_STATE.waiting ? f[11] : 0,
     slot: f[12], ack: f[13], sabotage: f[14], stowaway: f[15] === 1,
     power: Array.from(f.subarray(16, 24)),
     // A region's cell lights its lamps and does nothing else. Its machine runs whenever it is whole, and `done` is

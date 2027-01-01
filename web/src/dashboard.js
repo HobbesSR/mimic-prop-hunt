@@ -31,11 +31,12 @@ export function readings(s, scenery, hive = false) {
     says: stop.leaking ? leak(stop.sector) : cause(stop),
   } };
   const seconds = Math.ceil(s.liftT);
+  const lastCall = s.lastCall > 0 ? `Winch shuts down in ${Math.ceil(s.lastCall)} s` : '';
   return {
-    cells, ore, lift, seconds, lamps, tank, grid, shorting: shorts.length > 0,
+    cells, ore, lift, seconds, lastCall, lamps, tank, grid, shorting: shorts.length > 0,
     state: !s.grid ? 'dead' : grid < FAILING ? 'failing' : grid < UNEASY ? 'uneasy' : 'steady',
     says: [lift === 'coming' ? `Lift in ${seconds}` : lift === 'leaving' ? `Lift leaving in ${seconds}` : lift === 'ready' ? 'The lift can be called' : `Lift: ${s.cores} of ${s.coresNeeded} cells${s.toFind ? `, ${s.toFind} to find` : ''}, ${s.ore} of ${s.quota} richium`,
-      s.grid ? `Grid ${Math.ceil(grid * 100)}%` : 'Grid down', ...lamps.map((l) => l.says), tank && `Tank ${tank.stock ? `has ${tank.stock}` : 'dry'}${tank.stop ? `. ${tank.stop.says}` : ''}`].filter(Boolean).join('. '),
+      lastCall, s.grid ? `Grid ${Math.ceil(grid * 100)}%` : 'Grid down', ...lamps.map((l) => l.says), tank && `Tank ${tank.stock ? `has ${tank.stock}` : 'dry'}${tank.stop ? `. ${tank.stop.says}` : ''}`].filter(Boolean).join('. '),
   };
 }
 
@@ -52,7 +53,8 @@ export class Dashboard {
     root.setAttribute('role', 'img');
     root.innerHTML = `<div class="glass"><div class="wing"><i class="call">${svg('lift')}</i><b class="count"></b><span class="cells"></span><span class="ore"></span></div>
       <div class="dial">${svgOf(`<path class="track" d="${ARC}"/><path class="red" pathLength="100" d="${ARC}"/><path class="level" pathLength="100" d="${ARC}"/><path class="ticks" d="${ticks}"/><path class="needle" d="M58.4 58 60 15l1.6 43z"/>`, '0 0 120 64', 'gauge')}<i class="grid">${svg('power')}</i></div>
-      <div class="wing tank"><i class="can">${svg('spray')}</i><b class="stock"></b><span class="stop"></span></div></div><div class="lamps"></div>`;
+      <div class="wing tank"><i class="can">${svg('spray')}</i><b class="stock"></b><span class="stop"></span></div></div>
+      <div class="last-call"></div><div class="lamps"></div>`;
     this.was = {};
   }
   #at(sel) { return (this.was[sel] ??= { e: this.root.querySelector(sel) }); }
@@ -76,6 +78,7 @@ export class Dashboard {
     if (this.kind !== kind) this.root.className = this.kind = kind;
     if (this.says !== r.says) this.root.setAttribute('aria-label', this.says = r.says);
     this.#put('.count', busy ? String(r.seconds) : '');
+    this.#put('.last-call', r.lastCall);
     this.#row('.cells', r.cells, (kind) => (kind === 'box' ? svg('box') : CELL));
     this.#row('.ore', r.ore.map((got) => (got ? 'in' : 'out')), () => LUMP);
     if (this.grid !== r.grid) this.root.style.setProperty('--grid', this.grid = r.grid);

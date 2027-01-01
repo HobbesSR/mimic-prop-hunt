@@ -266,7 +266,7 @@ class Feast extends Stage {
   }
 }
 
-/** The grid dies with somebody still down here. */
+/** Shift change. Surface shuts down the winch and the mine goes quiet. */
 class LightsOut extends Stage {
   constructor(view, reach) {
     super(view, reach, 5.4);
@@ -275,14 +275,14 @@ class LightsOut extends Stage {
   play(dt, { snap, actors }, stage) {
     const { t, me } = this, alive = me.alive && !me.escaped;
     if (this.passes(0.1)) this.cue('blackout');
-    const dip = t < 0.9 ? (Math.sin(t * 41) + Math.sin(t * 67) > 0.2 ? 0.7 : 0.15) : 0;
+    const dip = 1 - this.between(0.1, 0.9);
     snap.power = snap.power.map((p, i) => (i === EMERGENCY ? p : p * dip));
     stage.lift = 9;
     if (alive && me.mimic) stage.echo = smooth((t - 1.9) / 0.8);
     if (alive && me.mimic && this.passes(2)) this.cue('sonar', me, me.slot, 33);
     if (alive && !me.mimic) {
       // The helmet lamp is the last white light in the mine.
-      const lamp = t < 2.7 || (t < 3.5 && Math.sin(t * 53) + Math.sin(t * 31) > 0.5);
+      const lamp = me.lamp && t < 3.5;
       actors.set(me.slot, { ...me, vx: 0, vz: 0, held: HELD.no, job: JOB.none, lamp });
       if (this.passes(3.5)) this.cue('blackout');
       for (const [n, near] of [[2.9, 6], [3.4, 4], [3.8, 2.4], [4.2, 1.2]]) {
