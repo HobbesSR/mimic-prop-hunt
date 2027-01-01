@@ -7,7 +7,7 @@ pub(super) struct Lid {
     pub at: V2,
     kind: u8,
     front: V2,
-    /// In the wedge of the miner's own last sweep.
+    /// In both the wedge and the region of the miner's own last sweep.
     pub swept: bool,
     /// Nothing left in it. Only an empty cradle is still worth remembering.
     open: bool,
@@ -100,7 +100,7 @@ impl Sim {
         // A sweep may make a familiar lid tempting. It never supplies one through a wall.
         if self.awake.has(Awake::SALVAGE) {
             for lid in &mut b.lids {
-                lid.swept = !lid.cradle() && me.sweep.covers(self.tick, lid.at);
+                lid.swept = !lid.cradle() && me.sweep.covers(&self.map, self.tick, lid.at);
             }
         }
         // An exposed hunter is outlined through walls. A real box and a
@@ -243,6 +243,34 @@ mod tests {
             assert_eq!(input.buttons, if scan { btn::ALT } else { btn::USE });
             assert_eq!((input.mx, input.mz), (0.0, 0.0));
         }
+    }
+
+    #[test]
+    fn a_sweep_favours_only_remembered_lids_in_its_region_and_bearing() {
+        let mut sim = Sim::waking(14, 4, 1, Awake::SALVAGE);
+        sim.tick = 1;
+        sim.shop.cases.truncate(1);
+        let case = sim.map.props[sim.shop.cases[0]].clone();
+        let region = sim.map.sector_at(case.pos);
+
+        // Two remembered lids lie on the same bearing behind the miner.
+        // Only one is in the region on the plan. Neither sent the signal.
+        let back = (LIFT - case.pos).norm();
+        let near = case.pos + back * 6.0;
+        let far = case.pos + back * 3.0;
+        sim.map.sector[Map::tile(near)] = ((region + 1) % SECTORS) as u8;
+        sim.map.sector[Map::tile(far)] = region as u8;
+        sim.actors[0].pos = case.pos + back * 10.0;
+        sim.actors[0].yaw = back.yaw();
+        sim.sweep(0);
+        let mut b = Brain::default();
+        for at in [near, far] {
+            b.lids.push(Lid { at, ..Lid::known(&case) });
+        }
+        sim.notice_lids(&mut b, &sim.actors[0]);
+        assert!(b.lid(case.pos).is_none());
+        assert!(b.lid(far).unwrap().swept);
+        assert!(!b.lid(near).unwrap().swept);
     }
 
     #[test]

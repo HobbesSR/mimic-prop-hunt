@@ -963,7 +963,7 @@ impl Sim {
             let recent = (b.visited[v] + SWEEP_MEMORY - self.time).max(0.0);
             let goal = Goal::Survey(v);
             let base = if cell { 54.0 } else if hunt { 40.0 + self.hope(i, p) } else { 16.0 + early };
-            let signal = if me.sweep.covers(self.tick, p) { TAG_DETOUR } else { 0.0 };
+            let signal = if me.sweep.covers(&self.map, self.tick, p) { TAG_DETOUR } else { 0.0 };
             consider(base + signal - recent - far(p), goal, self.theirs(i, b, goal), &mut rng);
         }
         if to_haul > 0 {
