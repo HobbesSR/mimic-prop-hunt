@@ -186,6 +186,11 @@ impl<'a> View<'a> {
                 if !clear(&self.sim.map, ear, e.pos, 0.3) { e.pos = self.veil.stray(&self.sim.map, ear, e.pos); }
             }
             What::Sabotage => e.b = whose(e.b),
+            What::Shoved | What::WallHit | What::Dazzled | What::WallPin => {
+                if ear.dist(e.pos) > EARSHOT { return None; }
+                e.b = whose(e.b);
+                if !clear(&self.sim.map, ear, e.pos, 0.3) { e.pos = self.veil.stray(&self.sim.map, ear, e.pos); }
+            }
             // Whom the crew doubts is their own business until they say so.
             What::ScanStart if e.a as usize != self.slot => {
                 if ear.dist(e.pos) > EARSHOT { return None; }

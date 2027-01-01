@@ -1,6 +1,6 @@
 //! Plays bot-only matches, several at a time, and reports how they went.
 //!
-//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--wake list | --rules none|list] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--works] [--crew] [--pace] [--tension] [--passing]
+//!     cargo run --release --example balance -- [matches] [miners] [mimics] [start] [-v] [--wake list | --rules none|list] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--works] [--crew] [--pace] [--tension] [--passing] [--pins]
 
 #[path = "balance/contact.rs"]
 mod contact;
@@ -14,6 +14,8 @@ mod hive;
 mod pace;
 #[path = "balance/passing.rs"]
 mod passing;
+#[path = "balance/pins.rs"]
+mod pins;
 #[path = "balance/tension.rs"]
 mod tension;
 #[path = "balance/works.rs"]
@@ -50,6 +52,7 @@ struct Reports {
     pace: bool,
     tension: bool,
     passing: bool,
+    pins: bool,
     /// Complete rule set for this run.
     awake: Awake,
 }
@@ -76,6 +79,7 @@ struct Match {
     pace: pace::Pace,
     tension: tension::Tension,
     passing: passing::Passing,
+    pins: pins::Pins,
     setup: f64,
     steps: f64,
 }
@@ -464,7 +468,7 @@ impl Finale {
 }
 
 fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
-    let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, works, crew, pace, tension, passing, .. } = reports;
+    let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, works, crew, pace, tension, passing, pins, .. } = reports;
     let t = Instant::now();
     let mut sim = Sim::shift(seed * SEED_STRIDE + FIRST_SEED, miners, mimics, reports.awake);
     let setup = t.elapsed().as_secs_f64();
@@ -478,6 +482,7 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
     let mut hunters = vec![Hunter::default(); sim.actors.len()];
     let mut pressure_stats = Pressure::default();
     let mut hive_stats = hive::Hive::default();
+    let mut pins_sample = pins.then(|| pins::Sample::new(miners));
     let mut passing_sample = passing.then(|| passing::Sample::new(&sim, miners));
     let mut crew_sample = crew.then(|| crew::Sample::new(&sim, miners));
     let mut gas_stats = gas::Gas::default();
@@ -514,6 +519,7 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
         }
         if let Some(sample) = &mut gas_sample { sample.before(&sim, &mut gas_stats); }
         if let Some(sample) = &mut pace_sample { sample.before(&sim); }
+        if let Some(sample) = &mut pins_sample { sample.before(&sim); }
         sim.step();
         if let Some(sample) = &mut passing_sample { sample.after(&sim, crew_active); }
         if crew_active {
@@ -558,6 +564,7 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
             }
         }
         for e in sim.events.iter().filter(|e| e.seq > last) {
+            if let Some(sample) = &mut pins_sample { sample.observe(&sim, e); }
             if let Some(sample) = &mut crew_sample { sample.observe(&sim, e); }
             if let Some(sample) = &mut gas_sample { sample.observe(&sim, e, &mut gas_stats); }
             if let Some(sample) = &mut works_sample { sample.observe(&sim, e, &mut works_stats); }
@@ -589,6 +596,7 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
                 *counts.entry("Teammate saves".into()).or_default() += 1;
             }
         }
+        if let Some(sample) = &mut pins_sample { sample.after(&sim); }
         if hive {
             hive_stats.sample_pins(&sim);
         }
@@ -625,6 +633,7 @@ fn play(seed: u32, miners: usize, mimics: usize, reports: Reports) -> Match {
         crew: crew_sample.map_or_else(crew::Crew::default, |sample| sample.finish()),
         pace: pace_sample.unwrap_or_default(),
         tension: tension_sample.unwrap_or_default(),
+        pins: pins_sample.map_or_else(pins::Pins::default, pins::Sample::finish),
         passing: passing_sample.map_or_else(passing::Passing::default, passing::Sample::finish),
         gas: gas_stats,
         works: works_stats,
@@ -715,6 +724,7 @@ fn main() {
             "--pace" => reports.pace = true,
             "--tension" => reports.tension = true,
             "--passing" => reports.passing = true,
+            "--pins" => reports.pins = true,
             _ => values.push(arg.parse::<usize>().unwrap_or_else(|_| {
                 eprintln!("invalid argument: {arg}");
                 std::process::exit(2)
@@ -722,9 +732,9 @@ fn main() {
         }
     }
     reports.encounters |= reports.hive;
-    let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, works, crew, pace, tension, passing, .. } = reports;
+    let Reports { encounters, finale, exposure, pressure, hive, workshop, gas, works, crew, pace, tension, passing, pins, .. } = reports;
     if values.len() > 4 {
-        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--wake list | --rules none|list] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--works] [--crew] [--pace] [--tension] [--passing]");
+        eprintln!("expected [matches] [miners] [mimics] [start] [-v] [--wake list | --rules none|list] [--encounters] [--finale] [--exposure] [--pressure] [--hive] [--workshop] [--gas] [--works] [--crew] [--pace] [--tension] [--passing] [--pins]");
         std::process::exit(2);
     }
     let mut params = [40, 4, 2, 0];
@@ -833,6 +843,9 @@ fn main() {
     }
     if passing {
         passing::report(&all, &replay);
+    }
+    if pins {
+        pins::report(&all, &replay);
     }
     if pace {
         pace::report(&all);

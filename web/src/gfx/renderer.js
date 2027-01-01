@@ -638,6 +638,9 @@ export class Renderer {
       // However far it goes, it gets there in the same time and lingers for as long.
       case 'sonar': ring({ range: e.b, speed: e.b * 1.18, color: [0.62, 0.36, 1.0], strength: 1.5, tail: 3.1 / e.b, sonar: e.a }); break;
       case 'spray': ring({ range: 7, color: [0.3, 1.0, 0.6], strength: 1 }); break;
+      case 'shoved': ring({ range: 5, color: [0.65, 0.5, 0.32], strength: 0.65 }); break;
+      case 'wallHit': ring({ range: 9, speed: 12, color: [0.85, 0.65, 0.4], strength: 1, tail: 0.45 }); break;
+      case 'dazzled': ring({ range: 4, color: [1, 0.6, 0.2], strength: 0.6 }); break;
       case 'snare': case 'grapple': ring({ range: 9, color: [1, 0.2, 0.3], strength: 1.3 }); break;
     }
   }
@@ -646,6 +649,12 @@ export class Renderer {
     const P = this.particles, self = view.snap.slot;
     this.#sound(e, self);
     switch (e.what) {
+      case 'wallHit': {
+        const miner = view.actors.get(e.a);
+        if (miner?.alive && !miner.escaped) P.burst(9, { x: miner.x, z: miner.z, y: (miner.y ?? 0) + 0.6,
+          spread: 0.55, vy: 0.15, gravity: 3, life: 0.28, size: 0.045, color: [0.22, 0.19, 0.15] });
+        break;
+      }
       case 'planted': case 'bloom': case 'sporeHit':
         P.burst(e.what === 'planted' ? 14 : 30, { x: e.x, z: e.z, y: e.what === 'bloom' ? e.b * 0.21 : 0.32, spread: 0.83, vy: 1.4,
           gravity: 3.2, life: 0.83, jitter: 0.13, size: 0.053, color: [1.1, 0.56, 0.04] });
@@ -985,7 +994,10 @@ export class Renderer {
         this.bodies.set(key, body);
       }
       const partner = actors.get(a.partner);
-      const position = a.mimic ? a : this.crew.position(a.slot);
+      const contact = view.events.findLast(e => a.mimic
+        ? (e.what === 'dazzled' || e.what === 'shoved') && e.b === a.slot
+        : (e.what === 'shoved' || e.what === 'wallHit') && e.a === a.slot);
+      const position = a.mimic || contact || body.skid > 0 ? a : this.crew.position(a.slot);
       // In a crowded rescue you can step inside another suit or a hunter holding a friend.
       // Keep your own attacker's siphon solid. Set disguises never enter this pass.
       let crowd = 0;
@@ -999,7 +1011,7 @@ export class Renderer {
         const sprayer = actors.get(view.events.findLast(e => e.what === 'repelled' && e.a === a.slot)?.b);
         const holds = a.grip === GRIP.snare || a.grip === GRIP.grapple;
         body.update(dt, this.time, a, {
-          prey: holds ? partner : null, watch: holds ? partner : near, sprayer,
+          prey: holds ? partner : null, watch: holds ? partner : near, sprayer, contact,
           cutaway: a.slot === snap.slot ? this.cam.cutaway : crowd,
           // A private match never says which prop somebody was. It was the one standing here.
           wasSet: this.previousDisguises.some(p => p.handle === DISGUISED + a.slot || this.scenery.outline && p.kind === a.kind && Math.hypot(p.x - a.x, p.z - a.z) < 0.3),
@@ -1018,11 +1030,15 @@ export class Renderer {
         const take = this.cells.taken.get(a.slot) ?? this.kits.taken.get(a.slot) ?? this.heaps.taken.get(a.slot);
         const hit = view.events.find(e => e.what === 'pick' && e.a === a.slot);
         body.update(dt, this.time, a, {
-          cutaway: crowd, threat, sleeves, drag: bouts.get(a.slot), dragged, position, scenery: this.scenery, snap, take, hit, wheels: this.wheels,
+          cutaway: crowd, threat, sleeves, drag: bouts.get(a.slot), dragged, position, scenery: this.scenery, snap, take, hit, contact, wheels: this.wheels,
           pullEye: firstPerson && me.job === JOB.pull && a.slot !== snap.slot ? this.camera.position : null,
           // Rubber takes time to bend. A suit out of the picture can keep its old folds.
           seen: this.sight.intersectsSphere(this.around.set(this.around.center.set(position.x, (a.y ?? 0) + 0.9, position.z), 1.5)),
         });
+        if (body.skid > 0 && Math.hypot(a.vx, a.vz) > 0.2 && Math.random() < dt * 60) {
+          this.particles.burst(2, { x: a.x, z: a.z, y: (a.y ?? 0) + 0.06, vx: -a.vx * 0.12, vz: -a.vz * 0.12,
+            spread: 0.35, vy: 0.18, gravity: 1.8, life: 0.22, jitter: 0.15, size: 0.04, color: [0.2, 0.17, 0.13] });
+        }
         if (hit && body.pick.visible) {
           const { x, y, z } = body.pick.localToWorld(body.pick.geometry.userData.tip.clone());
           const seam = this.veins[body.work.marks?.vein];

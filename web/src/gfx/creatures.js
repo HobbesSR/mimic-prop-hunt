@@ -93,9 +93,12 @@ export class MimicBody {
     this.tilt = new THREE.Vector2();
     this.grasp = new Grasp(this.colony, props);
     this.arch = 0;
+    this.flinch = this.shove = 0;
   }
 
-  update(dt, time, pose, { prey, watch, cutaway, wasSet, scenery, snap, opened, shells, sprayer }) {
+  update(dt, time, pose, { prey, watch, cutaway, wasSet, scenery, snap, opened, shells, sprayer, contact }) {
+    this.flinch = contact?.what === 'dazzled' ? 0.32 : Math.max(0, this.flinch - dt);
+    this.shove = contact?.what === 'shoved' ? 0.18 : Math.max(0, this.shove - dt);
     // Let the last pressure on the glass carry into the swallow.
     const swallow = this.grasp.advanceMeal(dt, pose);
     const focus = prey ?? swallow?.target;
@@ -139,6 +142,10 @@ export class MimicBody {
       : this.shell.position.z * Math.exp(-11 * dt);
     this.shell.position.set(0, lift, reach * out);
     this.shell.rotation.set((this.tilt.x + this.steps.pitch + (swallow?.pitch ?? 0)) * out, 0, (this.steps.roll - this.tilt.y) * out);
+    // Keep the feet at the physical position while the shell recoils from light.
+    const flinch = Math.sin(Math.PI * this.flinch / 0.32) * out;
+    const shove = Math.sin(Math.PI * this.shove / 0.18) * out;
+    this.shell.rotation.x += 0.16 * shove - 0.34 * flinch;
     if (pose.reeling) {
       // It rolls like a drunk, with a shudder on top. The last load
       // damps the roll even if spray knocks the hunter backwards.
@@ -166,6 +173,7 @@ export class MimicBody {
       this.colony.dry();
       this.steps.reset();
       this.fold = this.twist = this.bite = this.sense = this.arch = 0;
+      this.flinch = this.shove = 0;
       this.shell.position.z = 0;
       this.tilt.set(0, 0);
     }
@@ -242,6 +250,7 @@ export class MinerBody {
   // A cut can cross a rescue, a change of equipment or a whole room.
   // Keep the same suit, but leave its old grips and footfalls behind.
   resetMotion() {
+    this.skid = 0;
     this.faced = this.job = undefined;
     this.turned = 0;
     this.steps = new MinerSteps();
@@ -283,7 +292,8 @@ export class MinerBody {
       toe.dispose();
     }
   }
-  update(dt, time, pose, { cutaway = 0, pullEye, threat, sleeves = false, seen = true, position = pose, scenery, snap, take, hit, wheels, drag, dragged }) {
+  update(dt, time, pose, { cutaway = 0, pullEye, threat, sleeves = false, seen = true, position = pose, scenery, snap, take, hit, wheels, drag, dragged, contact }) {
+    this.skid = contact?.what === 'shoved' ? 0.21 : contact?.what === 'wallHit' ? 0 : Math.max(0, this.skid - dt);
     // A paused cut can land halfway through a reach. Give the fresh suit
     // one settling pass so its hands get to the work before the frame holds.
     if (this.job === undefined && dt === 0) dt = 0.25;
@@ -377,6 +387,9 @@ export class MinerBody {
     this.chest.rotation.set(stoop + this.hauled.z * 0.9 + (0.022 + 0.039 * this.wind) * breath - 0.027 * this.steps.bob * gait * this.jog,
       counter * (0.13 + 0.036 * this.jog + 0.045 * this.run) + 0.115 * fight + cell.turn + work.turn + ribs,
       this.bank - 0.073 * this.rock + 0.042 * this.swing + 0.067 * fight - this.shift * 0.37 - this.hauled.x * 1.05 + work.roll - 0.055 * leg, 'YXZ');
+    const brace = Math.sin(Math.PI * this.skid / 0.21) * up;
+    this.chest.rotation.x += forward * 0.18 * brace;
+    this.chest.rotation.z += side * 0.18 * brace;
     // The ribs turn on top of the belt. Let the spine shorten under the pack on impact,
     // then open again on the in-breath. Give way to the fixed reaches of work and a catch.
     belt.set(0, 0.16 * this.free, 0);

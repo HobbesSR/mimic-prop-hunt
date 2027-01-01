@@ -9,6 +9,7 @@ import { sprayOrder } from '../spray-line.js';
 import { ease } from '../session.js';
 import { gear } from '../workshop.js';
 import { Listening, lidWithRoom } from './listening.js';
+import { WallTrial, atWall } from './wall.js';
 
 /**
  * A scene can use any of these by naming it under `dials`, with where it starts. `max` makes a slider
@@ -492,6 +493,13 @@ export const SCENES = [
       const { me, shells } = lidWithRoom(s);
       return { things: [s.miner(me), ...shells.map((at) => s.mimic(at, { name: 'Shell', set: 1 }))], pitch: me.pitch };
     },
+    dash: (_, snap) => snap,
+  },
+  {
+    id: 'pin', title: 'Back to the wall', sound: true, trial: WallTrial,
+    ask: 'A hunter is right in front of you. Play once, then say what happened. Try a sidestep, F for your lamp or R and Left mouse for spray. Escape stops the round.',
+    view: 'eyes', dials: { unlit: true, headlamps: false },
+    set: atWall,
     dash: (_, snap) => snap,
   },
   {

@@ -22,13 +22,15 @@ impl Awake {
     pub const SALVAGE: Self = Self(64);
     /// Every box starts shut, the Shaft has none, and no two dead ends need hold the same.
     pub const SHUT_LIDS: Self = Self(128);
-    pub const ALL: Self = Self(239);
+    /// A second frontal pounce can pin a miner against rock in the dark.
+    pub const WALL_PIN: Self = Self(256);
+    pub const ALL: Self = Self(495);
     /// New shifts in the game, on a server and in the simulator.
     pub const PLAYED: Self = Self(Self::SALVAGE.0 | Self::TOOL_WEAR.0 | Self::SHUT_LIDS.0);
 
-    const NAMES: [(&str, Self); 8] = [
+    const NAMES: [(&str, Self); 9] = [
         ("tool-wear", Self::TOOL_WEAR), ("light-board", Self::LIGHT_BOARD), ("flares", Self::FLARES), ("spare-cans", Self::SPARE_CANS),
-        ("full-wall", Self::FULL_WALL), ("salvage", Self::SALVAGE), ("shut-lids", Self::SHUT_LIDS), ("all", Self::ALL),
+        ("full-wall", Self::FULL_WALL), ("salvage", Self::SALVAGE), ("shut-lids", Self::SHUT_LIDS), ("wall-pin", Self::WALL_PIN), ("all", Self::ALL),
     ];
 
     pub fn has(self, rule: Self) -> bool {

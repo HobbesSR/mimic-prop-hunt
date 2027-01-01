@@ -638,6 +638,31 @@ pub const SPRING_REACTION: (f32, f32) = (0.06, 0.20);
 pub const SPRING_MISS: f32 = 0.6;
 /// Time to take a step after spray breaks a grip, before another lunge can land.
 pub const BREAKAWAY: f32 = 0.50;
+/// Optional wall pin. A deliberate frontal strike sends a guard skidding one step.
+pub const SHOVE_AIM: f32 = 0.65;
+pub const SHOVE_STEP: f32 = 1.20;
+pub const SHOVE_STEPS: u32 = 12;
+/// The attacker and the rest of the hive must give the guard time to move.
+pub const SHOVE_RECOVERY: f32 = 0.80;
+/// Boots stumble briefly on impact. Aim, spray and the lamp stay in the miner's hands.
+pub const WALL_STAGGER: f32 = 0.24;
+/// From impact until the miner recovers, or steps away from the point of impact.
+pub const WALL_WINDOW: f32 = 1.75;
+pub const WALL_ESCAPE: f32 = 0.80;
+pub const WALL_CLEAR: f32 = 0.35;
+/// A direct impact against rock, allowing for the small error of the distance field.
+pub const WALL_FACING: f32 = 0.45;
+pub const WALL_TOUCH: f32 = 0.04;
+/// Enough light on a hunter's skin to stop a frontal pounce, or a headlamp trained on it.
+pub const POUNCE_GLARE: f32 = 0.36;
+pub const POUNCE_BEAM: f32 = 0.035;
+pub const DAZZLE_SPEED: f32 = 4.5;
+pub const DAZZLE_TIME: f32 = 0.25;
+pub const DAZZLE_RECOVERY: f32 = 1.25;
+/// Hunters will try to herd across this much floor. A guard needs time to
+/// recognise a wall hit, varying with caution and fear.
+pub const HERD_RANGE: f32 = 2.75;
+pub const WALL_REACTION: (f32, f32) = (0.30, 0.70);
 /// The jet throws the hunter for the start of `SPRAY_REEL`. Then its legs run backwards.
 /// Next they obey but stagger, and last comes a haze with its powers back.
 pub const SPRAY_SHOVE: f32 = 0.24;

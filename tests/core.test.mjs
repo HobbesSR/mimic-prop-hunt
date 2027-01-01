@@ -823,6 +823,37 @@ test('every test bed scene opens on the settings the game has', () => {
   }
 });
 
+test('the wall trial offers a second click only after rock, and a lamp can still turn it', () => {
+  const scene = SCENES.find((s) => s.id === 'pin'), stage = new Stage(core, 7);
+  const trial = new scene.trial(core, stage, scene.set(stage).things);
+  try {
+    for (const defend of [false, true]) {
+      trial.deal(scene.dials);
+      trial.begin();
+      const r = trial.round, { yaw, pitch } = trial.cast[0];
+      const click = () => decode(r.game.snapshot(r.hunter.slot)).me.pounce;
+      const step = (buttons = 0) => r.step({ yaw, pitch, buttons, mx: 0, mz: 0 });
+      assert.equal(click(), 'shove');
+      while (!r.now.me.againstWall && !r.over) step();
+      assert.ok(r.now.me.againstWall > 0);
+      assert.equal(click(), '');
+      while (!click() && !r.over) step();
+      assert.equal(click(), 'pin');
+      if (defend) {
+        step(BTN.lamp);
+        assert.equal(click(), 'dazzle');
+      }
+      while (!r.over) step();
+      assert.equal(r.now.me.held, defend ? HELD.no : HELD.grappled);
+      assert.ok(r.hits.includes(defend ? 'dazzled' : 'wallPin'));
+      assert.ok(trial.settle());
+    }
+  } finally {
+    trial.stop();
+    stage.free();
+  }
+});
+
 test('no test bed scene stands its cast inside a machine or a rack', () => {
   for (const seed of [1, 7, 57]) {
     const stage = new Stage(core, seed);

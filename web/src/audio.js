@@ -353,6 +353,27 @@ export class Audio {
         }
         break;
       }
+      case 'shoved': {
+        const o = mine ? flat(0.9, 0.2) : near(1.1, 0.35);
+        // Rubber soles scrape across grit for the duration of the physical push.
+        this.#noise(o, { dur: 0.065, type: 'lowpass', from: 620, to: 150, gain: 0.7, brown: true });
+        this.#noise(o, { t: 0.02, dur: 0.21, from: 1700, to: 480, q: 0.7, gain: 0.65, attack: 0.025 });
+        break;
+      }
+      case 'wallHit': {
+        const o = mine ? flat(1.1, 0.35) : near(1.35, 0.65);
+        // A blunt suit-on-rock impact with a short, dry grit tail.
+        this.#noise(o, { dur: 0.13, type: 'lowpass', from: 480, to: 65, gain: 1.35, brown: true });
+        this.#noise(o, { dur: 0.035, from: 2100, to: 750, q: 0.7, gain: 0.48 });
+        this.#noise(o, { t: 0.055, dur: 0.12, from: 850, to: 240, gain: 0.25 });
+        break;
+      }
+      case 'dazzled': {
+        const o = e.b === slot ? flat(0.7, 0.2) : near(0.8, 0.3);
+        this.#noise(o, { dur: 0.16, type: 'highpass', from: 2300, to: 900, gain: 0.4, attack: 0.012 });
+        this.#noise(o, { dur: 0.1, from: 540, to: 160, q: 1.6, gain: 0.3, brown: true });
+        break;
+      }
       case 'snare': {
         const o = mine ? flat(1, 0.7) : near(1.2, 0.9);
         this.#noise(o, { dur: 0.35, from: 300, to: 2600, q: 2, gain: 0.9 });

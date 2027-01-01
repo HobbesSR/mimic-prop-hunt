@@ -126,6 +126,11 @@ impl Sim {
                 _ => None,
             };
         }
+        // Work assumes the miner stays rooted until release. A new press must
+        // not get a hold one step before the skid carries them out of reach.
+        if a.shove.is_some_and(Shove::sliding) {
+            return None;
+        }
         match focus {
             // A disguise answers exactly as the real thing would.
             Focus::Prop(h) if h >= DISGUISED && !self.actors.get(h - DISGUISED).is_some_and(Actor::hidden) => None,
@@ -331,6 +336,8 @@ impl Sim {
         if gives {
             self.tear(i, KitLoss::Sprint);
         }
+        // A miner can still aim, light a lamp and spray while their boots skid.
+        if self.actors[i].shove.is_some() && self.skid(i) { return; }
         let a = &mut self.actors[i];
         let speed = if rooted { 0.0 } else if a.crouch { CROUCH } else if a.sprint { sprint } else { walk };
         let wish = wish(&input) * speed;

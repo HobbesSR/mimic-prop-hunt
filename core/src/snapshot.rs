@@ -186,6 +186,10 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     let (held, by, squeeze) = held_by(sim, me);
     let (grip, squeeze_own, _) = grip_on(me);
     let contact = if hive { sim.contact(slot) } else { Contact::default() };
+    // A hunter only learns what a click would do, never the guard's slot or lamp.
+    let pounce = contact.front.filter(|_| contact.prey.is_none() && me.cooldown <= 0.0)
+        .map_or(0, |v| sim.pounce_result(slot, v) as u32);
+    let wall = if miner { (sim.wall_time(slot) / WALL_WINDOW * 255.0).ceil() as u32 } else { 0 };
     let no_room = hive && !me.native && !me.setting && me.grip == Grip::Open && !me.seized() && !me.job.changing() && sim.fold_site(slot).is_none();
     let breakaway = if miner && me.free() {
         me.breakaway(sim.tick)
@@ -236,7 +240,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
             + 64.0 * flag(sim.can_signal(slot)) + 128.0 * flag(me.calling)
             + 256.0 * flag(me.fuel < LAMP_LOW) + 512.0 * flag(me.fuel < FUEL_SPARE)
             + 1024.0 * flag(me.still())
-            + 2048.0 * me.sweep.region(&sim.map).map_or(0.0, |s| (s + 1) as f32),
+            + 2048.0 * me.sweep.region(&sim.map).map_or(0.0, |s| (s + 1) as f32)
+            + ((pounce << 14) | (wall << 16)) as f32,
         sim.latch_progress(slot).unwrap_or(-1.0),
         me.ringing,
         breakaway,
