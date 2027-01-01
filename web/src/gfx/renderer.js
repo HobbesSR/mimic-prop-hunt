@@ -349,12 +349,12 @@ export class Renderer {
     this.floor = new THREE.DataTexture(this.ground.data, GROUND.width, GROUND.depth);
   }
 
-  #canvas(w, h, { redraw = false } = {}) {
+  #canvas(w, h) {
     const c = document.createElement('canvas');
     [c.width, c.height] = [w, h];
-    // A sign sent once stays blank for the shift if the shared image copy fails.
-    // Ask for a memory-backed canvas for those signs.
-    const g = c.getContext('2d', redraw ? undefined : { willReadFrequently: true });
+    // A blank upload can last until the count changes, even on a tool rack.
+    // Ask for a memory-backed canvas for every sign.
+    const g = c.getContext('2d', { willReadFrequently: true });
     const texture = new THREE.CanvasTexture(c);
     texture.anisotropy = 4;
     return { c, g, texture };
@@ -383,7 +383,7 @@ export class Renderer {
 
   /** Over the cabinet, how many sprays the line has put in the tank. */
   #cabinetSign(cabinet) {
-    this.shelfArt = this.#canvas(512, 200, { redraw: true });
+    this.shelfArt = this.#canvas(512, 200);
     this.shelfArt.texture.colorSpace = THREE.SRGBColorSpace;
     this.shelfKey = undefined;
     this.#bothSides(cabinet.mesh, this.shelfArt.texture);
@@ -400,7 +400,7 @@ export class Renderer {
     this.bays = bays.map(station => {
       const { mesh, what } = station;
       // Drawn as if 448 across, with twice the dots so that the small signs stay sharp.
-      const art = this.#canvas(896, 256, { redraw: true });
+      const art = this.#canvas(896, 256);
       art.g.scale(2, 2);
       art.texture.colorSpace = THREE.SRGBColorSpace;
       mount(mesh, 'board', this.#panel(art.texture, 1, 1));
@@ -534,7 +534,7 @@ export class Renderer {
 
   /** The board over the lift gate: what the company still wants before it will bring you up. */
   #board() {
-    this.boardArt = this.#canvas(768, 256, { redraw: true });
+    this.boardArt = this.#canvas(768, 256);
     this.boardArt.texture.colorSpace = THREE.SRGBColorSpace;
     this.boardKey = '';
     const m = this.#panel(this.boardArt.texture, 3.3, 1.1, 0.8);
