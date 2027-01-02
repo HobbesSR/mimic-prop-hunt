@@ -161,7 +161,7 @@ test('names and numbers copied from Rust still match it', async () => {
   assert.equal(cartZ('CART_RIDES') - cartZ('CART_WAITS'), CART_ROLL);
 });
 
-const standard = AWAKE.salvage | AWAKE.toolWear | AWAKE.shutLids;
+const standard = AWAKE.salvage | AWAKE.toolWear | AWAKE.shutLids | AWAKE.wallPin;
 test('solo links add optional rules to this shift and ignore retired flags', () => {
   const game = core.newGame(11, 4, 3, AWAKE.flares | 16);
   assert.equal(game.awake, standard | AWAKE.flares);

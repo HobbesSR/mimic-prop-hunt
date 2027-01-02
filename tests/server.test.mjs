@@ -131,7 +131,7 @@ test('hosted shifts give every seat gear search and tool wear, including late jo
   await joiner.told('lobby');
   host.send({ t: 'begin', awake: 63 });
   const first = await host.told('start');
-  assert.equal(first.awake, AWAKE.salvage | AWAKE.toolWear | AWAKE.shutLids);
+  assert.equal(first.awake, AWAKE.salvage | AWAKE.toolWear | AWAKE.shutLids | AWAKE.wallPin);
   assert.equal((await joiner.told('start')).awake, first.awake);
   host.start = first;
   await host.until(() => host.snaps.length, 'the first miner snapshot');
@@ -164,7 +164,7 @@ test('a host cannot override the standard rules', async (t) => {
     host.send({ t: 'host', awake });
     await host.told('lobby');
     host.send({ t: 'begin', awake: AWAKE.salvage });
-    assert.equal((await host.told('start')).awake, AWAKE.salvage | AWAKE.toolWear | AWAKE.shutLids);
+    assert.equal((await host.told('start')).awake, AWAKE.salvage | AWAKE.toolWear | AWAKE.shutLids | AWAKE.wallPin);
   }
 });
 

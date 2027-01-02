@@ -1,4 +1,4 @@
-//! The optional frontal attack. Rock can take a miner's footing away. Furniture,
+//! The frontal attack. Rock can take a miner's footing away. Furniture,
 //! the cage and other people can stop the skid, but never give the hive a pin.
 use super::*;
 

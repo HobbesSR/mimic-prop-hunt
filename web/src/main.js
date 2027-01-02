@@ -1,5 +1,5 @@
 // Menus, the frame loop, and the socket.
-import { AWAKE, DESCENT_STEPS, HELD, LIFT_STATE, RIDE, isReport, loadCore, readReport, waking } from './core.js';
+import { DESCENT_STEPS, HELD, LIFT_STATE, RIDE, isReport, loadCore, readReport, waking } from './core.js';
 import { isHarm } from './harm.js';
 import { LocalSession, NetSession, clamp, ease, wrap } from './session.js';
 import { Renderer } from './gfx/renderer.js';
@@ -31,7 +31,6 @@ applyPalette();
 const $ = (s) => document.querySelector(s);
 const query = new URLSearchParams(location.search);
 const awake = waking(query.get('wake'));
-if (awake & AWAKE.wallPin) for (const hint of document.querySelectorAll('[data-wall-pin]')) hint.hidden = false;
 
 const settings = { sensitivity: 1, volume: 0.8, music: 0.7, quality: 'medium', crew: 4, hive: 3, name: '', invert: false, fov: 74, ride: true, calm: false, continuous: false, briefed: false };
 try {

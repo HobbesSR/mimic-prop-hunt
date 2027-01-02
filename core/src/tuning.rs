@@ -644,7 +644,7 @@ pub const SPRING_REACTION: (f32, f32) = (0.06, 0.20);
 pub const SPRING_MISS: f32 = 0.6;
 /// Time to take a step after spray breaks a grip, before another lunge can land.
 pub const BREAKAWAY: f32 = 0.50;
-/// Optional wall pin. A deliberate frontal strike sends a guard skidding one step.
+/// The wall pin. A deliberate frontal strike sends a guard skidding one step.
 pub const SHOVE_AIM: f32 = 0.65;
 pub const SHOVE_STEP: f32 = 1.20;
 pub const SHOVE_STEPS: u32 = 12;
