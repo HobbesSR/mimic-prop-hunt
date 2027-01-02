@@ -1,11 +1,38 @@
 //! Where a hunter waits, which sounds it follows and when it strikes.
 use super::*;
 
+impl Brain {
+    fn ambush_taken(&self, spot: V2) -> bool {
+        self.obstacles.iter().any(|p| p.push(spot).0 < WALK_RADIUS)
+    }
+}
+
 impl Sim {
+    /// The hive can see its partners even through rock. A folded one
+    /// blocks the way until it stands up.
+    fn notice_partners(&self, i: usize, b: &mut Brain, pos: V2) {
+        // The grid and shortcuts allow for a miner's steps. Give the
+        // wider hunter room to clear a partner on either side.
+        let cover = self.folded_shells(i).map(|mut shell| {
+            shell.hx += HUNTER_RADIUS - WALK_RADIUS;
+            shell.hz += HUNTER_RADIUS - WALK_RADIUS;
+            shell
+        });
+        if cover.clone().eq(b.obstacles.iter().copied()) { return; }
+        b.obstacles.clear();
+        b.obstacles.extend(cover);
+        if b.doorway.is_some() || !b.bypassed.is_empty()
+            || b.path.get(b.at).is_some_and(|&p| b.blocking_prop(pos, p).is_some())
+        {
+            b.repath = 0.0;
+        }
+    }
+
     pub(super) fn think_mimic(&mut self, i: usize, b: &mut Brain) -> Input {
         let now = self.time;
         let me = self.actors[i].clone();
         let mut input = Input { yaw: me.yaw, ..Input::default() };
+        if !me.setting { self.notice_partners(i, b, me.pos); }
         if me.grip != Grip::Open || me.reeling() {
             b.go(Goal::Idle, 0.0);
             if me.tug.is_some() && let Some(v) = me.victim() {
@@ -16,7 +43,7 @@ impl Sim {
             } else if me.reeling() {
                 b.progress(me.pos);
                 if b.shade.is_none_or(|p| p.dist(me.pos) < 0.6) || b.stuck > 0.8 {
-                    b.shade = self.spray_cover(&me);
+                    b.shade = self.spray_cover(b, &me);
                     b.stuck = 0.0;
                 }
                 // The legs only go backwards, so it has to aim its back at shelter, and it aims badly.
@@ -52,7 +79,7 @@ impl Sim {
             if !matches!(b.goal, Goal::Slink(_)) {
                 // First get a few steps clear of the cloud. A distant shelter
                 // can put the first bend of the route back through the spray.
-                let to = self.spray_cover(&me).unwrap_or_else(|| self.refuge(b, me.pos));
+                let to = self.spray_cover(b, &me).unwrap_or_else(|| self.refuge(b, me.pos));
                 b.go(Goal::Slink(to), now + 9.0);
             }
         } else if let Some(v) = self.prey(i).filter(|&v| self.worth_a_spring(i, b, &me, v)) {
@@ -146,7 +173,8 @@ impl Sim {
             }
         }
 
-        if !called && (now > b.until || b.stuck > 3.5 || b.goal == Goal::Idle) {
+        let taken = matches!(b.goal, Goal::Lurk { spot, .. } if b.ambush_taken(spot));
+        if !called && (taken || now > b.until || b.stuck > 3.5 || b.goal == Goal::Idle) {
             let goal = self.plot(i, b, &me);
             let limit = match goal {
                 Goal::Hunt(_) => 11.0,
@@ -296,7 +324,7 @@ impl Sim {
         input.yaw += input.mx * REPEL_TURN * DT;
     }
 
-    fn spray_cover(&self, me: &Actor) -> Option<V2> {
+    fn spray_cover(&self, b: &Brain, me: &Actor) -> Option<V2> {
         let from = me.pos;
         let mist = self.mists.iter()
             .map(|mist| mist.pos)
@@ -307,7 +335,7 @@ impl Sim {
             .filter(|a| a.free_miner() && a.pos.dist(from) < REPEL_CLEARANCE && self.hunter_sees(me, a))
             .map(|a| a.pos)
             .min_by(|a, b| from.dist(*a).total_cmp(&from.dist(*b)));
-        self.find_shade(from, crew.unwrap_or(mist))
+        self.find_shade(b, from, crew.unwrap_or(mist))
     }
 
     /// When light catches bare skin on the attack, back out facing the last sound.
@@ -337,7 +365,7 @@ impl Sim {
             if b.shade.is_none() && !b.shuns(me.pos, GRAB) {
                 b.avoid.push((me.pos, self.time + FLARE_HOT));
             }
-            b.shade = self.find_shade(me.pos, at);
+            b.shade = self.find_shade(b, me.pos, at);
             b.stuck = 0.0;
             b.repath = 0.0;
         }
@@ -347,14 +375,14 @@ impl Sim {
     }
 
     /// Prefer a short, clear run into darkness, ideally around a corner.
-    fn find_shade(&self, from: V2, threat: V2) -> Option<V2> {
+    fn find_shade(&self, b: &Brain, from: V2, threat: V2) -> Option<V2> {
         let start = self.nav.nearest(from);
         let mut best = (f32::MAX, None);
         for step in 0..16 {
             let dir = V2::facing(step as f32 * PI / 8.0);
             for distance in [GRAB, GRAB * 2.0, GRAB * 3.0] {
                 let p = from + dir * distance;
-                if !self.nav.clear_line(start, p) {
+                if b.blocking_prop(from, p).is_some() || !self.nav.clear_line(start, p) {
                     break;
                 }
                 let mut cost = distance + self.glare_at(p) * 12.0;
@@ -727,7 +755,14 @@ impl Sim {
                 self.map.near(spot, 2.0, |_, o| hit |= o.solid().push(spot).0 < 0.4);
                 hit
             };
-            if crowded || !self.nav.is_free(self.nav.nearest(spot)) || self.nav.nearest(spot).dist(spot) > 0.6 {
+            if crowded || b.ambush_taken(spot) { continue; }
+            let tile = self.nav.nearest(spot);
+            if !self.nav.is_free(tile) || tile.dist(spot) > 0.6 {
+                continue;
+            }
+            // A partner sealed the passage. Try an ambush on this side
+            // before asking for another route to the same room.
+            if b.doorway.is_some() && (!self.nav.clear_line(me.pos, tile) || b.blocking_prop(me.pos, spot).is_some()) {
                 continue;
             }
             if k.container && self.crowded_working(i, spot) { continue; }

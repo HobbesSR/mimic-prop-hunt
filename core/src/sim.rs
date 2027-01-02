@@ -1184,10 +1184,16 @@ impl Sim {
             && !self.actors.iter().enumerate().any(|(i, a)| i != hunter && a.hidden() && a.disguise().screens(from, dir, len))
     }
 
+    pub(crate) fn folded_shells(&self, except: usize) -> impl Iterator<Item = Obb> + Clone {
+        self.actors.iter().enumerate()
+            .filter(move |(i, a)| *i != except && a.hidden())
+            .map(|(_, a)| a.disguise().solid())
+    }
+
     /// Everything that blocks walking and is not part of the map's props.
     pub fn solids(&self, except: usize) -> Solids {
         let mut walls: Vec<Obb> = self.map.lift_walls(matches!(self.lift, Lift::Open(_))).collect();
-        walls.extend(self.actors.iter().enumerate().filter(|(j, a)| *j != except && a.hidden()).map(|(_, a)| a.disguise().solid()));
+        walls.extend(self.folded_shells(except));
         let mut players = Vec::new();
         let me = &self.actors[except];
         if self.descending() {
@@ -2101,8 +2107,8 @@ impl Sim {
         })
     }
 
-    /// A shell fits the furniture. Leave the miner and a teammate's
-    /// catch where they are, even if the struggle started mid-fold.
+    /// Fit the shell to the furniture and other disguises. Leave room
+    /// for everyone's feet, even if they walked in mid-fold.
     pub fn fold_site(&self, m: usize) -> Option<V2> {
         let hunter = &self.actors[m];
         let mut shell = hunter.disguise().solid();
@@ -2111,14 +2117,13 @@ impl Sim {
         if self.cores.iter().chain(&self.parts).chain(self.heaps.iter().map(|h| &h.0)).chain(self.tools.iter().map(|t| &t.at)).any(|&cell| shell.push(cell).0 < FIXTURE_RADIUS) {
             return None;
         }
-        for other in &self.actors {
-            if !other.alive || other.escaped {
+        for (i, other) in self.actors.iter().enumerate() {
+            if i == m || !other.alive || other.escaped || other.hidden() {
                 continue;
             }
             let radius = match other.team {
                 Team::Miner => WALK_RADIUS,
-                Team::Mimic if other.victim().is_some() => HUNTER_RADIUS,
-                _ => continue,
+                Team::Mimic => HUNTER_RADIUS,
             };
             if shell.push(other.pos).0 < radius {
                 return None;

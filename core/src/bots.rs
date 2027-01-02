@@ -75,10 +75,12 @@ pub struct Brain {
     path: Vec<V2>,
     at: usize,
     path_to: V2,
+    /// Props blocking the shorter path while we take the long way round.
+    bypassed: Vec<V2>,
     /// The remembered prop sealing the passage beyond the last waypoint.
     doorway: Option<V2>,
     repath: f32,
-    /// Nearby prop footprints seen since the floor plan was drawn.
+    /// Extra footprints this walker knows about beyond the floor plan.
     obstacles: Vec<Obb>,
     react: f32,
     lamp_ready: f32,
@@ -152,6 +154,7 @@ impl Brain {
         self.judged = None;
         self.until = until;
         self.path.clear();
+        self.bypassed.clear();
         self.doorway = None;
         self.detour = None;
         self.repath = 0.0;
@@ -343,18 +346,19 @@ impl Sim {
         if pos.dist(to) < stop {
             return None;
         }
-        let sneaking = self.actors[i].team == Team::Mimic && b.goal != Goal::Intercept;
+        let hunter = self.actors[i].team == Team::Mimic;
+        let sneaking = hunter && b.goal != Goal::Intercept;
         let block = b.obstruction(self.time);
         if b.repath <= self.time || b.path_to.dist(to) > 1.0 {
             // Use the floor plan, recent threats and our last failed step.
-            b.repath = self.time + if self.actors[i].team == Team::Mimic { 2.5 } else { 5.0 } + self.rng.unit();
+            b.repath = self.time + if hunter { 2.5 } else { 5.0 } + self.rng.unit();
             b.path_to = to;
             let eyes: Vec<_> = b.recent(self.time).filter(|_| sneaking)
                 .map(|(_, c)| (c.at, c.facing.unwrap_or_default())).collect();
             let avoid: Vec<V2> = if sneaking { vec![] } else { b.avoid.iter().map(|a| a.0).chain(b.about(self.time)).collect() };
             let wary = sneaking && (self.clock == 0.0 || self.actors[i].repelled > 0.0)
                 && self.gas.pipes.iter().any(|p| p.cloud.level > BURST_BITE);
-            (b.path, b.doorway) = self
+            let route = self
                 .nav
                 .path_around(pos, to, &b.obstacles, |p| {
                     let watched: f32 = eyes
@@ -371,6 +375,9 @@ impl Sim {
                     watched + glare + spray + barrier + if avoid.iter().any(|a| a.dist(p) < 3.0) { 5.0 } else { 0.0 }
                 })
                 .unwrap_or_default();
+            b.path = route.steps;
+            b.doorway = route.doorway;
+            b.bypassed = route.bypassed;
             b.at = 0;
             if b.path.is_empty() {
                 // No way there. Searching again every step would flood the whole map each time.
@@ -397,12 +404,12 @@ impl Sim {
             b.path.get(b.at).copied().unwrap_or(to)
         };
         let mut dir = (next - pos).norm();
-        if self.actors[i].team == Team::Miner {
-            // In a pinch even the nearest free tile can be across a
-            // corner. Back off the face until there is room to turn.
-            if let Some(prop) = b.blocking_prop(pos, next) {
-                dir = prop.push(pos).1;
-            }
+        // In a pinch even the nearest free tile can be across a
+        // corner. Back off the face until there is room to turn.
+        if let Some(prop) = b.blocking_prop(pos, next) {
+            dir = prop.push(pos).1;
+        }
+        if !hunter {
             return Some(b.step_aside(&self.map, self.time, pos, to, dir));
         }
         if b.stuck > 0.8 {
@@ -1896,6 +1903,95 @@ mod tests {
         assert!(sim.nav.clear_line(miner.pos, to));
         hide_as(&mut sim.actors[miners], v2(10.0, 30.0), kind, yaw);
         (sim, to)
+    }
+
+    #[test]
+    fn a_loader_follows_the_long_way_round_a_blocked_passage() {
+        let mut sim = Sim::new(13 + 150127 * 7919, 1, 1);
+        let cart = sim.map.station(Station::Cart);
+        let prop = v2(53.778, 28.706);
+        hide_as(&mut sim.actors[1], prop, CYLINDERS, 1.217);
+        let miner = &mut sim.actors[0];
+        miner.pos = v2(70.984, 32.677);
+        miner.yaw = (prop - miner.pos).yaw();
+        miner.ore = 2;
+        miner.brain.go(Goal::Visit(cart), 40.0);
+
+        // The detour takes the cylinders out of sight. Forgetting them
+        // at that point sends the loader straight back to the passage.
+        for _ in 0..(60.0 / DT) as usize {
+            sim.step();
+            if sim.ore == 2 { break; }
+        }
+        assert_eq!(sim.ore, 2);
+    }
+
+    #[test]
+    fn a_hunter_backs_out_from_between_rock_and_a_folded_partner() {
+        // The nearest unoccupied tile that clears the toolbox is through rock.
+        let mut sim = Sim::new(13 + 520248 * 7919, 8, 4);
+        for a in &mut sim.actors { a.human = true; }
+        let from = v2(46.025, 39.378);
+        sim.actors[8].human = false;
+        sim.actors[8].pos = from;
+        sim.actors[8].brain.go(Goal::Slink(v2(29.75, 36.25)), 10.0);
+        hide_as(&mut sim.actors[9], v2(46.980, 39.374), TOOLBOX, -3.0335);
+        for _ in 0..(4.0 / DT) as usize {
+            sim.step();
+            assert!(sim.actors[9].hidden());
+            if sim.actors[8].pos.dist(from) > 2.0 { break; }
+        }
+        assert!(sim.actors[8].pos.dist(from) > 2.0, "{:?}", sim.actors[8].pos);
+    }
+
+    #[test]
+    fn a_hunter_rounds_a_teammate_that_sets_across_the_route() {
+        let mut sim = Sim::new(13 + 520066 * 7919, 1, 2);
+        sim.actors[0].human = true;
+        sim.actors[2].human = true;
+        let bench = sim.map.station(Station::KitBench);
+        sim.sabotage = 0.0;
+        sim.actors[1].pos = v2(47.12, 30.29);
+        sim.actors[1].brain.go(Goal::Cut(bench), 25.0);
+        sim.step();
+
+        hide_as(&mut sim.actors[2], v2(46.225, 29.061), CART, -2.387);
+        for _ in 0..(10.0 / DT) as usize {
+            sim.step();
+            if sim.works[bench].broken { break; }
+        }
+        assert!(sim.actors[2].hidden());
+        assert!(sim.works[bench].broken);
+    }
+
+    #[test]
+    fn a_hunter_changes_its_ambush_when_a_partner_gets_there_first() {
+        let mut sim = Sim::new(42, 1, 2);
+        let spot = v2(10.0, 30.0);
+        let ambush = Goal::Lurk { spot, yaw: 0.0, like: 0 };
+        sim.actors[1].pos = v2(10.0, 27.0);
+        sim.actors[1].brain.go(ambush, 20.0);
+        sim.think(1);
+        assert_eq!(sim.actors[1].brain.goal, ambush);
+
+        hide_as(&mut sim.actors[2], spot, CRATE, 0.0);
+        sim.think(1);
+        assert_ne!(sim.actors[1].brain.goal, ambush);
+    }
+
+    #[test]
+    fn a_hunter_knows_when_the_shortcut_reopens_behind_it() {
+        let mut sim = Sim::new(42, 1, 2);
+        sim.actors[1].pos = v2(10.0, 27.0);
+        sim.actors[1].yaw = 0.0;
+        sim.actors[1].brain.go(Goal::Slink(v2(10.0, 35.0)), 10.0);
+        let step = |sim: &mut Sim| predict_wish(&sim.think(1), 1.0);
+        let straight = step(&mut sim);
+        hide_as(&mut sim.actors[2], v2(10.0, 30.0), CRATE, 0.0);
+        assert!(step(&mut sim).dist(straight) > 0.1);
+        sim.actors[2].setting = false;
+        sim.actors[2].set = 0.0;
+        assert!(step(&mut sim).dist(straight) < 1e-5);
     }
 
     #[test]
