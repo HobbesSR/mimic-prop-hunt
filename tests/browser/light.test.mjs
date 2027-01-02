@@ -2,6 +2,7 @@
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
+import { stopFrames } from '../../tools/browser.mjs';
 import { DISGUISED, GRIP, HELD, KINDS } from '../../web/src/core.js';
 import { browser } from './page.mjs';
 
@@ -35,9 +36,8 @@ async function reportDifferences(differences) {
 
 test('a settled mimic is drawn exactly like the prop it copies, by the lamps, by your own and by a flare', async () => {
   const page = await ready('&seed=7');
-  const found = await page.evaluate(async (CRADLE) => {
-    window.requestAnimationFrame = () => 0;
-    await new Promise((ok) => setTimeout(ok, 60));
+  await stopFrames(page);
+  const found = await page.evaluate((CRADLE) => {
     mh.solo('miner', 7);
     const { game, input, renderer } = mh, { game: core } = game.session, { scenery } = renderer, gl = renderer.gl.getContext();
     const live = game.session.frame(1 / 60, input), me = { ...live.actors.get(live.snap.slot), lamp: false };
@@ -138,9 +138,8 @@ test('a settled mimic is drawn exactly like the prop it copies, by the lamps, by
 test('a moving lid bends a grapple the same way for a real cart, a copy and a private listing', async () => {
   const page = await ready('&seed=7');
   await page.setViewportSize({ width: 640, height: 360 });
-  const { lids, copy, privateList, shut } = await page.evaluate(async ({ grip, held, cradle, kind, handle }) => {
-    window.requestAnimationFrame = () => 0;
-    await new Promise((ok) => setTimeout(ok, 60));
+  await stopFrames(page);
+  const { lids, copy, privateList, shut } = await page.evaluate(({ grip, held, cradle, kind, handle }) => {
     mh.solo('miner', 7);
     const { game, input, renderer } = mh, { game: core } = game.session;
     const { scenery } = renderer, gl = renderer.gl.getContext();
@@ -206,9 +205,8 @@ test('a moving lid bends a grapple the same way for a real cart, a copy and a pr
 
 test('the shadow of a prop goes out with the lamp that throws it', async () => {
   const page = await ready('&seed=7');
-  const seen = await page.evaluate(async () => {
-    window.requestAnimationFrame = () => 0;
-    await new Promise((ok) => setTimeout(ok, 60));
+  await stopFrames(page);
+  const seen = await page.evaluate(() => {
     mh.solo('miner', 7);
     const { game, input, renderer } = mh, live = game.session.frame(1 / 60, input), { data, light, alarm } = renderer.ground, gl = renderer.gl.getContext();
     const me = { ...live.actors.get(live.snap.slot), lamp: false }, still = data.slice(), wide = 960, dot = (x, z) => 4 * (Math.floor(z * 10) * wide + Math.floor(x * 10));
@@ -245,9 +243,8 @@ test('the shadow of a prop goes out with the lamp that throws it', async () => {
 
 test('a hunter down the passage stands out as much on every level of graphics', async () => {
   const page = await ready('&seed=7');
-  const seen = await page.evaluate(async () => {
-    window.requestAnimationFrame = () => 0;
-    await new Promise((ok) => setTimeout(ok, 60));
+  await stopFrames(page);
+  const seen = await page.evaluate(() => {
     mh.solo('miner', 7);
     const { game, input, renderer } = mh, live = game.session.frame(1 / 60, input);
     const me = { ...live.actors.get(live.snap.slot), x: 48, z: 24, lamp: true };
@@ -286,9 +283,8 @@ test('a hunter down the passage stands out as much on every level of graphics', 
 test('a hunter sees the dark cold and miners warm, and its pulse finds them where no other sound would', async () => {
   // A mine with nothing standing in the first eighteen metres of the trunk.
   const page = await ready('&seed=8');
-  const seen = await page.evaluate(async () => {
-    window.requestAnimationFrame = () => 0;
-    await new Promise((ok) => setTimeout(ok, 60));
+  await stopFrames(page);
+  const seen = await page.evaluate(() => {
     mh.solo('mimic', 8);
     const { game, input, renderer } = mh;
     // The hive first gets a miner to light when the cage reaches the Shaft.
@@ -336,9 +332,8 @@ test('a hunter sees the dark cold and miners warm, and its pulse finds them wher
 
 test('sonar leaves a stationary miner through rock across the mine, then fades and clears with its viewer', async () => {
   const page = await ready('&seed=8');
-  const seen = await page.evaluate(async () => {
-    window.requestAnimationFrame = () => 0;
-    await new Promise((ok) => setTimeout(ok, 60));
+  await stopFrames(page);
+  const seen = await page.evaluate(() => {
     mh.solo('mimic', 8);
     const { game, input, renderer } = mh, live = game.session.frame(1 / 60, input);
     const hunter = { ...live.actors.get(live.snap.slot), x: 48, z: 7, set: 1, vx: 0, vz: 0, alive: true };
@@ -435,9 +430,8 @@ test('sonar leaves a stationary miner through rock across the mine, then fades a
 
 test('nothing on moving skin or in a miner’s view breaks the picture', async () => {
   const page = await ready('&seed=7');
-  const broken = await page.evaluate(async () => {
-    window.requestAnimationFrame = () => 0;
-    await new Promise((ok) => setTimeout(ok, 60));
+  await stopFrames(page);
+  const broken = await page.evaluate(() => {
     // Keep the dense cluster of spray particles in front of the hunter.
     let r = 4;
     Math.random = () => (r = (r * 16807) % 2147483647) / 2147483647;
