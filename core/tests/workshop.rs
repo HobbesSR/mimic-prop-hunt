@@ -105,12 +105,15 @@ fn stock_scales_and_equipment_can_be_swapped_and_returned() {
 
 #[test]
 fn a_find_for_the_crew_pays_the_searcher_once_too() {
-    for (loot, fuel, flares) in [
-        (Loot::Collar, FUEL_MAX, 1),
-        (Loot::Drill, FUEL_MAX - CACHE_FUEL, 0),
-        (Loot::Core, FUEL_MAX, 0),
+    for (loot, fuel, awake, flares, paid) in [
+        (Loot::Collar, FUEL_MAX, Awake::PLAYED, 0, None),
+        (Loot::Collar, FUEL_MAX - 5.0, Awake::PLAYED, 0, Some(5.0)),
+        (Loot::Drill, FUEL_MAX - CACHE_FUEL, Awake::PLAYED, 0, Some(CACHE_FUEL)),
+        (Loot::Core, FUEL_MAX, Awake::PLAYED, 0, None),
+        (Loot::Collar, FUEL_MAX, Awake::FLARES.with_defaults(), 1, Some(0.0)),
     ] {
         let mut sim = stage(3);
+        sim.awake = awake;
         let lid = sim.map.props.iter().position(|p| p.can_be_case() && p.loot == loot).unwrap();
         sim.actors[0].kit = Kit::Wrench;
         sim.actors[0].fuel = fuel;
@@ -121,8 +124,8 @@ fn a_find_for_the_crew_pays_the_searcher_once_too() {
         assert_eq!(sim.offer(0, Focus::Prop(lid)), None);
         assert_eq!(sim.shop.collars, u8::from(loot == Loot::Collar));
         assert_eq!(sim.tools.len(), usize::from(loot == Loot::Drill));
-        let receipts: Vec<_> = sim.events.iter().filter(|e| e.what == What::Provisioned).map(|e| e.to).collect();
-        if loot == Loot::Core { assert!(receipts.is_empty()) } else { assert_eq!(receipts, [To::One(0)]) }
+        let receipts: Vec<_> = sim.events.iter().filter(|e| e.what == What::Provisioned).map(|e| (e.to, e.b)).collect();
+        assert_eq!(receipts, paid.map(|fuel| (To::One(0), fuel)).into_iter().collect::<Vec<_>>());
     }
 }
 
@@ -327,7 +330,7 @@ fn whoever_is_caught_in_a_harness_has_it_torn_and_the_bench_puts_it_back() {
     let bench = Focus::Station(station(&sim, Station::Bench));
     assert_eq!(sim.offer(0, bench), None, "nothing wrong with it");
     // Shaken about, it needs one lead. Anybody can do it.
-    sim.actors[0].wear = HARNESS_SLACK;
+    sim.actors[0].wear = REFIT_WEAR;
     (sim.actors[0].cells, sim.actors[0].ore) = (1, 3);
     let aim = aim_at(&mut sim, 0, bench);
     sim.steer(0, Input { buttons: btn::USE, ..aim });
@@ -428,6 +431,8 @@ fn a_burst_dries_the_line_shelters_the_crew_and_takes_two_visits() {
 fn spray_from_a_burst_drives_hunters_off_and_knocks_a_root_back() {
     let mut sim = stage(3);
     let (hunter, s) = (3, EXCAVATION);
+    // Well clear of the pipe until it has burst.
+    sim.actors[hunter].pos = sim.nav.nearest(LIFT + v2(0.0, 9.0));
     let pump = mended(&mut sim, s);
     sim.gas.pipes[s].tap = TAP_HOLD;
     let valve = sim.gas.pipes[s].station;
@@ -863,17 +868,50 @@ fn claws_wreck_a_bench_and_then_need_time_and_only_gas_gets_into_a_machine() {
 }
 
 #[test]
-fn wrench_reduces_dial_work_and_a_working_harness_its_own_repair() {
-    // Straps that still hold leave one lead to bridge. Torn ones need them all.
-    for (wear, leads) in [(HARNESS_SLACK, 1), (1.0, 4)] {
-        let mut sim = waking(3, Awake::TOOL_WEAR);
-        (sim.actors[0].kit, sim.actors[0].wear) = (Kit::Harness, wear);
-        let bench = station(&sim, Station::Bench);
-        let aim = aim_at(&mut sim, 0, Focus::Station(bench));
-        sim.steer(0, Input { buttons: btn::USE, ..aim });
-        sim.step();
-        assert_eq!(sim.actors[0].work.last, leads);
+fn an_intact_tool_takes_one_lead_and_a_broken_one_takes_the_whole_panel() {
+    for kit in [Kit::Drill, Kit::Crimper, Kit::Harness] {
+        let mut sim = stage(3);
+        let bench = Focus::Station(station(&sim, Station::Bench));
+        let stock = sim.shop.kits;
+        for (wear, leads) in [(REFIT_WEAR, 1), (1.0, 4)] {
+            (sim.actors[0].kit, sim.actors[0].wear) = (kit, wear);
+            let aim = aim_at(&mut sim, 0, bench);
+            sim.steer(0, Input { buttons: btn::USE, ..aim });
+            sim.step();
+            assert!(matches!(sim.actors[0].job, Job::Rebuild(..)), "{kit:?} at {wear}");
+            assert_eq!(sim.actors[0].work.last, leads);
+            work_at(&mut sim, 0, bench);
+            assert_eq!((sim.actors[0].kit, sim.actors[0].wear), (kit, 0.0));
+            assert_eq!(sim.shop.kits, stock);
+            assert_eq!(sim.offer(0, bench), None);
+        }
     }
+}
+
+#[test]
+fn a_break_during_refurbishment_needs_a_fresh_hold_and_the_full_panel() {
+    let mut sim = stage(3);
+    let bench = Focus::Station(station(&sim, Station::Bench));
+    (sim.actors[0].kit, sim.actors[0].wear) = (Kit::Drill, 0.9999);
+    let aim = aim_at(&mut sim, 0, bench);
+    let hold = Input { buttons: btn::USE, ..aim };
+    sim.steer(0, hold);
+    sim.step();
+    assert_eq!(sim.actors[0].work.last, 1);
+    let at = sim.actors[0].pos;
+    bloom(&mut sim, at);
+    for _ in 0..12 { sim.step(); }
+    assert!(sim.actors[0].spent());
+    assert_eq!(sim.actors[0].job, Job::None);
+    sim.steer(0, aim);
+    sim.step();
+    sim.steer(0, hold);
+    sim.step();
+    assert_eq!(sim.actors[0].work.last, 4);
+}
+
+#[test]
+fn wrench_reduces_dial_work() {
     let mut plain = waking(3, Awake::TOOL_WEAR);
     let mut equipped = waking(3, Awake::TOOL_WEAR);
     equipped.actors[0].kit = Kit::Wrench;
@@ -894,13 +932,19 @@ fn wrench_reduces_dial_work_and_a_working_harness_its_own_repair() {
 }
 
 #[test]
-fn the_bench_takes_whatever_is_broken_on_your_own_suit() {
+fn the_bench_needs_free_hands_and_a_worn_tool_on_your_own_suit() {
     let mut sim = waking(3, Awake::TOOL_WEAR);
     let vise = station(&sim, Station::Bench);
-    for (kit, wear, mends) in [(Kit::None, 0.0, false), (Kit::Wrench, 0.0, false), (Kit::Drill, 0.9, false), (Kit::Drill, 1.0, true),
-        (Kit::Crimper, 1.0, true), (Kit::Harness, HARNESS_SLACK - 0.01, false), (Kit::Harness, HARNESS_SLACK, true), (Kit::Harness, 1.0, true)] {
-        (sim.actors[0].kit, sim.actors[0].wear) = (kit, wear);
-        assert_eq!(sim.offer(0, Focus::Station(vise)), mends.then_some(Job::Rebuild(vise, kit)), "{kit:?} at {wear}");
+    for kit in [Kit::None, Kit::Wrench, Kit::Drill, Kit::Crimper, Kit::Harness] {
+        let wearable = !matches!(kit, Kit::None | Kit::Wrench);
+        for wear in [REFIT_WEAR - 0.01, REFIT_WEAR, 0.9, 1.0] {
+            (sim.actors[0].kit, sim.actors[0].wear) = (kit, wear);
+            let expected = (wearable && wear >= REFIT_WEAR).then_some(Job::Rebuild(vise, kit));
+            assert_eq!(sim.offer(0, Focus::Station(vise)), expected, "{kit:?} at {wear}");
+            sim.actors[0].parts = true;
+            assert_eq!(sim.offer(0, Focus::Station(vise)), None);
+            sim.actors[0].parts = false;
+        }
     }
 }
 
@@ -1036,6 +1080,27 @@ fn a_real_return_and_an_imitation_give_the_miner_identical_snapshots() {
 }
 
 #[test]
+fn a_quiet_lid_does_not_claim_the_last_tag_and_a_new_sweep_replaces_it() {
+    let mut sim = stage(3);
+    let first = sim.shop.cases.iter().copied().find(|&h| sim.map.props[h].loot == Loot::Drill).unwrap();
+    let second = sim.shop.cases.iter().copied().find(|&h| h != first).unwrap();
+    let quiet = sim.map.props.iter().enumerate().find(|(h, p)| !p.used && p.loot == Loot::Collar
+        && !sim.shop.cases.contains(h)).unwrap().0;
+    sim.actors[0].pos = sim.map.props[first].front(1.3);
+    button(&mut sim, 0, btn::SWEEP);
+    assert_eq!(sim.actors[0].sweep.source, Some(first));
+    work_at(&mut sim, 0, Focus::Prop(quiet));
+    assert!(sim.map.props[quiet].used);
+    sim.actors[0].pos = sim.map.props[second].front(1.3);
+    button(&mut sim, 0, btn::SWEEP);
+    assert_eq!(sim.actors[0].sweep.source, Some(second));
+    work_at(&mut sim, 0, Focus::Prop(first));
+    assert!(!sim.events.iter().any(|e| e.what == What::TagMatched));
+    work_at(&mut sim, 0, Focus::Prop(second));
+    assert_eq!(sim.events.iter().filter(|e| e.what == What::TagMatched).count(), 1);
+}
+
+#[test]
 fn a_sweep_is_a_single_paid_reading_from_the_place_the_key_was_pressed() {
     let mut sim = waking(3, Awake::SALVAGE);
     let h = sim.shop.cases[0];
@@ -1124,7 +1189,7 @@ fn a_lure_needs_concentration_and_only_the_tag_that_answered_gets_a_reply() {
 fn extra_lids_are_reachable_and_keep_every_crew_find_in_place() {
     for crew in [1, 4, 8] {
         for seed in 0..12 {
-            let previous = Sim::waking(seed, crew, 1, Awake::TOOL_WEAR);
+            let previous = Sim::waking(seed, crew, 1, Awake(Awake::TOOL_WEAR.0 | Awake::SHUT_LIDS.0));
             let ordinary = Sim::new(seed, crew, 1);
             assert_eq!(previous.shop.cases, ordinary.shop.cases);
             assert_eq!(previous.map.props.len(), ordinary.map.props.len());
@@ -1142,7 +1207,7 @@ fn extra_lids_are_reachable_and_keep_every_crew_find_in_place() {
                 assert!(ordinary.nav.is_free(stand) && stand.dist(front) < 0.8 && ordinary.map.sees(stand, new.pos));
                 personal[ordinary.map.sector_at(new.pos)] += 1;
             }
-            assert!(personal.iter().all(|&n| n <= BOOSTS_PER_SECTOR));
+            assert!(personal.iter().all(|&n| n <= EXTRA_LIDS));
             let added = personal.iter().sum::<usize>();
             assert!(added > 0);
             assert_eq!(ordinary.hidden_away(Loot::Boost), added);
@@ -1185,6 +1250,56 @@ fn a_personal_cache_pays_only_the_first_to_finish_and_expires() {
     for _ in 0..(SERVO_TIME / DT).ceil() as usize + 1 { sim.step(); }
     assert_eq!(sim.actors[0].boost, 0.0);
     assert_eq!(sim.speeds(0).0, walk);
+}
+
+#[test]
+fn a_bot_and_its_late_joiner_share_the_seats_cache_state() {
+    let mut sim = waking(3, Awake::SALVAGE);
+    let lid = sim.map.props.iter().position(|p| p.loot == Loot::Boost).unwrap();
+    let target = Focus::Prop(lid);
+    sim.actors[0].sweep.charge = 0.0;
+    let aim = aim_at(&mut sim, 0, target);
+    sim.steer(0, aim);
+    sim.step();
+    sim.steer(0, Input { buttons: btn::USE, ..aim });
+    sim.step();
+    assert_eq!(sim.actors[0].job, Job::Search(lid));
+    sim.steer(0, aim);
+    sim.step();
+    assert_eq!(sim.actors[0].job, Job::None);
+    assert!(!sim.map.props[lid].used);
+    assert_eq!(sim.actors[0].boost, 0.0);
+    assert!(sim.actors[0].sweep.charge < 1.0);
+    assert!(!sim.events.iter().any(|e| e.what == What::Loot));
+
+    sim.steer(0, Input { buttons: btn::USE, ..aim });
+    sim.step();
+    assert_eq!(sim.actors[0].job, Job::Search(lid));
+    sim.leave(0);
+    for _ in 0..900 {
+        sim.step();
+        if sim.map.props[lid].used { break; }
+    }
+    assert!(sim.map.props[lid].used, "the bot completed the search");
+    assert!(sim.actors[0].boost > 0.0 && sim.actors[0].sweep.charge >= 1.0);
+    let receipts: Vec<_> = sim.events.iter().filter(|e| e.what == What::Loot).map(|e| e.to).collect();
+    assert_eq!(receipts, [To::One(0)]);
+    let boost = sim.actors[0].boost;
+    let charge = sim.actors[0].sweep.charge;
+    assert_eq!(sim.join(Team::Miner), Some(0));
+    assert_eq!((sim.actors[0].boost, sim.actors[0].sweep.charge), (boost, charge));
+    assert_eq!(sim.offer(0, target), None);
+    assert!(sim.actors[1..3].iter().all(|a| a.boost == 0.0));
+
+    // The late arrival can still earn a fresh cartridge on the same suit.
+    let next = sim.map.props.iter().position(|p| p.loot == Loot::Boost && !p.used).unwrap();
+    work_at(&mut sim, 0, Focus::Prop(next));
+    assert_eq!(sim.actors[0].boost, SERVO_TIME - DT);
+    assert_eq!(sim.actors[0].sweep.charge, SWEEP_CHARGES as f32);
+    assert!(sim.actors[1..3].iter().all(|a| a.boost == 0.0));
+    let receipts: Vec<_> = sim.events.iter().filter(|e| e.what == What::Loot).map(|e| e.to).collect();
+    assert_eq!(receipts, [To::One(0), To::One(0)]);
+    assert_eq!(sim.offer(0, Focus::Prop(next)), None);
 }
 
 #[test]
@@ -1289,7 +1404,7 @@ fn the_kit_maker_gives_back_the_kit_it_cost() {
 
 #[test]
 fn ordinary_shifts_enable_gear_search_and_gas_wear_only() {
-    assert_eq!(Awake::PLAYED.0, Awake::SALVAGE.0 | Awake::TOOL_WEAR.0);
+    assert_eq!(Awake::PLAYED.0, Awake::SALVAGE.0 | Awake::TOOL_WEAR.0 | Awake::SHUT_LIDS.0);
     for seed in 0..12 {
         let sim = Sim::new(seed, 4, 3);
         assert_eq!(sim.awake, Awake::PLAYED);

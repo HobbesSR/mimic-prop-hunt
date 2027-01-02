@@ -1,8 +1,26 @@
 import assert from 'node:assert/strict';
 import { browser } from './page.mjs';
+import { KIT } from '../../web/src/core.js';
 import { plates } from '../../web/src/field-plates.js';
 
 const { test, ready } = await browser();
+
+test('the signs trial opens at a live leak with empty hands and no coach', async () => {
+  const page = await ready('&trial=signs');
+  await page.click('#start-trial');
+  await page.waitForFunction(() => mh.game.session.elapsed > 0);
+  const start = await page.evaluate(() => {
+    const { body, now } = mh.game.session;
+    return { kit: body.kit, parts: now.me.parts, leaking: now.regions[1].leaking, cast: now.actors.length };
+  });
+  assert.deepEqual(start, { kit: KIT.none, parts: false, leaking: true, cast: 1 });
+  assert.equal(await page.isHidden('#coach'), true);
+  await page.evaluate(() => document.exitPointerLock());
+  await page.click('#pause [data-quit]');
+  assert.equal(await page.isVisible('#home'), true);
+  assert.equal(await page.evaluate(() => localStorage.getItem('mimic-first-shift')), null);
+  await page.close();
+});
 
 test('the same introduction leads into either course and remembers a deliberate choice', async () => {
   const page = await ready('&seed=7');
@@ -111,7 +129,17 @@ test('the recovery guide links the sweep and the fake, including the charge rest
   assert.ok(await page.isVisible('#how-miner article[data-film=sweep]'));
   await page.click('#watch-topic');
   await page.waitForFunction(() => mh.coach.film && mh.game.session.lesson.id === 'sweep');
-  const plan = await page.evaluate(() => mh.coach.film.frames.findIndex(frame => frame.cue.map));
+  const { drill, plan } = await page.evaluate(() => {
+    const { frames } = mh.coach.film;
+    return {
+      drill: frames.findIndex(frame => frame.cue.completed),
+      plan: frames.findIndex(frame => frame.cue.map),
+    };
+  });
+  assert.ok(drill > 0 && plan > drill);
+  await page.fill('#film-time', String(drill));
+  await page.waitForSelector('#found.on');
+  assert.equal(await page.textContent('#found b'), 'Rock drill');
   const finish = async () => page.fill('#film-time', await page.getAttribute('#film-time', 'max'));
   const charge = async () => {
     const state = await page.evaluate(() => {
@@ -194,7 +222,7 @@ test('signs open their card and picture instructions survive the film round trip
   await page.click('#guide-index');
   assert.equal(await page.getAttribute('#guide-index', 'aria-expanded'), 'true');
   const signs = page.locator('#signs button:visible');
-  assert.equal(await signs.count(), 38);
+  assert.equal(await signs.count(), 37);
   assert.ok(await page.getByRole('button', { name: 'Wrench or crimper' }).isVisible());
   assert.ok(await page.getByRole('button', { name: 'Servo boost', exact: true }).isVisible());
   assert.equal(await signs.locator('img.mini').count(), await signs.count());
@@ -343,7 +371,9 @@ test('a film leads to a practised drill without recording a shift', async () => 
   await page.click('#first-shift');
   await page.click('#brief-skip');
   await page.click('#drills [data-film-for="short"]');
-  await page.waitForFunction(() => document.body.classList.contains('watching') && Number(document.querySelector('#film-time').max) > 0);
+  // Loading the film sets its duration. The first frame draws the button and the pictures together.
+  await page.waitForSelector('#film-start');
+  assert.ok(await page.evaluate(() => document.body.classList.contains('watching') && Number(document.querySelector('#film-time').max) > 0));
 
   assert.equal(await page.textContent('[data-film="play"]'), 'Continue');
   assert.equal(await page.isVisible('#outcome'), true);

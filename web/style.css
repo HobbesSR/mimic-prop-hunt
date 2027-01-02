@@ -1015,6 +1015,9 @@ body:not(.calm) #hud.working #work canvas { animation: grip 125ms ease-out; }
 #top.grid-dead .grid { color: #7b7468; }
 #top .can { width: 1.9rem; height: 1.9rem; color: var(--mist); }
 #top .stock { font-size: 1.75rem; line-height: 1; min-width: 2ch; text-align: center; }
+#top .collars { display: flex; align-items: center; gap: 0.15rem; color: var(--mist); }
+#top .collars:empty { display: none; }
+#top .collars .glyph { width: 1.3rem; height: 1.3rem; }
 #top .stop { display: flex; align-items: center; gap: 0.3rem; min-width: 4.6rem; font-size: 0.86rem; color: #ffb49c; }
 /* More is on its way. */
 #top .stop em { width: 3.4rem; height: 0.32rem; border-radius: 2px; background: linear-gradient(90deg, transparent, var(--mist), transparent) 0 0 / 50% 100% repeat-x, #7dffb02e; }
@@ -1119,6 +1122,14 @@ body:not(.calm) #found.snapped.on { animation: found 0.35s 0.08s both cubic-bezi
 #found em .key-face { font-size: .78em; }
 body.calm #found.on { animation: none; }
 #prompt { left: 50%; top: 58%; translate: -50%; display: grid; grid-template-columns: auto auto; justify-content: center; align-items: center; gap: 0.3rem 0.6rem; width: max-content; max-width: 92vw; font-size: 1.15rem; padding: 0.35rem 0.8rem; opacity: 0; }
+/* Keep the key and its action together. Shift a long prompt just far enough to clear the kit. */
+#hud.miner #prompt {
+  --kit-edge: 19.5rem;
+  grid-template-columns: max-content minmax(0, 1fr);
+  max-width: calc(100vw - var(--kit-edge) - 1rem);
+  translate: max(-50%, var(--kit-edge) - 50vw);
+}
+#hud.miner:has(#prompt.on) #tool-use { white-space: normal; max-width: 12rem; }
 #prompt.on { opacity: 1; background: rgb(5 12 14 / 0.94); border-radius: 4px; }
 #prompt.copy { top: 32%; }
 #prompt.spore { top: 69%; background: #0b0c12ed; border-top: 2px solid var(--bruise); }
@@ -1245,11 +1256,13 @@ body:not(.calm) #worn.torn #plate { animation: snapped .5s ease-out; }
 #worn.bare #specialist { font-weight: 600; font-size: 1.1rem; }
 body:not(.calm) #worn.fresh #plate { animation: worn 0.55s cubic-bezier(0.2, 1.4, 0.4, 1); }
 @keyframes worn { from { scale: 1.9; filter: brightness(1.9); } }
-:is(#tool-use, #carry) .glyph { width: 1.25rem; height: 1.25rem; margin-right: 0.4rem; vertical-align: -0.25rem; }
+:is(#tool-use, #carry, #refit) .glyph { width: 1.25rem; height: 1.25rem; margin-right: 0.4rem; vertical-align: -0.25rem; }
+#refit { color: #ffc372; font-size: 0.92rem; margin-top: 0.15rem; }
 #fumes { color: #ffb35f; font-weight: 600; }
 /* A hunter's bud. `--v` is how ripe it is, and `--beat` how long its heart takes. It says what it is by what it does. */
 #pod { left: 50%; bottom: 1.1rem; translate: -50%; text-align: center; opacity: calc(0.82 + 0.18 * var(--v, 0)); transition: opacity 0.5s; isolation: isolate; }
-#pod::before { content: ""; position: absolute; z-index: -1; left: 50%; top: 3.1rem; width: 9rem; height: 9rem; translate: -50% -50%; background: radial-gradient(#07040dee 25%, #07040d99 48%, transparent 70%); }
+/* A radial gradient here stalled the first fold while Chrome painted the bud. See 42.2. */
+#pod::before { content: ""; position: absolute; z-index: -1; left: 50%; top: 3.1rem; width: 3rem; height: 3rem; translate: -50% -50%; border-radius: 50%; background: #07040dee; box-shadow: 0 0 1.6rem 1.9rem #07040dee; }
 #pod svg { display: block; margin: 0 auto; width: 5.6rem; overflow: visible; filter: drop-shadow(0 0 calc(0.1rem + 0.5rem * var(--v, 0)) #7b4ad6); transition: filter 0.6s; }
 #pod .roots { fill: none; stroke: #a586d6; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 1; stroke-dashoffset: calc(1 - var(--v, 0)); }
 #pod .bulb { transform-origin: 0 24px; scale: calc(0.42 + 0.58 * var(--v, 0)); transition: scale 0.4s; }

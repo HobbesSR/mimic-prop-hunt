@@ -110,6 +110,7 @@ fn errand(goal: Goal) -> &'static str {
         Goal::Search(_) | Goal::Survey(_) => LOOKING,
         Goal::Follow(_) | Goal::Rescue(_) => "with a crewmate",
         Goal::Flee(_) | Goal::Flush(_) => "dealing with a hunter",
+        Goal::BackOff(_) => "leaving a blocked door",
         Goal::Mine(_) | Goal::Take(_) | Goal::Uproot(_) | Goal::Visit(_) | Goal::Reach(_) => "on another job",
         _ => "nothing in particular",
     }
@@ -141,7 +142,7 @@ impl Sample {
     }
 
     /// Call once after every step, before anything else is asked of the events.
-    pub fn after(&mut self, sim: &Sim) {
+    pub fn after(&mut self, sim: &Sim, crew_active: bool) {
         for m in self.miners..sim.actors.len() {
             let a = &sim.actors[m];
             self.out.other_hides += (a.hidden() && !self.folded[m] && !a.disguise().can_be_case()) as usize;
@@ -149,6 +150,7 @@ impl Sample {
         }
         self.listen(sim);
         self.break_cover(sim);
+        if !crew_active { return; }
         for i in 0..self.miners { self.look(sim, i); }
         let mut i = 0;
         while i < self.open.len() {

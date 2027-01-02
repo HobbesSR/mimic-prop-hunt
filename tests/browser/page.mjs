@@ -13,6 +13,7 @@ export async function browser(options) {
   }
   after(() => chrome.close());
   return {
+    room: code => chrome.server.rooms.rooms.get(code),
     async ready(search) {
       const page = await chrome.open(search);
       await page.waitForFunction(() => globalThis.mh?.game.view, null, { timeout: 20000 });
@@ -33,3 +34,20 @@ export async function browser(options) {
 
 /** The player's own actor, with the private half of the snapshot under `me`. */
 export const me = (page) => page.evaluate(() => { const v = mh.game.view, a = v.actors.get(v.snap.slot); return { ...a, me: v.snap.me, time: v.snap.time }; });
+
+/** Keep the last game state alongside the browser's original timeout and call site. */
+export async function waitForActor(page, condition, arg, timeout) {
+  try {
+    await page.waitForFunction(condition, arg, { timeout });
+  } catch (error) {
+    const state = await page.evaluate(() => {
+      const { mode, team, view } = mh.game;
+      return {
+        clock: view.snap.time, actor: view.actors.get(view.snap.slot), mode, team,
+        focused: document.hasFocus(), visibility: document.visibilityState,
+      };
+    }).catch(() => null);
+    if (state) error.message += `\nLast actor state: ${JSON.stringify(state)}`;
+    throw error;
+  }
+}

@@ -1,9 +1,42 @@
 // Real key presses from a miner's side.
 import assert from 'node:assert/strict';
 import { JOB, KIT, LOOT, STATION, TOOL } from '../../web/src/core.js';
-import { browser, me } from './page.mjs';
+import { browser, me, waitForActor } from './page.mjs';
 
 const { test, ready } = await browser();
+
+test('one wheel gesture selects one pair of hands, in either direction', async () => {
+  const page = await ready('&seed=21');
+  await page.click('[data-play=miner]');
+  await page.waitForFunction(() => mh.game.mode === 'solo' && mh.input.locked);
+  const settled = (tool, pick, scan, spray) => page.waitForFunction(([tool, pick, scan, spray]) => {
+    const { snap, actors } = mh.game.view, kit = mh.renderer.hands;
+    return actors.get(snap.slot).tool === tool && kit.pick.visible === pick && kit.scan.visible === scan && kit.spray.visible === spray;
+  }, [tool, pick, scan, spray]);
+  await settled(TOOL.spray, false, true, true);
+  await page.keyboard.press('v');
+  await page.waitForFunction(() => mh.game.view.snap.me.sweep.left > 0);
+  await page.mouse.wheel(0, 84);
+  await settled(TOOL.pick, true, false, false);
+  // A swipe may send dozens of smaller events, even on different steps.
+  await page.evaluate(async () => {
+    for (let i = 0; i < 8; i++) {
+      const e = new WheelEvent('wheel', { deltaY: -9 });
+      Object.defineProperty(e, 'timeStamp', { value: 100000 + i * 35 });
+      dispatchEvent(e);
+      mh.tick(1 / 30);
+    }
+  });
+  await settled(TOOL.scanner, false, true, false);
+  assert.match(await page.locator('#can').innerText(), /scroll/);
+  await page.evaluate(() => {
+    const e = new WheelEvent('wheel', { deltaY: -60 });
+    Object.defineProperty(e, 'timeStamp', { value: 101000 });
+    dispatchEvent(e);
+  });
+  await settled(TOOL.spray, false, true, true);
+  await page.close();
+});
 
 test('a movement tap before the panel opens cannot make the first pull', async () => {
   const page = await ready('&seed=21');
@@ -22,6 +55,7 @@ test('a movement tap before the panel opens cannot make the first pull', async (
     return [before, mh.input.sample().mx];
   }, JOB.repair);
   assert.deepEqual(pulls, [0, 1]);
+  await page.close();
 });
 
 test('a miner can walk, look, search, draw and spray', async () => {
@@ -30,7 +64,10 @@ test('a miner can walk, look, search, draw and spray', async () => {
   await page.waitForFunction(() => mh.game.mode === 'solo' && mh.game.view);
   const from = await me(page);
   await page.keyboard.down('KeyW');
-  await page.waitForFunction(([x, z]) => { const v = mh.game.view, a = v.actors.get(v.snap.slot); return Math.hypot(a.x - x, a.z - z) > 1.5; }, [from.x, from.z], { timeout: 8000 });
+  await waitForActor(page, ([x, z]) => {
+    const v = mh.game.view, a = v.actors.get(v.snap.slot);
+    return Math.hypot(a.x - x, a.z - z) > 1.5;
+  }, [from.x, from.z], 8000);
   await page.keyboard.up('KeyW');
 
   // Start near a closed container and walk up to it, steering with the mouse's angles.
@@ -115,6 +152,17 @@ test('the tool you wear is on a plate and in your hand, and a tool on the floor 
   }, STATION.wrench);
   await page.waitForFunction(() => /Swap your wrench for the rock drill/.test(document.querySelector('#prompt').textContent));
   assert.equal((await plate())[1], 'Line wrench');
+  for (const [width, height] of [[1040, 640], [640, 360], [960, 540]]) {
+    await page.setViewportSize({ width, height });
+    const clear = await page.evaluate(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const prompt = rect('#prompt.on');
+      const kit = Math.max(rect('#miner-kit').right, rect('#worn').right, rect('#tool-use').right);
+      return prompt.left >= kit && prompt.right <= innerWidth && prompt.top >= rect('#cross').bottom
+        && prompt.bottom <= innerHeight;
+    });
+    assert.ok(clear, `the swap prompt clears the kit and the crosshair at ${width}×${height}`);
+  }
   // The hand and the floor use the same fitted geometry for each tool.
   const pair = (hand) => page.evaluate(key => {
     const { hands, tools } = mh.renderer;

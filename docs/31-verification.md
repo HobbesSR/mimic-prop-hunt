@@ -57,7 +57,7 @@ Run the narrowest check that would fail if the edit were wrong. For a direct `no
 | showcase | The scene on the front page still plays through by the ordinary controls, and its miner is never shown the trap |
 | private | A miner on a server is told nothing that tells a copy from a prop, and walking among props that come into view is still predicted |
 | server | Rooms, events, bad input and file serving, over real sockets |
-| browser | Real key presses, two browsers in one match, a whole match on each side, resource counts on replay, console warnings, a settled mimic against its prop, the light as each side reads it, and every scene of the test bed |
+| browser | Real key presses, two browsers in one match through a delayed report and lobby return, a whole match on each side, resource counts on replay, console warnings, a settled mimic against its prop, the light as each side reads it, and every scene of the test bed |
 | licences | Every dependency is declared, and the notices are current |
 | docs | Links, numbering and size, and that every name in a document still exists |
 | identity | Commits and pushes in the wrong name are refused, and heavy test runs wait their turn |

@@ -1,10 +1,11 @@
 // The one loader for the Rust core, used by the browser and by the Node server, and the decoder
 // for the snapshots it writes (core/src/snapshot.rs).
 
-export const VERSION = 49;
+export const VERSION = 51;
 export const TICK = 1 / 60;
-/** Seconds the lift takes to bring everyone down. A server holds the match still for as long. */
-export const RIDE = 7.2;
+/** The hive can settle while the crew rides down. */
+export const DESCENT_STEPS = 432;
+export const RIDE = DESCENT_STEPS * TICK;
 export const DISGUISED = 1000;
 /** The most props of one kind that can be drawn in a match on a server, hunters among them. */
 export const ALIKE = 96;
@@ -14,7 +15,7 @@ export const LIFT = { x: 48, z: 8.5, half: 2.3 };
 export const CART_ROLL = -4.65;
 
 /** Rule bits stored in a room’s start message and in films. See Awake in core/src/dormant.rs. */
-export const AWAKE = { toolWear: 1, lightBoard: 2, flares: 4, spareCans: 8, fullWall: 32, salvage: 64 };
+export const AWAKE = { toolWear: 1, lightBoard: 2, flares: 4, spareCans: 8, fullWall: 32, salvage: 64, shutLids: 128, wallPin: 256 };
 /** The bits for a list such as "flares,light-board", or "all". */
 export function waking(list) {
   const names = (list ?? '').split(',');
@@ -22,17 +23,19 @@ export function waking(list) {
   return names.reduce((sum, name) => sum | (AWAKE[name.replace(/-(.)/g, (_, c) => c.toUpperCase())] ?? 0), 0);
 }
 /** Input bits: `btn` in core/src/sim.rs. */
-export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, lamp: 64, drop: 128, set: 256, rally: 512, hand: 1024, draw: 2048, sweep: 4096 };
+export const BTN = { sprint: 1, crouch: 2, use: 4, fire: 8, alt: 16, flare: 32, lamp: 64, drop: 128, set: 256, rally: 512, hand: 1024, draw: 2048, sweep: 4096, cycle: 8192 };
+export const WHEEL_PAUSE = 0.16;
 /** Events: `What` in core/src/sim.rs, in order. */
 export const WHAT = ['footstep', 'skitter', 'setDown', 'getUp', 'sonar', 'scanStart', 'scanClear', 'scanMimic', 'spray', 'repelled',
   'snare', 'grapple', 'eaten', 'freed', 'rummage', 'loot', 'pick', 'ore', 'coreTaken', 'coreFed', 'oreBanked', 'blackout', 'relight',
   'act', 'liftCalled', 'liftHere', 'liftGone', 'flareThrown', 'twitch', 'phantom', 'heartbeat', 'resupplied', 'sabotage', 'over',
   'morph', 'rally', 'hatched', 'coreDropped', 'bluffed', 'ratchet', 'seared', 'recovered', 'misted', 'draw', 'ready', 'mirage', 'made',
-  'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared', 'tookHold', 'strike', 'oreTaken', 'oreDropped', 'shorted', 'cutOff', 'provisioned', 'kitReturned', 'tagAnswered', 'toolDropped'];
+  'salvaged', 'repaired', 'rebuilt', 'equipped', 'rupture', 'sealed', 'planted', 'sporeHit', 'kitLost', 'gridLost', 'bloom', 'kitMade', 'kitTaken', 'kitDropped', 'collared', 'tookHold', 'strike', 'oreTaken', 'oreDropped', 'shorted', 'cutOff', 'provisioned', 'kitReturned', 'tagAnswered', 'toolDropped', 'tagMatched',
+  'shoved', 'wallHit', 'wallPin', 'dazzled', 'firstSight'];
 export const JOB = { none: 0, search: 1, mine: 2, resupply: 3, scan: 4, deposit: 6, callLift: 7, spray: 8, draw: 9, sabotage: 10, morph: 11, seat: 12, shed: 14, spring: 15,
   equip: 16, repair: 17, rebuild: 18, seal: 19, assemble: 20, kit: 21, fit: 22, pull: 23, uproot: 24 };
 export const changingShape = (job) => job === JOB.morph || job === JOB.shed;
-export const TOOL = { hands: 0, spray: 1, pick: 2 };
+export const TOOL = { hands: 0, spray: 1, pick: 2, scanner: 3 };
 export const FOCUS = { none: 0, prop: 1, vein: 2, station: 3, core: 4, kit: 5, heap: 6, root: 7, tool: 8 };
 export const STATION = { lift: 0, resupply: 1, machine: 2, wrench: 3, harness: 4, drill: 5, bench: 6, valve: 7, crimper: 8, kitBench: 9, strings: 10, cart: 11, receptacle: 12 };
 /** What a cloud is: the crew's spray from a burst pipe, or caustic gas from a root. */
@@ -43,7 +46,7 @@ export const LOOT = { empty: 0, core: 1, collar: 2, wrench: 3, harness: 4, drill
 export const GRIP = { open: 0, snare: 1, grapple: 2, digest: 3 };
 export const HELD = { no: 0, snared: 1, grappled: 2 };
 /** Numbers from core/src/tuning.rs that the HUD has to speak of: a full armful, light that sears, hooks for repair kits, lumps loose enough for a pick. */
-export const ORE_CAP = 4, SEAR = 0.6, KIT_RACK = 3, CRADLES_LEAST = 2, LOOSE = 2, HARNESS_SLACK = 0.2, PULL_ARC = 0.55;
+export const ORE_CAP = 4, SEAR = 0.6, KIT_RACK = 3, CRADLES_LEAST = 2, LOOSE = 2, REFIT_WEAR = 0.2, PULL_ARC = 0.55;
 /** Close work in core/src/tuning.rs. Swipe distance in pixels, times in seconds, angles as cosines. */
 export const WORK_NUDGE = 2, WORK_SWIPE = 12, WORK_PAUSE = 0.09, WORK_EARLY = 0.14, WORK_AIM = 0.5, WORK_TURN = 0.87;
 export const DIAL_SPEED = 2.8, PICK_SPEED = 2.25, PICK_RADIUS = 0.12;
@@ -113,6 +116,10 @@ export class Game {
   free() {
     if (this.ptr) this.wasm.game_free(this.ptr);
     this.ptr = 0;
+  }
+  descend(steps) {
+    this.descent = steps;
+    this.wasm.game_descend(this.ptr, steps);
   }
   step() { this.wasm.game_step(this.ptr); }
   join(team) { return this.wasm.game_join(this.ptr, team); }
@@ -188,14 +195,17 @@ export class Game {
   collar(sector) { this.wasm.testbed_collar(this.ptr, sector); }
 
   /** Tell a predicting copy what the server says is solid. */
-  walls(gateOpen, disguised, players = []) {
-    this.wasm.walls_reset(this.ptr, gateOpen ? 1 : 0);
+  walls(gateOpen, disguised, players = [], descending = false) {
+    this.wasm.walls_reset(this.ptr, gateOpen ? 1 : 0, descending ? 1 : 0);
     for (const p of disguised) this.wasm.walls_add(this.ptr, p.kind, p.x, p.z, p.yaw);
     for (const a of players) this.wasm.walls_player(this.ptr, a.x, a.z);
   }
-  walk(s, input, speed, mimic, effects, ahead = 1) {
+  hunterStride(me, input, ahead, sprayFall) {
+    return this.wasm.hunter_stride(me.walk, me.repelled, me.tag, input.buttons, ahead, sprayFall);
+  }
+  walk(s, input, speed, mimic, effects, ahead = 1, sprayFall = 0) {
     this.wasm.walk(this.ptr, s.x, s.z, s.vx, s.vz, input.mx, input.mz, input.yaw, speed, mimic ? 1 : 0,
-      effects?.repelled ?? 0, effects?.stagger ?? 0, ahead);
+      effects?.repelled ?? 0, effects?.stagger ?? 0, ahead, sprayFall);
     const [x, z, vx, vz] = this.#out(4);
     return { x, z, vx, vz };
   }
@@ -254,7 +264,7 @@ function equipment(bits) {
 
 export function decode(f) {
   const s = {
-    tick: f[0], time: snapshotTime(f), outcome: f[2], act: f[3], clock: f[4], ambient: f[5],
+    tick: f[0], time: snapshotTime(f), outcome: f[2], act: f[3], clock: f[4], ambient: f[5], landingIn: f[76],
     cores: f[6], coresNeeded: f[7], ore: f[8], quota: f[9], lift: f[10],
     liftT: f[10] === LIFT_STATE.waiting ? 0 : f[11], lastCall: f[10] === LIFT_STATE.waiting ? f[11] : 0,
     slot: f[12], ack: f[13], sabotage: f[14], stowaway: f[15] === 1,
@@ -292,6 +302,7 @@ export function decode(f) {
     seized: !!(m[35] & 8), inMist: !!(m[35] & 16), noRoom: !!(m[35] & 32),
     canSignal: !!(m[35] & 64), calling: !!(m[35] & 128),
     lowFuel: !!(m[35] & 256), belowSpare: !!(m[35] & 512), still: !!(m[35] & 1024),
+    pounce: ['', 'shove', 'pin', 'dazzle'][(m[35] >> 14) & 3], againstWall: ((m[35] >> 16) & 255) / 255,
     latch: m[36], ringing: m[37], breakaway: m[38], daze: m[39], fate: readFate(m.subarray(40, 49)),
   };
   const [hold, hands, side, half, lean, pull, base] = m.subarray(49, 56);
@@ -353,7 +364,8 @@ export function decode(f) {
   const recovery = f[o++];
   if (recovery === 1) {
     const [charge, capacity, next, tick, left, angle, x, z, range, boost, boostDuration, boostGain] = f.subarray(o, o += 12);
-    s.me.sweep = { charge, capacity, next, tick, left, bearing: angle < 0 ? null : angle, x, z, range, boost, boostDuration, boostGain };
+    const sector = ((m[35] >> 11) & 7) - 1;
+    s.me.sweep = { charge, capacity, next, tick, left, bearing: angle < 0 ? null : angle, sector, x, z, range, boost, boostDuration, boostGain };
   } else if (recovery === 2) {
     const [focus, tick, heard] = f.subarray(o, o += 3);
     s.me.lure = { focus, tick, heard };

@@ -261,7 +261,7 @@ impl Nav {
 
 #[test]
 fn a_box_in_the_doorway_still_leaves_a_route_around_the_box_in_the_room() {
-    let (_, mut nav) = Map::with_nav(&mut Rng::new(42), crate::tuning::LIFT_CELLS[0]);
+    let (_, mut nav) = Map::with_nav(&mut Rng::new(42), crate::tuning::LIFT_CELLS[0], true);
     // A room with a single narrow exit to the east.
     nav.free.fill(false);
     nav.tight.fill(0.0);
@@ -283,7 +283,7 @@ fn a_box_in_the_doorway_still_leaves_a_route_around_the_box_in_the_room() {
 
 #[test]
 fn a_box_beside_a_diagonal_can_seal_the_last_step() {
-    let (_, mut nav) = Map::with_nav(&mut Rng::new(42), crate::tuning::LIFT_CELLS[0]);
+    let (_, mut nav) = Map::with_nav(&mut Rng::new(42), crate::tuning::LIFT_CELLS[0], true);
     nav.free.fill(false);
     nav.tight.fill(0.0);
     let start = Map::tile(v2(10.0, 10.0));

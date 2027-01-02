@@ -37,6 +37,26 @@ test('crew spacing follows the same moving lid for ordinary and disguised props'
   for (let i = 0; i < partial.length; i++) assert.ok(partial[i].distanceTo(disguised[i]) < 1e-6);
 });
 
+test('a helper leaning into another rescuer’s view clears the lens', () => {
+  const suit = new MinerBody(2);
+  const caught = { ...miner, slot: 3, x: -0.47, z: 0.24, held: HELD.grappled };
+  const helper = { ...miner, slot: 2, x: -0.27, z: -0.66, yaw: 2.91, pitch: -0.71, partner: 3, job: JOB.pull, jobT: 0.4 };
+  // The boots have room behind the viewer, the helmet leans across the lens.
+  const position = { x: -0.6, z: -0.48 };
+  const context = { position, scenery: { props: [] }, snap: { actors: [helper, caught] } };
+  const pullEye = new Vector3(0, 1.62, 0);
+  for (let j = 0; j < 60; j++) suit.update(TICK, j * TICK, helper, { ...context, pullEye });
+  const centre = suit.head.localToWorld(suit.head.geometry.boundingSphere.center.clone());
+  assert.ok(Math.hypot(position.x, position.z) > 0.7);
+  assert.ok(centre.distanceTo(pullEye) < 0.55);
+  const fade = suit.head.material.uniforms.uCutaway.value;
+  assert.ok(fade >= 0.25 && fade < 1, 'open the middle of the helmet and keep the edges');
+  assert.equal(suit.material.uniforms.uCutaway.value, fade);
+  suit.update(TICK, 1, helper, context);
+  assert.equal(suit.head.material.uniforms.uCutaway.value, 0, 'a free camera sees the whole suit');
+  suit.dispose();
+});
+
 test('two miners can work from the same spot and a catch stays at its real position', () => {
   const crew = new CrewSpacing(propGeometry());
   const a = { ...miner, job: JOB.search }, b = { ...a, slot: 2 };

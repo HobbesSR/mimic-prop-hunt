@@ -1,12 +1,15 @@
 // What the test bed can show. Saved links, tests and tools refer to scenes by id.
 import { KLAXON } from '../audio.js';
 import { SPIN } from '../gfx/spinners.js';
-import { KINDS, KIT, LIFT, LIFT_STATE, LOOT, ORE_CAP, STATION } from '../core.js';
+import { KINDS, KIT, LIFT, LIFT_STATE, LOOT, ORE_CAP, RIDE, STATION, TICK } from '../core.js';
+import { arrivalCues } from '../stage.js';
 import { INK } from '../palette.js';
 import { SECTORS } from '../regions.js';
+import { sprayOrder } from '../spray-line.js';
 import { ease } from '../session.js';
 import { gear } from '../workshop.js';
 import { Listening, lidWithRoom } from './listening.js';
+import { WallTrial, atWall } from './wall.js';
 
 /**
  * A scene can use any of these by naming it under `dials`, with where it starts. `max` makes a slider
@@ -45,6 +48,17 @@ export const DIALS = {
   heap: { label: 'Richium on the floor', max: ORE_CAP, step: 1, turn: (v, { stage }) => { if (stage.pile) stage.game.heap(stage.pile.x, stage.pile.z, v); } },
   works: { label: 'Machine broken', turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.machine, region).station, v); } },
   leak: { label: 'Green mist from the pipe', max: 1, turn: (v, { stage, region }) => { stage.wreck(stage.fixture(STATION.valve, region).station, v > 0, v); } },
+  // The plan follows the live fixtures, in the mine's pipe order.
+  sealed: { label: 'Seal the leak' },
+  refinery: { label: 'Still running', turn: (v, { stage }) => stage.wreck(stage.fixture(STATION.machine, 2).station, !v) },
+  breakAt: {
+    label: 'Broken valve', max: 6, step: 1, show: (v) => v ? String(v) : 'None',
+    turn(v, { stage, values }) {
+      sprayOrder(stage.scenery).forEach((sector, i) => {
+        stage.wreck(stage.fixture(STATION.valve, sector).station, v === i + 1, values.sealed ? 0 : 0.5);
+      });
+    },
+  },
   // The dashboard's own, which only its scene reads.
   gridLeft: { label: 'Grid', max: 1 },
   lastCall: { label: 'Last call', max: 90, step: 1, show: (v) => v ? `${v} s` : 'Off' },
@@ -52,6 +66,7 @@ export const DIALS = {
   boxed: { label: 'Cells nobody has found', max: 8, step: 1, show: String },
   oreIn: { label: 'Richium in the cart', max: 16, step: 1, show: String },
   sprays: { label: 'Sprays in the tank', max: 24, step: 1, show: String },
+  collars: { label: 'Pipe collars in store', max: 4, step: 1, show: String },
   stops: { label: 'Spray stops at', max: 5, step: 1, show: (v) => ['Nothing', 'Pipe in Processing', 'Pipe in Refinery', 'Pipe in Maintenance', 'Pipe in Quarters', 'The pump'][v] },
   shortIn: { label: 'Short in', max: 5, step: 1, show: (v) => (v ? SECTORS[v] : 'None') },
   called: { label: 'Lift', max: 2, step: 1, show: (v) => ['Waiting', 'On its way', 'Leaving'][v] },
@@ -174,6 +189,21 @@ export const SCENES = [
       const at = s.find(region, (p) => Math.min(s.room(p.x, p.z), 1.2) * 4 + s.crowd(p.x, p.z, 7)), t = s.longest(at);
       return { things: [s.miner(at, { yaw: t + Math.PI, lamp: false }), s.mimic(s.beside(at, 5, t - 0.3), { native: true, yaw: t + 0.5 }), s.mimic(s.beside(at, 8, t + 0.25), { kind: 2, yaw: t - 0.4 })], pitch: -0.1 };
     },
+  },
+  {
+    id: 'descent', title: 'While the crew rides down', sound: true,
+    ask: 'Watch from just outside the Shaft. Can you tell when the crew will be free to move? Press R to watch the countdown again.',
+    view: 'eyes', dials: { film: 1, lamps: 0.4, bare: false },
+    set(s) {
+      const { x, z } = s.scenery.doors[0];
+      return { things: [s.mimic({ x, z: z + 3.6 }, { yaw: 0 })], pitch: -0.12 };
+    },
+    play({ stage, view }) {
+      const landingIn = Math.max(0, RIDE - Math.floor(stage.time / TICK) * TICK);
+      arrivalCues({ snap: { landingIn }, events: stage.events }, view?.snap);
+    },
+    tell(snap) { snap.landingIn = Math.max(0, RIDE - snap.tick * TICK); },
+    dash: (_, snap) => snap,
   },
   {
     id: 'hurt', title: 'Where light hurts',
@@ -346,12 +376,21 @@ export const SCENES = [
   {
     id: 'dash', title: 'The dashboard',
     ask: 'What the whole crew shares, with no words but the names of places. On the left, what the lift wants: cells, with a box for each that nobody has found, and richium. In the middle, how steady the grid is. On the right, the spray tank, and what has stopped it. Move everything about. Is anything unclear, and does it hide too much of the mine?',
-    view: 'eyes', dials: { cellsIn: 2, boxed: 3, oreIn: 3, gridLeft: 0.8, shortIn: 0, sprays: 10, stops: 0, called: 0, lastCall: 0, eight: false, hive: false, lamps: 0.7, headlamps: false },
+    view: 'eyes', dials: { cellsIn: 2, boxed: 3, oreIn: 3, gridLeft: 0.8, shortIn: 0, sprays: 10, collars: 1, stops: 0, called: 0, lastCall: 0, eight: false, hive: false, lamps: 0.7, headlamps: false },
     set(s) { return { things: [s.miner({ x: LIFT.x + 1.2, z: LIFT.z + 8.4 }, { yaw: Math.PI, lamp: false })], pitch: 0 }; },
-    dash({ cellsIn, boxed, oreIn, gridLeft, shortIn, sprays, stops, called, lastCall, eight }) {
+    dash({ cellsIn, boxed, oreIn, gridLeft, shortIn, sprays, collars, stops, called, lastCall, eight }) {
       const coresNeeded = eight ? 8 : 6, cores = Math.min(cellsIn, coresNeeded);
       const regions = SECTORS.map((_, i) => ({ running: i !== 5 || stops !== 5, burst: i > 0 && i < 5 && i === stops, leaking: false, shorting: i > 0 && i === shortIn, dead: i > 0 && i === shortIn }));
-      return { cores, coresNeeded, toFind: Math.min(boxed, coresNeeded - cores), ore: Math.min(oreIn, eight ? 16 : 8), quota: eight ? 16 : 8, grid: gridLeft, shorts: +!!shortIn, regions, stock: sprays, lift: called, lastCall: called ? 0 : lastCall, liftT: called === 1 ? 42.3 : 9.4 };
+      return { cores, coresNeeded, toFind: Math.min(boxed, coresNeeded - cores), ore: Math.min(oreIn, eight ? 16 : 8), quota: eight ? 16 : 8, grid: gridLeft, shorts: +!!shortIn, regions, stock: sprays, shop: { collars }, lift: called, lastCall: called ? 0 : lastCall, liftT: called === 1 ? 42.3 : 9.4 };
+    },
+  },
+  {
+    id: 'plan', title: 'The Shaft survey',
+    ask: 'Which valve needs a visit first? Find its number without reading the words. Walk up to the print, shut off the leak and check the route from the pump. Can you still find it from the other side of the Shaft?',
+    view: 'eyes', dials: { breakAt: 3, sealed: false, pump: false, refinery: true, sockets: 3, lumps: 0.5, steady: 1, lamps: 0.8, headlamps: false },
+    set(s) {
+      const me = { x: LIFT.x - 6, z: LIFT.z + 5.3 };
+      return { things: [s.miner(me, { yaw: Math.PI, lamp: false })], pitch: 0.25 };
     },
   },
   {
@@ -454,6 +493,13 @@ export const SCENES = [
       const { me, shells } = lidWithRoom(s);
       return { things: [s.miner(me), ...shells.map((at) => s.mimic(at, { name: 'Shell', set: 1 }))], pitch: me.pitch };
     },
+    dash: (_, snap) => snap,
+  },
+  {
+    id: 'pin', title: 'Back to the wall', sound: true, trial: WallTrial,
+    ask: 'A hunter is right in front of you. Play once, then say what happened. Try a sidestep, F for your lamp or R and Left mouse for spray. Escape stops the round.',
+    view: 'eyes', dials: { unlit: true, headlamps: false },
+    set: atWall,
     dash: (_, snap) => snap,
   },
   {

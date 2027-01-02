@@ -2,6 +2,7 @@
 //!
 //!     cargo run --release --example roles -- [matches] [miners] [mimics] [start]
 use mimic_core::bots::{Goal, ROLES};
+use mimic_core::dormant::Awake;
 use mimic_core::sim::*;
 use std::collections::BTreeMap;
 
@@ -45,7 +46,7 @@ impl Tally {
 }
 
 fn shift(t: &mut Tally, m: u32, miners: usize, mimics: usize) {
-    let mut sim = Sim::new(m * 7919 + 13, miners, mimics);
+    let mut sim = Sim::shift(m * 7919 + 13, miners, mimics, Awake::PLAYED);
     let mut last = 0;
     let mut flushing = vec![false; miners];
     while sim.outcome == Outcome::Playing && sim.time < 900.0 {

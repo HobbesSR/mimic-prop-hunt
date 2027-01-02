@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { ALIKE, CART_ROLL, DISGUISED, FOCUS, GAS, GRIP, HELD, JOB, KIT, KIT_RACK, LIFT, LIFT_STATE, SIZE, STATION, TOOL } from '../core.js';
 import { clamp, ease, lerp, wrap } from '../session.js';
 import { Purchase, bout, urge } from '../struggle.js';
-import { MimicBody, MinerBody, bitePitch, kneel } from './creatures.js';
+import { MimicBody, MinerBody, bitePitch, crowdCutaway, kneel } from './creatures.js';
 import { CrewSpacing } from './crew-spacing.js';
 import { CRADLE, Transfers, sling } from './cell.js';
 import { MinerKit } from './kit.js';
@@ -22,6 +22,7 @@ import { kitGeometry, toolGeometry } from './workshop.js';
 import { ceilingBounds, stringLights } from './strings.js';
 import { plumb, tankSign } from './spray-line.js';
 import { bayBoard, doorBoard, doorSigns, gatePlates, label, liftBoard, servicePlate } from './boards.js';
+import { shaftPlan, shaftReadings } from './shaft-plan.js';
 import { Spinners } from './spinners.js';
 import { reaches, stoppage, valveNumber } from '../spray-line.js';
 import { Find } from './find.js';
@@ -63,6 +64,8 @@ export class Renderer {
     this.find = new Find();
     /** Less motion, by the game's own setting. It stills the view and never the mine. */
     this.calm = false;
+    /** How far a frightened miner's view shakes, in radians at full fear. Asleep: 0.004 wakes it. */
+    this.fearShake = 0;
     this.lampCamera = new THREE.PerspectiveCamera(LAMP_ANGLE, 1, 0.09, 18);
     this.lampCamera.layers.set(1);
     this.depthOnly = new THREE.MeshDepthMaterial({ side: THREE.DoubleSide });
@@ -260,9 +263,14 @@ export class Renderer {
     this.hoistway = Array.from({ length: 9 }, (_, i) => add(model('lift.hoistway'), LIFT.x, HOISTWAY.from + i * HOISTWAY.step, LIFT.z));
     for (const m of this.hoistway) m.layers.disable(1);
     this.gate = add(model('lift.gate'), LIFT.x, 0, LIFT.z + LIFT.half);
+    // The level plan puts the Shaft doorway first, before the generated branches.
+    const mouth = scenery.doors[0];
+    this.shutter = add(model('lift.gate'), mouth.x, 0, mouth.z, mouth.alongX ? Math.PI / 2 : 0);
+    this.shutter.scale.x = mouth.half / LIFT.half;
     this.spinners = new Spinners(add);
     this.platform = add(model('lift.platform'), LIFT.x, 9, LIFT.z, 0, objectMaterial({ deck: true }));
     this.#board();
+    this.#survey();
     this.#cart(add);
 
     this.soles = new BootShadows();
@@ -349,12 +357,12 @@ export class Renderer {
     this.floor = new THREE.DataTexture(this.ground.data, GROUND.width, GROUND.depth);
   }
 
-  #canvas(w, h, { redraw = false } = {}) {
+  #canvas(w, h) {
     const c = document.createElement('canvas');
     [c.width, c.height] = [w, h];
-    // A sign sent once stays blank for the shift if the shared image copy fails.
-    // Ask for a memory-backed canvas for those signs.
-    const g = c.getContext('2d', redraw ? undefined : { willReadFrequently: true });
+    // A blank upload can last until the count changes, even on a tool rack.
+    // Ask for a memory-backed canvas for every sign.
+    const g = c.getContext('2d', { willReadFrequently: true });
     const texture = new THREE.CanvasTexture(c);
     texture.anisotropy = 4;
     return { c, g, texture };
@@ -383,7 +391,7 @@ export class Renderer {
 
   /** Over the cabinet, how many sprays the line has put in the tank. */
   #cabinetSign(cabinet) {
-    this.shelfArt = this.#canvas(512, 200, { redraw: true });
+    this.shelfArt = this.#canvas(512, 200);
     this.shelfArt.texture.colorSpace = THREE.SRGBColorSpace;
     this.shelfKey = undefined;
     this.#bothSides(cabinet.mesh, this.shelfArt.texture);
@@ -400,7 +408,7 @@ export class Renderer {
     this.bays = bays.map(station => {
       const { mesh, what } = station;
       // Drawn as if 448 across, with twice the dots so that the small signs stay sharp.
-      const art = this.#canvas(896, 256, { redraw: true });
+      const art = this.#canvas(896, 256);
       art.g.scale(2, 2);
       art.texture.colorSpace = THREE.SRGBColorSpace;
       mount(mesh, 'board', this.#panel(art.texture, 1, 1));
@@ -534,7 +542,7 @@ export class Renderer {
 
   /** The board over the lift gate: what the company still wants before it will bring you up. */
   #board() {
-    this.boardArt = this.#canvas(768, 256, { redraw: true });
+    this.boardArt = this.#canvas(768, 256);
     this.boardArt.texture.colorSpace = THREE.SRGBColorSpace;
     this.boardKey = '';
     const m = this.#panel(this.boardArt.texture, 3.3, 1.1, 0.8);
@@ -546,6 +554,36 @@ export class Renderer {
     if (key === this.boardKey) return;
     this.boardKey = key;
     liftBoard(this.boardArt, s, charge);
+  }
+
+  /** Tip the top out over the bend in the conduit beside the trunk door. */
+  #survey() {
+    const art = this.#canvas(1024, 512);
+    art.g.scale(art.c.width / 1536, art.c.height / 768);
+    art.texture.colorSpace = THREE.SRGBColorSpace;
+    const w = 6.8, h = w / 2, tilt = 0.32;
+    const plate = this.#panel(art.texture, w, h, 0.86);
+    plate.position.set(LIFT.x - 6, 3.75, this.scenery.mouths[0].z - 0.52);
+    plate.rotation.set(-tilt, Math.PI, 0);
+    // A deeper case along the top holds the face at reading angle.
+    const body = new THREE.BoxGeometry(w + 0.08, h + 0.08, 0.1).translate(0, 0, -0.06);
+    const vertices = body.attributes.position;
+    for (let i = 0; i < vertices.count; i++) {
+      if (vertices.getZ(i) < -0.05) vertices.setZ(i, -(0.94 + Math.sin(tilt) * vertices.getY(i)) / Math.cos(tilt));
+    }
+    this.mineResources.add(body);
+    plate.add(new THREE.Mesh(body, new THREE.MeshBasicMaterial({ color: '#14232a' })));
+    this.survey = { ...art, plate, last: '' };
+  }
+
+  #drawSurvey(s) {
+    const art = this.survey;
+    if (this.camera.position.z >= this.scenery.mouths[0].z || !this.sight.intersectsObject(art.plate)) return;
+    const key = shaftReadings(this.scenery, s);
+    if (key === art.last) return;
+    art.last = key;
+    shaftPlan(art.g, this.scenery, s);
+    art.texture.needsUpdate = true;
   }
 
   /** The cart's rails, through the gate and onto the car, and the load that comes up the tub. */
@@ -600,6 +638,9 @@ export class Renderer {
       // However far it goes, it gets there in the same time and lingers for as long.
       case 'sonar': ring({ range: e.b, speed: e.b * 1.18, color: [0.62, 0.36, 1.0], strength: 1.5, tail: 3.1 / e.b, sonar: e.a }); break;
       case 'spray': ring({ range: 7, color: [0.3, 1.0, 0.6], strength: 1 }); break;
+      case 'shoved': ring({ range: 5, color: [0.65, 0.5, 0.32], strength: 0.65 }); break;
+      case 'wallHit': ring({ range: 9, speed: 12, color: [0.85, 0.65, 0.4], strength: 1, tail: 0.45 }); break;
+      case 'dazzled': ring({ range: 4, color: [1, 0.6, 0.2], strength: 0.6 }); break;
       case 'snare': case 'grapple': ring({ range: 9, color: [1, 0.2, 0.3], strength: 1.3 }); break;
     }
   }
@@ -608,6 +649,12 @@ export class Renderer {
     const P = this.particles, self = view.snap.slot;
     this.#sound(e, self);
     switch (e.what) {
+      case 'wallHit': {
+        const miner = view.actors.get(e.a);
+        if (miner?.alive && !miner.escaped) P.burst(9, { x: miner.x, z: miner.z, y: (miner.y ?? 0) + 0.6,
+          spread: 0.55, vy: 0.15, gravity: 3, life: 0.28, size: 0.045, color: [0.22, 0.19, 0.15] });
+        break;
+      }
       case 'planted': case 'bloom': case 'sporeHit':
         P.burst(e.what === 'planted' ? 14 : 30, { x: e.x, z: e.z, y: e.what === 'bloom' ? e.b * 0.21 : 0.32, spread: 0.83, vy: 1.4,
           gravity: 3.2, life: 0.83, jitter: 0.13, size: 0.053, color: [1.1, 0.56, 0.04] });
@@ -816,7 +863,7 @@ export class Renderer {
       const captor = view.actors.get(snap.me.heldBy);
       const down = snap.me.held === HELD.grappled ? 0.55 * kneel(captor, me) : 0;
       c.sink = (c.sink ?? 0) + (down - (c.sink ?? 0)) * ease(7, dt);
-      let shake = 0.004 * Math.max(0, snap.me.fear - 50) / 50;
+      let shake = this.fearShake * Math.max(0, snap.me.fear - 50) / 50;
       if (snap.me.held) {
         // Human input already includes the pull. Spectated bots steer independently.
         if (captor && !me.human) {
@@ -947,13 +994,16 @@ export class Renderer {
         this.bodies.set(key, body);
       }
       const partner = actors.get(a.partner);
-      const position = a.mimic ? a : this.crew.position(a.slot);
+      const contact = view.events.findLast(e => a.mimic
+        ? (e.what === 'dazzled' || e.what === 'shoved') && e.b === a.slot
+        : (e.what === 'shoved' || e.what === 'wallHit') && e.a === a.slot);
+      const position = a.mimic || contact || body.skid > 0 ? a : this.crew.position(a.slot);
       // In a crowded rescue you can step inside another suit or a hunter holding a friend.
       // Keep your own attacker's siphon solid. Set disguises never enter this pass.
       let crowd = 0;
       if (firstPerson && a.slot !== snap.slot && a.slot !== snap.me.heldBy) {
         const gap = Math.min(Math.hypot(me.x - position.x, me.z - position.z), Math.hypot(me.x - a.x, me.z - a.z));
-        crowd = clamp((0.63 - gap) / 0.31, 0, 1);
+        crowd = crowdCutaway(gap);
       }
       if (a.mimic) {
         body.show(true);
@@ -961,7 +1011,7 @@ export class Renderer {
         const sprayer = actors.get(view.events.findLast(e => e.what === 'repelled' && e.a === a.slot)?.b);
         const holds = a.grip === GRIP.snare || a.grip === GRIP.grapple;
         body.update(dt, this.time, a, {
-          prey: holds ? partner : null, watch: holds ? partner : near, sprayer,
+          prey: holds ? partner : null, watch: holds ? partner : near, sprayer, contact,
           cutaway: a.slot === snap.slot ? this.cam.cutaway : crowd,
           // A private match never says which prop somebody was. It was the one standing here.
           wasSet: this.previousDisguises.some(p => p.handle === DISGUISED + a.slot || this.scenery.outline && p.kind === a.kind && Math.hypot(p.x - a.x, p.z - a.z) < 0.3),
@@ -980,10 +1030,15 @@ export class Renderer {
         const take = this.cells.taken.get(a.slot) ?? this.kits.taken.get(a.slot) ?? this.heaps.taken.get(a.slot);
         const hit = view.events.find(e => e.what === 'pick' && e.a === a.slot);
         body.update(dt, this.time, a, {
-          cutaway: crowd, threat, sleeves, drag: bouts.get(a.slot), dragged, position, scenery: this.scenery, snap, take, hit, wheels: this.wheels,
+          cutaway: crowd, threat, sleeves, drag: bouts.get(a.slot), dragged, position, scenery: this.scenery, snap, take, hit, contact, wheels: this.wheels,
+          pullEye: firstPerson && me.job === JOB.pull && a.slot !== snap.slot ? this.camera.position : null,
           // Rubber takes time to bend. A suit out of the picture can keep its old folds.
           seen: this.sight.intersectsSphere(this.around.set(this.around.center.set(position.x, (a.y ?? 0) + 0.9, position.z), 1.5)),
         });
+        if (body.skid > 0 && Math.hypot(a.vx, a.vz) > 0.2 && Math.random() < dt * 60) {
+          this.particles.burst(2, { x: a.x, z: a.z, y: (a.y ?? 0) + 0.06, vx: -a.vx * 0.12, vz: -a.vz * 0.12,
+            spread: 0.35, vy: 0.18, gravity: 1.8, life: 0.22, jitter: 0.15, size: 0.04, color: [0.2, 0.17, 0.13] });
+        }
         if (hit && body.pick.visible) {
           const { x, y, z } = body.pick.localToWorld(body.pick.geometry.userData.tip.clone());
           const seam = this.veins[body.work.marks?.vein];
@@ -1044,6 +1099,8 @@ export class Renderer {
   }
 
   #cage(s, stage, mix, dt = Infinity) {
+    this.shutter.visible = s.landingIn > 0;
+    if (this.shutter.visible) this.shutter.position.y = 2.75 * (1 - clamp(s.landingIn / 0.4, 0, 1));
     const open = s.lift === LIFT_STATE.open;
     const y = s.lift === LIFT_STATE.waiting ? 9
       : s.lift === LIFT_STATE.called ? clamp((s.liftT - 0.6) * 0.95, 0, 9)
@@ -1089,6 +1146,7 @@ export class Renderer {
 
   #fixtures(dt, s, stage) {
     this.#drawBoard(s);
+    this.#drawSurvey(s);
     this.#drawBays(s);
     this.#drawPlates(s);
     this.#drawShelf(s);
@@ -1300,8 +1358,7 @@ export class Renderer {
     shared.uEcho.value = Math.max(want, lerp(shared.uEcho.value, want, ease(9, dt)));
     if (want === 0 && shared.uEcho.value < 0.004) shared.uEcho.value = 0;
     if (stage) shared.uEcho.value = stage.echo;
-    const ear = stage?.ear ?? me;
-    if (ear) shared.uSelf.value.set(ear.x, 0.5, ear.z);
+    if (me) shared.uSelf.value.set(me.x, 0.5, me.z);
     for (const p of this.panels) p.visible = shared.uEcho.value < 0.5;
     this.pings = this.pings.filter((p) => {
       if (p.privateTo != null && (p.privateTo !== snap.slot || want < 1 || !snap.me.ringing)) return false;
@@ -1313,7 +1370,7 @@ export class Renderer {
       const radius = p.t * p.speed, fade = clamp(1 - (radius - p.range * 0.4) / (p.range * 0.6 + 2.5 / p.tail), 0, 1);
       if (p.sonar === snap.slot) shared.uSweep.value.set(p.x, p.z, radius, p.range);
       // Rock muffles: a sound from the next room is a smudge, not a map.
-      p.clear ??= ear ? (this.game.reach(p.x, p.z, ear.x, ear.z) > 0.95 ? 1 : 0.4) : 1;
+      p.clear ??= me ? (this.game.reach(p.x, p.z, me.x, me.z) > 0.95 ? 1 : 0.4) : 1;
       shared.uPing.value[i].set(p.x, p.z, Math.min(radius, p.range), p.strength * fade * p.clear);
       shared.uPingColor.value[i].set(...p.color, p.tail);
     });

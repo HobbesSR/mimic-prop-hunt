@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import {
-  AWAKE, BLOWS, BTN, CART_ROLL, CRADLES_LEAST, DIAL_SPEED, DISGUISED, EMERGENCY, GAS, GRIP, HARNESS_SLACK,
+  AWAKE, BLOWS, BTN, CART_ROLL, CRADLES_LEAST, DESCENT_STEPS, DIAL_SPEED, DISGUISED, EMERGENCY, GAS, GRIP,
   HELD, JOB, KINDS, KIT, KIT_RACK, LIFT, LOOSE, ORE_CAP, PICK_RADIUS, PICK_SPEED, PULLS, PULL_ARC, QUARTERS,
-  SEAR, SIZE, STATION, TICK, WHAT, WORK_AIM, WORK_EARLY, WORK_NUDGE, WORK_PAUSE, WORK_SWIPE, WORK_TURN,
+  REFIT_WEAR, SEAR, SIZE, STATION, TICK, WHAT, WHEEL_PAUSE, WORK_AIM, WORK_EARLY, WORK_NUDGE, WORK_PAUSE, WORK_SWIPE, WORK_TURN,
   decode, isReport, loadCore, readReport, waking,
 } from '../web/src/core.js';
 import { shared } from '../web/src/gfx/shaders.js';
@@ -143,7 +143,7 @@ test('names and numbers copied from Rust still match it', async () => {
     }
   };
   check(await rust('tuning.rs'), {
-    CRADLES_LEAST, DIAL_SPEED, HARNESS_SLACK, KIT_RACK, LOOSE, ORE_CAP, PICK_RADIUS, PICK_SPEED, PULL_ARC, SEAR,
+    CRADLES_LEAST, DESCENT_STEPS, DIAL_SPEED, KIT_RACK, LOOSE, ORE_CAP, PICK_RADIUS, PICK_SPEED, PULL_ARC, REFIT_WEAR, SEAR, WHEEL_PAUSE,
     WORK_AIM, WORK_EARLY, WORK_NUDGE, WORK_PAUSE, WORK_SWIPE, WORK_TURN,
   });
   check(await rust('light.rs'), { EMERGENCY, VY: SIZE.ty, LAYER: SIZE.layer, PEAK: SIZE.peak });
@@ -161,7 +161,7 @@ test('names and numbers copied from Rust still match it', async () => {
   assert.equal(cartZ('CART_RIDES') - cartZ('CART_WAITS'), CART_ROLL);
 });
 
-const standard = AWAKE.salvage | AWAKE.toolWear;
+const standard = AWAKE.salvage | AWAKE.toolWear | AWAKE.shutLids;
 test('solo links add optional rules to this shift and ignore retired flags', () => {
   const game = core.newGame(11, 4, 3, AWAKE.flares | 16);
   assert.equal(game.awake, standard | AWAKE.flares);
@@ -539,7 +539,7 @@ test('remote miners show cell ownership from the newest snapshot on take and rel
 
 test('a fold brakes on Space and prediction stops with the shell if packets stall', () => {
   // Here it has to shift over to find room for its shell.
-  const seed = 7;
+  const seed = 27;
   const game = core.privateGame(seed, 4, 3, SECRET);
   const slot = game.join(1);
   const net = new NetSession(core, { readyState: 0 }, { seed, miners: 4, mimics: 3, plan: game.plan(), slot });
@@ -569,6 +569,91 @@ test('a fold brakes on Space and prediction stops with the shell if packets stal
   } finally {
     net.close();
     game.free();
+  }
+});
+
+test('the guest keeps up as a hunter runs through the Shaft lights', () => {
+  const seed = 7;
+  const game = core.privateGame(seed, 1, 1, SECRET);
+  const miner = game.join(0), slot = game.join(1);
+  const net = new NetSession(core, { readyState: 0 }, { seed, miners: 1, mimics: 1, plan: game.plan(), slot });
+  try {
+    game.pose({ grid: 0, power: Array(8).fill(0), actors: [
+      { slot: miner, x: LIFT.x, z: LIFT.z + 1.5, yaw: 0 },
+      { slot, mimic: true, native: true, x: LIFT.x, z: LIFT.z + 5, yaw: Math.PI },
+    ] });
+    game.step();
+    net.receive(game.snapshot(slot));
+    const move = { ...still.sample(), mz: 1, yaw: Math.PI };
+    const late = [];
+    let gap = 0, slip = 0, last = 0;
+    for (let i = 1; i <= 150; i++) {
+      const shown = net.frame(TICK, { sample: () => move }).actors.get(slot);
+      game.input(slot, { ...move, seq: net.seq });
+      game.step();
+      const packet = game.snapshot(slot, game.events());
+      const hunter = decode(packet).actors.find(a => a.slot === slot);
+      // Compare the view and the feet along the line of travel, including camera smoothing.
+      const error = shown.z - hunter.z;
+      gap = Math.max(gap, Math.abs(error));
+      slip = Math.max(slip, Math.abs(error - last));
+      last = error;
+      if (i % 2) continue;
+      late.push(packet);
+      if (late.length > 7) net.receive(late.shift());
+    }
+    assert.ok(net.now.actors.find(a => a.slot === slot).exposure > 0.2, 'the hunter ran into the light');
+    assert.ok(gap < 0.05, `view off by ${gap} m`);
+    assert.ok(slip < 0.01, `lost ${slip} m on one step`);
+  } finally {
+    net.close();
+    game.free();
+  }
+});
+
+test('a hunter can crouch and steer as soon as the spray lets it, even between packets', () => {
+  for (const [grid, buttons] of [[1, BTN.crouch], [0, BTN.crouch], [0, 0]]) {
+    const seed = 7;
+    const game = core.privateGame(seed, 1, 1, SECRET);
+    const miner = game.join(0), slot = game.join(1);
+    const net = new NetSession(core, { readyState: 0 }, { seed, miners: 1, mimics: 1, plan: game.plan(), slot });
+    try {
+      game.pose({ grid, power: Array(8).fill(0), actors: [
+        { slot: miner, x: LIFT.x, z: LIFT.z + 7.3, yaw: 0 },
+        { slot, mimic: true, x: LIFT.x, z: LIFT.z + 5, yaw: Math.PI },
+      ] });
+      game.step();
+      game.input(miner, { ...still.sample(), buttons: BTN.fire });
+      game.step();
+      game.input(miner, still.sample());
+      net.receive(game.snapshot(slot));
+
+      // Hold W through the end of the forced retreat. The guest is seven snapshots behind.
+      const move = { ...still.sample(), mz: 1, yaw: Math.PI, buttons };
+      const lag = 7, late = [];
+      let compared = 0;
+      for (let i = 1; i <= 1200 && compared < lag; i++) {
+        net.frame(TICK, { sample: () => move });
+        game.input(slot, { ...move, seq: net.seq });
+        game.step();
+        if (i % 2) continue;
+        const packet = game.snapshot(slot, game.events());
+        late.push(packet);
+        if (late.length <= lag) continue;
+        net.receive(late.shift());
+        const now = decode(packet);
+        if (!net.now.me.reeling || now.me.reeling) continue;
+        const hunter = now.actors.find(a => a.slot === slot);
+        assert.equal(hunter.crouch, !!buttons);
+        const error = Math.hypot(net.self.x - hunter.x, net.self.z - hunter.z);
+        assert.ok(error < 0.01, `grid ${grid}, buttons ${buttons}, off by ${error} m`);
+        compared++;
+      }
+      assert.equal(compared, lag, 'the server recovered before the guest heard about it');
+    } finally {
+      net.close();
+      game.free();
+    }
   }
 });
 
@@ -627,6 +712,10 @@ test('the report unpacks to its own length, and only once nobody is left to give
       assert.equal(h.passes.length, 8);
     }
     for (const a of last.actors) assert.equal(!!report.fates[a.slot], !a.mimic && !a.alive, `slot ${a.slot}`);
+    const sightings = report.beats.filter(b => b.what === 'firstSight');
+    assert.ok(sightings.length > 0);
+    assert.equal(new Set(sightings.map(b => b.a)).size, sightings.length);
+    for (const b of sightings) assert.ok(of(b.a).mimic && !of(b.b).mimic);
     // The table and the story have to agree about who ate whom.
     const meals = report.beats.filter((b) => b.what === 'eaten');
     assert.equal(meals.length, last.actors.filter((a) => a.mimic).reduce((n, a) => n + a.stats[0], 0));
@@ -816,6 +905,37 @@ test('every test bed scene opens on the settings the game has', () => {
   for (const { id, dials } of SCENES) for (const [key, value] of Object.entries(dials)) {
     const { game } = DIALS[key];
     if (game !== undefined) assert.equal(value, game, `${key} in ${id}`);
+  }
+});
+
+test('the wall trial offers a second click only after rock, and a lamp can still turn it', () => {
+  const scene = SCENES.find((s) => s.id === 'pin'), stage = new Stage(core, 7);
+  const trial = new scene.trial(core, stage, scene.set(stage).things);
+  try {
+    for (const defend of [false, true]) {
+      trial.deal(scene.dials);
+      trial.begin();
+      const r = trial.round, { yaw, pitch } = trial.cast[0];
+      const click = () => decode(r.game.snapshot(r.hunter.slot)).me.pounce;
+      const step = (buttons = 0) => r.step({ yaw, pitch, buttons, mx: 0, mz: 0 });
+      assert.equal(click(), 'shove');
+      while (!r.now.me.againstWall && !r.over) step();
+      assert.ok(r.now.me.againstWall > 0);
+      assert.equal(click(), '');
+      while (!click() && !r.over) step();
+      assert.equal(click(), 'pin');
+      if (defend) {
+        step(BTN.lamp);
+        assert.equal(click(), 'dazzle');
+      }
+      while (!r.over) step();
+      assert.equal(r.now.me.held, defend ? HELD.no : HELD.grappled);
+      assert.ok(r.hits.includes(defend ? 'dazzled' : 'wallPin'));
+      assert.ok(trial.settle());
+    }
+  } finally {
+    trial.stop();
+    stage.free();
   }
 });
 

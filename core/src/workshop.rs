@@ -114,11 +114,13 @@ impl Workshop {
         cases.sort_unstable();
         // Deal the extra lids last so older recordings keep the same tools and cells.
         if awake.has(Awake::SALVAGE) {
+            // Older mines stopped at one in each region and left the rest standing open.
+            let most = if awake.has(Awake::SHUT_LIDS) { usize::MAX } else { 1 };
             rolls.shuffle(bonus_lids);
             let mut personal = [0; SECTORS];
             for &h in bonus_lids.iter() {
                 let sector = map.sector_at(map.props[h].pos);
-                if personal[sector] == BOOSTS_PER_SECTOR { continue; }
+                if personal[sector] == most { continue; }
                 personal[sector] += 1;
                 map.props[h].used = false;
                 map.props[h].loot = Loot::Boost;
@@ -184,7 +186,7 @@ impl Sim {
     /// A shut container can imitate a gear tag anywhere one could really be.
     pub fn can_signal(&self, slot: usize) -> bool {
         let a = &self.actors[slot];
-        self.awake.has(Awake::SALVAGE) && a.hidden() && a.disguise().can_be_case() && self.map.sector_at(a.pos) != BASE
+        !self.descending() && self.awake.has(Awake::SALVAGE) && a.hidden() && a.disguise().can_be_case() && self.map.sector_at(a.pos) != BASE
     }
 
     /// Whether a sweep could get an answer from this prop, real or not.
@@ -310,7 +312,7 @@ impl Sim {
             return ready.then_some(Job::Repair(s));
         }
         match at.what {
-            Station::Bench if !a.laden() && (a.spent() || a.kit == Kit::Harness && a.wear >= HARNESS_SLACK) => Some(Job::Rebuild(s, a.kit)),
+            Station::Bench if !a.laden() && !matches!(a.kit, Kit::None | Kit::Wrench) && a.wear >= REFIT_WEAR => Some(Job::Rebuild(s, a.kit)),
             // Hang a kit back up, make another while there is a hook for it, or take one away.
             Station::KitBench if a.parts => (self.shop.kits < KIT_RACK).then_some(Job::Kit(s)),
             Station::KitBench if a.burdened() => None,
@@ -352,10 +354,13 @@ impl Sim {
         // A tool you cannot wear or a collar for the crew still pays the searcher.
         // No roll here. A box has one prize and the finder's share, once.
         if !matches!(loot, Loot::Core | Loot::Can | Loot::Empty) {
+            // What does not fit in the tank is lost, unless flares are awake to take its place.
+            let flares = self.awake.has(Awake::FLARES);
             let a = &mut self.actors[i];
-            let fuel = if a.fuel + CACHE_FUEL <= FUEL_MAX { CACHE_FUEL } else { 0.0 };
-            if fuel > 0.0 { a.fuel += fuel } else { a.flares += 1 }
-            self.emit(What::Provisioned, To::One(i), i as f32, fuel, at);
+            let room = (FUEL_MAX - a.fuel).max(0.0);
+            let fuel = if flares && room < CACHE_FUEL { 0.0 } else { room.min(CACHE_FUEL) };
+            if fuel > 0.0 { a.fuel += fuel } else if flares { a.flares += 1 }
+            if fuel > 0.0 || flares { self.emit(What::Provisioned, To::One(i), i as f32, fuel, at); }
         }
     }
 

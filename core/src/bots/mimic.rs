@@ -65,11 +65,11 @@ impl Sim {
                 return input;
             }
         } else {
-            b.react = 0.0;
             if self.prey(i).is_none() { b.passer = None; }
             if !me.setting && me.set <= 0.0 && me.job == Job::None && self.flank(i, b, &mut input, &me) {
                 return input;
             }
+            b.react = 0.0;
         }
 
         if self.tick % 60 == i as u32 && self.shed_for_trip(b, &me) {
@@ -139,7 +139,7 @@ impl Sim {
             let watcher = b.recent(now).map(|(_, c)| c.at.dist(me.pos)).fold(99.0, f32::min);
             let nerve = if matches!(b.goal, Goal::Hunt(_)) { 3.6 } else { 7.0 };
             // Under a light it takes longer to fold, so it has to start from further off.
-            if watcher > nerve * (1.0 + 0.5 * me.glare) && me.set <= 0.0 && self.tick.is_multiple_of(2) && self.fold_site(i).is_some() {
+            if watcher > nerve * (1.0 + 0.5 * me.glare) && me.set <= 0.0 && self.tick.is_multiple_of(2) && self.can_hide_here(i) {
                 input.buttons |= btn::SET;
                 b.patience = now + self.rng.range(3.0, 7.0);
                 return input;
@@ -160,7 +160,7 @@ impl Sim {
                 let at = &self.map.stations[s];
                 if self.works[s].broken && !me.seen && !me.native && !me.seized()
                     && me.tag <= 0.0 && me.disguise().can_be_case()
-                    && me.pos.dist(at.pos) < SABOTAGE_REACH && self.fold_site(i).is_some() {
+                    && me.pos.dist(at.pos) < SABOTAGE_REACH && self.can_hide_here(i) {
                     input.buttons |= btn::SET;
                     b.go(Goal::Wait, now + 20.0);
                     b.patience = now + 12.0;
@@ -193,8 +193,8 @@ impl Sim {
                     } else if me.job == Job::None {
                         input.yaw = turn(me.yaw, yaw - PI, 9.0);
                         if wrap_angle(me.body - yaw).abs() < 0.08 && self.tick.is_multiple_of(2) {
-                            // If someone else took this spot, leave the crowd and try again.
-                            if self.fold_site(i).is_none() {
+                            // A new neighbour can block the spot or give the game away.
+                            if !self.can_hide_here(i) {
                                 b.go(Goal::Slink(self.refuge(b, me.pos)), now + 3.0);
                                 return input;
                             }
@@ -372,7 +372,7 @@ impl Sim {
     }
 
     /// Aim at the miner while skirting the nearer shoulder. Split a head-on rush.
-    fn flank(&self, i: usize, b: &mut Brain, input: &mut Input, me: &Actor) -> bool {
+    fn flank(&mut self, i: usize, b: &mut Brain, input: &mut Input, me: &Actor) -> bool {
         let Some((v, _)) = self.closest_heard(b, me.pos, GRAB) else { return false };
         let miner = &self.actors[v];
         let to = miner.pos - me.pos;
@@ -382,8 +382,13 @@ impl Sim {
         self.look(i, input, miner.pos, 1.0, 9.0);
         let front = V2::facing(miner.yaw);
         if front.dot(to) > 0.0 || miner.head_down() {
+            b.react = 0.0;
             return true;
         }
+        if self.awake.has(Awake::WALL_PIN) && self.herd(i, v, b, input, me) {
+            return true;
+        }
+        b.react = 0.0;
         let forward = to.norm();
         let offset = front.perp().dot(forward);
         let mut side = if let Some((dir, _)) = b.detour.filter(|&(_, until)| until > self.time) {
@@ -403,6 +408,26 @@ impl Sim {
         }
         let step = forward.perp() * side + forward * (to.len() - FLANK_RADIUS);
         Self::walk(input, step.norm());
+        true
+    }
+
+    /// Move round a visible guard until the next step points into rock. Commit
+    /// in the shade. A lamp swung up during the wind-up can still beat us.
+    fn herd(&mut self, i: usize, v: usize, b: &mut Brain, input: &mut Input, me: &Actor) -> bool {
+        let at = self.actors[v].pos;
+        let to = (at - me.pos).norm();
+        let normal = self.map.normal(at);
+        if self.map.sd(at) > HERD_RANGE || normal.dot(to) > 0.0 || b.react == 0.0 && self.pounce_light(i).stops() {
+            return false;
+        }
+        let line_up = at + normal * FLANK_RADIUS - me.pos;
+        if line_up.len() > HUNTER_RADIUS { Self::walk(input, line_up.norm()); }
+        // Line up the second click during recovery, just as a player can.
+        if normal.dot(to) <= -WALL_FACING && self.wants_to_strike(b, me)
+            && me.cooldown <= 0.0 && self.tick.is_multiple_of(2) && self.contact(i).front == Some(v) {
+            input.buttons |= btn::FIRE;
+            b.react = 0.0;
+        }
         true
     }
 
@@ -437,7 +462,7 @@ impl Sim {
             input.yaw = turn(me.yaw, (gate - me.pos).yaw(), 8.0);
             return;
         }
-        if can_wait && (!me.seen || burned) && !me.seized() && self.fold_site(i).is_some() {
+        if can_wait && (!me.seen || burned) && !me.seized() && self.can_hide_here(i) {
             if self.tick.is_multiple_of(2) {
                 input.buttons |= btn::SET;
             }
@@ -463,7 +488,7 @@ impl Sim {
     /// Update where a mimic believes the miners are: sight while roaming, sound always.
     fn listen(&self, i: usize, b: &mut Brain, me: &Actor) {
         b.heard.resize(self.actors.len(), None);
-        if self.tick % 10 != i as u32 % 10 {
+        if self.descending() || self.tick % 10 != i as u32 % 10 {
             return;
         }
         for (j, a) in self.actors.iter().enumerate() {
@@ -638,6 +663,23 @@ impl Sim {
             .filter(|t| t.0 < 36.0).map(|t| Goal::Cut(t.1))
     }
 
+    /// The final fit can carry the shell over the lip of a working.
+    fn can_hide_here(&self, i: usize) -> bool {
+        self.fold_site(i).is_some_and(|at| !self.has_lid(i) || !self.crowded_working(i, at))
+    }
+
+    /// Open lids still count. A hive mate folding here can already be the extra box.
+    fn crowded_working(&self, i: usize, spot: V2) -> bool {
+        let Some((at, radius)) = self.map.working_at(spot) else { return false };
+        let mut boxes = self.actors.iter().enumerate().filter(|&(j, a)| {
+            j != i && (a.setting || a.hidden()) && self.has_lid(j) && a.pos.dist(at) < radius
+        }).count();
+        self.map.near(at, radius, |_, p| {
+            if p.copyable() && KINDS[p.kind as usize].container { boxes += 1; }
+        });
+        boxes >= AMBUSH_LIDS
+    }
+
     /// Choose the next ambush: a gap beside a real prop, near something a miner will want.
     fn plot(&mut self, i: usize, b: &mut Brain, me: &Actor) -> Goal {
         // Look up the supply at the last sound. A direct rush through the
@@ -688,6 +730,7 @@ impl Sim {
             if crowded || !self.nav.is_free(self.nav.nearest(spot)) || self.nav.nearest(spot).dist(spot) > 0.6 {
                 continue;
             }
+            if k.container && self.crowded_working(i, spot) { continue; }
             // A broken valve draws repair crews. Wait outside the spray.
             if self.gas.spray_at(spot) > BURST_BITE { continue; }
             // Bait: things worth opening, and the places people stand while busy.
@@ -741,6 +784,47 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The older deal at this seed put two matching desks beside a locker.
+    fn three_boxes() -> (Sim, V2, f32, [usize; 3]) {
+        let sim = Sim::waking(2_106_467, 4, 3, Awake::SALVAGE);
+        for &(at, r) in &sim.map.scrapes {
+            let radius = r + 0.7;
+            let boxes: Vec<_> = sim.map.props.iter().enumerate()
+                .filter(|(_, p)| p.can_be_case() && p.pos.dist(at) < radius)
+                .map(|(h, _)| h).collect();
+            if let Ok(group) = boxes.try_into() { return (sim, at, radius, group); }
+        }
+        panic!("expected a small working with three shut lids");
+    }
+
+    #[test]
+    fn a_hunter_picks_an_ambush_without_making_a_fourth_box() {
+        let (mut sim, at, radius, _) = three_boxes();
+        sim.step();
+        let Goal::Lurk { spot, like, .. } = sim.actors[5].brain.goal else { panic!("expected an ambush"); };
+        assert!(spot.dist(at) >= radius || !KINDS[sim.map.props[like].kind as usize].container);
+    }
+
+    #[test]
+    fn an_open_box_and_a_folding_partner_both_count_as_cover() {
+        let (mut sim, at, _, [first, second, _]) = three_boxes();
+        sim.map.props[first].used = true;
+        assert!(sim.crowded_working(5, at));
+
+        // The two remaining boxes leave room for one more, even beside a cradle.
+        sim.map.props[second].kind = CRADLE;
+        assert!(!sim.crowded_working(5, at));
+        let mate = &mut sim.actors[6];
+        (mate.pos, mate.native, mate.kind) = (at, false, CRATE);
+        assert!(!sim.crowded_working(5, at));
+        sim.actors[6].setting = true;
+        sim.actors[6].set = 0.4;
+        assert!(sim.crowded_working(5, at));
+        sim.actors[6].set = 1.0;
+        assert!(sim.crowded_working(5, at));
+        assert!(!sim.crowded_working(6, at));
+    }
 
     #[test]
     fn a_trapper_lets_everybody_by_and_a_stalker_waits_for_a_head_to_go_down() {

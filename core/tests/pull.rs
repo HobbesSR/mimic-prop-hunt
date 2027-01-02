@@ -221,6 +221,44 @@ fn it_takes_both_hands_and_somebody_who_is_pinned() {
 }
 
 #[test]
+fn snapshots_name_the_victim_the_helper_actually_pulls() {
+    let mut sim = Sim::new(7932, 4, 2);
+    let (helper, other, victim, bystander, hunter, other_hunter) = (0, 1, 2, 3, 4, 5);
+    for a in &mut sim.actors { (a.human, a.charges) = (true, 0); }
+    sim.actors[hunter].pos = AT;
+    sim.actors[victim].pos = AT + v2(0.0, HAUL_GAP);
+    sim.actors[helper].pos = AT + v2(0.4, HAUL_GAP + 0.9);
+    sim.actors[bystander].pos = AT + v2(-0.9, HAUL_GAP + 0.6);
+    sim.grapple(hunter, victim, false);
+    tap(&mut sim, helper);
+    assert_eq!(sim.actors[helper].job, Job::Pull(victim));
+
+    sim.actors[other].pos = sim.actors[helper].pos + v2(0.1, 0.0);
+    sim.actors[other_hunter].pos = sim.actors[other].pos + v2(0.0, -HAUL_GAP);
+    sim.grapple(other_hunter, other, false);
+    assert!(sim.actors[helper].pos.dist(sim.actors[other].pos) < sim.actors[helper].pos.dist(sim.actors[victim].pos));
+
+    let partner = |sim: &Sim, viewer: usize, actor: usize| {
+        let mut out = vec![];
+        mimic_core::snapshot::write(sim, viewer, 0, &mut out);
+        let (rows, _) = out[mimic_core::snapshot::FIXED_FIELDS..].as_chunks::<30>();
+        let actors = &rows[..out[24] as usize];
+        actors.iter().find(|row| row[0] == actor as f32).unwrap()[21]
+    };
+    for viewer in [helper, bystander] {
+        assert_eq!(partner(&sim, viewer, helper), victim as f32);
+        assert_eq!(partner(&sim, viewer, victim), hunter as f32);
+        assert_eq!(partner(&sim, viewer, hunter), victim as f32);
+        assert_eq!(partner(&sim, viewer, other), other_hunter as f32);
+    }
+    sim.actors[helper].pos = AT + v2(0.0, HAUL_GAP + PULL_REACH + 1.0);
+    sim.step();
+    sim.step();
+    assert_eq!(sim.actors[helper].job, Job::None);
+    assert_eq!(partner(&sim, bystander, helper), -1.0);
+}
+
+#[test]
 fn the_light_decides_most_pulls_between_bots() {
     // The same people, the same places and the same hands. Only the light on the hunter differs.
     let won = |light: f32| {

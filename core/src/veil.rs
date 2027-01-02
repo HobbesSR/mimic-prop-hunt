@@ -186,6 +186,11 @@ impl<'a> View<'a> {
                 if !clear(&self.sim.map, ear, e.pos, 0.3) { e.pos = self.veil.stray(&self.sim.map, ear, e.pos); }
             }
             What::Sabotage => e.b = whose(e.b),
+            What::Shoved | What::WallHit | What::Dazzled | What::WallPin => {
+                if ear.dist(e.pos) > EARSHOT { return None; }
+                e.b = whose(e.b);
+                if !clear(&self.sim.map, ear, e.pos, 0.3) { e.pos = self.veil.stray(&self.sim.map, ear, e.pos); }
+            }
             // Whom the crew doubts is their own business until they say so.
             What::ScanStart if e.a as usize != self.slot => {
                 if ear.dist(e.pos) > EARSHOT { return None; }
@@ -225,8 +230,8 @@ mod tests {
     const TOOLBOX: u8 = 3;
     const SCANNER: usize = 0;
     const HUNTER: usize = 2;
-    /// What a miner with no scanner is told after the seams: burst pipes, spare tools, no sonar and no sweep.
-    const TAIL: usize = 6;
+    /// What a miner with no scanner is told after the seams: burst pipes, spare tools, no sonar, and their own sweep.
+    const TAIL: usize = 18;
 
     fn shift(secret: [u64; 2]) -> Sim {
         waking(secret, Awake::PLAYED)
@@ -338,6 +343,32 @@ mod tests {
         }
         assert_eq!(answers, 2, "both sweeps found a tag");
         assert!(sims[1].actors[HUNTER].answered > 0, "and one of them was the hunter's");
+
+        // Even after the dial fades, compare the two private views on every pull.
+        // The identical region stays on the suit until this miner opens the lid.
+        for sim in &mut sims {
+            sim.actors[SCANNER].pos = spot + v2(0.0, 1.0);
+        }
+        for tick in 240..1200 {
+            for sim in &mut sims {
+                let work = sim.actors[SCANNER].work;
+                let to = (work.track[(work.stop + 1).min(work.last)] - work.hand).norm();
+                let buttons = if tick < 240 + (READING_TIME / DT) as u32 { 0 } else { btn::USE | btn::HAND };
+                sim.steer(SCANNER, Input { seq: tick, buttons, mx: to.x, mz: to.z, yaw: 0.0, pitch: -0.85 });
+                sim.step();
+            }
+            if sims[0].map.props.last().unwrap().used { break; }
+            let view = told(&sims[0], SCANNER, 0);
+            assert_eq!(view, told(&sims[1], SCANNER, 0), "step {tick}");
+            assert_eq!((view[HEAD + 5 + 35] as usize >> 11) & 7, sims[0].map.sector_at(spot) + 1);
+        }
+        assert_eq!(sims[1].actors[SCANNER].held, Held::Grappled(HUNTER));
+        for (sim, trap) in sims.iter().zip([0.0, 1.0]) {
+            let matches: Vec<_> = sim.events.iter().filter(|e| e.what == What::TagMatched).collect();
+            assert_eq!(matches.len(), 1);
+            assert_eq!((matches[0].to, matches[0].b), (To::One(SCANNER), trap));
+            assert_eq!(sim.actors[SCANNER].sweep.region(&sim.map), None);
+        }
     }
 
     #[test]

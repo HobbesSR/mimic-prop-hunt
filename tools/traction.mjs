@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { Vector3 } from 'three';
 import { propGeometry } from '../web/src/gfx/models.js';
 import { MimicBody } from '../web/src/gfx/creatures.js';
-import { loadCore, decode, DISGUISED, GRIP, HELD, JOB, KINDS } from '../web/src/core.js';
+import { loadCore, decode, DESCENT_STEPS, DISGUISED, GRIP, HELD, JOB, KINDS } from '../web/src/core.js';
 
 const tuning = readFileSync(new URL('../core/src/tuning.rs', import.meta.url), 'utf8');
 const speeds = [...tuning.matchAll(/mimic_speed:\s*([\d.]+)/g)].map(match => Number(match[1]));
@@ -139,6 +139,7 @@ async function replay() {
   for (let index = startIndex; index < startIndex + count; index++) {
     const seed = 13 + 7919 * index;
     const game = core.newGame(seed, 4, 3), scenery = game.scenery();
+    game.descend(DESCENT_STEPS);
     const bodies = new Map(), last = new Map();
     let disguises = [];
     const result = { index, seed, ticks: 0, visibleFrames: 0, ...template };

@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { AWAKE, JOB, KIT, KIT_RACK, LIFT, LOOSE, ORE_CAP, STATION, decode, loadCore } from '../web/src/core.js';
 import { doorSigns } from '../web/src/gfx/boards.js';
+import { shaftReadings } from '../web/src/gfx/shaft-plan.js';
 import { GLYPHS } from '../web/src/glyphs.js';
 import { MACHINES, banks, lastLegs } from '../web/src/regions.js';
 import { describe, facts, spoken } from '../web/src/card.js';
@@ -142,6 +143,28 @@ test('a short is marked for everybody and from anywhere, and a burnt-out cradle 
   game.free();
 });
 
+test('the Shaft survey responds to public fittings and ignores the contents of the mine', () => {
+  const { game, scenery } = bench();
+  const s = decode(game.snapshot(0)), key = () => shaftReadings(scenery, s);
+  const first = key(), sockets = new Set(scenery.sockets.map(p => p.handle));
+  s.disguised = [{ x: 42, z: 14, used: true }];
+  s.used = s.used.map((used, i) => sockets.has(i) ? used : 1 - used);
+  s.stock++;
+  for (const r of s.regions) { r.wear += 0.1; r.tap++; }
+  assert.equal(key(), first, 'a disguise, a lid, wear and the amount of spray stay off the board');
+  for (const handle of sockets) {
+    s.used[handle] ^= 1;
+    assert.notEqual(key(), first, 'every socket has its own lamp');
+    s.used[handle] ^= 1;
+  }
+  for (const field of ['cell', 'dead', 'shorting', 'running', 'leaking', 'burst', 'collar']) {
+    s.regions[1][field] = !s.regions[1][field];
+    assert.notEqual(key(), first, field);
+    s.regions[1][field] = !s.regions[1][field];
+  }
+  game.free();
+});
+
 test('door signs point back to the lift from both sides and follow this mine’s valve order', () => {
   for (const seed of [4, 33]) {
     const { game, scenery } = bench(0, seed);
@@ -217,6 +240,19 @@ test('every pipe has a mark, and only a broken one or one with the spray you are
   game.works(find(STATION.machine, 5), false);
   for (let i = 0; i < 60 * 40; i++) game.step();
   assert.deepEqual([mark(0).quiet, mark(9).quiet, mark(0).card.state.text, mark(0).card.needs], [false, true, '1 spray', []]);
+  // The crew's collars make a whole pipe worth a look from close by, and no other.
+  const store = (collars, more = {}) => {
+    const s = decode(game.snapshot(0)), me = { ...mine(s), x: tap.x + 9, z: tap.z, kit: KIT.none, ...more };
+    s.shop.collars = collars;
+    s.me.charges = 9;
+    const { quiet, card } = waymarks(s, scenery, me).find((m) => m.at === tap);
+    return [quiet, card.needs.map((n) => [n.icon, n.have])];
+  };
+  assert.deepEqual(store(0), [true, []]);
+  assert.deepEqual(store(1), [false, [['collar', true]]]);
+  assert.equal(store(1, { x: tap.x + 60 })[0], true, 'a distant one stays quiet');
+  game.collar(2);
+  assert.deepEqual(store(1), [true, []], 'it has one on already');
   game.works(find(STATION.valve, 2), true);
   assert.deepEqual([mark(9).quiet, mark(9).broken], [false, true]);
   const valves = scenery.stations.filter(st => st.what === STATION.valve);
@@ -275,6 +311,9 @@ test('the dashboard tells the crew what the lift wants, how the grid is and what
   assert.deepEqual([r.ore.length, r.lift, r.tank.stock, r.tank.stop.icon, r.tank.stop.place], [s.quota, 'waiting', s.stock, 'pump', 'Excavation']);
   assert.equal(readings(s, scenery, true).tank, null, 'the hive is not told what is in the tank');
   assert.doesNotMatch(readings(s, scenery, true).says, /tank|pump/i);
+  const stocked = { ...s, shop: { ...s.shop, collars: 2 } };
+  assert.deepEqual([r.tank.collars, readings(stocked, scenery).tank.collars], [0, 2]);
+  assert.match(readings(stocked, scenery).says, /2 pipe collars to fit$/);
   assert.equal(readings({ ...s, cores: s.coresNeeded, toFind: 0, ore: s.quota }, scenery).lift, 'ready');
   const lost = readings({ ...s, grid: 0 }, scenery);
   assert.deepEqual([lost.state, lost.lamps.length], ['dead', 0]);
@@ -364,6 +403,13 @@ test('a tool with nothing to do says so, and lights nothing', () => {
   assert.match(bayPrompt(STATION.bench, vise, { ...harness, wear: 0.19 })[1], /harness is sound/);
   assert.match(bayPrompt(STATION.bench, vise, { ...harness, wear: 0.2 })[1], /tighten your harness/);
   for (const [kit, name] of [[KIT.harness, 'harness'], [KIT.drill, 'drill'], [KIT.crimper, 'crimper']]) {
+    const worn = { kit, ready: true, wear: 0.2 };
+    const action = kit === KIT.harness ? 'tighten' : 'refurbish';
+    assert.deepEqual(bayPrompt(STATION.bench, vise, worn).slice(0, 2), ['E', `Hold to ${action} your ${name} · One lead`]);
+    assert.equal(bayPrompt(STATION.bench, vise, { ...worn, wear: 0.19 })[0], '');
+    const spot = toolWork({ ...s, shop: vise, me: { ...s.me, wear: worn.wear } }, scenery, { ...me, kit })
+      .spots.find(p => p.at.what === STATION.bench);
+    assert.equal(spot.text.toLowerCase(), `${action} your ${name}`);
     assert.deepEqual(bayPrompt(STATION.bench, vise, { kit, ready: true, wear: 1 }).slice(0, 2), ['E', `Hold to mend your ${name}`]);
     assert.match(bayPrompt(STATION.bench, vise, { kit, wear: 1 })[1], /Empty your hands/);
   }

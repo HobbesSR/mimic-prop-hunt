@@ -125,7 +125,7 @@ impl Sim {
             .min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, g)| g)
     }
 
-    pub(super) fn worn(&self, but: usize, kit: Kit) -> bool {
+    fn worn(&self, but: usize, kit: Kit) -> bool {
         self.actors.iter().enumerate().any(|(j, a)| j != but && a.team == Team::Miner && a.alive && !a.escaped && a.has(kit))
     }
 
@@ -278,8 +278,16 @@ impl Sim {
     }
 
     /// Whether the wall has one of these that works.
-    pub(super) fn sound(&self, kit: Kit) -> bool {
+    fn sound(&self, kit: Kit) -> bool {
         self.shop.available(kit) > 0 && self.shop.next_wear(kit as usize - 1) < 1.0
+    }
+
+    /// Check both when choosing a hook and on the way there. A replacement
+    /// must work, and one working crimper is enough for the crew.
+    pub(super) fn wants_tool(&self, i: usize, kit: Kit) -> bool {
+        let me = &self.actors[i];
+        (kit != me.kit || me.spent() && self.sound(kit))
+            && (kit != Kit::Crimper || !self.worn(i, kit))
     }
 
     /// Whether it is worth taking a tool off its hook: it works, or there is a bench to mend it on.
@@ -292,7 +300,7 @@ impl Sim {
         let vise = self.map.find(Station::Bench)?;
         let (at, goal) = (self.map.stations[vise].pos, Goal::Visit(vise));
         let left = match me.kit {
-            Kit::Harness => me.wear >= HARNESS_SLACK && (self.cells_short() > 0 || self.to_haul(i) > 0),
+            Kit::Harness => me.wear >= REFIT_WEAR && (self.cells_short() > 0 || self.to_haul(i) > 0),
             Kit::Drill => me.spent() && (self.to_cut(i) > 0 || self.gas.spores.iter().any(|s| s.stage > 0)),
             _ => me.spent(),
         };
@@ -311,11 +319,11 @@ impl Sim {
             match b.role {
                 Some(Role::Loader) if self.worth_taking(Kit::Harness) => choices.extend([Station::Harness, Station::Drill]),
                 Some(Role::Sweeper) => choices.push(Station::Drill),
-                Some(Role::Minder) if !self.worn(i, Kit::Crimper) && !self.running(MAINTENANCE) => choices.push(Station::Crimper),
+                Some(Role::Minder) if !self.running(MAINTENANCE) => choices.push(Station::Crimper),
                 _ => {}
             }
             if !self.worn(i, Kit::Wrench) && !self.leave_to(i, b, Role::Mender) { choices.push(Station::Wrench); }
-            if !self.worn(i, Kit::Crimper) && !self.running(MAINTENANCE) { choices.push(Station::Crimper); }
+            if !self.running(MAINTENANCE) { choices.push(Station::Crimper); }
             choices.push(Station::Harness);
             // It cuts rock, and after that it digs out roots.
             choices.push(Station::Drill);
@@ -323,7 +331,7 @@ impl Sim {
             if self.shop.available(Kit::Drill) + self.shop.available(Kit::Harness) == 0 { choices.push(Station::Wrench); }
         } else if me.spent() {
             // Hang it up and take one that works.
-            if self.sound(me.kit) { choices.push([Station::Wrench, Station::Harness, Station::Drill, Station::Crimper][me.kit as usize - 1]); }
+            choices.push([Station::Wrench, Station::Harness, Station::Drill, Station::Crimper][me.kit as usize - 1]);
         } else if me.kit == Kit::Crimper && self.running(MAINTENANCE) && !self.worn(i, Kit::Drill) {
             // The machine makes the kits now.
             choices.push(Station::Drill);
@@ -338,16 +346,18 @@ impl Sim {
         // There may be only one harness. Let a person have it, but not leave it on its hook all shift.
         let choosing = self.time < AFTER_YOU && self.actors.iter().any(|a| a.alive && a.human && a.team == Team::Miner && a.kit == Kit::None);
         let kept = |w: Station| if w == Station::Harness { choosing as u8 } else { reserve };
-        choices.into_iter().filter(|&w| self.shop.available(w.kit()) > kept(w) && self.worth_taking(w.kit()))
+        choices.into_iter().filter(|&w| self.wants_tool(i, w.kit()))
+            .filter(|&w| self.shop.available(w.kit()) > kept(w) && self.worth_taking(w.kit()))
             .map(|w| self.map.station(w)).find(|&s| useful(s)).map(Goal::Visit)
     }
 
     /// The nearest place with a spray to give, and how far it is on foot.
-    pub(super) fn nearest_spray(&self, me: &Actor) -> Option<(f32, usize)> {
+    pub(super) fn nearest_spray(&self, me: &Actor, b: &Brain) -> Option<(f32, usize)> {
         let cabinet = self.map.station(Station::Resupply);
         self.gas.pipes.iter().enumerate()
             .filter(|(s, p)| p.tap >= 1.0 && (*s == BASE || !self.works[p.station].broken))
             .map(|(s, p)| if s == BASE { cabinet } else { p.station })
+            .filter(|&s| !b.shuns(self.map.stations[s].pos, 2.0))
             .map(|s| (self.map.walk(me.pos, self.map.stations[s].pos), s))
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }
@@ -355,12 +365,15 @@ impl Sim {
     /// Look round a machine for the empty cradle that is somewhere beside it.
     pub(super) fn cast_about(&mut self, i: usize, b: &mut Brain, s: usize, input: &mut Input, me: &Actor) {
         let at = &self.map.stations[s];
-        let post = self.nav.nearest(at.pos + V2::facing(at.yaw) * 1.6);
-        if let Some(dir) = self.route(i, b, post, 1.2) {
+        // The miner faces into the wall at the machine. After one look round,
+        // step further into the room in case the cradle is behind a corner.
+        let gap = if b.sweep < LOOK_AROUND { SOCKET_VIEW } else { 2.0 * SOCKET_VIEW };
+        let post = self.nav.nearest(at.pos - V2::facing(at.yaw) * gap);
+        if let Some(dir) = self.route(i, b, post, TILE) {
             input.yaw = turn(me.yaw, b.travel_yaw(me.pos, dir), 6.0);
             Self::walk(input, dir);
         } else {
-            input.yaw = turn(me.yaw, me.yaw + 1.0, 2.4);
+            b.look_around(input);
             b.stuck += DT * 0.4;
         }
     }

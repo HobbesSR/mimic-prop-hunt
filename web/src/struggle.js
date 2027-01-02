@@ -42,7 +42,10 @@ export class Purchase {
       if (e.what !== 'strike') continue;
       const by = actors.get(e.a), mine = e.a === snap.slot;
       // Those who are pulled about feel every pair of hands. Those who pull feel their own.
-      if (!mine && !((hive || caught) && by?.job === JOB.pull && Math.hypot(by.x - me.x, by.z - me.z) < 4)) continue;
+      const helping = by?.job === JOB.pull && (by.partner >= 0
+        ? by.partner === (hive ? me.partner : me.slot)
+        : Math.hypot(by.x - me.x, by.z - me.z) < 4);
+      if (!mine && !((hive || caught) && helping)) continue;
       const good = hive ? (e.b <= 0 ? 0.7 : 0) : Math.max(0, e.b);
       if (good) this.beat = Math.max(this.beat, 0.4 + 0.6 * good);
       if (!hive) this.tore = Math.max(this.tore, good);
@@ -83,6 +86,28 @@ export class Lock {
   }
 }
 
+// Older films carried the bearing in the helper's own view. Read the positions
+// from the same frame, before interpolation. Other viewers only have distance.
+function recordedPartner(helper, snap, actors) {
+  const frame = snap?.actors ?? actors;
+  const from = frame.find(a => a.slot === helper.slot) ?? helper;
+  const base = snap?.slot === helper.slot ? snap.me?.contest?.base : undefined;
+  let best = Infinity, slot = -1;
+  for (const a of frame) {
+    if (a.held !== HELD.grappled || a.slot === helper.slot) continue;
+    const x = from.x - a.x, z = from.z - a.z, gap = Math.hypot(x, z);
+    if (gap >= 2.6) continue;
+    const error = base === undefined ? gap : Math.abs(wrap(Math.atan2(x, z) - base));
+    if (error < best) { best = error; slot = a.slot; }
+  }
+  return slot;
+}
+
+export function pullTarget(helper, snap, actors = snap?.actors ?? []) {
+  const slot = helper.partner >= 0 ? helper.partner : recordedPartner(helper, snap, actors);
+  return actors.find(a => a.slot === slot && a.held === HELD.grappled) ?? null;
+}
+
 /**
  * Where the bodies are in a struggle: who is caught by whom, how tightly, and how far the catch is
  * dragged to one side, in metres. Only the three sides are told which side, and everybody else sees
@@ -91,20 +116,22 @@ export class Lock {
 export function bout({ snap, actors }) {
   const me = actors.get(snap.slot), c = snap.me.contest;
   const near = (a) => Math.hypot(a.x - me.x, a.z - me.z);
-  const hauls = [...actors.values()].filter((a) => a.job === JOB.pull);
-  const bouts = new Map(), hunterOf = (v) => [...actors.values()].find((a) => a.mimic && a.partner === v.slot);
+  const people = [...actors.values()];
+  const bouts = new Map(), hunterOf = (v) => people.find((a) => a.mimic && a.partner === v.slot);
   // They come out of its lap as the arms open.
   const out = (v, hold) => {
     const h = hunterOf(v), gap = h ? Math.hypot(v.x - h.x, v.z - h.z) || 1 : 1, k = h ? 0.24 * (1 - hold) / gap : 0;
     return { hold, x: h ? (v.x - h.x) * k : 0, z: h ? (v.z - h.z) * k : 0 };
   };
-  for (const v of actors.values()) {
-    if (v.held !== HELD.grappled) continue;
-    const by = hauls.filter((a) => Math.hypot(a.x - v.x, a.z - v.z) < 2.6);
-    if (by.length) bouts.set(v.slot, out(v, 1 - Math.max(...by.map((a) => a.jobT))));
+  for (const a of people) {
+    if (a.job !== JOB.pull) continue;
+    const v = pullTarget(a, snap, people);
+    if (!v) continue;
+    const hold = Math.min(1 - a.jobT, bouts.get(v.slot)?.hold ?? 1);
+    bouts.set(v.slot, out(v, hold));
   }
   if (!c || !me) return bouts;
-  const caught = me.mimic ? actors.get(me.partner) : snap.me.held ? me : [...actors.values()].filter((a) => bouts.has(a.slot)).sort((a, b) => near(a) - near(b))[0];
+  const caught = me.mimic ? actors.get(me.partner) : snap.me.held ? me : pullTarget(me, snap, people);
   if (!caught || !hunterOf(caught)) return bouts;
   // Right, for somebody who looks straight down the middle. The hunter's lens is its own affair.
   const yaw = me.mimic ? Math.atan2(me.x - caught.x, me.z - caught.z) : c.base;

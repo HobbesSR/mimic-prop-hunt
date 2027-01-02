@@ -17,9 +17,20 @@ use crate::work::{BLOWS, Work};
 use crate::workshop::{Kit, LeftTool, Works, Workshop};
 
 mod miner;
+mod pounce;
+pub use pounce::{Pounce, PounceLight};
+use pounce::Shove;
 
 const STEPS_PER_SECOND: f32 = 60.0;
 pub const DT: f32 = 1.0 / STEPS_PER_SECOND;
+
+/// The shutter across the Shaft mouth leaves the landing clear until the cage arrives.
+pub(crate) fn landing_gates() -> impl Iterator<Item = Obb> {
+    LIFT_DOORS.iter().map(|&(x, z, half, along_x)| {
+        let (hx, hz) = if along_x { (0.1, half) } else { (half, 0.1) };
+        Obb::new(v2(x, z), hx, hz, 0.0, 3.0)
+    })
+}
 
 /// Input bits. `BTN` in web/src/core.js mirrors these.
 pub mod btn {
@@ -37,6 +48,7 @@ pub mod btn {
     pub const HAND: u32 = 1024;
     pub const DRAW: u32 = 2048;
     pub const SWEEP: u32 = 4096;
+    pub const CYCLE: u32 = 8192;
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -63,6 +75,8 @@ pub const DISGUISED: usize = 1000;
 #[derive(Default)]
 pub struct Contact {
     pub prey: Option<usize>,
+    /// A guarded miner in the line of an optional frontal pounce.
+    pub front: Option<usize>,
     pub guarded: bool,
     /// Fraction of the shortest wait for a miner who would otherwise be in reach.
     pub breakaway: f32,
@@ -99,6 +113,7 @@ pub enum Tool {
     Hands,
     Spray,
     Pick,
+    Scanner,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -299,7 +314,7 @@ pub enum What {
     /// A region's receptacle has gone, and is dragging the grid down. Then somebody has cut it off.
     Shorted,
     CutOff,
-    /// For the searcher alone. Fuel added, or a flare if the tin would spill.
+    /// For the searcher alone. Fuel added, or none for a flare when those are awake.
     Provisioned,
     /// A miner put a kit back on the rack.
     KitReturned,
@@ -307,6 +322,15 @@ pub enum What {
     TagAnswered,
     /// A miner set their tool down on purpose.
     ToolDropped,
+    /// Private. The searcher opened their last tag, real or a trap.
+    TagMatched,
+    // Frontal pounces. First the miner, then the hunter.
+    Shoved,
+    WallHit,
+    WallPin,
+    Dazzled,
+    /// Report only. This hunter first came into this miner's view.
+    FirstSight,
 }
 
 /// Who gets to know.
@@ -410,8 +434,10 @@ pub struct Actor {
     pub glare: f32,
     pub exposure: f32,
     pub seared: bool,
-    /// Thrown by the jet, with no footing at all.
+    /// Recoiling from a jet or a pounce into the light.
     pub stagger: f32,
+    /// The miner's skid, recovery and place of impact.
+    shove: Option<Shove>,
     pub grip: Grip,
     /// Somebody is pulling its victim the other way.
     pub tug: Option<Tug>,
@@ -495,7 +521,7 @@ impl Actor {
     }
     /// The worst of a spraying: its legs run backwards whatever it wants.
     pub fn reeling(&self) -> bool {
-        self.repelled > SPRAY_STUMBLE + SPRAY_HAZE
+        forced_back(self.repelled)
     }
     /// Sprayed too badly to grab, copy or fold.
     pub fn seized(&self) -> bool {
@@ -604,6 +630,9 @@ pub struct Sim {
     pub rng: Rng,
     pub tick: u32,
     pub time: f32,
+    /// The film runs during the descent. The shift and the winch start on landing.
+    pub shift_tick: u32,
+    descent: u32,
     /// What is left of the shift before nothing about it gets any worse. The acts go by it.
     pub clock: f32,
     /// How steady the grid is, from 1 down to 0. The red lamps have their own circuit.
@@ -658,10 +687,17 @@ impl Sim {
         Self::waking(seed, miners, mimics, Awake::PLAYED)
     }
 
+    /// A whole bot shift, from the first step of the crew's descent.
+    pub fn shift(seed: u32, miners: usize, mimics: usize, awake: Awake) -> Sim {
+        let mut sim = Self::waking(seed, miners, mimics, awake);
+        sim.descend(DESCENT_STEPS);
+        sim
+    }
+
     /// Rebuild a particular set of rules, including the mine in an older recording.
     pub fn waking(seed: u32, miners: usize, mimics: usize, awake: Awake) -> Sim {
         let mut rng = Rng::new(seed);
-        let (map, _) = Map::with_nav(&mut rng, Self::sockets_for(miners));
+        let (map, _) = Map::with_nav(&mut rng, Self::sockets_for(miners), awake.has(Awake::SHUT_LIDS));
         // Keep the lottery out of the match random stream.
         Self::furnished(seed, miners, mimics, awake, map, rng, Rng::new(seed ^ 0x7483_2b0d), None)
     }
@@ -670,7 +706,7 @@ impl Sim {
     /// secret, which may not. `None` if this rock cannot be furnished.
     pub fn private(seed: u32, secret: [u64; 2], miners: usize, mimics: usize, awake: Awake) -> Option<Sim> {
         let mut deck = Rng::keyed(secret, 0);
-        let map = Map::private(seed, &mut deck, Self::sockets_for(miners))?;
+        let map = Map::private(seed, &mut deck, Self::sockets_for(miners), awake.has(Awake::SHUT_LIDS))?;
         let veil = Veil::new(secret, &map);
         Some(Self::furnished(seed, miners, mimics, awake, map, deck, Rng::keyed(secret, 1), Some(veil)))
     }
@@ -704,6 +740,8 @@ impl Sim {
             nav,
             rng,
             tick: 0,
+            shift_tick: 0,
+            descent: 0,
             time: 0.0,
             clock: CLOCK,
             grid: 1.0,
@@ -827,6 +865,7 @@ impl Sim {
             exposure: 0.0,
             seared: false,
             stagger: 0.0,
+            shove: None,
             grip: Grip::Open,
             tug: None,
             cooldown: 0.0,
@@ -845,6 +884,7 @@ impl Sim {
     fn first_model(&self, from: V2) -> (f32, Option<V2>) {
         let mut best = (0.0, None);
         self.map.near(from, MORPH_RANGE, |_, p| {
+            if !p.copyable() { return; }
             let dir = p.pos - from;
             let mut score = HATCH_COPY - (dir.len() - MORPH_RANGE * 0.5).abs();
             if !Self::tempting(p) {
@@ -862,29 +902,46 @@ impl Sim {
         best
     }
 
-    /// Hatch far from the other team with a first copy in reach where possible.
-    fn hatch(&mut self, name: u8) -> usize {
-        let mut best = (f32::MIN, v2(30.0, 66.0), None);
+    /// A bare hunter needs both a model and shade to grow a shell quickly.
+    fn hatch_site(&mut self) -> (V2, Option<V2>) {
+        let gap = |p| self.actors.iter().filter(|a| a.alive).map(|a| a.pos.dist(p)).fold(f32::INFINITY, f32::min);
+        let mut best = (false, f32::MIN);
+        let mut site = None;
         for _ in 0..60 {
             let p = v2(self.rng.range(6.0, 90.0), self.rng.range(6.0, 76.0));
             if !self.nav.is_free(p) || self.map.sd(p) < 0.6 {
                 continue;
             }
-            let near = self.actors.iter().filter(|a| a.alive).map(|a| a.pos.dist(p)).fold(40.0, f32::min);
-            // Nobody should hatch under a lamp, with bare skin and no shell.
-            let glare = self.lamps_on(p) * 24.0;
-            let score = near.min(30.0) + self.rng.range(0.0, 8.0) - glare;
-            if near > 12.0 && score + HATCH_COPY > best.0 {
-                let (bonus, model) = self.first_model(p);
-                if score + bonus > best.0 {
-                    best = (score + bonus, p, model);
-                }
+            let near = gap(p);
+            let score = near.min(30.0) + self.rng.range(0.0, 8.0) - self.lamps_on(p) * 24.0;
+            // The tile is open at its centre. Check the actual feet, including the rim of a prop.
+            if near <= HATCH_GAP || !self.map.can_stand(p, HUNTER_RADIUS, &[]) {
+                continue;
+            }
+            let (bonus, model) = self.first_model(p);
+            let rank = (self.glare_here(p) < DARK, score + bonus);
+            if model.is_some() && rank > best {
+                best = rank;
+                site = Some((p, model));
             }
         }
-        let yaw = best.2.map_or(self.rng.range(-3.1, 3.1), |dir| dir.yaw());
-        let i = self.spawn(Team::Mimic, name, best.1, yaw);
-        self.actors[i].light = self.light_at(best.1);
-        self.actors[i].glare = self.glare_at(best.1);
+        if let Some(site) = site { return site; }
+
+        // A late join may find the players spread across all the draws. The survey
+        // covers the mine. The crew's first stride is always clear by construction.
+        let p = self.nav.survey.iter().copied()
+            .filter(|&p| self.map.can_stand(p, HUNTER_RADIUS, &[]))
+            .max_by(|&a, &b| gap(a).total_cmp(&gap(b)))
+            .unwrap_or(LIFT + v2(0.0, CREW_START));
+        (p, self.first_model(p).1)
+    }
+
+    fn hatch(&mut self, name: u8) -> usize {
+        let (pos, model) = self.hatch_site();
+        let yaw = model.map_or(self.rng.range(-3.1, 3.1), |dir| dir.yaw());
+        let i = self.spawn(Team::Mimic, name, pos, yaw);
+        self.actors[i].light = self.light_at(pos);
+        self.actors[i].glare = self.glare_at(pos);
         self.actors[i].focus = self.covet(i);
         i
     }
@@ -914,8 +971,22 @@ impl Sim {
         }
     }
 
+    /// Only a new shift has a descent. Old films and staged scenes start on the ground.
+    pub fn descend(&mut self, steps: u32) {
+        if self.tick == 0 { self.descent = steps; }
+    }
+
+    pub fn descending(&self) -> bool {
+        self.descent > 0
+    }
+
+    pub fn landing_in(&self) -> f32 {
+        self.descent as f32 / STEPS_PER_SECOND
+    }
+
     pub fn steer(&mut self, slot: usize, input: Input) {
-        if let Some(a) = self.actors.get_mut(slot).filter(|a| a.human) {
+        let riding = self.descending();
+        if let Some(a) = self.actors.get_mut(slot).filter(|a| a.human && (!riding || a.team == Team::Mimic)) {
             a.input = input;
         }
     }
@@ -931,13 +1002,26 @@ impl Sim {
     }
 
     pub(crate) fn kit_lost(&mut self, i: usize, kit: Kit, cause: KitLoss) {
+        // Corrosion can finish a tool while its owner is joining the single lead.
+        // The next hold must open the full panel for the break.
+        let a = &mut self.actors[i];
+        if matches!(a.job, Job::Rebuild(..)) {
+            a.job = Job::None;
+            a.wait_release = true;
+        }
         self.emit_with_loss(What::KitLost, To::All, i as f32, kit as u8 as f32, self.actors[i].pos, Some(cause));
     }
 
     fn emit_with_loss(&mut self, what: What, to: To, a: f32, b: f32, pos: V2, loss: Option<KitLoss>) {
+        // A crew still in the cage cannot hear a copy or a fold, even in a later packet.
+        let to = match (self.descending(), to) {
+            (true, To::All) => To::Mimics,
+            (true, To::One(j)) if self.actors[j].team == Team::Miner => return,
+            _ => to,
+        };
         self.event_seq += 1;
         self.events.push(Event { seq: self.event_seq, what, to, a, b, pos, loss });
-        self.overhear(what, to, b, pos);
+        if !self.descending() { self.overhear(what, to, b, pos); }
         self.credit(what, a, b);
     }
 
@@ -999,7 +1083,7 @@ impl Sim {
     /// Whether a miner's lamp gives light at this moment. On the last of its fuel it stutters, never
     /// more than three times in two seconds, and everybody sees it.
     pub fn shining(&self, a: &Actor) -> bool {
-        if !a.lamp || a.fuel <= 0.0 {
+        if !a.lamp || a.fuel <= 0.0 || self.descending() {
             return false;
         }
         // Not from the match's own dice, which a lamp must not disturb.
@@ -1059,7 +1143,7 @@ impl Sim {
 
     /// Seconds until shift change. Count steps so the last second and the last pull agree.
     pub(crate) fn winch_left(&self) -> f32 {
-        (WINCH_CUTOFF - self.tick as f32 / STEPS_PER_SECOND).max(0.0)
+        (WINCH_CUTOFF - self.shift_tick as f32 / STEPS_PER_SECOND).max(0.0)
     }
 
     /// A cell in every socket and the quota in the cart.
@@ -1106,7 +1190,9 @@ impl Sim {
         walls.extend(self.actors.iter().enumerate().filter(|(j, a)| *j != except && a.hidden()).map(|(_, a)| a.disguise().solid()));
         let mut players = Vec::new();
         let me = &self.actors[except];
-        if me.team == Team::Mimic && !me.hidden() && me.grip == Grip::Open {
+        if self.descending() {
+            walls.extend(landing_gates());
+        } else if me.team == Team::Mimic && !me.hidden() && me.grip == Grip::Open {
             players.extend(self.actors.iter().filter(|a| a.free_miner()).map(|a| a.pos));
         } else if me.free_miner() {
             players.extend(self.actors.iter().filter(|a| a.victim().is_some()).map(|a| a.pos));
@@ -1139,8 +1225,7 @@ impl Sim {
         let a = &self.actors[i];
         let act = self.tune();
         if a.team == Team::Mimic {
-            let v = self.pace(a.native, a.exposure) * (1.0 - SPRAY_DRAG * daze(a.repelled));
-            let v = if a.tag > 0.0 { v * 0.88 } else { v };
+            let v = hunter_speed(self.pace(a.native, a.exposure), a.repelled, a.tag, false);
             return (v, v);
         }
         let weight = ORE_WEIGHT * a.ore as f32 + if a.cells > 0 { CORE_WEIGHT } else if a.parts { PARTS_WEIGHT } else { 0.0 };
@@ -1160,6 +1245,8 @@ impl Sim {
             return;
         }
         self.advance();
+        // The report sees the same landing step as the first crew snapshot.
+        self.descent = self.descent.saturating_sub(1);
         let mut chronicle = std::mem::take(&mut self.chronicle);
         chronicle.observe(self);
         self.chronicle = chronicle;
@@ -1167,15 +1254,18 @@ impl Sim {
 
     fn advance(&mut self) {
         let now = self.time;
-        self.step_gas();
-        self.run_clock();
+        let riding = self.descending();
+        if !riding {
+            self.step_gas();
+            self.run_clock();
+        }
         if self.outcome != Outcome::Playing { return; }
         self.mists.retain_mut(|mist| {
             mist.age += DT;
             mist.age < MIST_LIFE
         });
         for i in 0..self.actors.len() {
-            if !self.actors[i].alive || self.actors[i].escaped {
+            if !self.actors[i].alive || self.actors[i].escaped || riding && self.actors[i].team == Team::Miner {
                 continue;
             }
             if self.tick % 6 == i as u32 % 6 {
@@ -1190,12 +1280,17 @@ impl Sim {
             match self.actors[i].team {
                 Team::Miner => self.step_miner(i),
                 Team::Mimic => {
+                    if riding {
+                        // Let the hive choose a shell and settle, without hunting or planting.
+                        self.actors[i].input.buttons &= btn::USE | btn::DRAW | btn::SET | btn::CROUCH | btn::LAMP;
+                    }
                     self.step_mimic(i);
-                    self.hear_sonar(i);
+                    if !riding { self.hear_sonar(i); }
                 }
             }
             self.actors[i].before = self.actors[i].input.buttons;
         }
+        if riding { return; }
         for i in 0..self.actors.len() {
             self.step_grip(i);
         }
@@ -1250,6 +1345,7 @@ impl Sim {
     }
 
     fn run_clock(&mut self) {
+        self.shift_tick += 1;
         self.clock = (self.clock - DT).max(0.0);
         self.run_grid();
         let failed = self.blackout();
@@ -1394,7 +1490,7 @@ impl Sim {
     /// Whether a miner has a clear, lit view of a mimic.
     pub fn miner_sees(&self, i: usize, m: usize) -> bool {
         let (a, o) = (&self.actors[i], &self.actors[m]);
-        if a.team != Team::Miner || !a.alive {
+        if self.descending() || a.team != Team::Miner || !a.alive {
             return false;
         }
         let to = o.pos - a.pos;
@@ -1551,7 +1647,7 @@ impl Sim {
         let fear = self.actors[i].fear;
         let shivers = self.rng.chance(if h >= DISGUISED { TRACE_BLUFF } else { TRACE_HONEST + TRACE_FEAR * fear / 100.0 });
         self.actors[i].fear = (fear - SCAN_CALM).max(0.0);
-        self.cleared.retain(|c| c.0 != h);
+        self.cleared.retain(|c| c.0 != h || c.2 != i);
         self.cleared.push((h, self.time + 45.0, i));
         self.emit(What::ScanClear, To::One(i), h as f32, shivers as u8 as f32, at);
     }
@@ -1608,6 +1704,7 @@ impl Sim {
 
     /// Spray on a hunter that has let go of whoever it held. Nobody gets the credit for a pipe.
     fn drench(&mut self, m: usize, by: f32, hit: What) {
+        if self.awake.has(Awake::WALL_PIN) { self.interrupt_shove(m); }
         let tag = self.tune().tag;
         let o = &mut self.actors[m];
         o.set = 0.0;
@@ -1717,6 +1814,7 @@ impl Sim {
 
     fn step_mimic(&mut self, i: usize) {
         let act = self.tune();
+        let riding = self.descending();
         let input = self.actors[i].input;
         let pressed = input.buttons & !self.actors[i].before;
         let down = |b: u32| input.buttons & b != 0;
@@ -1732,7 +1830,7 @@ impl Sim {
                 *t = (*t - DT).max(0.0);
             }
             a.crouch = down(btn::CROUCH) && !a.reeling();
-            if a.hidden() {
+            if !riding && a.hidden() {
                 a.incubation = (a.incubation + DT / INCUBATE).min(1.0);
             }
             if scanned {
@@ -1817,9 +1915,16 @@ impl Sim {
             }
             return;
         }
-        if strike && before <= 0.0 && after <= 0.0 && let Some(v) = self.prey(i) {
-            self.snare(i, v);
-            return;
+        if strike && before <= 0.0 && after <= 0.0 {
+            let contact = self.contact(i);
+            if let Some(v) = contact.prey {
+                self.snare(i, v);
+                return;
+            }
+            if let Some(v) = contact.front {
+                self.pounce(i, v);
+                return;
+            }
         }
         if hit(btn::USE) && !busy && self.can_signal(i) {
             self.actors[i].calling = !self.actors[i].calling;
@@ -1839,7 +1944,7 @@ impl Sim {
             a.concentration = 0.0;
             a.answered = 0;
         }
-        self.fidget(i);
+        if !riding { self.fidget(i); }
 
         // A tap commits the feet to this spot. The eyes can still follow a passer-by.
         let a = &self.actors[i];
@@ -1874,10 +1979,11 @@ impl Sim {
             }
             return;
         }
-        let (speed, _) = self.speeds(i);
         let a = &self.actors[i];
         let rooted = a.set > 0.05 || a.grip != Grip::Open || matches!(a.job, Job::Sabotage(_));
-        let stride = if rooted { 0.0 } else if a.crouch { speed * 0.55 } else { speed };
+        let stride = if rooted { 0.0 } else {
+            hunter_speed(self.pace(a.native, a.exposure), a.repelled, a.tag, a.crouch)
+        };
         let (push, accel) = hunter_motion(&input, stride, a.repelled, a.stagger);
         let solids = self.solids(i);
         let a = &mut self.actors[i];
@@ -2024,10 +2130,11 @@ impl Sim {
     pub fn contact(&self, m: usize) -> Contact {
         let hunter = &self.actors[m];
         let mut result = Contact::default();
-        if hunter.seized() || hunter.job.changing() {
+        if self.descending() || hunter.seized() || hunter.job.changing() {
             return result;
         }
         let mut nearest = GRAB;
+        let mut front_range = GRAB;
         for (j, miner) in self.actors.iter().enumerate().filter(|(_, a)| a.free_miner()) {
             if let Job::Spring { victim, .. } = hunter.job && j != victim {
                 continue;
@@ -2039,6 +2146,10 @@ impl Sim {
             }
             if V2::facing(miner.yaw).dot(to) <= 0.0 && !miner.head_down() {
                 result.guarded = true;
+                if self.awake.has(Awake::WALL_PIN) && distance < front_range && self.can_pounce(hunter, miner, to) {
+                    result.front = Some(j);
+                    front_range = distance;
+                }
                 continue;
             }
             // A shell can open towards any back. A hunter already on its
@@ -2066,6 +2177,7 @@ impl Sim {
     }
 
     pub fn snare(&mut self, m: usize, v: usize) {
+        self.actors[v].shove = None;
         let len = self.tune().snare;
         let pos = self.actors[m].pos;
         let a = &mut self.actors[m];
@@ -2080,6 +2192,7 @@ impl Sim {
     }
 
     pub fn grapple(&mut self, m: usize, v: usize, ambush: bool) {
+        self.actors[v].shove = None;
         self.drop_kit(v);
         // Four arms pull at whatever they can get hold of, and a harness is all straps.
         if self.actors[v].harnessed() {
@@ -2171,9 +2284,20 @@ fn wish(input: &Input) -> V2 {
     if w.len() > 1.0 { w.norm() } else { w }
 }
 
+fn forced_back(sprayed: f32) -> bool {
+    sprayed > SPRAY_STUMBLE + SPRAY_HAZE
+}
+
+/// How quickly a hunter can walk at this point in its recovery.
+pub(crate) fn hunter_speed(pace: f32, sprayed: f32, tag: f32, crouch: bool) -> f32 {
+    let walk = pace * (1.0 - SPRAY_DRAG * daze(sprayed));
+    let walk = if tag > 0.0 { walk * 0.88 } else { walk };
+    if crouch && !forced_back(sprayed) { walk * 0.55 } else { walk }
+}
+
 /// How hard a spraying still bites, from 1 while reeling. It eases in steps, so each can be felt.
 pub fn daze(left: f32) -> f32 {
-    if left > SPRAY_STUMBLE + SPRAY_HAZE {
+    if forced_back(left) {
         1.0
     } else if left > SPRAY_HAZE {
         STUMBLE_DAZE
@@ -2190,8 +2314,7 @@ pub(crate) fn hunter_motion(input: &Input, speed: f32, sprayed: f32, stagger: f3
     if sprayed <= 0.0 {
         return (wish(input) * speed, 9.0);
     }
-    let reeling = sprayed > SPRAY_STUMBLE + SPRAY_HAZE;
-    let stride = if reeling { wish(&Input { mz: -1.0, ..*input }) } else { wish(input) } * speed;
+    let stride = if forced_back(sprayed) { wish(&Input { mz: -1.0, ..*input }) } else { wish(input) } * speed;
     // Two swings out of step, so there is no rhythm to lean against.
     let phase = sprayed * SPRAY_WEAVE * std::f32::consts::TAU;
     let turn = SPRAY_SWAY * daze(sprayed) * (phase.sin() + 0.5 * (phase * 1.7 + 1.0).sin()) / 1.5;

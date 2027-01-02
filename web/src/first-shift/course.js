@@ -11,7 +11,7 @@ const hunter = (x, z, yaw, look = {}) => ({ x, z, yaw, pitch: -0.21, mimic: true
 const crate = miner(23.46, 18.57, 1.78, -0.54);
 // At the back of a side working, where whoever dug it left their tools.
 const stash = miner(85.22, 15.2, -2.01, -0.54);
-const chest = 13;
+const chest = { x: 86.44, z: 15.77, handle: 13 };
 // Where cells go: one that is lit, one that is dark, and the last one by the lift.
 const full = { x: 75.95, z: 33.29, handle: 6 };
 const dark = { x: 48.45, z: 70.59, handle: 10 };
@@ -45,13 +45,27 @@ const planter = hunter(31.5, 63, Math.PI, { kind: 1, pitch: -0.52 });
 // Finish settling before the other actor turns towards this locker.
 const locker = hunter(48, 61, 0, { kind: 2, set: 0.999 });
 const passer = miner(48, 58.8, 0, -0.24);
-// Two views of one sweep. The miner faces a quiet case. A locker off to the side answers.
+// A tagged drill first. Across the mine the same dial answers for a hunter.
+const scout = miner(84.42, 12.38, -2.6, -0.23);
 const quietCase = 95;
 const finder = miner(69.34, 51.56, Math.PI, -0.52);
 const decoy = hunter(65.09, 51.49, -1.59, { kind: 2 });
 
 // The one fixture of a kind in a region.
 const fixture = (r, what, sector) => r.game.scenery().stations.findIndex(s => s.what === what && s.sector === sector);
+
+function burstPipe(r, ticks) {
+  r.game.break(fixture(r, STATION.valve, 1));
+  r.rehearse(ticks, 0);
+}
+
+// An observer can stage this outside the tutorial list. Leave every tool in the mine.
+export const signsTrial = {
+  id: 'signs', cast: [{ ...miner(73.2, 27.3, -2.36, -0.12), lamp: true }],
+  radius: Infinity,
+  prepare: r => burstPipe(r, 420), // Join after the opening radio call about cells.
+  steps: [{ passed: r => !r.now.regions[1].burst }],
+};
 
 const event = what => r => r.now.events.some(e => e.what === what);
 // Slow the hand enough to follow each change of direction.
@@ -64,7 +78,9 @@ const scan = (title, hint, passed, target) => ({
 // Aim at the same physical feature after a turn, a sidestep or a film seek.
 // The locker mark belongs to the staged door, even before anyone has scanned it.
 const spot = (object, y) => object && { x: object.x, y, z: object.z };
-const lid = scene => spot(scene.props[chest], 0.94);
+const lid = scene => spot(scene.props[chest.handle], 0.94);
+const checkedChest = r => r.now.events.some(e => e.what === 'scanClear' && e.a === chest.handle);
+const gotBearing = r => r.now.me.sweep.tick === r.now.tick && r.now.me.sweep.bearing !== null;
 const door = () => spot(locker, 1.45);
 const cell = () => spot(full, 1);
 const ring = () => spot(dark, 0.72);
@@ -80,7 +96,7 @@ const press = station(STATION.kitBench, 1, 1.56, -0.27);
 const rack = station(STATION.kitBench, 1, 1.07, 0.27);
 const vise = station(STATION.bench, 4, 1.06);
 const draw = {
-  key: 'R', title: 'Draw your spray', hint: 'Let go of E. Tap R and wait for the can to come up.',
+  key: 'R', title: 'Draw your spray', hint: 'Let go of E. Tap R or scroll from the scanner. Wait for the can to come up.',
   demo: BTN.draw, passed: r => r.body.tool === TOOL.spray && r.now.me.job !== JOB.draw,
 };
 // Look down at what the pick has cut, and take hold of it.
@@ -173,6 +189,8 @@ const approach = (cradle, title, face, walk) => r => {
   if (Math.abs(turn) > 0.28) return { key: turn > 0 ? 'Mouse ←' : 'Mouse →', title: 'Turn ' + (turn > 0 ? 'left' : 'right'), hint: face };
   return { key: 'W', title, hint: walk };
 };
+const toChest = approach(chest, 'Follow the bearing', 'Turn towards the amber catch on the crate.',
+  'Walk towards the crate. Stop when you see the search prompt.');
 const toCell = approach(full, 'Approach the blue cell', 'Face the blue cell on its white stand. Keep it in the centre of your view.',
   'Walk toward the glow. Stop when you see the prompt to pull the cell.');
 const toRing = approach(dark, 'Find the red ring', 'Face the dim red ring. An empty cradle has one round its rim.',
@@ -285,35 +303,48 @@ const crew = [
     intro: 'The lift needs power cells. Some are under closed lids. A hunter can wear the same lid and wait for your hand.',
     cast: [stash], shot: [83.93, 1.5, 16.37, 86.3, 0.7, 15.75],
     steps: [
-      scan('Scan the crate', 'A scan costs fuel and time, but keeps your eyes up. Hold until the trace settles. A still hunter can fool it.', r => r.now.events.some(e => e.what === 'scanClear' && e.a === chest), lid),
+      scan('Scan the crate', 'A scan costs fuel and time, but keeps your eyes up. Hold until the trace settles. A still hunter can fool it.', checkedChest, lid),
       pull('Slide the bolt', 'Hold E. For each bend, flick the mouse along the arrow or tap the lit key. Release E to look up before the last pull.', event('loot'), lid),
     ],
-    failed: r => r.index === 0 && r.now.used[chest] ? 'You reached inside before scanning. Check the crate first, while you can still see the room.' : '',
-    end: 'The harness leaves your hands free for spray. Closed lids can hide drills, wrenches and crimpers too. If you already wear a tool, look for the new one at your feet.',
+    failed: r => r.index === 0 && r.now.used[chest.handle] ? 'You reached inside before scanning. Check the crate first, while you can still see the room.' : '',
+    end: 'The drill cuts a whole seam without steering. Closed lids can hide harnesses, wrenches and crimpers too. If you already wear a tool, look for the new one at your feet.',
   },
   {
-    id: 'sweep', title: 'A quiet case', skill: 'Sweep for gear', opposite: 'lure',
-    intro: 'The last crew tagged their cells and drills. A signal can lead you to a hunter. A quiet case can still pay off.',
-    cast: [finder, { ...decoy, set: 0.999 }], shot: [70.9, 1.9, 50.4, 69.34, 0.9, 52.8],
-    prepare(r) {
-      r.rehearse(2, 0, 0);
-      r.rehearse(1, 0, BTN.use);
-      r.rehearse(1, 0, 0);
-      r.settle(s => s.partner().me.lure.focus === 1);
-    },
+    id: 'sweep', title: 'Follow a gear tag', skill: 'Sweep for gear', opposite: 'lure',
+    intro: 'The last crew tagged their drills and power cells. Listen for the reply, follow the dial and check the lid.',
+    cast: [scout, { ...decoy, set: 0.999 }], shot: [82.34, 1.93, 14.12, 85.46, 0.84, 13.76],
     steps: [
-      { key: 'V', title: 'Spend a sweep', hint: 'Tap V for the nearest gear tag. A miss costs a charge too. Hold Tab to see the search area.',
-        demo: BTN.sweep, passed: r => r.now.me.sweep.tick > 0 },
+      { key: 'V', title: 'Listen for a tag', hint: 'Tap V for the nearest gear tag. Read the region and the direction on the dial.',
+        demo: BTN.sweep, passed: gotBearing },
+      { key: 'W', title: 'Follow the bearing', hint: 'The reply is up ahead. Stop when the crate comes into reach.',
+        demo: walkTo(chest), guide: toChest, target: lid, passed: at(chest) },
+      { ...scan('Check the crate', 'A hunter can fake a tag. Hold right mouse to check the lid.', checkedChest, lid), guide: toChest },
+      { ...pull('Open the case', 'Slide the bolt. Look for Tag matched on the find.', r => r.now.used[chest.handle] && r.body.kit === KIT.drill, lid),
+        guide: toChest,
+        cut(r) {
+          // The scanner recharges on the walk to the next room.
+          r.settle(s => s.now.me.sweep.charge === s.now.me.sweep.capacity);
+          r.place([finder, { ...decoy, set: 0.999 }]);
+          r.rehearse(2, 0, 0);
+          r.rehearse(1, 0, BTN.use);
+          r.rehearse(1, 0, 0);
+          r.settle(s => s.partner().me.lure.focus === 1);
+        } },
+      { key: 'V', title: 'Sweep the next room', hint: 'The drill is fitted. Tap V again. A miss costs a charge too. Hold Tab to see the search area.',
+        demo: BTN.sweep, passed: gotBearing },
       { ...pull('Open the quiet case', 'The reading points elsewhere. Try this amber catch. Bring a lookout on a real shift.',
         r => r.now.me.sweep.boost > 0, scene => spot(scene.props[quietCase], 0.94)),
         delay: 195,
         guide(r) {
           if (r.since < 60) return { key: 'Wait', pictures: ['scan', 'target'], target: false, title: 'Read the dial', hint: 'That tag is off to the side. You won’t know what answered until you look.' };
-          if (r.since < 140) return { map: true, pictures: ['target', 'plan'], target: false, key: 'Hold Tab', title: 'Check the wedge', hint: 'It starts where you tapped V. Move before the next sweep to try another angle.' };
+          if (r.since < 140) return { map: true, pictures: ['target', 'plan'], target: false, key: 'Hold Tab', title: 'Check the wedge', hint: 'It starts where you tapped V. Open the answering lid to see Tag matched, or get caught.' };
           return lineUp(r);
         } },
     ],
-    failed: r => r.now.used[quietCase] ? 'Sweep before opening the case. Watch the dial, then try the lid in front of you.' : '',
+    failed(r) {
+      if (r.index < 3 && r.now.used[chest.handle]) return 'Sweep first, then check the crate before reaching inside.';
+      return r.now.used[quietCase] ? 'Sweep before opening the case. Watch the dial, then try the lid in front of you.' : '';
+    },
     end: 'The green cartridge speeds up your suit and adds a sweep if there’s room. The dial above your tool counts down. Another cartridge restarts it.',
   },
   {
@@ -362,7 +393,7 @@ const crew = [
       walkToCart,
       { ...pull('Load the cart', 'Hold E and tip it in. Watch the quota.', event('oreBanked'), load),
         guide: r => atCart(r) ? null : lookBack(r, cart) ?? walkToCart },
-      { ...draw, hint: 'Your arms are free again. Let go of E, then tap R and wait for the can to come up.' },
+      { ...draw, hint: 'Your arms are free again. Let go of E, then tap R or scroll from the scanner.' },
     ],
     failed: r => !r.now.me.charges ? 'The can is dry. Save a charge for when your arms are free.'
       : (r.index === 2 || r.index === 3) && !r.now.me.ore && !event('oreBanked')(r) ? 'You put the richium down. Drawing spray drops it, so keep hold until it’s in the cart.' : '',
@@ -497,8 +528,7 @@ const workshop = [
     cast: [valve], shot: [73.9, 1.6, 31.6, 75.8, 1.2, 30.25],
     prepare(r) {
       r.game.gear(r.slot, KIT.crimper, { parts: true });
-      r.game.break(fixture(r, STATION.valve, 1));
-      r.rehearse(90, 0);
+      burstPipe(r, 90);
     },
     steps: [
       { ...pull('Turn the orange wheel', 'Anyone can shut the leak. Hold E and follow the arrows. A wrench halves the turns.', event('sealed'), station(STATION.valve, 1, 1.1)), release: true },
@@ -557,7 +587,7 @@ const workshop = [
       { key: 'Keep holding E', title: 'Cut through the bud', hint: 'Watch the stage count fall. If you let go, your cuts stay but the bit needs to spin up again.',
         demo: BTN.use, delay: 0, guide: lineUp, passed: r => r.now.events.some(e => e.what === 'sporeHit' && !e.b) },
     ],
-    end: 'Both sprays saved. Each root stage or lump of ore wears the drill. Gas wears it faster. Watch the bar by the tool. A broken drill stays with you until you mend it at the repair bench.',
+    end: 'Both sprays saved. Each root stage or lump of ore wears the drill. Gas wears it faster. Watch for the vise by the tool. Refurbish it with one lead before it breaks.',
   },
 ];
 

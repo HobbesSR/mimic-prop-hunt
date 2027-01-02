@@ -11,6 +11,17 @@ export const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 /** How much of the way to go this frame, to close on something at the same pace whatever the frame rate. */
 export const ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
+// The core samples glare every six steps. Exposure keeps changing between
+// those readings. Use one full interval to estimate its direction and rate.
+const LIGHT_STEPS = 6;
+function exposureRate(buffer, s, mine) {
+  const before = buffer.findLast(frame => frame.tick <= s.tick - LIGHT_STEPS);
+  if (before?.slot !== s.slot || s.tick - before.tick > 2 * LIGHT_STEPS) return 0;
+  const old = before.actors.find(a => a.slot === s.slot);
+  if (!old || old.native !== mine.native) return 0;
+  return (mine.exposure - old.exposure) / (s.tick - before.tick);
+}
+
 function blend(a, b, t) {
   // A pose that jumped (a new body, a new match) should cut, not slide across the map.
   if (!a || a.mimic !== b.mimic || Math.hypot(a.x - b.x, a.z - b.z) > 4) return { ...b };
@@ -43,12 +54,19 @@ function workPose(before, after, t) {
 
 /** A match against bots, simulated on this page. */
 export class LocalSession {
-  constructor(core, { seed, miners, mimics, team, awake, recording, record = false }) {
+  constructor(core, { seed, miners, mimics, team, awake, recording, record = false, descent = 0 }) {
     this.game = recording ? core.recordedGame(seed, miners, mimics, awake) : core.newGame(seed, miners, mimics, awake);
     this.slot = team === 'spectate' ? 0 : this.game.join(team === 'mimic' ? 1 : 0);
     this.watching = team === 'spectate';
     // Keep only local controls for the lifetime of this solo debrief.
     if (record && !this.watching) this.inputLog = { team, inputs: [], possessions: [] };
+    if (descent) {
+      this.game.descend(descent);
+      // A solo miner can skip the film, but the hive always gets the same steps.
+      if (team === 'miner') {
+        for (let i = 0; i < descent; i++) this.game.step();
+      }
+    }
     this.seq = 0;
     this.seen = 0;
     this.owed = 0;
@@ -121,14 +139,14 @@ export class NetSession {
   get now() { return this.buffer.at(-1); }
   receive(bytes) {
     const s = decode(bytes);
-    // The server holds the first moment while the lift comes down, so its clock starts again after it.
-    if (this.now?.tick === 0 && s.tick > 0) {
-      this.offset = null;
-      this.buffer = [];
-    }
     const here = performance.now() / 1000 - s.time;
     // Track the least-delayed packet as the clock, easing upward so that one slow stretch heals.
     this.offset = this.offset === null || here < this.offset ? here : this.offset + (here - this.offset) * 0.01;
+    // In a blackout a hunter in shadow shakes off spray sooner. Measure the
+    // fall from this player's last two readings, even across missing packets.
+    const prev = this.now;
+    this.sprayFall = !s.grid && s.me.repelled && prev?.slot === s.slot && s.tick > prev.tick
+      ? (prev.me.repelled - s.me.repelled) / (s.tick - prev.tick) : 0;
     this.buffer.push(s);
     if (this.buffer.length > 40) this.buffer.shift();
     this.events.push(...s.events);
@@ -144,11 +162,12 @@ export class NetSession {
   #reconcile(s) {
     const mine = s.actors.find((a) => a.slot === s.slot);
     if (!mine) return;
+    if (mine.mimic) this.exposureRate = exposureRate(this.buffer, s, mine);
     const freeMiner = a => !a.mimic && a.alive && !a.escaped && !a.held;
     let players = [];
     if (mine.mimic && mine.set < 1 && mine.grip === GRIP.open) players = s.actors.filter(freeMiner);
     else if (freeMiner(mine)) players = s.actors.filter(a => a.grip === GRIP.snare || a.grip === GRIP.grapple);
-    this.game.walls(s.lift === LIFT_STATE.open, s.disguised.filter(p => p.handle !== DISGUISED + s.slot), players);
+    this.game.walls(s.lift === LIFT_STATE.open, s.disguised.filter(p => p.handle !== DISGUISED + s.slot), players, s.landingIn > 0);
     const was = this.self;
     let at = { x: mine.x, z: mine.z, vx: mine.vx, vz: mine.vz };
     this.pending = this.pending.filter((i) => i.seq > s.ack);
@@ -190,16 +209,22 @@ export class NetSession {
     const rooted = mine.mimic
       ? m.set > 0.05 || m.grip !== GRIP.open || m.job === JOB.sabotage
       : m.held === HELD.grappled || (input.buttons & BTN.hand) || !!m.work || m.job === JOB.pull;
-    const sprint = !mine.mimic && (input.buttons & BTN.sprint) && !(input.buttons & BTN.crouch)
-      && input.mz > 0.3 && m.job === JOB.none && m.held === HELD.no;
-    let speed = sprint ? m.sprint : m.walk;
-    if (input.buttons & BTN.crouch && !(mine.mimic && m.reeling)) speed = mine.mimic ? m.walk * 0.55 : 1.55;
-    return this.game.walk(at, input, rooted ? 0 : speed, mine.mimic, m, ahead);
+    let speed = m.walk;
+    if (mine.mimic) {
+      speed = this.game.hunterStride(m, input, ahead, this.sprayFall);
+      // Estimate a fractional change in pace from exposure alone. Limit it
+      // to two light readings even if the connection stalls.
+      const exposure = clamp(mine.exposure + this.exposureRate * Math.min(ahead, 2 * LIGHT_STEPS), 0, 1);
+      speed *= 1 + (mine.exposure - exposure);
+    } else if (input.buttons & BTN.crouch) speed = 1.55;
+    else if ((input.buttons & BTN.sprint) && input.mz > 0.3 && m.job === JOB.none && m.held === HELD.no) speed = m.sprint;
+    return this.game.walk(at, input, rooted ? 0 : speed, mine.mimic, m, ahead, this.sprayFall);
   }
   frame(dt, input) {
     const last = this.now;
     if (!last) return null;
     const mine = last.actors.find((a) => a.slot === last.slot);
+    if (last.landingIn && !mine?.mimic) dt = 0;
     this.owed = Math.min(this.owed + dt, 0.1);
     const batch = [];
     while (this.owed >= TICK) {

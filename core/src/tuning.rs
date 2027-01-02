@@ -42,6 +42,8 @@ pub const ACT2_LOADED: f32 = 0.5;
 /// An exposed hunter must stay by the live machine through the cut.
 pub const SABOTAGE_HOLD: f32 = 1.6;
 pub const SABOTAGE_REACH: f32 = 2.2;
+/// Steps while the crew rides down. The hive can look, copy, move and fold.
+pub const DESCENT_STEPS: u32 = 432;
 /// Before the hive's first chance to break something by hand, and between one break and the next.
 pub const FIRST_CUT: f32 = 25.0;
 pub const SABOTAGE_COOLDOWN: f32 = 75.0;
@@ -187,11 +189,17 @@ pub const LIFT_CELLS: [usize; 9] = [6, 6, 6, 6, 6, 8, 8, 8, 8];
 pub const LIT_BY_CREW: [usize; 9] = [2, 2, 2, 3, 3, 4, 4, 5, 5];
 /// Cells the crew must find under lids. The rest start in the lift or lighting a region.
 pub const FOUND_BY_CREW: [usize; 9] = [2, 2, 2, 2, 3, 3, 3, 3, 3];
-/// Containers still shut in each region outside the Shaft, each with something in it, and the ones left open.
+/// Containers in each region outside the Shaft with something in them for the crew, and how many more there can be
+/// for spare tools and personal finds. All of them start shut.
 pub const LIDS: usize = 3;
-pub const OPEN_LIDS: usize = 2;
-/// Limit personal finds per region so a whole branch can't be spent collecting boosts.
-pub const BOOSTS_PER_SECTOR: usize = 1;
+pub const EXTRA_LIDS: usize = 2;
+/// How often a small working has no box in it, two, or three where they fit. The rest have one. A hunter beside
+/// a pair makes three, so three has to turn up without one.
+pub const BARE_WORKING: f32 = 0.25;
+pub const PAIRED_WORKING: f32 = 0.28;
+pub const CROWDED_WORKING: f32 = 0.18;
+/// How often the seam in a small working has run out.
+pub const SPENT_WORKING: f32 = 0.25;
 /// How much further a bot will walk to look for a cell where they usually are, in metres.
 pub const DEEPER: f32 = 6.0;
 /// How many more cells than the crew has to find are down there, so that bad luck costs time and never the shift.
@@ -245,7 +253,7 @@ pub const WALK: f32 = 3.1;
 pub const SPRINT: f32 = 4.75;
 pub const CROUCH: f32 = 1.55;
 pub const FUEL_MAX: f32 = 100.0;
-/// Fuel in a sealed tin under a lid. A full tank earns a flare instead.
+/// Fuel in a sealed tin under a lid. The tank takes what fits.
 pub const CACHE_FUEL: f32 = 18.0;
 pub const SPRINT_FUEL: f32 = 7.5;
 /// What a burning headlamp takes from the same tank each second.
@@ -278,8 +286,8 @@ pub const HOOKS: i32 = 2;
 /// Seconds of running with a load that a harness is good for, and half as many with two. It is made for walking, which
 /// costs it nothing.
 pub const HARNESS_RUN: f32 = 30.0;
-/// How strained it has to be before there is anything to do for it at the repair bench. Short of tearing, one lead will do.
-pub const HARNESS_SLACK: f32 = 0.2;
+/// Wear at which the bench can refurbish a tool with a single lead.
+pub const REFIT_WEAR: f32 = 0.2;
 /// Time a practised bot budgets to slide a lock through its stops.
 pub const SEARCH: f32 = 3.5;
 /// Maximum travel across a mechanism in board units per second.
@@ -320,6 +328,10 @@ pub const BLOCK_WIDE: f32 = 2.5;
 /// Risk spray only after pushing towards the same nearby spot again.
 pub const BLOCK_PROBE: f32 = 0.65;
 pub const BLOCK_REACH: f32 = 1.6;
+/// How far to walk back from a door we cannot clear.
+pub const BLOCK_BACK: f32 = 7.0;
+/// How long to give another errand a chance after a failed approach.
+pub const BLOCK_RETRY: f32 = 20.0;
 /// If there is no room to run, stick with the job for a sprint instead.
 pub const FLEE_MIN: f32 = 2.0;
 pub const FLEE_FOR: f32 = 3.0;
@@ -336,6 +348,8 @@ pub const WAIT_FOR_BOOTS: f32 = 10.0;
 pub const LOOK_RANGE: f32 = 21.0;
 pub const SWEEP_GAP: f32 = 5.8;
 pub const LOOK_AROUND: f32 = 1.45;
+/// Stand this far out from the machine to look for its empty cradle.
+pub const SOCKET_VIEW: f32 = 1.6;
 pub const SWEEP_MEMORY: f32 = 70.0;
 /// What a sign of a hunter is worth to a miner bot. `examples/signs.rs` measures these: how often one is within
 /// `SIGN_NEAR` of a place at any time, for each in the hive, and how that rises after a sign and falls again, in seconds.
@@ -391,6 +405,8 @@ pub const LOOK_AGAIN: f32 = 2.5;
 pub const DARK_NERVE: f32 = 1.5;
 /// Metres from somebody at work where it slows to a creep, so that they hear it coming and then hear nothing.
 pub const CREEP_UP: f32 = 6.0;
+/// With this many boxes in a small working, another is too easy to spot.
+pub const AMBUSH_LIDS: usize = 3;
 /// How a bot hunts in each of the three bodies.
 pub struct Nature {
     /// The odds that it springs from cover at a back in reach: one with its head down, one with its arms full, and one
@@ -506,6 +522,8 @@ pub const SPRAY_SPLASH: f32 = 0.9;
 /// Cosine of the spray cone's half angle.
 pub const SPRAY_CONE: f32 = 0.86;
 pub const DRAW_SPRAY: f32 = 0.28;
+/// Seconds of quiet between wheel gestures. A trackpad keeps sending events as it slows down.
+pub const WHEEL_PAUSE: f32 = 0.16;
 /// Cautious miners prepare near the end of a pause. Other miners wait for a threat or rescue.
 pub const DRAW_CAUTION: f32 = 0.35;
 pub const DRAW_AHEAD: f32 = 4.0;
@@ -626,6 +644,31 @@ pub const SPRING_REACTION: (f32, f32) = (0.06, 0.20);
 pub const SPRING_MISS: f32 = 0.6;
 /// Time to take a step after spray breaks a grip, before another lunge can land.
 pub const BREAKAWAY: f32 = 0.50;
+/// Optional wall pin. A deliberate frontal strike sends a guard skidding one step.
+pub const SHOVE_AIM: f32 = 0.65;
+pub const SHOVE_STEP: f32 = 1.20;
+pub const SHOVE_STEPS: u32 = 12;
+/// The attacker and the rest of the hive must give the guard time to move.
+pub const SHOVE_RECOVERY: f32 = 0.80;
+/// Boots stumble briefly on impact. Aim, spray and the lamp stay in the miner's hands.
+pub const WALL_STAGGER: f32 = 0.24;
+/// From impact until the miner recovers, or steps away from the point of impact.
+pub const WALL_WINDOW: f32 = 1.75;
+pub const WALL_ESCAPE: f32 = 0.80;
+pub const WALL_CLEAR: f32 = 0.35;
+/// A direct impact against rock, allowing for the small error of the distance field.
+pub const WALL_FACING: f32 = 0.45;
+pub const WALL_TOUCH: f32 = 0.04;
+/// Enough light on a hunter's skin to stop a frontal pounce, or a headlamp trained on it.
+pub const POUNCE_GLARE: f32 = 0.36;
+pub const POUNCE_BEAM: f32 = 0.035;
+pub const DAZZLE_SPEED: f32 = 4.5;
+pub const DAZZLE_TIME: f32 = 0.25;
+pub const DAZZLE_RECOVERY: f32 = 1.25;
+/// Hunters will try to herd across this much floor. A guard needs time to
+/// recognise a wall hit, varying with caution and fear.
+pub const HERD_RANGE: f32 = 2.75;
+pub const WALL_REACTION: (f32, f32) = (0.30, 0.70);
 /// The jet throws the hunter for the start of `SPRAY_REEL`. Then its legs run backwards.
 /// Next they obey but stagger, and last comes a haze with its powers back.
 pub const SPRAY_SHOVE: f32 = 0.24;
@@ -649,6 +692,8 @@ pub const DIGEST: f32 = 3.5;
 /// Seconds planted to grow or shed a shell in the dark. Folding keeps the act's own timing.
 pub const MORPH: f32 = 1.05;
 pub const MORPH_RANGE: f32 = 7.0;
+/// Keep this far from every living player when drawing a hatch site.
+pub const HATCH_GAP: f32 = 12.0;
 /// Metres of separation a hatchling can trade for a visible first shell.
 pub const HATCH_COPY: f32 = 14.0;
 /// How much of that preference to reserve for a shell miners might open.

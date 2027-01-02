@@ -38,6 +38,11 @@ impl Lid {
 }
 
 impl Brain {
+    pub(super) fn look_around(&mut self, input: &mut Input) {
+        self.sweep += DT;
+        input.yaw = wrap_angle(input.yaw + 2.0 * PI * DT / LOOK_AROUND);
+    }
+
     pub(super) fn lid(&self, at: V2) -> Option<Lid> {
         self.lids.iter().copied().find(|p| p.at == at)
     }
@@ -62,8 +67,11 @@ impl Sim {
     /// of extra props, including ones with no lid, while passing them.
     pub(super) fn notice_obstacles(&self, b: &mut Brain, me: &Actor) {
         let before = b.obstacles.len();
+        let trolley = cart(CART_WAITS);
+        let parked = matches!(self.lift, Lift::Waiting | Lift::Called(_));
         b.obstacles.retain(|prop| {
             if me.pos.dist(prop.c) > LOOK_RANGE { return false; }
+            if *prop == trolley { return parked; }
             if !self.in_view(me, prop.c) { return true; }
             self.actors.iter().any(|a| a.pos == prop.c && a.hidden() && a.disguise().solid() == *prop)
         });
@@ -77,6 +85,11 @@ impl Sim {
             if !b.obstacles.iter().any(|p| p.c == a.pos) && self.in_view(me, a.pos) {
                 b.obstacles.push(a.disguise().solid());
             }
+        }
+        // The cart rolls into the lift. Up close, route round the end
+        // that sticks out past the fixture on the floor plan.
+        if parked && trolley.push(me.pos).0 <= WALK_RADIUS + WALK * DT && !b.obstacles.contains(&trolley) {
+            b.obstacles.push(trolley);
         }
         if kept != before || kept != b.obstacles.len() {
             b.repath = 0.0;
@@ -136,6 +149,25 @@ impl Sim {
         chance + if cover { -0.16 } else { 0.05 }
     }
 
+    /// The scan starts after turning, and a lid in hand stays in use by
+    /// keeping it in focus. Its near corner can be all that's visible.
+    pub(super) fn steady_scan(&self, i: usize, input: &mut Input) {
+        let me = &self.actors[i];
+        if (input.yaw, input.pitch) == (me.yaw, me.pitch) { return; }
+        let target = match me.job {
+            Job::None => self.suspect(i),
+            Job::Scan(h) if me.focus == Focus::Prop(h) => Some(h),
+            _ => None,
+        };
+        if let Some(h) = target && self.aim_at(i, SCAN_RANGE, input.yaw, input.pitch) != Focus::Prop(h) {
+            (input.yaw, input.pitch) = (me.yaw, me.pitch);
+        }
+    }
+
+    pub(super) fn already_read(&self, i: usize, h: usize, at: V2) -> bool {
+        self.cleared.iter().any(|c| c.0 == h && c.2 == i) || self.actors.iter().any(|a| a.tag > 0.0 && a.pos == at)
+    }
+
     pub(super) fn inspect(&mut self, i: usize, b: &mut Brain, me: &Actor, at: V2, input: &mut Input) {
         if matches!(me.job, Job::Scan(_)) {
             input.buttons |= btn::ALT;
@@ -146,7 +178,7 @@ impl Sim {
         }
         let Some(h) = self.suspect(i) else { return };
         if !self.prop(h).is_some_and(|p| p.pos == at) { return; }
-        if self.cleared.iter().any(|c| c.0 == h && c.2 == i) || self.actors.iter().any(|a| a.tag > 0.0 && a.pos == at) {
+        if self.already_read(i, h, at) {
             b.judged = Some(false);
             return;
         }
@@ -202,8 +234,7 @@ impl Sim {
 
     /// Look round a room for lids, or for the cell or socket they came for. Continue the sweep without a long job pause.
     pub(super) fn survey(&self, b: &mut Brain, v: usize, input: &mut Input) {
-        b.sweep += DT;
-        input.yaw = wrap_angle(input.yaw + 2.0 * PI * DT / LOOK_AROUND);
+        b.look_around(input);
         if b.sweep >= LOOK_AROUND {
             let from = self.nav.survey[v];
             for (i, &p) in self.nav.survey.iter().enumerate() {

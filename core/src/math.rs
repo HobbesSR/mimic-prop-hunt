@@ -106,6 +106,13 @@ impl Rng {
     pub fn keyed([a, b]: [u64; 2], stream: u64) -> Self {
         Rng { state: 0, secret: Some(([a, b, stream], 0)) }
     }
+    /// A stream for something added since, so that whatever is drawn from this one stays as it was.
+    pub fn aside(&self) -> Self {
+        match self.secret {
+            Some(([a, b, stream], count)) => Self::keyed([a, b], stream ^ 0x6d69_7800_0000_0000 ^ count),
+            None => Self::new(self.state ^ 0x6d69_7864),
+        }
+    }
     /// Not an iterator: there is always another.
     #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> u32 {

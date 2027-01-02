@@ -362,7 +362,7 @@ fn fumble(sim: &mut Sim, i: usize) {
 }
 
 fn tell(index: u32, miners: usize, mimics: usize, clumsy: Option<usize>, awake: Awake) -> (Sim, Story) {
-    let mut sim = Sim::waking(index * 7919 + 13, miners, mimics, awake);
+    let mut sim = Sim::shift(index * 7919 + 13, miners, mimics, awake);
     let mut story = Story::new(&sim, miners);
     while sim.outcome == Outcome::Playing && sim.time < 1200.0 {
         let before: Vec<(bool, bool, bool)> = sim.actors.iter().map(|a| (a.hidden(), matches!(a.job, Job::Spring { .. }), a.head_down())).collect();
@@ -388,7 +388,7 @@ fn main() {
         args.remove(k);
         let get = |i: usize, d: usize| args.get(i).map_or(d, |a| a.parse().unwrap());
         let (miners, n) = (get(1, 4), name[1..].parse::<usize>().unwrap() - 1);
-        let mut sim = Sim::waking(get(0, 0) as u32 * 7919 + 13, miners, get(2, 3), awake);
+        let mut sim = Sim::shift(get(0, 0) as u32 * 7919 + 13, miners, get(2, 3), awake);
         let mut one = witness::Witness::new(&sim, if name.starts_with('h') { miners + n } else { n }, miners);
         while sim.outcome == Outcome::Playing && sim.time < 1200.0 { sim.step(); one.step(&sim); }
         println!("{:?} at {:.0} s, {} out", sim.outcome, sim.time, sim.actors.iter().filter(|a| a.escaped).count());

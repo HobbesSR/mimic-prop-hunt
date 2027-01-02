@@ -1,6 +1,6 @@
 // The ride down, alone and with company.
 import assert from 'node:assert/strict';
-import { BTN, JOB } from '../../web/src/core.js';
+import { BTN, DESCENT_STEPS, JOB } from '../../web/src/core.js';
 import { browser, me } from './page.mjs';
 
 // The server's clock runs while both tabs build the mine under load.
@@ -13,13 +13,17 @@ test('the ride down can be skipped alone, and the first thing pressed in it is f
   assert.equal(await page.isVisible('#hud'), false);
   assert.match(await page.textContent('#stage-title b'), /\w+/);
   // The view is staged, so ask the match itself where the player is.
-  const start = await page.evaluate(() => { const s = mh.game.session.now, a = s.actors.find((o) => o.slot === s.slot); return { x: a.x, z: a.z, time: s.time }; });
+  const start = await page.evaluate(() => {
+    const s = mh.game.session.now, a = s.actors.find((o) => o.slot === s.slot);
+    return { x: a.x, z: a.z, time: s.time, tick: s.tick };
+  });
+  assert.equal(start.tick, DESCENT_STEPS, 'the hive got its whole descent before the skip');
   await page.keyboard.press('KeyR');
   await page.waitForTimeout(500);
   assert.equal((await me(page)).time, start.time, 'the match waits');
   await page.keyboard.press('Space');
   await page.waitForSelector('body:not(.staged)');
-  await page.waitForFunction(() => mh.game.view.snap.time > 0.3);
+  await page.waitForFunction(t => mh.game.view.snap.time > t + 0.3, start.time);
   assert.equal(await page.isVisible('#hud'), true);
   const now = await me(page);
   assert.ok(Math.hypot(now.x - start.x, now.z - start.z) < 0.05, 'the miner starts where the match put them');
@@ -49,7 +53,7 @@ test('two players come down together and each lands with a fresh server view', a
   // before sampling can add a rendering stall to the age of a packet.
   await Promise.all([a, b].map(page => page.waitForFunction(() => {
     const { mode, session, stage, view } = mh.game;
-    if (mode !== 'net' || stage || !(view?.snap.time > 0.4)) return false;
+    if (mode !== 'net' || stage || !view || view.snap.landingIn > 0) return false;
     return performance.now() / 1000 - session.offset - session.now.time < 0.3;
   }, null, { timeout: 9000 })));
   const start = await me(a);

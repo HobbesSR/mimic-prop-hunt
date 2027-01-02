@@ -17,7 +17,7 @@ const QUEUE = 5;
 const clean = (name) => String(name ?? '').replace(/[^\p{L}\p{N} _.'-]/gu, '').trim().slice(0, 14);
 
 export class Rooms {
-  /** `ride` is how long a match waits for its players to come down in the lift, and `linger` how long a finished one stays. */
+  /** `ride` is how long the hive has while the crew rides down, and `linger` how long a finished match stays. */
   constructor(core, { urls = [], log = () => {}, ride = RIDE, linger = LINGER } = {}) {
     Object.assign(this, { core, urls, log, ride, linger, rooms: new Map(), ids: 0 });
   }
@@ -99,7 +99,7 @@ class Room {
     }
   }
   #input(p, rows) {
-    if (!Array.isArray(rows)) return;
+    if (!Array.isArray(rows) || this.ticks < this.descent && p.team === 'miner') return;
     for (const r of rows.slice(0, 12)) {
       if (!Array.isArray(r) || r.length !== 6 || !r.every(Number.isFinite) || r[0] <= p.last) continue;
       p.last = r[0];
@@ -116,7 +116,9 @@ class Room {
     do this.game = this.rooms.core.privateGame(randomInt(2 ** 32), miners, mimics, randomFillSync(new Uint32Array(4))); while (!this.game);
     this.plan = this.game.plan();
     this.ticks = 0;
-    this.due = performance.now() + this.rooms.ride * 1000;
+    this.descent = Math.max(0, Math.round(this.rooms.ride / TICK));
+    this.game.descend(this.descent);
+    this.due = performance.now();
     for (const p of this.players) p.slot = -1;
     for (const p of this.players) this.#seat(p, true);
     this.#names();
@@ -135,9 +137,9 @@ class Room {
     // Whoever comes late did not hear what happened before.
     Object.assign(p, { slot, queue: [], last: 0, seen: this.ticks ? this.game.events() : 0, told: -1 });
     const { seed, miners, mimics, awake } = this.game;
-    const wait = this.ticks ? 0 : Math.max(0, (this.due - performance.now()) / 1000);
+    const wait = Math.max(0, this.descent - this.ticks) * TICK;
     say(p, { t: 'start', seed, miners, mimics, awake, plan: this.plan, slot, team: p.team, names: this.#named(), wait });
-    // Something to look at until the first step.
+    // Show late arrivals where the cage is before the next regular update.
     if (wait > 0) this.#show(p);
     if (!quiet) this.#names();
   }

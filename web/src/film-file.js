@@ -31,7 +31,7 @@ export function readFilm(buffer, game) {
 
   const header = JSON.parse(new TextDecoder().decode(row()));
   // 44 added an event. Later fields have defaults. 48 introduced private matches and 49 restores recorded rules.
-  const compatible = header.version === VERSION || VERSION === 49 && [43, 44, 45, 46, 47, 48].includes(header.version);
+  const compatible = header.version === VERSION || VERSION === 51 && [43, 44, 45, 46, 47, 48, 49, 50].includes(header.version);
   if (header.format !== 1 || !compatible || header.seed !== game.seed
     || header.miners !== game.miners || header.mimics !== game.mimics || header.awake !== game.awake) {
     throw new Error(mismatch);
@@ -40,11 +40,17 @@ export function readFilm(buffer, game) {
     const current = game.table(which), recorded = row();
     if (current.length !== recorded.length || current.some((v, i) => v !== recorded[i])) throw new Error(mismatch);
   }
-  const report = row(), finalFrame = row();
+  function frame() {
+    const data = row();
+    // 50 reuses a repair queue field for the seconds left in the descent.
+    if (header.version < 50) data[76] = 0;
+    return data;
+  }
+  const report = row(), finalFrame = frame();
   const takes = header.chapters.map(({ cut, slot, hunter, count }) => {
     if (!Number.isInteger(count) || count < 1 || count > words.length - cursor) throw new Error(incomplete);
-    const frames = Array.from({ length: count }, row);
-    const other = hunter === null ? null : { slot: hunter, frames: Array.from({ length: count }, row) };
+    const frames = Array.from({ length: count }, frame);
+    const other = hunter === null ? null : { slot: hunter, frames: Array.from({ length: count }, frame) };
     if (snapshotTime(frames[0]) > cut.time || snapshotTime(frames.at(-1)) < cut.time) throw new Error(incomplete);
     return { cut, slot, frames, hunter: other };
   });

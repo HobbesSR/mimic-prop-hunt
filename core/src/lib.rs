@@ -31,7 +31,7 @@ use sim::*;
 use workshop::Kit;
 
 /// Bump when an export or a buffer's layout changes. The loader refuses a mismatch.
-pub const VERSION: u32 = 49;
+pub const VERSION: u32 = 51;
 
 pub struct Game {
     sim: Sim,
@@ -119,6 +119,15 @@ macro_rules! game {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn game_awake(game: *mut Game) -> u32 {
     game!(game).sim.awake.0
+}
+
+/// Give the hive the steps of the crew's ride down, before the first step.
+///
+/// # Safety
+/// See `game!`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn game_descend(game: *mut Game, steps: u32) {
+    game!(game).sim.descend(steps);
 }
 
 /// # Safety
@@ -446,11 +455,12 @@ pub unsafe extern "C" fn testbed_root(game: *mut Game, x: f32, z: f32, level: f3
 /// # Safety
 /// See `game!`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn walls_reset(game: *mut Game, gate_open: u32) {
+pub unsafe extern "C" fn walls_reset(game: *mut Game, gate_open: u32, descending: u32) {
     let g = game!(game);
     g.solids.players.clear();
     g.solids.walls.clear();
     g.solids.walls.extend(g.sim.map.lift_walls(gate_open == 1));
+    if descending == 1 { g.solids.walls.extend(landing_gates()); }
 }
 
 /// # Safety
@@ -470,6 +480,22 @@ pub unsafe extern "C" fn walls_player(game: *mut Game, x: f32, z: f32) {
     game!(game).solids.players.push(v2(x, z));
 }
 
+// In a blackout the darkness can wear the spray off faster. Use the observed
+// fall per server step when it exceeds the ordinary countdown.
+fn spray_left(sprayed: f32, fall: f32, ahead: u32) -> f32 {
+    sprayed * tuning::REPELLED - ahead as f32 * DT.max(fall * tuning::REPELLED)
+}
+
+/// The snapshot's walk speed already counts spray and the tag. Keep its pace
+/// in this light, then apply both effects and the crouch at the predicted step.
+#[unsafe(no_mangle)]
+pub extern "C" fn hunter_stride(walk: f32, sprayed: f32, tag: f32, buttons: u32, ahead: u32, fall: f32) -> f32 {
+    let left = sprayed * tuning::REPELLED;
+    let elapsed = ahead as f32 * DT;
+    let pace = walk / hunter_speed(1.0, left, tag, false);
+    hunter_speed(pace, spray_left(sprayed, fall, ahead), tag - elapsed, buttons & btn::CROUCH != 0)
+}
+
 /// Walk one step exactly as the simulation would. Leaves x, z, vx, vz in the output buffer.
 ///
 /// # Safety
@@ -477,14 +503,14 @@ pub unsafe extern "C" fn walls_player(game: *mut Game, x: f32, z: f32) {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn walk(
     game: *mut Game, x: f32, z: f32, vx: f32, vz: f32, mx: f32, mz: f32, yaw: f32,
-    speed: f32, mimic: u32, sprayed: f32, stagger: f32, ahead: u32,
+    speed: f32, mimic: u32, sprayed: f32, stagger: f32, ahead: u32, fall: f32,
 ) {
     let g = game!(game);
     let input = Input { mx, mz, yaw, ..Input::default() };
     let (wish, accel, team) = if mimic == 1 {
         // Extrapolate from the last server sample until the next correction.
         let elapsed = ahead as f32 * DT;
-        let (push, accel) = hunter_motion(&input, speed, sprayed * tuning::REPELLED - elapsed, stagger - elapsed);
+        let (push, accel) = hunter_motion(&input, speed, spray_left(sprayed, fall, ahead), stagger - elapsed);
         (push, accel, Team::Mimic)
     } else {
         (predict_wish(&input, speed), 13.0, Team::Miner)

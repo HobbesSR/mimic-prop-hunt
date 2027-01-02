@@ -19,7 +19,7 @@ import { FOOT, TOP, Waymarks, arrange, hang, toolWork, waymarks } from './waymar
 import { FIND } from './gfx/find.js';
 import { cause, stoppage } from './spray-line.js';
 import { urge } from './struggle.js';
-import { NEEDS, PIPE_REPAIR_GEAR, REPAIR_GEAR, bayPrompt, benchTool, condition, fault, foundTool, gear, haul, oreRoom, peg, sweepLabel, soundTool } from './workshop.js';
+import { NEEDS, PIPE_REPAIR_GEAR, REPAIR_GEAR, bayPrompt, benchAction, benchTool, condition, fault, foundTool, gear, haul, oreRoom, peg, sweepLabel, soundTool } from './workshop.js';
 
 const CRADLE = KINDS.findIndex((k) => k.name === 'cell cradle');
 const $ = (s) => document.querySelector(s);
@@ -37,7 +37,7 @@ const DIM = 0.25;
 const showsSearch = route => route?.[1] === 'E + mouse' && route[2] === 'cell';
 const aimedRoot = s => s.clouds.find(c => c.drilling) ?? s.clouds.find(c => c.sighted);
 const provision = e => e.b
-  ? `${svg('fuel')} +${e.b}<span class="spoken"> fuel</span>`
+  ? `${svg('fuel')} +${Math.ceil(e.b)}<span class="spoken"> fuel</span>`
   : `+ ${picture('flare')}${gesture('G')}<span class="spoken">Flare · Press G to light the way</span>`;
 
 function servoSpeed(sweep) {
@@ -61,7 +61,7 @@ function receipt(loot, me, m, before, loose) {
   }
   if (loot === LOOT.core) return loose ? ['Power cell', 'At your feet', INK.cell, ['cell', 'drop']]
     : ['Power cell', 'Behind the lift', INK.cell, ['cell', 'socket']];
-  if (loot === LOOT.collar) return ['Pipe collar', 'Protect a sound pipe', INK.mist, ['collar', 'valve']];
+  if (loot === LOOT.collar) return ['Pipe collar', 'In the crew’s store · Fit it at any sound valve', INK.mist, ['collar', 'valve']];
   return !before || before.charges < m.fullCharges
     ? ['Can of spray', 'Can full', INK.mist, ['spray', 'clear']]
     : ['Can of spray', 'You were full · Sent to the tank', INK.mist, ['spray', 'refill']];
@@ -140,6 +140,7 @@ export class Hud {
     this.mechanism.key = null;
     this.names = names;
     this.provision = '';
+    this.tagMatched = false;
     this.findAge = 0;
     this.found = this.snapped = this.before = undefined;
     this.foundLoose = false;
@@ -176,6 +177,7 @@ export class Hud {
     this.pulled = this.way = 0;
     this.trace = { t: 9, result: null };
     this.provision = '';
+    this.tagMatched = false;
     this.found = this.snapped = this.before = undefined;
     this.foundLoose = false;
     this.findAge = 0;
@@ -183,12 +185,14 @@ export class Hud {
       this.#readScan(event, view.snap.slot, age);
       if (age >= FIND.seconds) continue;
       // Loot belongs to this viewer. Its first field is the find, not a slot.
+      if (event.what === 'loot') this.tagMatched = false;
       if (event.what === 'loot' && event.a === LOOT.boost) {
         this.found = LOOT.boost;
         this.before = { sweep: sweepBefore };
         this.findAge = age;
       }
       if (event.a !== view.snap.slot) continue;
+      if (event.what === 'tagMatched') this.tagMatched = !event.b;
       if (event.what === 'salvaged') {
         this.found = event.b;
         this.findAge = age;
@@ -264,6 +268,13 @@ export class Hud {
       case 'oreBanked':
         this.feed(`${subject} loaded ${e.b} richium`, relief, `${subject} +${e.b}`, 'heap', 'cart');
         break;
+      case 'dazzled':
+        if (e.b === self) this.feed('Light broke your pounce', 'bad', 'Dazzled', 'lamp', 'shade');
+        else if (you) this.feed('Light stopped the pounce', 'good', 'Safe', 'lamp', 'freed');
+        break;
+      case 'wallPin':
+        if (you) this.feed('Pinned against the wall', 'bad', 'Pinned', 'mimic', 'grip');
+        break;
       case 'grapple':
         if (!you) {
           const hunter = hive && this.name(actors.get(e.b % 100));
@@ -301,7 +312,12 @@ export class Hud {
       case 'provisioned':
         this.provision = provision(e);
         break;
+      case 'tagMatched':
+        if (e.b) this.feed('The lid that caught you answered your sweep', 'bad', 'False tag', 'scan', 'grip');
+        else this.tagMatched = true;
+        break;
       case 'loot':
+        this.tagMatched = false;
         if (e.a === LOOT.boost) this.found = LOOT.boost;
         break;
       case 'salvaged': {
@@ -416,7 +432,13 @@ export class Hud {
       if (s.me.seized) return ['Stunned', 'Get out of sight.', null, ['shade', 'Wait']];
       if (s.me.prey >= 0 && s.me.set < 1 && s.me.cooldown <= 0) return ['Their back is open', 'Grab before they turn.', null, ['back', 'Left mouse', 'grip']];
       if (s.me.set >= 1 && s.me.prey >= 0) return ['Their back is open', 'Spring before they turn.', null, ['back', 'Left mouse', 'grip']];
-      if (s.me.set < 1 && s.me.guarded && s.me.prey < 0) return ['They’re facing you', 'Circle behind them.', null, ['miner', 'A or D', 'back']];
+      if (s.me.pounce === 'pin') return ['Against the wall', 'Pounce before they step clear.', null, ['Left mouse', 'grip']];
+      if (s.me.pounce === 'dazzle') return ['Too much light', 'A pounce will knock you back.', null, ['lamp', 'shade']];
+      if (s.me.pounce === 'shove') return ['Drive them back', 'Line them up with rock.', null, ['Left mouse', 'miner']];
+      if (s.me.set < 1 && s.me.guarded && s.me.prey < 0) {
+        if (s.me.cooldown > 0 && (this.scenery.awake & AWAKE.wallPin)) return ['Recovering', 'Keep out of the beam.', null, ['Wait', 'shade']];
+        return ['They’re facing you', 'Circle behind them.', null, ['miner', 'A or D', 'back']];
+      }
       if (s.me.job === JOB.shed) return ['Shedding', 'Run faster in the dark.', null, ['Wait', 'mimic', 'shade']];
       if (s.me.job === JOB.morph) {
         const next = disguise(me.morph?.kind);
@@ -437,6 +459,7 @@ export class Hud {
       }
       if (s.me.site && !s.clouds.some(c => c.own && c.stage)) return ['Plant a spore', 'Aim low near a machine.', null, ['target', 'G', 'spore']];
       const shell = disguise(me.kind);
+      if (s.landingIn && s.me.set >= 1) return ['In position', 'Listen for the lift.', null, [shell.folded, 'Wait', 'emptyLift']];
       if (s.me.lure && s.me.canSignal) {
         if (!s.me.calling) return ['Lure a miner', 'Imitate a lost gear tag.', null, [shell.folded, 'E', 'scan']];
         if (s.me.lure.focus < 1) return ['Concentrating', 'Stay folded. Sonar breaks the signal.', null, [shell.folded, 'Wait', 'scan']];
@@ -470,7 +493,7 @@ export class Hud {
     }
     const m = s.me;
     if (m.lamp) this.litOnce = true;
-    if (m.held || m.breakaway > 0) return ['', ''];
+    if (m.held || m.againstWall || m.breakaway > 0) return ['', ''];
     if (m.job === JOB.pull) return ['Pull!', 'Follow the swing.', null, ['hand', 'A or D', 'freed']];
     if (m.offer === JOB.pull && !m.charges) return ['Pull them free', 'Pull with the swing.', null, ['grip', 'E', 'hand']];
     // At departure a rescue in hand takes priority. A distant call for help
@@ -497,7 +520,7 @@ export class Hud {
     const hung = (kit) => soundHook(s, kit);
     if (m.ore) return ['Load the ore cart', m.harnessed ? 'Running wears the straps.' : 'Drawing spray drops the load.', this.cart, ['heap', 'Hold E', 'cart']];
     if (!this.litOnce && m.light < 0.2 && m.fuel > 0) return ['Headlamp', 'Switch off in light to save fuel.', null, ['F', 'lamp']];
-    if (me.broken && !s.shop.vise.broken) return [`Mend your ${gear[me.kit].short.toLowerCase()}`, 'Use the repair bench.', this.bench, [gear[me.kit].icon, 'bench']];
+    if (me.broken && !s.shop.vise.broken) return [benchAction(me.kit, m.wear), 'Use the repair bench.', this.bench, [gear[me.kit].icon, 'bench']];
     if (leak) return ['Shut the valve', m.parts ? 'Keep the kit for the repair.' : 'Save the spray.', leak, [fixturePicture(leak, this.scenery), 'E + mouse', 'clear']];
     // Close by it is yours to deal with. Once the grid is badly shaken it is everybody's.
     const short = this.receptacles.filter((st) => s.regions[st.sector].shorting && (away(st, me) < 26 || s.grid < 0.65)).sort((a, b) => away(a, me) - away(b, me))[0];
@@ -563,7 +586,7 @@ export class Hud {
       box.classList.toggle('snapped', !!item);
       box.classList.toggle('bonus', loot === LOOT.boost);
       this.#say('#found b', name);
-      this.#say('#found > span', note);
+      this.#say('#found > span', this.tagMatched ? `Tag matched · ${note}` : note);
       this.#say('#found .route', routeArt(steps), true);
       this.#say('#found em', this.provision, true);
       this.provision = '';
@@ -579,6 +602,7 @@ export class Hud {
     box.classList.toggle('gone', renderer.find.age > FIND.seconds - 0.25);
     this.root.classList.toggle('finding', box.classList.contains('on'));
     this.foundLoose = false;
+    this.tagMatched = false;
     this.before = { kit: me.kit, charges: m.charges, sweep: m.sweep?.charge };
   }
 
@@ -602,6 +626,7 @@ export class Hud {
     this.#say('#plate', svg(item?.icon ?? 'hook') + CRACK + hooks.map((what) => `<i class="${what}">${svg(what)}</i>`).join(''), true);
     this.#say('#specialist', item ? `${item.name}${gauge ? ` · ${condition(me.kit, m.wear)}` : ''}` : 'No tool');
     $('#wear').hidden = !gauge;
+    $('#refit').hidden = broken || !benchTool(me.kit, m.wear) || s.shop.vise.broken;
     this.#say('#tool-use', work ? (work.icon ? svg(work.icon) : '') + work.line : '', true);
     this.#class('#worn', 'bare', !item);
     this.#class('#worn', 'torn', broken);
@@ -675,7 +700,7 @@ export class Hud {
       return ['Make a repair kit', `${s.shop.kits} / ${KIT_RACK} on the rack.`, this.press, ['crimper', 'kitBench', 'kit']];
     }
     const repair = benchTool(me.kit, s.me.wear);
-    if (nearShaft && repair && !s.shop.vise.broken) return ['Tighten your harness', 'Join one lead.', this.bench, ['harness', 'bench']];
+    if (nearShaft && repair && !s.shop.vise.broken) return [benchAction(repair, s.me.wear), 'Join one lead.', this.bench, [gear[repair].icon, 'bench']];
     const dry = kits?.sector === 5 && s.stock < 6;
     if (nearShaft && (hands || dry) && !this.actorWith(s, KIT.wrench) && s.shop.rack[KIT.wrench - 1]) return [`${cap(this.#name(hands ?? kits))} is broken`, 'Take the wrench.', this.wall, ['hook', 'E', 'wrench']];
     return null;
@@ -730,6 +755,10 @@ export class Hud {
       }
       if (m.set >= 1) return null;
       if (m.set > 0 && m.set < 1) return m.setting ? ['', `Folding away${slowed}`, m.set] : ['', `Unfolding${slowed}`, 1 - m.set];
+      if (m.pounce === 'pin') return ['Left mouse', 'Pin against the wall', 0];
+      if (m.pounce === 'shove') return ['Left mouse', 'Shove', 0];
+      if (m.pounce === 'dazzle') return ['', 'Get into shade', 0];
+      if (m.guarded && m.cooldown > 0 && (this.scenery.awake & AWAKE.wallPin)) return ['', `Ready in ${(Math.ceil(m.cooldown * 10) / 10).toFixed(1)} s`, 0];
       if (m.guarded) return ['', 'Circle behind them', 0];
       if (m.offer === JOB.morph) {
         const p = this.#prop(s, m.focusId);
@@ -748,6 +777,11 @@ export class Hud {
     if (m.job === JOB.draw) return ['Hold left mouse', 'Spray when ready', m.jobT, signs];
     if (bud && m.job === JOB.spray) return ['', 'Spray cycling', m.jobT, signs];
     if (m.breakaway > 0 || m.job === JOB.pull) return null;
+    if (m.againstWall) {
+      if (!m.lamp && m.fuel > 0) return ['F', 'Light its face', 0];
+      if (m.lamp) return ['', 'Aim the beam at its face', 0];
+      return m.charges && me.tool === TOOL.spray ? ['Left mouse', 'Spray it back', 0] : null;
+    }
     if (!m.charges && m.offer === JOB.pull) return ['E', 'Take hold and pull', 0];
     if (rescue && m.job !== JOB.spray) {
       const name = this.name(rescue);
@@ -760,6 +794,11 @@ export class Hud {
       return ['Left mouse', `Free ${name}${extra}`, 0];
     }
     if (m.guarding) {
+      if (this.scenery.awake & AWAKE.wallPin) {
+        if (!m.lamp && m.fuel > 0) return ['F', 'Light its face to stop a shove', 0];
+        if (m.lamp) return ['', 'Keep the beam on its face', 0];
+        if (!m.charges) return ['A or D', 'Stay clear of walls', 0];
+      }
       if (!m.charges) return ['', 'Keep facing it', 0];
       if (me.tool !== TOOL.spray) return ['R', m.laden ? `Drop the ${cargo(m)} & draw spray` : 'Draw spray · Keep facing it', 0];
       return ['Left mouse', 'Spray or keep facing it', 0];
@@ -857,7 +896,7 @@ export class Hud {
   }
 
   /** `watch` is who a dead player is looking at. */
-  update(dt, view, renderer, watch) {
+  update(dt, view, renderer, watch, needsMouse) {
     const { snap: s, actors } = view, me = actors.get(s.slot);
     if (!me) return;
     for (const e of view.events) this.react(e, view);
@@ -884,9 +923,10 @@ export class Hud {
 
     const told = alive && !m.held ? this.#prompt(s, me, rescue, bud) : null;
     // "Already empty" is no thing to say to somebody who has just emptied it.
-    const p = renderer.find.on && !told?.[0] ? null : told;
+    let p = renderer.find.on && !told?.[0] ? null : told;
+    if (needsMouse && alive && !s.outcome) p = ['Left mouse', 'Click to look around', 0];
     // Standing at a place says the same of it as looking at it from afar.
-    const here = p && !me.mimic && !p[3]?.uses && !p[3]?.rack && m.job === JOB.none && !rescue && !m.guarding && m.focus === FOCUS.station && !peg[this.scenery.stations[m.focusId].what] ? describe(this.scenery.stations[m.focusId], s, this.scenery, me) : null;
+    const here = p && !me.mimic && !p[3]?.uses && !p[3]?.rack && m.job === JOB.none && !rescue && !m.guarding && !m.againstWall && m.focus === FOCUS.station && !peg[this.scenery.stations[m.focusId].what] ? describe(this.scenery.stations[m.focusId], s, this.scenery, me) : null;
     this.#class('#prompt', 'on', p);
     this.#class('#prompt', 'spore', p?.[3]?.spore);
     this.#class('#prompt', 'breakaway', me.mimic && m.breakaway > 0 && m.job === JOB.none);
@@ -899,7 +939,7 @@ export class Hud {
         && !(action === JOB.mine && soundTool(me) === KIT.drill);
       showGesture($('#prompt kbd'), hands ? 'E + mouse' : hold ? 'Hold E' : p[0]);
       this.#say('#prompt > span', p[1] ?? '');
-      this.#say('#prompt div', wanted(p[3], here), true);
+      this.#say('#prompt div', needsMouse ? '' : wanted(p[3], here), true);
       $('#prompt i').style.scale = `${p[2]} 1`;
     }
     $('#cross').hidden = !alive || m.held === HELD.grappled || m.grip !== GRIP.open
@@ -910,7 +950,8 @@ export class Hud {
 
     if (me.mimic) {
       this.#say('#shape', me.native ? STRAINS[me.strain] : cap(KINDS[me.kind].says) + (me.used ? ', opened' : ''));
-      $('#blend').hidden = $('#sonar').hidden = me.native;
+      $('#blend').hidden = me.native;
+      $('#sonar').hidden = me.native || s.landingIn > 0;
       // The darker it is, the faster it goes.
       $('#dark').hidden = m.set >= 1 || !alive;
       $('#dark').style.setProperty('--v', 1 - me.exposure);
@@ -937,7 +978,7 @@ export class Hud {
           choices = `<span class="posture">${icon}${state}</span>` + shellKeys(disguise(me.kind), me.used, true);
         } else state += ' · Space to get up';
       } else if (changingShape(m.job)) state = 'Rooted · Spray interrupts';
-      else if (m.guarded) state = me.native ? 'Bare · Circle behind' : 'Too close to set';
+      else if (m.guarded) state = me.native && !(this.scenery.awake & AWAKE.wallPin) ? 'Bare · Circle behind' : 'Too close to set';
       else if (m.noRoom) state = 'No room to set';
       else if (m.setting) state = 'Space to cancel';
       else if (m.set > 0) state = 'Space to fold again';
@@ -1014,7 +1055,8 @@ export class Hud {
    */
   #pod(dt, view, me, alive) {
     const m = view.snap.me, pod = this.pod, box = $('#pod');
-    const growing = me.mimic && alive && !me.native && m.set >= 1 && !view.snap.outcome, v = growing ? m.incubation : 0;
+    const growing = me.mimic && alive && !me.native && m.set >= 1 && !view.snap.outcome && !view.snap.landingIn;
+    const v = growing ? m.incubation : 0;
     // Getting up lets it wither where it was. Planting takes it away.
     const planted = pod.v >= 1 && growing && v < 0.5;
     if (!growing && pod.v > 0.04 && !pod.lost) pod.lost = 1.2;
@@ -1060,7 +1102,10 @@ export class Hud {
     else if (m.job === JOB.spray) state = 'Cycling';
     else if (!m.charges) state = 'Empty';
     else if (m.job === JOB.draw) state = 'Drawing…';
-    else if (me.tool !== TOOL.spray) state = `<kbd>R</kbd> ${m.laden ? 'Drop & draw' : 'Draw'}`;
+    else if (me.tool !== TOOL.spray) {
+      if (m.laden) state = '<kbd>R</kbd> Drop & draw';
+      else state = m.job || me.tool === TOOL.pick ? '<kbd>R</kbd> Draw' : '<kbd>R</kbd> or scroll';
+    }
     this.#say('#can', state === 'Ready' ? `${gesture('Left mouse')} Ready` : state, true);
     this.#class('#can', 'ready', state === 'Ready');
   }
@@ -1097,6 +1142,7 @@ export class Hud {
     let a = null;
     const escaping = alive && !me.mimic && m.breakaway > 0;
     if (escaping) a = ['Get clear!', '', m.breakaway, ['freed', 'run']];
+    if (alive && m.againstWall) a = ['Off the wall!', 'Sidestep before the next pounce', m.againstWall, ['A or D', 'run']];
     if (alive && m.held === HELD.snared) {
       const left = 1 - m.squeeze;
       if (m.job === JOB.spray) a = ['Trigger down', '', left, ['spray', 'Wait']];
@@ -1145,7 +1191,8 @@ export class Hud {
     if (!sweep) return;
     const cells = pips(Math.floor(sweep.charge), sweep.capacity);
     const refill = sweep.next ? `<small>+${Math.ceil(sweep.next)}s</small>` : '';
-    this.#say('#sweep > span', `${cells}Gear sweep${refill}`, true);
+    const region = SECTORS[sweep.sector];
+    this.#say('#sweep > span', `${cells}${region ?? 'Cell / drill'}${refill}`, true);
     if (sweep.boost) {
       this.#say('#servo span', servoSpeed(sweep));
       this.#say('#servo strong', `${Math.ceil(sweep.boost)}s`);
@@ -1160,7 +1207,7 @@ export class Hud {
     }
     const angle = yaw - sweep.bearing;
     $('#bearing g').setAttribute('transform', `rotate(${angle * 180 / Math.PI})`);
-    this.#say('#bearing span', 'Hold Tab for the search area');
+    this.#say('#bearing span', region ? `${region} · Hold Tab for the area` : 'Hold Tab for the search area');
   }
 
   #labels(s, me, actors, renderer, target) {
@@ -1221,7 +1268,7 @@ export class Hud {
   #waymarks(dt, s, me, renderer, target) {
     const m = s.me;
     this.marked = false;
-    if (me.mimic || !me.alive || s.outcome || this.mapOn || m.held || m.work || m.guarding || m.contest || s.lift === LIFT_STATE.open) return this.ways.draw();
+    if (me.mimic || !me.alive || s.outcome || this.mapOn || m.held || m.againstWall || m.work || m.guarding || m.contest || s.lift === LIFT_STATE.open) return this.ways.draw();
     const reading = m.focus !== FOCUS.none || m.job === JOB.scan || !!aimedRoot(s);
     const marks = waymarks(s, this.scenery, me, target).filter(({ at }) => !(m.focus === FOCUS.station && this.scenery.stations[m.focusId] === at));
     this.marked = marks.some((k) => k.goal);

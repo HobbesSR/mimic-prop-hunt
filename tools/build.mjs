@@ -3,6 +3,7 @@
 //   node tools/build.mjs            build once
 //   node tools/build.mjs --serve    build, then host the game
 //   node tools/build.mjs --watch    rebuild as sources change
+//   node tools/build.mjs --measure  include the live laptop check on ?debug pages
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readdirSync, unlinkSync, watch } from 'node:fs';
 import path from 'node:path';
@@ -66,6 +67,12 @@ export async function build() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const flags = new Set(process.argv.slice(2));
+  if (flags.has('--measure')) {
+    const revision = spawnSync('git', ['describe', '--always', '--dirty', '--exclude=*'], { cwd: root, encoding: 'utf8' });
+    bundle.entryPoints.main = at('web/src/laptop.js');
+    bundle.define = { MEASURED_BUILD: JSON.stringify(revision.stdout?.trim() || 'unknown commit') };
+    console.log('Open /?debug&power=mains&seed=7 or /?debug&power=battery&seed=7. Play solo and press F8 to save the readings.');
+  }
   try {
     await build();
     console.log('Built web/dist.');

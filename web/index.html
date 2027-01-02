@@ -52,7 +52,7 @@
       <div><b>Servo boost</b><span></span></div>
       <strong role="timer"></strong>
     </div>
-    <div id="worn"><div id="plate"></div><div><div id="specialist"></div><div id="wear" hidden><i></i></div><div id="tool-use"></div></div></div>
+    <div id="worn"><div id="plate"></div><div><div id="specialist"></div><div id="wear" hidden><i></i></div><div id="refit" hidden><i data-sign="bench"></i> Repair bench · One lead</div><div id="tool-use"></div></div></div>
     <div class="row" id="lamp"><label><em data-sign="headlamp"></em><kbd>F</kbd></label><span></span></div>
     <div class="bar" id="fuel"><label><em data-sign="fuel"></em>Fuel</label><i></i></div>
     <div class="row"><label><em data-sign="spray"></em>Spray</label><span id="charges" class="pips"></span><span id="can"></span></div>
@@ -173,6 +173,15 @@
     <div id="record" hidden></div>
   </section>
 
+  <section id="field-test" hidden>
+    <h2>A quiet shift</h2>
+    <p>You have the mine to yourself.</p>
+    <div class="friends">
+      <button id="start-trial" class="go"><i data-sign="play"></i> Enter the mine</button>
+      <button data-quit><i data-sign="return"></i> Main menu</button>
+    </div>
+  </section>
+
   <section id="stories" hidden>
     <header>
       <h2><i data-sign="projector"></i> Shift stories</h2>
@@ -286,7 +295,7 @@
             <h3>Get one miner out</h3>
             <p>Your crew needs a full wall of <i data-sign="cell"></i> <strong>power cells</strong> and a cart of <i data-sign="seam"></i> <strong>richium</strong> to call the lift. The gauge above you counts both. Crews of five or more have a bigger order.</p>
             <p>Follow the yellow lift signs back to the <strong>Shaft</strong>. Cells go in the wall behind the cage. Richium goes in the cart beside the gate.</p>
-            <p>One free miner has to ride up. Go out in pairs so somebody can still fire when the other has both hands full.</p>
+            <p>The hive gets the ride down to hide. One free miner has to ride up. Go out in pairs so somebody can still fire when the other has both hands full.</p>
           </article>
           <article data-film="search" data-mark="box" data-scenes="search bolt" hidden>
             <h3>Who guards the opener?</h3>
@@ -304,14 +313,16 @@
           </article>
           <article data-film="sweep" data-mark="servo" data-scenes="sweep servo" hidden>
             <h3>Follow a gear tag</h3>
-            <p>Tap <kbd>V</kbd> to get a bearing on the nearest tagged cell or drill in range. A hunter can fake the signal. Each sweep costs a charge, even if nothing answers. Charges refill over time.</p>
-            <p>Hold <kbd>Tab</kbd> to see the search area. The wedge stays where you swept. Move across the room and try again for another angle.</p>
+            <p>Tap <kbd>V</kbd> for the direction and region of the nearest tagged <strong>cell or drill</strong> in range. A hunter can fake the signal. Check the lid with <strong>right mouse</strong> before you open it. Each sweep spends a charge, even on a miss. Charges refill over time.</p>
+            <p>Hold <kbd>Tab</kbd> for the search area. The wedge stays where you swept. The region stays by <kbd>V</kbd> until you sweep again or open the answering lid. Look for <strong>Tag matched</strong> on the find. A false tag can catch you.</p>
             <p>Try quiet lids too. A <i data-sign="servo"></i> <strong>servo cartridge</strong> speeds up the opener and restores one sweep if there’s room. The green dial above your tool shows the speed gain and seconds left. Another cartridge restarts the timer.</p>
           </article>
           <article data-film="rescue" data-mark="spray" data-scenes="rescue spray" hidden>
             <h3>Turn at the crack</h3>
             <p>A cracking shell means <strong>turn and face it</strong>. That stops a lunge while your head is up. A miner bent over a lock is open from every side.</p>
-            <p>Press <kbd>R</kbd> to draw. Hold <kbd>Left mouse</kbd> to fire as the can clicks ready. Drawing drops a load carried in your arms.</p>
+            <p data-wall-pin hidden>In the dark a hunter can shove you into rock, then pin you. <strong>Sidestep</strong> at the thud or aim your lamp at its face. A shove breaks your hold on a seam, root or cart. Press <kbd>E</kbd> again when you stop.</p>
+            <p>Press <kbd>R</kbd> to draw. Hold <kbd>Left mouse</kbd> to fire as the can clicks ready. Drawing with <kbd>R</kbd> drops a load carried in your arms.</p>
+            <p>Scroll either way to cycle from scanner to spray to tool and back. The wheel waits for free hands and skips an empty can. Hold <kbd>E</kbd> to work from any position.</p>
             <p>If the arms catch you, spray before they close or put a tall locker or rock between you. Once <strong>pinned</strong>, you can’t free yourself.</p>
           </article>
           <article data-film="rescue" data-mark="pinned" data-scenes="retreat spray" hidden>
@@ -326,11 +337,11 @@
             <p>Follow the <strong>amber arrow</strong>. Green means you found the weak side. Move again when the arrow returns.</p>
             <p>For an easier pull, shine your headlamp at the hunter with <kbd>F</kbd> or bring a second rescuer. Be ready to move as soon as your friend is free.</p>
           </article>
-          <article data-film="search" data-mark="flare" data-scenes="search find" hidden>
+          <article data-film="search" data-mark="fuel" data-scenes="search find" hidden>
             <h3>What pays for the risk?</h3>
-            <p><strong>Every real closed lid pays.</strong> Near the trunk, expect pipe collars. Search deeper for cells. Side workings hide drills, harnesses, spare wrenches and crimpers. An open lid is empty.</p>
+            <p><strong>Every real closed lid pays.</strong> Near the trunk, expect pipe collars. They go to the whole crew, and anyone can fit one at a sound valve. Search deeper for cells. Side workings hide drills, harnesses, spare wrenches and crimpers. Every box starts shut, so somebody has been in an open one.</p>
             <p>Even a quiet lid can hold a <i data-sign="servo"></i> <strong>servo boost</strong> for whoever opens it.</p>
-            <p>Find a tool or collar and you also get a <strong>fuel tin</strong>. If the full tin won’t fit, you pocket a <i data-sign="flare"></i> <strong>flare</strong> instead. Press <kbd>G</kbd> to throw it.</p>
+            <p>Find a tool or collar and you also get a <strong>fuel tin</strong>. It tops up your tank as far as it will go.</p>
             <p>A tool you can’t wear stays at your feet. Call a partner over with <kbd>T</kbd>.</p>
           </article>
           <article data-film="cell" data-mark="cell" data-scenes="cell carry" hidden>
@@ -364,10 +375,10 @@
             <p>Aim at a machine or look up at its sign. A <i data-sign="broken"></i> <strong>triangle</strong> means broken. An outline shows what you need. A solid sign means you have it. Signs never point out a suspect box.</p>
           </article>
           <article data-film="bench" data-mark="bench" data-scenes="vise mend" hidden>
-            <h3>Mend what breaks</h3>
+            <h3>Keep your tools working</h3>
             <p>Each cut wears the drill. Gas eats drills, crimpers and harnesses. The wrench holds up. A broken tool stays with you and does nothing. Carry it to the <i data-sign="bench"></i> <strong>repair bench</strong>, across the tunnel from the kit bench.</p>
             <p>Free your hands. Hold <kbd>E</kbd> and join the leads, and it works again. Or set it down with <kbd>Q</kbd> for a partner to mend, and take another from the <strong>Shaft</strong> wall.</p>
-            <p>Tighten worn harness straps at 80% condition or less, even with both hooks full. That takes one lead. A tear takes every lead. The bench needs no repair kit.</p>
+            <p>At <strong>80% condition or less</strong>, join one lead to refurbish a drill or crimper, or tighten a harness with both hooks full. A broken tool takes every lead. The bench needs no repair kit.</p>
           </article>
           <article data-film="repair" data-mark="pump" data-scenes="wire pump" hidden>
             <h3>Keep spray in the tank</h3>
@@ -377,7 +388,7 @@
           </article>
           <article data-film="valve" data-mark="valve" data-scenes="leak valve" hidden>
             <h3>Follow the spray line</h3>
-            <p>Hold <kbd>Tab</kbd>. Follow the arrows from pump to tank. Match the <strong>first red ring</strong> to a door and valve with the same number. The still feeds the tank directly.</p>
+            <p>Look beside the Shaft exit. The <strong>numbered triangle</strong> marks the first broken valve. Hold <kbd>Tab</kbd> to find the same number in a red ring. Match it to the door and wheel. The still feeds the tank directly.</p>
             <p>The <i data-sign="valve"></i> <strong>orange wheel</strong> is a tap. Thick green mist drives hunters back near a <i data-sign="leak"></i> leak. The last leak can drain the tank.</p>
             <p>Anyone can <strong>shut the leak</strong>. Keep a kit under one arm. Set down any cell or ore in your hands. Hold <kbd>E</kbd> and follow the arrows. A wrench halves the turns.</p>
             <p>Release <kbd>E</kbd>, then hold it again to join the leads. Use one kit and <i data-sign="pipeTool"></i> <strong>either a wrench or a crimper</strong>. At a sound valve, hold <kbd>E</kbd> to fit a <i data-sign="collar"></i> <strong>pipe collar</strong> against gas damage.</p>
@@ -417,7 +428,7 @@
         <div id="how-mimic" role="tabpanel" aria-label="Mimics" class="guide" hidden>
           <article data-film="copy" data-mark="mimic" data-scenes="copy shell" hidden>
             <h3>Make them come to you</h3>
-            <p>The crew needs cells, richium and one free miner aboard. You need their hands busy. Find a place they have to visit, then <strong>become part of the room</strong>.</p>
+            <p>While the crew rides down, find a place they need to visit for cells or richium. <strong>Become part of the room</strong> before the countdown ends. Then you can hunt.</p>
             <p>Face a prop. Tap <kbd>E</kbd> to copy it. Wait for the click. If the lid is open, shut it with <kbd>F</kbd>. Tap <kbd>Space</kbd> to <strong>fold</strong> into the shell. Tap again to stand. A cell cradle can’t be copied.</p>
             <p>Leave room to unfold. A miner facing you up close stops you setting. Turn or move if the shell won’t fit.</p>
           </article>
@@ -443,6 +454,7 @@
           <article data-film="spring" data-mark="mimic" data-scenes="spring lunge" hidden>
             <h3>Wait for a turned back</h3>
             <p>Look at the helmet. A miner facing you can stop a lunge. <strong>From behind</strong>, press <kbd>Left mouse</kbd> to grab. From hiding, the click unfolds you first. Allow time for that.</p>
+            <p data-wall-pin hidden>On your feet in the dark, click to <strong>shove</strong> a guard into rock. Click again after the thud to pin them. A lamp in your face knocks you back.</p>
             <p>A lock, wire, valve or pick occupies both hands. You can attack from the front while their <strong>head is down</strong>. A miner using a drill can still see you.</p>
             <p>Approach quietly with <kbd>C</kbd>. You can reach over a cart. Rock or a tall prop can break the snare before it tightens.</p>
           </article>
@@ -505,12 +517,12 @@
         <dt>Hold C</dt><dd data-picture="quiet">Creep silently</dd>
         <dt>E</dt><dd data-picture="hand">Take, swap or rescue</dd>
         <dt>Hold right mouse</dt><dd data-picture="scan">Scan a prop</dd>
-        <dt>V</dt><dd data-picture="scan">Sweep for gear</dd>
+        <dt>V</dt><dd data-picture="scan">Sweep for cells and drills</dd>
         <dt>Hold E</dt><dd data-picture="bolt">Flick the mouse or tap the lit key</dd>
         <dt>A or D</dt><dd data-picture="pinned">Pull a friend free</dd>
         <dt>R</dt><dd data-picture="spray">Draw repellent</dd>
+        <dt>Wheel</dt><dd data-picture="scan">Scanner → spray → tool</dd>
         <dt>Left mouse</dt><dd data-picture="spray">Spray when ready</dd>
-        <dt>G</dt><dd data-picture="flare">Throw a flare</dd>
         <dt>F</dt><dd data-picture="headlamp">Switch headlamp</dd>
         <dt>Q</dt><dd data-picture="drop">Put down a load, then your tool</dd>
         <dt>T</dt><dd data-picture="rally">Call the crew</dd>

@@ -50,8 +50,19 @@ test('every lesson records a film and can be completed through live inputs', () 
       const transitions = film.cuts.filter(i => film.frames[i].cue.completed);
       assert.equal(transitions.length, item.steps.filter(step => step.cut || step.release).length, item.id);
       if (item.id === 'sweep') {
+        const first = film.frames.find(frame => frame.view.snap.me.sweep.left > 0);
+        const opened = film.frames.findIndex(frame => frame.view.events.some(e => e.what === 'loot'));
+        const drill = film.frames[opened];
         const plan = film.frames.find(frame => frame.cue.map);
-        assert.ok(plan?.view.snap.me.sweep.left > 0);
+        assert.ok(first && drill && plan && first.view.snap.tick < drill.view.snap.tick);
+        assert.equal(first.view.snap.me.offer, JOB.none, 'the case starts out of reach');
+        assert.equal(drill.view.actors.get(recording.slot).kit, KIT.drill);
+        const receipt = film.history(opened).filter(item => item.age === 0).map(item => item.event);
+        assert.deepEqual(receipt, drill.view.events, 'a seek restores the find and its confirmations in order');
+        assert.equal(first.view.snap.me.sweep.tick, drill.view.snap.me.sweep.tick);
+        assert.ok(Math.cos(first.view.snap.me.sweep.bearing - first.look.yaw) > 0.9, 'the first reply points ahead');
+        assert.ok(drill.view.snap.tick < plan.view.snap.me.sweep.tick, 'a real find before the imitation');
+        assert.ok(plan.view.snap.me.sweep.left > 0);
         assert.equal(plan.view.snap.me.sweep.bearing, Math.fround(Math.PI / 2));
         assert.ok(plan.view.snap.actors.every(a => !a.mimic), 'the tag gives away no hunter');
       }

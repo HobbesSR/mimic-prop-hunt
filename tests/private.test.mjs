@@ -14,7 +14,7 @@ const place = (p) => `${p.x},${p.z}`;
 for (const awake of [0, AWAKE.lightBoard]) test(`a client can build the rock and the cradles, and nothing that would give the rest away (awake ${awake})`, () => {
   const [one, other] = [3, 4].map((n) => core.privateGame(11, MINERS, MIMICS, secret(n), awake));
   const outline = core.outline({ seed: 11, miners: MINERS, mimics: MIMICS, awake: one.awake, plan: one.plan() });
-  assert.equal(one.awake, AWAKE.salvage | AWAKE.toolWear | awake);
+  assert.equal(one.awake, AWAKE.salvage | AWAKE.toolWear | AWAKE.shutLids | awake);
   assert.equal(outline.awake, one.awake);
   try {
     const [real, known, elsewhere] = [one, outline, other].map((g) => g.scenery());
@@ -129,7 +129,7 @@ test('walking among props that come into view never pulls the player about', () 
 
 test('no single rank by order, number, turn, lid or tint gives away a copy at first sight', () => {
   const met = [];
-  for (let seed = 1; seed <= 8; seed++) {
+  for (let seed = 1; seed <= 10; seed++) {
     const game = start(seed), known = new Set(), real = new Set(game.scenery().props.map(place));
     for (let tick = 0; tick < 60 * 420; tick++) {
       game.step();

@@ -4,6 +4,7 @@
 //!
 //! Then it asks the miners. Of all the times one put the odds at 40%, how often was a hunter really there?
 use mimic_core::math::V2;
+use mimic_core::dormant::Awake;
 use mimic_core::sim::*;
 use std::collections::BTreeMap;
 
@@ -40,7 +41,7 @@ fn main() {
     let mut beliefs = [[[0u32; 2]; 10]; 2];
     let mut tally: BTreeMap<&str, [[u32; 2]; AGES.len()]> = BTreeMap::new();
     for m in start..start + matches {
-        let mut sim = Sim::new(m * 7919 + 13, miners as usize, mimics as usize);
+        let mut sim = Sim::shift(m * 7919 + 13, miners as usize, mimics as usize, Awake::PLAYED);
         let (mut seen, mut open): (u32, Vec<(&str, V2, f32, usize)>) = (0, vec![]);
         let mut second = 0;
         while sim.outcome == Outcome::Playing && sim.time < 900.0 {

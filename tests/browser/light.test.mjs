@@ -290,7 +290,10 @@ test('a hunter sees the dark cold and miners warm, and its pulse finds them wher
     window.requestAnimationFrame = () => 0;
     await new Promise((ok) => setTimeout(ok, 60));
     mh.solo('mimic', 8);
-    const { game, input, renderer } = mh, live = game.session.frame(1 / 60, input), gl = renderer.gl.getContext();
+    const { game, input, renderer } = mh;
+    // The hive first gets a miner to light when the cage reaches the Shaft.
+    while (game.session.now.landingIn) game.session.step(input.sample());
+    const live = game.session.frame(1 / 60, input), gl = renderer.gl.getContext();
     const hunter = { ...live.actors.get(live.snap.slot), x: 48, z: 24, kind: 0, native: false, set: 0, exposure: 0, vx: 0, vz: 0 };
     const walker = { ...live.actors.get(0), slot: 100, x: 46.9, yaw: 0, vx: 0, vz: 0, lamp: false };
     const snap = { ...live.snap, power: live.snap.power.map(() => 0), disguised: [], flares: [], mists: [] };

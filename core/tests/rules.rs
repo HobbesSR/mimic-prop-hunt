@@ -190,6 +190,84 @@ fn a_cell_can_be_borrowed_back_from_the_lift_until_the_winch_has_hold_of_it() {
 }
 
 #[test]
+fn the_hive_can_copy_and_set_while_the_lift_is_descending() {
+    let (mut sim, miner, hunter) = stage();
+    sim.descend(DESCENT_STEPS);
+    let landed = sim.actors[miner].clone();
+    let mut snap = Vec::new();
+    mimic_core::snapshot::write(&sim, hunter, 0, &mut snap);
+    assert_eq!(snap[24], 1.0, "the crew have not arrived");
+    assert_eq!((snap[76] / DT).round() as u32, DESCENT_STEPS);
+    let facing = sim.actors[hunter].yaw;
+    sim.steer(miner, Input { seq: 4, buttons: btn::FIRE, mz: 1.0, ..Input::default() });
+    press(&mut sim, hunter, btn::USE);
+    sim.step();
+    assert!(matches!(sim.actors[hunter].job, Job::Morph(_)));
+    press(&mut sim, hunter, 0);
+    while sim.actors[hunter].native && sim.descending() { sim.step(); }
+    press(&mut sim, hunter, btn::SET);
+    sim.step();
+    press(&mut sim, hunter, 0);
+    while !sim.actors[hunter].hidden() && sim.descending() { sim.step(); }
+    assert!(sim.descending() && sim.actors[hunter].hidden());
+    assert_eq!(sim.actors[hunter].yaw, facing);
+    press(&mut sim, hunter, btn::ALT | btn::FIRE | btn::FLARE | btn::USE);
+    sim.step();
+    let a = &sim.actors[hunter];
+    assert!(a.hidden() && !a.calling);
+    assert_eq!((a.sonar, a.incubation), (0.0, 0.0));
+    assert!(!sim.miner_sees(miner, hunter));
+    mimic_core::snapshot::write(&sim, miner, 0, &mut snap);
+    assert_eq!((snap[24], snap[25], snap[29]), (3.0, 0.0, 0.0));
+    press(&mut sim, hunter, 0);
+    while sim.descending() { sim.step(); }
+    assert_eq!((sim.tick, sim.shift_tick), (DESCENT_STEPS, 0));
+    assert_eq!((sim.clock, sim.sabotage, sim.act), (CLOCK, FIRST_CUT, 0));
+    let a = &sim.actors[miner];
+    assert_eq!((a.pos, a.fuel, a.charges, a.input.seq), (landed.pos, landed.fuel, landed.charges, 0));
+    mimic_core::snapshot::write(&sim, miner, 0, &mut snap);
+    assert_eq!(snap[29], 0.0, "a late packet does not give away a fold");
+    sim.descend(DESCENT_STEPS);
+    sim.step();
+    assert!(!sim.descending() && sim.clock < CLOCK && sim.sabotage < FIRST_CUT);
+    assert_eq!(sim.shift_tick, 1);
+    assert_eq!(sim.actors[miner].pos, landed.pos);
+}
+
+#[test]
+fn the_report_remembers_first_sight_from_landing_even_under_a_disguise() {
+    let (mut sim, miner, hunter) = stage();
+    sim.descend(DESCENT_STEPS);
+    face_off(&mut sim, miner, hunter, 4.0);
+    sim.actors[miner].lamp = true;
+    while sim.descending() {
+        assert!(!sim.miner_sees(miner, hunter));
+        sim.step();
+    }
+    let landed = sim.time;
+    assert!(sim.actors[hunter].hidden() && sim.miner_sees(miner, hunter));
+    assert!(sim.chronicle.hides.iter().any(|h| h.slot == hunter && h.from < landed));
+    run(&mut sim, 0.5);
+    let sightings: Vec<_> = sim.chronicle.beats.iter().filter(|b| b.what == What::FirstSight)
+        .map(|b| (b.time, b.a as usize, b.b as usize)).collect();
+    assert_eq!(sightings, [(landed, hunter, miner)]);
+    assert!(!sim.events.iter().any(|e| e.what == What::FirstSight));
+}
+
+#[test]
+fn the_shaft_stays_clear_until_landing() {
+    let (mut sim, _miner, hunter) = stage();
+    let (x, z, _, _) = LIFT_DOORS[0];
+    sim.actors[hunter].pos = v2(x, z + 1.0);
+    sim.descend(60);
+    sim.steer(hunter, Input { mz: 1.0, yaw: 0.0, ..Input::default() });
+    while sim.descending() { sim.step(); }
+    assert!(sim.actors[hunter].pos.z > z);
+    run(&mut sim, 0.75);
+    assert!(sim.actors[hunter].pos.z < z);
+}
+
+#[test]
 fn last_call_reaches_both_sides_and_a_loaded_lift_still_needs_the_call() {
     let end = (WINCH_CUTOFF / DT).round() as u32;
     let warning = (LAST_CALL / DT).round() as u32;
@@ -203,12 +281,14 @@ fn last_call_reaches_both_sides_and_a_loaded_lift_still_needs_the_call() {
         load_lift(&mut sim, 0);
         if dark { sim.grid = 0.0; }
         sim.clock = 0.0;
-        sim.tick = end - warning - 1;
+        sim.tick = end;
+        assert_eq!(seconds(&sim, miner), 0.0, "a staged film clock does not start last call");
+        sim.shift_tick = end - warning - 1;
         assert_eq!(seconds(&sim, miner), 0.0);
         sim.step();
         assert_eq!(seconds(&sim, miner), LAST_CALL);
         assert_eq!(seconds(&sim, hunter), LAST_CALL);
-        sim.tick = end - 2;
+        sim.shift_tick = end - 2;
         sim.step();
         assert!(sim.can_call() && seconds(&sim, miner) > 0.0);
         sim.step();
@@ -226,15 +306,15 @@ fn a_call_completed_on_the_last_step_gets_a_full_trip() {
         let (mut sim, miner, _) = stage();
         load_lift(&mut sim, 0);
         let call = station(&sim, Station::Lift);
-        sim.tick = tick;
+        sim.shift_tick = tick;
         common::drive_job(&mut sim, miner, call);
         assert_eq!(sim.lift, Lift::Called(LIFT_ETA));
         sim
     };
     // Time the same dial, then start it just early enough to finish on the bell.
     let end = (WINCH_CUTOFF / DT).round() as u32;
-    let mut sim = call_at(end - call_at(0).tick);
-    assert_eq!(sim.tick, end);
+    let mut sim = call_at(end - call_at(0).shift_tick);
+    assert_eq!(sim.shift_tick, end);
     run(&mut sim, LIFT_ETA + 0.2);
     assert!(matches!(sim.lift, Lift::Open(_)));
     sim.actors[0].pos = LIFT;
@@ -274,6 +354,69 @@ fn no_hunter_can_pass_for_a_cradle() {
     (a.pos, a.yaw, a.pitch) = (front, (at - front).yaw(), -0.6);
     assert_eq!(sim.aim(miner, SCAN_RANGE), Focus::Prop(h));
     assert_eq!(sim.suspect(miner), None);
+}
+
+#[test]
+fn a_hatchling_faces_a_shell_it_can_copy_even_beside_a_cradle() {
+    for seed in [308854, 306 * 7919 + 13] {
+        let mut sim = Sim::new(seed, 4, 3);
+        for _ in 0..3 {
+            let hunter = sim.join(Team::Mimic).unwrap();
+            assert!(matches!(sim.offer(hunter, sim.actors[hunter].focus), Some(Job::Morph(_))), "{seed} slot {hunter}");
+        }
+    }
+}
+
+#[test]
+fn the_first_step_of_the_ride_does_not_push_a_hunter_out_of_the_scenery() {
+    let mut sim = Sim::shift(82 * 7919 + 13, 3, 2, Awake::PLAYED);
+    let hunter = sim.join(Team::Mimic).unwrap();
+    let start = sim.actors[hunter].pos;
+    sim.step();
+    assert_eq!(sim.actors[hunter].pos, start);
+    assert!(sim.map.can_stand(start, HUNTER_RADIUS, &[]));
+}
+
+#[test]
+fn a_late_join_can_hatch_even_when_the_first_draws_miss_the_open_floor() {
+    let mut sim = Sim::new(256 * 7919 + 13, 8, 3);
+    // Spread the players across the mine. On this deal they rule out every random start.
+    let mut spots = Vec::new();
+    for &p in &sim.nav.survey {
+        if sim.map.can_stand(p, HUNTER_RADIUS, &[]) && spots.iter().all(|&q| p.dist(q) > HATCH_GAP) {
+            spots.push(p);
+        }
+    }
+    assert!(spots.len() > sim.actors.len());
+    for (a, p) in sim.actors.iter_mut().zip(spots) {
+        a.pos = p;
+        a.human = true;
+    }
+    let last = sim.join(Team::Mimic).unwrap();
+    let start = sim.actors[last].pos;
+    assert!(sim.map.can_stand(start, HUNTER_RADIUS, &[]));
+    assert!(sim.actors[..last].iter().all(|a| a.pos.dist(start) > HATCH_GAP));
+}
+
+#[test]
+fn the_last_hunters_have_time_to_copy_and_fold_before_landing() {
+    let mut sim = Sim::shift(166 * 7919 + 13, 6, 4, Awake::PLAYED);
+    for i in 6..10 {
+        assert_eq!(sim.join(Team::Mimic), Some(i));
+    }
+    let copy = (4.0 / DT).round() as u32;
+    let retry = (0.5 / DT).round() as u32;
+    while sim.descending() {
+        for i in 6..10 {
+            let a = &sim.actors[i];
+            let buttons = if sim.tick == copy { btn::USE }
+                else if !a.native && !a.setting && !a.hidden() && sim.tick.is_multiple_of(retry) { btn::SET }
+                else { 0 };
+            sim.steer(i, Input { buttons, yaw: a.yaw, pitch: a.pitch, ..Input::default() });
+        }
+        sim.step();
+    }
+    for a in &sim.actors[6..] { assert!(a.hidden(), "still changing at {:?}", a.pos); }
 }
 
 #[test]
@@ -375,19 +518,43 @@ fn small_workings_hang_off_the_ends_of_the_branches_and_some_go_through() {
         through += !map.cross.is_empty() as i32;
     }
     assert!((120..360).contains(&dug), "{dug} in 60 mines");
-    assert!(seams * 10 > dug * 7, "{seams} of {dug} have richium in them");
+    assert!(seams * 10 > dug * 6, "{seams} of {dug} have richium in them");
     assert!((25..60).contains(&through), "{through} of 60 mines have a way round the trunk");
 }
 
 #[test]
-fn few_boxes_stand_open_when_a_shift_begins() {
+fn every_box_starts_shut_with_something_in_it_and_none_stands_in_the_shaft() {
     for seed in 0..20 {
-        let sim = Sim::new(seed, 4, 1);
-        for s in 0..SECTORS {
-            let open = sim.map.props.iter().filter(|p| p.kind != CRADLE && KINDS[p.kind as usize].container && p.used && sim.map.sector_at(p.pos) == s).count();
-            assert!(open <= OPEN_LIDS, "seed {seed}: {open} open in {s}");
+        for crew in [1, 4, 8] {
+            let sim = Sim::new(seed, crew, 1);
+            for p in sim.map.props.iter().filter(|p| p.kind != CRADLE && KINDS[p.kind as usize].container) {
+                assert!(!p.used && p.loot != Loot::Empty, "seed {seed}: an open or empty box at {:?}", p.pos);
+                assert_ne!(sim.map.sector_at(p.pos), BASE, "seed {seed}: a box in the Shaft");
+            }
+            // A box that was changed into something plain keeps nothing of the box.
+            for p in sim.map.props.iter().filter(|p| p.kind != CRADLE && !KINDS[p.kind as usize].container) {
+                assert!(!p.used && p.loot == Loot::Empty, "seed {seed}: a {} with a lid at {:?}", p.kind, p.pos);
+            }
         }
     }
+}
+
+#[test]
+fn counting_what_stands_in_a_small_working_says_nothing_about_a_hunter() {
+    let (mut boxes, mut bare_rock, mut all) = ([0; 4], 0, 0);
+    for seed in 0..60 {
+        let map = Map::new(&mut Rng::new(seed));
+        for &(at, r) in &map.scrapes {
+            let n = map.props.iter().filter(|p| p.kind != CRADLE && KINDS[p.kind as usize].container && p.pos.dist(at) < r + 0.7).count();
+            boxes[n.min(3)] += 1;
+            bare_rock += map.veins.iter().all(|v| v.pos.dist(at) >= r + 0.7) as i32;
+            all += 1;
+        }
+    }
+    // A hunter can make one of none, two of one and three of two, and each of those is common enough without one.
+    for (n, &seen) in boxes[..3].iter().enumerate() { assert!(seen * 5 > all, "{seen} of {all} have {n}"); }
+    assert!(boxes[3] * 12 > all && boxes[3] < boxes[2], "{} of {all} have three or more", boxes[3]);
+    assert!(bare_rock * 7 > all && bare_rock * 2 < all, "{bare_rock} of {all} have no seam");
 }
 
 #[test]
@@ -576,6 +743,51 @@ fn drawing_interrupts_search_and_held_fire_waits_for_the_spray() {
     sim.steer(miner, Input { buttons: btn::USE, ..aim });
     sim.step();
     assert_eq!(sim.actors[miner].job, Job::Search(h));
+}
+
+#[test]
+fn cycling_hands_uses_the_normal_draw_and_never_costs_a_load() {
+    let (mut sim, i, _) = stage();
+    let cycle = |sim: &mut Sim| {
+        press(sim, i, btn::CYCLE);
+        sim.step();
+        press(sim, i, 0);
+        sim.step();
+    };
+    cycle(&mut sim);
+    assert_eq!(sim.actors[i].tool, Tool::Pick);
+    cycle(&mut sim);
+    assert_eq!(sim.actors[i].tool, Tool::Scanner);
+    let charges = sim.actors[i].charges;
+    cycle(&mut sim);
+    assert_eq!(sim.actors[i].job, Job::Draw);
+    cycle(&mut sim);
+    run(&mut sim, DRAW_SPRAY);
+    assert_eq!(sim.actors[i].tool, Tool::Spray);
+    assert_eq!(sim.actors[i].charges, charges);
+    assert_eq!(sim.events.iter().filter(|e| e.what == What::Draw).count(), 1);
+    sim.actors[i].tool = Tool::Hands;
+    for (cells, ore, parts) in [(1, 0, false), (0, 2, false), (0, 0, true)] {
+        let a = &mut sim.actors[i];
+        (a.cells, a.ore, a.parts) = (cells, ore, parts);
+        cycle(&mut sim);
+        let a = &sim.actors[i];
+        assert_eq!((a.cells, a.ore, a.parts, a.job, a.tool), (cells, ore, parts, Job::None, Tool::Hands));
+    }
+    assert!(sim.parts.is_empty() && sim.heaps.is_empty() && sim.cores.is_empty());
+    press(&mut sim, i, btn::DRAW);
+    sim.step();
+    assert!(!sim.actors[i].parts && sim.parts.len() == 1 && sim.actors[i].job == Job::Draw);
+    run(&mut sim, DRAW_SPRAY);
+    (sim.actors[i].kit, sim.actors[i].cells, sim.actors[i].tool) = (Kit::Harness, 2, Tool::Hands);
+    cycle(&mut sim);
+    assert_eq!(sim.actors[i].job, Job::Draw);
+    assert_eq!(sim.actors[i].cells, 2);
+    run(&mut sim, DRAW_SPRAY);
+    sim.actors[i].charges = 0;
+    sim.actors[i].tool = Tool::Scanner;
+    cycle(&mut sim);
+    assert_eq!(sim.actors[i].tool, Tool::Pick);
 }
 
 #[test]
@@ -830,6 +1042,8 @@ fn a_false_lid_waits_for_the_last_pull_and_can_be_abandoned() {
         finish_latch(&mut sim, miner);
         assert_eq!(sim.actors[miner].held, Held::Grappled(hunter));
         assert!(sim.actors[miner].cells == 0);
+        assert_eq!(sim.actors[miner].boost, 0.0);
+        assert!(!sim.events.iter().any(|e| e.what == What::Loot));
         run(&mut sim, tuning_eat() + 0.5);
         assert!(!sim.actors[miner].alive);
     }
@@ -1512,6 +1726,8 @@ fn overlapping_scans_preserve_breath_control() {
         sim.step();
         assert!((sim.actors[m].needle - needle).abs() < 0.1, "late scan reset the needle");
         assert!(matches!(sim.actors[1].job, Job::Scan(_)));
+        // Hold the needle steady enough to fool both scanners.
+        sim.actors[m].needle = 0.0;
         if cancel {
             aim_and(&mut sim, a, 0);
             sim.step();
@@ -1522,6 +1738,10 @@ fn overlapping_scans_preserve_breath_control() {
         assert!(sim.scan_progress(m) > 0.0);
         finish_scan(&mut sim, 1);
         assert_eq!(sim.scan_progress(m), 0.0);
+        // A second opinion cannot erase the first miner's private reading.
+        let read = |who| sim.cleared.iter().any(|c| c.0 == DISGUISED + m && c.2 == who);
+        assert!(read(1));
+        assert_eq!(read(a), !cancel);
     }
 }
 

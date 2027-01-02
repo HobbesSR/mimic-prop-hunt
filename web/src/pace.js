@@ -3,7 +3,8 @@
 /** Best first. High is only ever chosen. */
 const LEVELS = ['medium', 'laptop', 'low'];
 /** All in milliseconds. A frame longer than `MISSED` came too late for a screen that shows sixty a second. */
-const MISSED = 19, WINDOW = 2000, REST = 8000;
+export const MISSED = 19;
+const WINDOW = 2000, REST = 8000;
 /** A window is bad when more than this share of its frames were late. It takes `PATIENCE` of them in a row to act. */
 const SHARE = 0.2, PATIENCE = 3;
 

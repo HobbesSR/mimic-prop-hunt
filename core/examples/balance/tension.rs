@@ -60,6 +60,7 @@ fn chore(sim: &Sim, i: usize) -> &'static str {
         },
         Goal::Rescue(_) => "rescue",
         Goal::Flee(_) => "run away",
+        Goal::BackOff(_) => "back away from a blocked door",
         Goal::Follow(_) => "escort",
         Goal::Reach(_) => "look for a cradle",
         Goal::Board | Goal::Idle => "nothing to do",

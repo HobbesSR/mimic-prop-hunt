@@ -42,6 +42,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     let shown: Vec<usize> = (0..sim.actors.len())
         .filter(|&j| {
             let a = &sim.actors[j];
+            if sim.descending() { return a.team == me.team; }
             // An exposed hunter has its outline drawn through rock, on its legs or folded up.
             hive || over || a.team == Team::Miner || !a.hidden() && a.alive && (near(a.pos) || a.tag > 0.0 || a.victim().is_some())
         })
@@ -49,11 +50,15 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     // A browser that builds the mine for itself has the real props already. In a private match it has only the
     // cradles, and the rest come in one list with the copies.
     let fixed = if sim.veil.is_some() { sim.map.fixed_props() } else { sim.map.props.len() };
-    let props: Vec<Row> = view.as_ref().map_or_else(|| {
+    let props: Vec<Row> = if sim.descending() && !hive {
+        Vec::new()
+    } else if let Some(view) = &view {
+        view.props()
+    } else {
         let row = |h: usize, p: &Prop, tag: f32| prop_row(h as f32, p, p.yaw, tag);
         let copies = sim.actors.iter().enumerate().filter(|(_, a)| a.hidden()).map(|(m, a)| row(DISGUISED + m, &a.disguise(), a.tag));
         (fixed..sim.map.props.len()).map(|h| row(h, &sim.map.props[h], 0.0)).chain(copies).collect()
-    }, View::props);
+    };
     // A reading fades with its prop out of view, or losing one would say that a hunter had got up.
     let known = |h: usize| view.is_none() || h < fixed || props.iter().any(|p| p[0] == name(h));
     let cleared: Vec<_> = sim.cleared.iter().filter(|c| c.2 == slot && known(c.0)).collect();
@@ -136,9 +141,8 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     let clouds = sim.gas.pipes.iter().filter(|p| p.cloud.level > 0.0).count() + sim.gas.spores.len();
     let (vise, press) = (works(sim.map.find(Station::Bench)), works(sim.map.find(Station::KitBench)));
     out.extend_from_slice(&[
-        // Two spares. Broken tools waited at the bench before they stayed on the suit.
-        0.0,
-        0.0,
+        sim.landing_in(),
+        0.0, // Spare. Broken tools waited at the bench before they stayed on the suit.
         sim.hidden_away(Loot::Drill) as f32,
         sim.shop.kits as f32,
         sim.shop.collars as f32,
@@ -182,6 +186,10 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
     let (held, by, squeeze) = held_by(sim, me);
     let (grip, squeeze_own, _) = grip_on(me);
     let contact = if hive { sim.contact(slot) } else { Contact::default() };
+    // A hunter only learns what a click would do, never the guard's slot or lamp.
+    let pounce = contact.front.filter(|_| contact.prey.is_none() && me.cooldown <= 0.0)
+        .map_or(0, |v| sim.pounce_result(slot, v) as u32);
+    let wall = if miner { (sim.wall_time(slot) / WALL_WINDOW * 255.0).ceil() as u32 } else { 0 };
     let no_room = hive && !me.native && !me.setting && me.grip == Grip::Open && !me.seized() && !me.job.changing() && sim.fold_site(slot).is_none();
     let breakaway = if miner && me.free() {
         me.breakaway(sim.tick)
@@ -231,7 +239,9 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
             + 8.0 * flag(me.seized()) + 16.0 * flag(me.in_mist) + 32.0 * flag(no_room)
             + 64.0 * flag(sim.can_signal(slot)) + 128.0 * flag(me.calling)
             + 256.0 * flag(me.fuel < LAMP_LOW) + 512.0 * flag(me.fuel < FUEL_SPARE)
-            + 1024.0 * flag(me.still()),
+            + 1024.0 * flag(me.still())
+            + 2048.0 * me.sweep.region(&sim.map).map_or(0.0, |s| (s + 1) as f32)
+            + ((pounce << 14) | (wall << 16)) as f32,
         sim.latch_progress(slot).unwrap_or(-1.0),
         me.ringing,
         breakaway,
@@ -283,8 +293,14 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
             | (variant << 13)
             | (growing << 15)
             | ((rescue as u32) << 23);
-        let (grip, squeeze, partner) = grip_on(a);
+        let (grip, squeeze, prey) = grip_on(a);
         let (held, by, _) = held_by(sim, a);
+        // Two catches can be within reach. The helper keeps the one they took hold of.
+        let partner = match a.job {
+            Job::Pull(v) => v as f32,
+            _ if grip > 0.0 => prey,
+            _ => by,
+        };
         // A hunter's own tally would tell the crew how many of their clear scans were lies.
         let stats = if view.is_some() && !hive && a.team == Team::Mimic { [0.0; 4] } else { a.stats };
         out.extend_from_slice(&[
@@ -309,7 +325,7 @@ pub fn write(sim: &Sim, slot: usize, after: u32, out: &mut Vec<f32>) {
             a.set,
             grip,
             squeeze,
-            if grip > 0.0 { partner } else { by },
+            partner,
             a.tag,
             held,
             a.ore as f32,

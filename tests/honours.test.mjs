@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
-import { END, LIFT, OUTCOME, decode, loadCore, readReport } from '../web/src/core.js';
+import { BTN, END, LIFT, OUTCOME, decode, loadCore, readReport } from '../web/src/core.js';
+import { picture as filmPicture, recordCuts } from '../web/src/footage.js';
 import { hidingShot, highlights, Reel } from '../web/src/stories.js';
 import { castNames } from '../web/src/cast.js';
 import { readFilm } from '../web/src/film-file.js';
@@ -167,6 +168,62 @@ test('a quick delivery can share the cut with the rescue that made it possible',
   assert.match(cuts[1].lead, /N1 freed N0/);
   beats[2].a = 2;
   assert.deepEqual(highlights({ beats, hides: [], time: 12 }, name).map(c => c.type), ['rescue']);
+});
+
+test('a sonar return stays with its sending hunter through cuts, seeks and camera changes', async () => {
+  const game = core.newGame(7, 4, 2);
+  try {
+    // Copy the spawn prop, walk into the lane, settle and send one pulse.
+    const hunter = game.join(1);
+    const yaw = decode(game.snapshot(hunter)).actors.find(a => a.slot === hunter).yaw;
+    const taps = new Map([[7, BTN.use], [170, BTN.set], [300, BTN.alt]]);
+    const inputs = [];
+    for (let tick = 0; tick < 72000; tick++) {
+      const mz = tick > 80 && tick < 170 ? 1 : 0;
+      const input = { seq: tick + 1, yaw, pitch: -0.17, mx: 0, mz, buttons: taps.get(tick) ?? 0 };
+      inputs.push(input);
+      game.input(hunter, input);
+      game.step();
+      if (tick % 60 === 0 && game.report()) break;
+    }
+    const report = game.report();
+    assert.ok(report, 'the recorded shift reaches its end');
+    const inputLog = { team: 'mimic', inputs, possessions: [] };
+    const cuts = [
+      { from: 6, to: 7.5, time: 7, cast: [0, hunter] },
+      { from: 7.5, to: 8, time: 7.75, cast: [0, hunter + 1] },
+      { from: 8, to: 10, time: 8.25, cast: [0, hunter] },
+    ];
+    const [sent, other, back] = await recordCuts(core, { ...game, inputLog }, report, cuts);
+    const reel = new Reel(cuts);
+    const prints = (take, wide = false) => filmPicture(take, reel.time, null, wide).view.snap.sonarPrints;
+    reel.seek(sent.cut.time);
+    const first = prints(sent.hunter);
+    assert.equal(first.length, 4);
+    assert.ok(first.every(p => !('slot' in p || 'name' in p || 'partner' in p)));
+    assert.deepEqual(prints(sent), []);
+    assert.deepEqual(prints(sent, true), []);
+    reel.select(1);
+    reel.seek(other.cut.time);
+    assert.deepEqual(prints(other.hunter), []);
+    reel.select(2);
+    reel.seek(back.cut.time);
+    const later = prints(back.hunter);
+    assert.equal(later.length, first.length);
+    for (const [i, { life, ...pose }] of first.entries()) {
+      const { life: remaining, ...held } = later[i];
+      assert.deepEqual(held, pose);
+      assert.ok(remaining < life);
+    }
+    reel.seek(back.cut.to);
+    assert.deepEqual(prints(back.hunter), []);
+    reel.select(0);
+    assert.deepEqual(prints(sent.hunter), []);
+    reel.seek(sent.cut.time);
+    assert.deepEqual(prints(sent.hunter), first);
+  } finally {
+    game.free();
+  }
 });
 
 test('the featured shifts still deliver the moments on their posters after tuning', async () => {

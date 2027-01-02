@@ -25,7 +25,7 @@
 | Fill the lift wall with the mine's power cells | Built. Take a cell back to relight a region until the call | [14.4](14.4-lift-and-objectives.md#cells) |
 | Optional repairs to the pump, press, still, kit maker and batteries | Built. [Played by the owner](17.3.7-after-the-foundation.md#in-play) · [Bot runs](42.3.33-cells-and-light.md) | [14.4](14.4-lift-and-objectives.md#the-machines) |
 | Repairs share tools and [kits](14.6-workshop.md#repair-kits) from the crimper or the kit maker | Built. [Played by the owner](17.3.7-after-the-foundation.md#in-play) · [Design](42.3.30-wires-and-pipes.md) | [14.6](14.6-workshop.md#mending) |
-| The lift needs cells from under lids | Built. Tools and collars come with fuel or a flare for the finder | [14.6](14.6-workshop.md#finds) |
+| The lift needs cells from under lids | Built. Tools and collars come with fuel for the finder | [14.6](14.6-workshop.md#finds) |
 | Dug rooms lit by string lights | Built | [14.7](14.7-gas.md#string-lights) |
 | Tool wear from gas and completed drill cuts | Built | [14.6](14.6-workshop.md#tool-wear), [14.7](14.7-gas.md#what-suffers) |
 | Light board, flares, cans and full wall | Opt-in solo or sim | [14.9](14.9-dormant.md) |

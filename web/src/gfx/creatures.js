@@ -24,7 +24,7 @@ const { smoothstep, lerp } = THREE.MathUtils;
 const bracePoint = new THREE.Vector3(), reach = new THREE.Vector3(), pole = new THREE.Vector3();
 const shank = new THREE.Quaternion(), rolled = new THREE.Euler(0, 0, 0, 'YXZ'), bent = new THREE.Quaternion();
 const across = new THREE.Vector3(1, 0, 0);
-const tow = new THREE.Vector3();
+const tow = new THREE.Vector3(), helmet = new THREE.Vector3();
 const belt = new THREE.Vector3(), waist = new THREE.Vector3();
 /** Under the ball of the foot, where the toe of a boot bends. */
 const tread = new THREE.Vector3(0, -SOLE.ankle, -SOLE.ball);
@@ -57,6 +57,8 @@ class Trail {
     return goal - this.at;
   }
 }
+
+export const crowdCutaway = gap => clamp((0.63 - gap) / 0.31, 0, 1);
 
 // The arms have to pull the boots out from under the miner before the
 // knees can give way. A cart between the two can keep them upright.
@@ -91,9 +93,12 @@ export class MimicBody {
     this.tilt = new THREE.Vector2();
     this.grasp = new Grasp(this.colony, props);
     this.arch = 0;
+    this.flinch = this.shove = 0;
   }
 
-  update(dt, time, pose, { prey, watch, cutaway, wasSet, scenery, snap, opened, shells, sprayer }) {
+  update(dt, time, pose, { prey, watch, cutaway, wasSet, scenery, snap, opened, shells, sprayer, contact }) {
+    this.flinch = contact?.what === 'dazzled' ? 0.32 : Math.max(0, this.flinch - dt);
+    this.shove = contact?.what === 'shoved' ? 0.18 : Math.max(0, this.shove - dt);
     // Let the last pressure on the glass carry into the swallow.
     const swallow = this.grasp.advanceMeal(dt, pose);
     const focus = prey ?? swallow?.target;
@@ -137,6 +142,10 @@ export class MimicBody {
       : this.shell.position.z * Math.exp(-11 * dt);
     this.shell.position.set(0, lift, reach * out);
     this.shell.rotation.set((this.tilt.x + this.steps.pitch + (swallow?.pitch ?? 0)) * out, 0, (this.steps.roll - this.tilt.y) * out);
+    // Keep the feet at the physical position while the shell recoils from light.
+    const flinch = Math.sin(Math.PI * this.flinch / 0.32) * out;
+    const shove = Math.sin(Math.PI * this.shove / 0.18) * out;
+    this.shell.rotation.x += 0.16 * shove - 0.34 * flinch;
     if (pose.reeling) {
       // It rolls like a drunk, with a shudder on top. The last load
       // damps the roll even if spray knocks the hunter backwards.
@@ -164,6 +173,7 @@ export class MimicBody {
       this.colony.dry();
       this.steps.reset();
       this.fold = this.twist = this.bite = this.sense = this.arch = 0;
+      this.flinch = this.shove = 0;
       this.shell.position.z = 0;
       this.tilt.set(0, 0);
     }
@@ -240,6 +250,7 @@ export class MinerBody {
   // A cut can cross a rescue, a change of equipment or a whole room.
   // Keep the same suit, but leave its old grips and footfalls behind.
   resetMotion() {
+    this.skid = 0;
     this.faced = this.job = undefined;
     this.turned = 0;
     this.steps = new MinerSteps();
@@ -281,14 +292,13 @@ export class MinerBody {
       toe.dispose();
     }
   }
-  update(dt, time, pose, { cutaway = 0, threat, sleeves = false, seen = true, position = pose, scenery, snap, take, hit, wheels, drag, dragged }) {
+  update(dt, time, pose, { cutaway = 0, pullEye, threat, sleeves = false, seen = true, position = pose, scenery, snap, take, hit, wheels, drag, dragged, contact }) {
+    this.skid = contact?.what === 'shoved' ? 0.21 : contact?.what === 'wallHit' ? 0 : Math.max(0, this.skid - dt);
     // A paused cut can land halfway through a reach. Give the fresh suit
     // one settling pass so its hands get to the work before the frame holds.
     if (this.job === undefined && dt === 0) dt = 0.25;
     this.torso.visible = this.pelvis.visible = !sleeves;
     this.legs[0].thigh.visible = this.legs[1].thigh.visible = !sleeves;
-    this.material.uniforms.uCutaway.value = cutaway;
-    this.head.material.uniforms.uCutaway.value = cutaway;
     const speed = Math.hypot(pose.vx, pose.vz);
     this.pace += (Math.min(speed / 2.6, 1) - this.pace) * ease(13, dt);
     // From a walk, through the usual hurry, to a sprint.
@@ -377,6 +387,9 @@ export class MinerBody {
     this.chest.rotation.set(stoop + this.hauled.z * 0.9 + (0.022 + 0.039 * this.wind) * breath - 0.027 * this.steps.bob * gait * this.jog,
       counter * (0.13 + 0.036 * this.jog + 0.045 * this.run) + 0.115 * fight + cell.turn + work.turn + ribs,
       this.bank - 0.073 * this.rock + 0.042 * this.swing + 0.067 * fight - this.shift * 0.37 - this.hauled.x * 1.05 + work.roll - 0.055 * leg, 'YXZ');
+    const brace = Math.sin(Math.PI * this.skid / 0.21) * up;
+    this.chest.rotation.x += forward * 0.18 * brace;
+    this.chest.rotation.z += side * 0.18 * brace;
     // The ribs turn on top of the belt. Let the spine shorten under the pack on impact,
     // then open again on the in-breath. Give way to the fixed reaches of work and a catch.
     belt.set(0, 0.16 * this.free, 0);
@@ -392,6 +405,15 @@ export class MinerBody {
     const pitch = lerp(pose.pitch, this.neck, this.fall);
     this.head.rotation.x = clamp(pitch - this.chest.rotation.x * (0.8 + 0.12 * this.free), -0.72, 0.8);
     this.head.material.uniforms.uGlow.value = pose.lamp ? 1 : 0;
+    // A rescuer can lean over somebody else's lens. The catch can also be hauled
+    // clear of it while their boots are still close enough to fade.
+    if (pullEye && (hauling || drag?.mine)) {
+      const centre = this.head.localToWorld(helmet.copy(this.head.geometry.boundingSphere.center));
+      const fade = crowdCutaway(centre.distanceTo(pullEye));
+      cutaway = hauling ? Math.max(cutaway, fade) : fade;
+    }
+    this.material.uniforms.uCutaway.value = cutaway;
+    this.head.material.uniforms.uCutaway.value = cutaway;
     this.#work(dt, time, pose, lifting);
     if (seen) this.skin();
   }
@@ -510,14 +532,14 @@ export class MinerBody {
     const drill = soundTool(pose) === KIT.drill;
     const patch = inUse(pose);
     // Everything but the harness is carried in the hands, where everybody can see whose it is.
-    const own = !!pose.kit && pose.kit !== KIT.harness && !work.active && pose.tool !== TOOL.spray && !draw && pose.job !== JOB.scan && !pose.held;
+    const own = !!pose.kit && pose.kit !== KIT.harness && !work.active && pose.tool !== TOOL.spray && pose.tool !== TOOL.scanner && !draw && pose.job !== JOB.scan && !pose.held;
     this.pick.geometry = drill || own ? toolGeometry(pose) : this.barePick;
     const pickParent = drill ? this.chest : this.arms[1].lower;
     if (this.pick.parent !== pickParent) pickParent.add(this.pick);
     this.core.visible = this.cell.loaded;
     if (this.core.visible) this.core.geometry = this.cell.load;
     this.spray.visible = !pinned && !lifting && !work.active && (pose.tool === TOOL.spray || (draw && pose.jobT > 0.48));
-    this.pick.visible = !pinned && !lifting && (work.mining || own || (!work.active && pose.tool === TOOL.pick));
+    this.pick.visible = !pinned && !lifting && (work.mining || own || (!work.active && pose.tool === TOOL.pick && pose.job !== JOB.scan));
     this.wrench.visible = !pinned && !lifting && work.active && patch > 0;
     if (this.wrench.visible) this.wrench.geometry = kitGeometry(patch);
     this.plug.visible = this.wrench.visible && work.marks.span > 0;
