@@ -1403,8 +1403,8 @@ fn the_kit_maker_gives_back_the_kit_it_cost() {
 }
 
 #[test]
-fn ordinary_shifts_enable_gear_search_and_gas_wear_only() {
-    assert_eq!(Awake::PLAYED.0, Awake::SALVAGE.0 | Awake::TOOL_WEAR.0 | Awake::SHUT_LIDS.0);
+fn ordinary_shifts_wake_only_the_standard_rules() {
+    assert_eq!(Awake::PLAYED.0, Awake::SALVAGE.0 | Awake::TOOL_WEAR.0 | Awake::SHUT_LIDS.0 | Awake::WALL_PIN.0);
     for seed in 0..12 {
         let sim = Sim::new(seed, 4, 3);
         assert_eq!(sim.awake, Awake::PLAYED);

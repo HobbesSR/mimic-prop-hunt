@@ -14,7 +14,7 @@ const place = (p) => `${p.x},${p.z}`;
 for (const awake of [0, AWAKE.lightBoard]) test(`a client can build the rock and the cradles, and nothing that would give the rest away (awake ${awake})`, () => {
   const [one, other] = [3, 4].map((n) => core.privateGame(11, MINERS, MIMICS, secret(n), awake));
   const outline = core.outline({ seed: 11, miners: MINERS, mimics: MIMICS, awake: one.awake, plan: one.plan() });
-  assert.equal(one.awake, AWAKE.salvage | AWAKE.toolWear | AWAKE.shutLids | awake);
+  assert.equal(one.awake, AWAKE.salvage | AWAKE.toolWear | AWAKE.shutLids | AWAKE.wallPin | awake);
   assert.equal(outline.awake, one.awake);
   try {
     const [real, known, elsewhere] = [one, outline, other].map((g) => g.scenery());

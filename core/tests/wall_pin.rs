@@ -5,12 +5,15 @@ use mimic_core::sim::{DT, Flare, Focus, Held, Input, Job, Sim, What, btn};
 use mimic_core::tuning::{DRILL, FLARE_BURN, REACH, SHOVE_RECOVERY, SHOVE_STEPS, SPRAY_CAST, WALL_ESCAPE, WALL_WINDOW};
 use mimic_core::workshop::Kit;
 
+/// The standard shift as it was before the wall pin joined it.
+const BEFORE: Awake = Awake(Awake::PLAYED.0 & !Awake::WALL_PIN.0);
+
 const VICTIM: usize = 0;
 const HUNTER: usize = 2;
 const OTHER: usize = 3;
 
 fn stage(wall: bool, enabled: bool) -> (Sim, V2) {
-    let rules = if enabled { Awake::WALL_PIN.with_defaults() } else { Awake::PLAYED };
+    let rules = if enabled { Awake::PLAYED } else { BEFORE };
     let mut sim = Sim::waking(42, 2, 2, rules);
     sim.dark.fill(true);
     sim.power.fill(0.0);
@@ -211,4 +214,43 @@ fn bright_stationary_light_rejects_a_frontal_strike() {
     fire(&mut sim, HUNTER, axis, btn::FIRE);
     assert!(sim.events.iter().any(|e| e.what == What::Dazzled));
     assert_eq!(sim.actors[VICTIM].held, Held::No);
+}
+
+/// Floor with rock close by on at least half the compass and a way in from the front.
+fn corners(sim: &Sim) -> Vec<V2> {
+    let mut found: Vec<V2> = vec![];
+    for i in 0..TX * TZ {
+        let p = v2(((i % TX) as f32 + 0.5) * TILE, ((i / TX) as f32 + 0.5) * TILE);
+        if !(0.36..0.6).contains(&sim.map.sd(p)) || found.iter().any(|q| q.dist(p) < 8.0) { continue; }
+        let rock: Vec<f32> = (0..16).map(|k| sim.map.cast(p, V2::facing(k as f32 * std::f32::consts::TAU / 16.0), 4.0)).collect();
+        let mut clear = true;
+        sim.map.near(p, 1.2, |_, _| clear = false);
+        if clear && rock.iter().filter(|&&d| d < 1.3).count() >= 8 && rock.iter().any(|&d| d > 3.5) { found.push(p); }
+    }
+    found
+}
+
+/// The last miner backs into a corner, dry and with the lamp off, and keeps turning to face the hunter.
+#[test]
+fn a_miner_without_a_light_cannot_hold_a_dark_corner() {
+    let caught = |seed: u32, at: V2, rules: Awake| {
+        let mut sim = Sim::waking(seed, 1, 1, rules);
+        sim.actors[0].human = true;
+        sim.actors[0].pos = at;
+        sim.actors[0].charges = 0;
+        sim.actors[1].pos = sim.nav.nearest(at + V2::facing(2.1) * 4.0);
+        for tick in 0..(60.0 / DT) as u32 {
+            let yaw = (sim.actors[1].pos - sim.actors[0].pos).yaw();
+            sim.steer(0, Input { seq: tick, yaw, ..Input::default() });
+            sim.step();
+            if sim.actors[0].held != Held::No { return true; }
+        }
+        false
+    };
+    let places: Vec<_> = [7, 42].into_iter()
+        .flat_map(|seed| corners(&Sim::new(seed, 1, 1)).into_iter().step_by(4).map(move |at| (seed, at))).collect();
+    assert!(places.iter().all(|&(seed, at)| !caught(seed, at, BEFORE)), "a guard alone used to be enough");
+    // A hunter can wander off or find the lights on. Those it does press must not be safe.
+    let pinned = places.iter().filter(|&&(seed, at)| caught(seed, at, Awake::PLAYED)).count();
+    assert!(pinned >= 3, "only {pinned} of {} corners", places.len());
 }

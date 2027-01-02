@@ -26,7 +26,7 @@ impl Awake {
     pub const WALL_PIN: Self = Self(256);
     pub const ALL: Self = Self(495);
     /// New shifts in the game, on a server and in the simulator.
-    pub const PLAYED: Self = Self(Self::SALVAGE.0 | Self::TOOL_WEAR.0 | Self::SHUT_LIDS.0);
+    pub const PLAYED: Self = Self(Self::SALVAGE.0 | Self::TOOL_WEAR.0 | Self::SHUT_LIDS.0 | Self::WALL_PIN.0);
 
     const NAMES: [(&str, Self); 9] = [
         ("tool-wear", Self::TOOL_WEAR), ("light-board", Self::LIGHT_BOARD), ("flares", Self::FLARES), ("spare-cans", Self::SPARE_CANS),
