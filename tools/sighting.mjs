@@ -8,7 +8,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { launch } from './browser.mjs';
+import { launch, stopFrames } from './browser.mjs';
 
 const TURN = [0, 8, 16, 24, 32, 40];
 
@@ -65,7 +65,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const places = (await Promise.all(seeds.map(async (seed) => {
       const page = await open('&seed=7');
       await page.waitForFunction(() => globalThis.mh?.game.view, null, { timeout: 20000 });
-      await page.evaluate(async () => { window.requestAnimationFrame = () => 0; await new Promise((ok) => setTimeout(ok, 60)); });
+      await stopFrames(page);
       return page.evaluate(look, { seed, spots: +values.spots, red: +values.red, shell: +values.shell, FAR, TURN });
     }))).flat();
     const middle = (list) => list.sort((a, b) => a - b)[Math.floor(list.length / 2)];

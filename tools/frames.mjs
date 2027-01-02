@@ -6,7 +6,7 @@
 // Close other programs, and plug a laptop in. `npm run build` first.
 import { parseArgs } from 'node:util';
 import { QUALITY } from '../web/src/gfx/quality.js';
-import { launch } from './browser.mjs';
+import { launch, stopFrames } from './browser.mjs';
 
 /** Moments that ask the most of a machine: whose eyes, and when. They run in the page. */
 const SCENES = {
@@ -34,9 +34,8 @@ const { open, problems, close } = await launch({ width, height });
 try {
   const page = await open('&seed=7');
   await page.waitForFunction(() => globalThis.mh?.game.view, null, { timeout: 20000 });
-  const card = await page.evaluate(async () => {
-    window.requestAnimationFrame = () => 0;
-    await new Promise((ok) => setTimeout(ok, 60));
+  await stopFrames(page);
+  const card = await page.evaluate(() => {
     mh.settings.chosen = true;
     const gl = mh.renderer.gl.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
     return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : 'unknown graphics card';

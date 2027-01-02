@@ -46,10 +46,11 @@ impl Sweep {
         (self.bearing.is_some() && !self.matched).then(|| map.sector_at(self.target))
     }
 
-    /// A bot can compare places it already knows with the same sector drawn on the miner's plan.
-    pub(crate) fn covers(&self, tick: u32, place: V2) -> bool {
+    /// Compare a known spot with the bearing and region on the miner's plan.
+    pub(crate) fn covers(&self, map: &Map, tick: u32, place: V2) -> bool {
         self.left(tick) > 0.0 && self.origin.dist(place) <= TAG_RANGE
             && self.bearing == Some(Self::direction(place - self.origin))
+            && self.region(map) == Some(map.sector_at(place))
     }
 }
 

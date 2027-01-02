@@ -11,6 +11,14 @@ const BROWSERS = [
   '/usr/bin/google-chrome', '/usr/bin/chromium',
 ];
 
+/** Let the game's pending frame finish before a test or capture takes over the scene. */
+export function stopFrames(page) {
+  return page.evaluate(() => new Promise((done) => {
+    requestAnimationFrame(done);
+    window.requestAnimationFrame = () => 0;
+  }));
+}
+
 /**
  * Starting a match locks the mouse, and even a hidden browser may take hold of the real one. Test
  * pages get a pretend lock, so that whoever is using the computer keeps their mouse.
