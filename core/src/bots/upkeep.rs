@@ -362,13 +362,20 @@ impl Sim {
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }
 
-    /// Look round a machine for the empty cradle that is somewhere beside it.
+    /// Look round a machine for the cradle that is somewhere beside it.
     pub(super) fn cast_about(&mut self, i: usize, b: &mut Brain, s: usize, input: &mut Input, me: &Actor) {
         let at = &self.map.stations[s];
-        // The miner faces into the wall at the machine. After one look round,
-        // step further into the room in case the cradle is behind a corner.
-        let gap = if b.sweep < LOOK_AROUND { SOCKET_VIEW } else { 2.0 * SOCKET_VIEW };
-        let post = self.nav.nearest(at.pos - V2::facing(at.yaw) * gap);
+        // Look from the room side, step back, then try both sides of the
+        // machine. A corner can hide the cradle through a whole turn.
+        let front = V2::facing(at.yaw) * SOCKET_VIEW;
+        let centre = at.pos - front;
+        let spot = match (b.sweep / LOOK_AROUND) as u32 {
+            0 => centre,
+            1 => centre - front,
+            2 => centre + front.perp() * 2.0,
+            _ => centre - front.perp() * 2.0,
+        };
+        let post = self.nav.nearest(spot);
         if let Some(dir) = self.route(i, b, post, TILE) {
             input.yaw = turn(me.yaw, b.travel_yaw(me.pos, dir), 6.0);
             Self::walk(input, dir);
