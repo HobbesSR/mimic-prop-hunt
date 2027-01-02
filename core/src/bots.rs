@@ -711,8 +711,12 @@ impl Sim {
         }
 
         if now > b.until || b.stuck > 4.0 || !self.still_wants(i, b) {
-            if b.stuck > 4.0 {
-                b.avoid.push((b.path_to, now + BLOCK_RETRY));
+            // A miner can spend the whole job circling an item in reach
+            // without ever planning a route or standing still.
+            let missed = matches!(b.goal, Goal::Take(at) if now > b.until && me.pos.dist(at) < REACH);
+            if b.pause == 0.0 && (missed || b.stuck > 4.0) {
+                let at = if let Goal::Take(at) = b.goal { at } else { b.path_to };
+                b.avoid.push((at, now + BLOCK_RETRY));
             }
             // A breath between jobs: people stop, look round, and decide.
             let wall = matches!(b.goal, Goal::Visit(s) if self.map.stations[s].bay().is_some());
@@ -1009,6 +1013,7 @@ impl Sim {
         let b = &*b;
         let mut best = (f32::MIN, Goal::Idle);
         let mut consider = |score: f32, goal: Goal, taken: bool, rng: &mut Rng| {
+            if let Goal::Take(at) = goal && b.shuns(at, 1.0) { return; }
             let score = score + rng.range(0.0, 5.0) + self.own_work(b, goal) - if taken { 45.0 } else { 0.0 };
             if score > best.0 {
                 best = (score, goal);
@@ -1150,16 +1155,38 @@ impl Sim {
         Goal::Board
     }
 
-    /// A tool can lie just in front of a load. The turn lands before the key press.
-    fn aimed_at_pickup(&self, i: usize, input: &Input, focus: Focus, at: V2) -> bool {
-        let place = match focus {
+    fn reach_pickup(&self, i: usize, b: &mut Brain, input: &mut Input, me: &Actor, at: V2) {
+        let place = match me.focus {
             Focus::Core(c) => self.cores.get(c).copied(),
             Focus::Kit(k) => self.parts.get(k).copied(),
             Focus::Heap(h) => self.heaps.get(h).map(|h| h.0),
             Focus::Tool(t) => self.tools.get(t).map(|t| t.at),
-            _ => return false,
+            _ => None,
         };
-        place == Some(at) && self.aim_at(i, REACH, input.yaw, input.pitch) == focus
+        // A tool can cover the centre of the load. Lift the crosshair
+        // past its edge, then hold still when the right prompt appears.
+        if b.stuck > 0.4 && let Some(front) = place {
+            if front == at {
+                input.yaw = me.yaw;
+                input.pitch = me.pitch;
+            } else {
+                input.pitch = me.pitch + 0.5 * DT;
+            }
+        }
+        // The turn lands before the key press. Tap as soon as the key
+        // is up again. The edge can be in view for just one step.
+        if place == Some(at) && self.aim_at(i, REACH, input.yaw, input.pitch) == me.focus {
+            if me.before & btn::USE == 0 {
+                input.buttons |= btn::USE;
+                // A floor exchange leaves the old tool in the same place.
+                if matches!(me.focus, Focus::Tool(_)) { b.go(Goal::Idle, 0.0); }
+            }
+            return;
+        }
+        b.stuck += DT;
+        if b.stuck > 0.4 {
+            Self::walk(input, V2::facing(input.yaw).perp() * 0.55);
+        }
     }
 
     fn pursue(&mut self, i: usize, b: &mut Brain, input: &mut Input, me: &Actor) {
@@ -1300,24 +1327,7 @@ impl Sim {
                     input.buttons |= btn::USE;
                 }
             }
-            Goal::Take(at) if self.aimed_at_pickup(i, input, me.focus, at) => {
-                if self.tick.is_multiple_of(2) {
-                    input.buttons |= btn::USE;
-                    // A floor exchange leaves the old tool in the same place.
-                    // Replan after this attempt instead of taking it straight back.
-                    if matches!(me.focus, Focus::Tool(_)) {
-                        b.go(Goal::Idle, 0.0);
-                    }
-                }
-            }
-            Goal::Take(_) => {
-                // The cell may be tucked behind a prop. Find a sightline
-                // instead of repeatedly rattling the nearest lock.
-                b.stuck += DT;
-                if b.stuck > 0.4 {
-                    Self::walk(input, V2::facing(input.yaw).perp() * 0.55);
-                }
-            }
+            Goal::Take(at) => self.reach_pickup(i, b, input, me, at),
             _ => {}
         }
     }
@@ -1630,6 +1640,52 @@ mod tests {
         sim.actors[0].parts = true;
         let b = Brain::default();
         assert_eq!(sim.duty(0, &b, &sim.actors[0]), Some(Goal::Visit(valve)));
+    }
+
+    #[test]
+    fn a_miner_can_leave_a_pickup_it_cannot_reach() {
+        let mut sim = Sim::new(42, 1, 1);
+        let miner = &mut sim.actors[0];
+        let at = miner.pos + V2::facing(miner.yaw);
+        miner.kit = Kit::Harness;
+        sim.heaps.push((at, 2));
+        // This job started within reach, without planning a route.
+        miner.brain.go(Goal::Take(at), 0.0);
+        sim.step();
+        assert!(sim.actors[0].brain.shuns(at, 1.0));
+        let mut b = sim.actors[0].brain.clone();
+        assert_ne!(sim.choose(0, &mut b), Goal::Take(at));
+        sim.time += BLOCK_RETRY + DT;
+        sim.think(0);
+        assert!(!sim.actors[0].brain.shuns(at, 1.0));
+    }
+
+    #[test]
+    fn a_loader_can_reach_past_a_wrench_at_the_seam() {
+        // Shift 520379. A wrench is in front of the pile and the miner has no room to sidestep.
+        let mut sim = Sim::new(13 + 520379 * 7919, 8, 4);
+        for a in &mut sim.actors { a.human = true; }
+        let heap = v2(81.660614, 43.24808);
+        let wrench = v2(81.618744, 43.127144);
+        sim.heaps.push((heap, 2));
+        sim.tools.push(LeftTool { kit: Kit::Wrench, at: wrench, wear: 0.0 });
+        let miner = &mut sim.actors[6];
+        miner.human = false;
+        miner.kit = Kit::Crimper;
+        miner.wear = 1.0;
+        miner.pos = v2(81.68474, 42.179916);
+        miner.yaw = (heap - miner.pos).yaw();
+        miner.pitch = -0.91;
+        miner.brain.go(Goal::Take(heap), 26.0);
+        sim.actors[6].focus = sim.aim(6, REACH);
+        assert_eq!(sim.actors[6].focus, Focus::Tool(0));
+
+        for _ in 0..240 {
+            sim.step();
+            assert_eq!(sim.actors[6].kit, Kit::Crimper);
+            if sim.actors[6].ore > 0 { break; }
+        }
+        assert_eq!(sim.actors[6].ore, 2);
     }
 
     #[test]
